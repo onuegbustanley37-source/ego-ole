@@ -1,0 +1,226 @@
+import React from 'react';
+import { Link } from 'react-router-dom';
+import { MessageCircle, Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
+import { useMarket } from '../context/MarketContext';
+import { formatProductPriceDisplay } from '../lib/pricingUtils';
+import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
+import { formatNaira, formatWhatsAppUrl } from '../lib/utils';
+import { MarketImage } from './MarketImage';
+import { Button } from './ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
+
+export const CartDialog: React.FC = () => {
+  const {
+    cart,
+    cartCount,
+    cartDrawerOpen,
+    setCartDrawerOpen,
+    updateCartQuantity,
+    removeFromCart,
+    clearCart,
+    stallItems,
+  } = useMarket();
+
+  const pricedTotal = cart.reduce(
+    (sum, item) => sum + (item.price > 0 ? item.price * item.quantity : 0),
+    0
+  );
+  const hasRangeItems = cart.some((item) => item.pricingMode === 'range');
+
+  return (
+    <Dialog open={cartDrawerOpen} onOpenChange={setCartDrawerOpen}>
+      <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#0A0A0A] dark:border-[#D9A441] max-w-xl">
+        <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b-2 border-[#D9A441]">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-lg font-extrabold text-[#FFFFFF]">
+              <ShoppingCart className="h-5 w-5 text-[#D9A441]" />
+              My Market Cart ({cartCount})
+            </DialogTitle>
+            <DialogDescription className="text-xs text-[#FFFFFF]/80">
+              Review items you added and check out with Safe Pay or WhatsApp.
+            </DialogDescription>
+          </DialogHeader>
+        </div>
+
+        <div className="p-5 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+          {cart.length === 0 ? (
+            <div className="py-8 text-center space-y-3">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#F5F5F5] dark:bg-[#333333] text-[#D9A441]">
+                <ShoppingCart className="h-6 w-6" />
+              </div>
+              <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Your cart is empty
+              </p>
+              <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                Tap any product card in a stall to open product details and tap Add to Cart.
+              </p>
+              <Button asChild size="sm" onClick={() => setCartDrawerOpen(false)}>
+                <Link to="/stalls">Browse Stalls</Link>
+              </Button>
+            </div>
+          ) : (
+            <>
+              <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+                {cart.map((ci) => {
+                  const lineTotal = ci.price > 0 ? ci.price * ci.quantity : 0;
+                  const priceDisp = formatProductPriceDisplay({
+                    price: ci.price,
+                    priceVaries: ci.priceVaries,
+                    pricingMode: ci.variantLabel ? 'single' : ci.pricingMode,
+                    minPrice: ci.minPrice,
+                    maxPrice: ci.maxPrice,
+                    priceRangeNote: ci.priceRangeNote,
+                    unit: ci.unit,
+                  });
+                  const unitLabel = ci.variantLabel || ci.unit;
+                  const waMessage = `Hello ${ci.vendorName}, I added ${ci.quantity}x ${ci.itemName} (${
+                    priceDisp.hasValidPrice ? `${priceDisp.fullText} / ${unitLabel}` : unitLabel
+                  }) from ${ci.stallName} to my cart on EGO OLE?.`;
+                  const liveItem = stallItems.find((si) => si.id === ci.stallItemId);
+                  const livePhoto = resolveProductImage({
+                    itemName: liveItem?.itemName || ci.itemName,
+                    category: liveItem?.category || '',
+                    photo: liveItem?.photo || ci.photo,
+                    extraPhotos: liveItem?.extraPhotos,
+                  });
+                  const variantQuery = ci.variantLabel
+                    ? `&variant=${encodeURIComponent(ci.variantLabel)}`
+                    : '';
+
+                  return (
+                    <div key={ci.stallItemId} className="py-3.5 space-y-3">
+                      <div className="flex items-start gap-3">
+                        <div className="h-16 w-16 rounded-lg overflow-hidden bg-[#0A0A0A] shrink-0">
+                          <MarketImage
+                            src={livePhoto}
+                            fallbackSrc={getDefaultCategoryImage(liveItem?.category)}
+                            alt={ci.itemName}
+                            fallbackLabel="No Picture"
+                            className="w-full h-full"
+                          />
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p className="text-[11px] font-bold text-[#D9A441] truncate">
+                            {ci.stallName}
+                          </p>
+                          <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                            {ci.itemName}
+                            {ci.variantLabel ? ` (${ci.variantLabel})` : ''}
+                          </p>
+                          <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                            {priceDisp.hasValidPrice
+                              ? `${priceDisp.fullText} / ${unitLabel}`
+                              : `Price not added yet (${unitLabel})`}
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          aria-label={`Remove ${ci.itemName} from cart`}
+                          onClick={() => removeFromCart(ci.stallItemId)}
+                          className="h-8 w-8 rounded-lg flex items-center justify-center text-[#DC2626] hover:bg-[#DC2626]/10 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-label={`Decrease quantity of ${ci.itemName}`}
+                            onClick={() => updateCartQuantity(ci.stallItemId, ci.quantity - 1)}
+                            className="h-8 w-8 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 flex items-center justify-center cursor-pointer"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="w-8 text-center font-mono text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            {ci.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Increase quantity of ${ci.itemName}`}
+                            onClick={() => updateCartQuantity(ci.stallItemId, ci.quantity + 1)}
+                            className="h-8 w-8 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 flex items-center justify-center cursor-pointer"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                          {lineTotal > 0 && (
+                            <span className="ml-2 font-mono text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                              {formatNaira(lineTotal)}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <a
+                            href={formatWhatsAppUrl(ci.vendorPhone, waMessage)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-bold hover:bg-[#25D366]/90"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5" />
+                            WhatsApp
+                          </a>
+                          {ci.price > 0 && (
+                            <Link
+                              to={`/checkout?stallId=${ci.stallId}&itemId=${ci.stallItemId}&qty=${ci.quantity}${variantQuery}`}
+                              onClick={() => setCartDrawerOpen(false)}
+                              className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#0A0A0A] dark:bg-[#D9A441] text-[#FFFFFF] dark:text-[#0A0A0A] text-xs font-extrabold hover:opacity-90"
+                            >
+                              Checkout
+                            </Link>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-3 border-t border-[#F5F5F5] dark:border-[#333333] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                    {hasRangeItems ? 'Estimated Starting Total' : 'Cart Total'}
+                  </p>
+                  <p className="font-mono text-xl font-extrabold text-[#D9A441]">
+                    {pricedTotal > 0
+                      ? `${hasRangeItems ? 'From ' : ''}${formatNaira(pricedTotal)}`
+                      : 'Price not added yet'}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={clearCart}
+                    className="h-10 px-3.5 rounded-lg border border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-bold cursor-pointer"
+                  >
+                    Clear Cart
+                  </button>
+                  {(() => {
+                    const firstPriced = cart.find((ci) => ci.price > 0);
+                    if (!firstPriced) return null;
+                    const variantQuery = firstPriced.variantLabel
+                      ? `&variant=${encodeURIComponent(firstPriced.variantLabel)}`
+                      : '';
+                    return (
+                      <Button asChild onClick={() => setCartDrawerOpen(false)}>
+                        <Link
+                          to={`/checkout?stallId=${firstPriced.stallId}&itemId=${firstPriced.stallItemId}&qty=${firstPriced.quantity}${variantQuery}`}
+                        >
+                          Proceed to Checkout
+                        </Link>
+                      </Button>
+                    );
+                  })()}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+};

@@ -1,0 +1,473 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Building2,
+  Check,
+  CheckCircle2,
+  Copy,
+  CreditCard,
+  Eye,
+  Lock,
+  Upload,
+} from 'lucide-react';
+import { useMarket } from '../context/MarketContext';
+import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
+import { Button } from './ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
+import { Input } from './ui/input';
+
+declare global {
+  interface Window {
+    PaystackPop?: {
+      setup: (options: {
+        key: string;
+        email: string;
+        amount: number;
+        currency?: string;
+        ref: string;
+        metadata?: Record<string, unknown>;
+        callback: (response: { reference: string }) => void;
+        onClose: () => void;
+      }) => { openIframe: () => void };
+    };
+  }
+}
+
+function loadPaystackScript(): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (window.PaystackPop) {
+      resolve(true);
+      return;
+    }
+    const existing = document.querySelector('script[src="https://js.paystack.co/v1/inline.js"]');
+    if (existing) {
+      existing.addEventListener('load', () => resolve(Boolean(window.PaystackPop)));
+      existing.addEventListener('error', () => resolve(false));
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://js.paystack.co/v1/inline.js';
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.PaystackPop));
+    script.onerror = () => resolve(false);
+    document.body.appendChild(script);
+  });
+}
+
+export const PlanPaymentModal: React.FC = () => {
+  const {
+    activePlanModalPlan,
+    closePlanPaymentModal,
+    paymentSettings,
+    currentVendor,
+    user,
+    submitBankTransferPlanPayment,
+    completePaystackPlanPayment,
+  } = useMarket();
+
+  const [method, setMethod] = useState<'bank_transfer' | 'paystack'>('bank_transfer');
+  const [accountRevealed, setAccountRevealed] = useState(false);
+  const [copiedAccount, setCopiedAccount] = useState(false);
+  const [showPaidForm, setShowPaidForm] = useState(true);
+
+  const [senderName, setSenderName] = useState('');
+  const [amountPaid, setAmountPaid] = useState('');
+  const [reference, setReference] = useState('');
+  const [proofImage, setProofImage] = useState('');
+  const [uploadingProof, setUploadingProof] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!activePlanModalPlan) return;
+    setMethod('bank_transfer');
+    setAccountRevealed(false);
+    setCopiedAccount(false);
+    setShowPaidForm(true);
+    setSenderName(currentVendor?.brandName || user?.displayName || '');
+    setAmountPaid(String(activePlanModalPlan.amountNaira));
+    setReference('');
+    setProofImage('');
+    setErrorMsg(null);
+    setSuccessMsg(null);
+  }, [activePlanModalPlan, currentVendor?.brandName, user?.displayName]);
+
+  if (!activePlanModalPlan) return null;
+
+  const handleCopyAccount = async () => {
+    try {
+      await navigator.clipboard.writeText(paymentSettings.accountNumber);
+      setCopiedAccount(true);
+      window.setTimeout(() => setCopiedAccount(false), 2000);
+    } catch {
+      setCopiedAccount(false);
+    }
+  };
+
+  const handleProofUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setErrorMsg(null);
+    setUploadingProof(true);
+    try {
+      const dataUrl = await processStallImageFile(file, 'advert');
+      setProofImage(dataUrl);
+    } catch (err) {
+      setErrorMsg(formatUploadErrorMessage(err));
+    } finally {
+      setUploadingProof(false);
+    }
+  };
+
+  const handleSubmitBankTransfer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setBusy(true);
+    try {
+      await submitBankTransferPlanPayment({
+        planId: activePlanModalPlan.id,
+        senderName,
+        amount: Number(amountPaid) || activePlanModalPlan.amountNaira,
+        reference,
+        proofImage,
+      });
+      setSuccessMsg(
+        'Payment submitted! Status: Pending Approval. Admin will confirm your payment shortly.'
+      );
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Unable to submit payment proof.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePayWithPaystack = async () => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    const pubKey = (paymentSettings.paystackPublicKey || '').trim();
+    if (!pubKey) {
+      setErrorMsg(
+        'Card/Paystack key is not configured yet in Admin Payment Settings. Please use Bank Transfer.'
+      );
+      return;
+    }
+
+    setBusy(true);
+    try {
+      const loaded = await loadPaystackScript();
+      if (!loaded || !window.PaystackPop) {
+        setErrorMsg('Unable to load Paystack checkout. Check your network or use Bank Transfer.');
+        setBusy(false);
+        return;
+      }
+      const cleanPhone = (currentVendor?.phone || '08000000000').replace(/\D/g, '');
+      const payerEmail =
+        user?.email || `vendor_${cleanPhone || 'user'}@egoole.market`;
+      const txRef = `EO_${activePlanModalPlan.id.toUpperCase()}_${Date.now()}`;
+
+      const handler = window.PaystackPop.setup({
+        key: pubKey,
+        email: payerEmail,
+        amount: activePlanModalPlan.amountNaira * 100,
+        currency: 'NGN',
+        ref: txRef,
+        metadata: {
+          planId: activePlanModalPlan.id,
+          planName: activePlanModalPlan.name,
+          vendorId: currentVendor?.id || user?.uid || 'vendor',
+        },
+        callback: (response) => {
+          void (async () => {
+            try {
+              await completePaystackPlanPayment({
+                planId: activePlanModalPlan.id,
+                reference: response.reference || txRef,
+                senderName: currentVendor?.brandName || user?.displayName || 'Vendor',
+              });
+              setSuccessMsg(
+                `${activePlanModalPlan.name} activated immediately! Your stall is ready.`
+              );
+            } catch (err) {
+              setErrorMsg(
+                err instanceof Error ? err.message : 'Payment verified but failed to activate plan.'
+              );
+            } finally {
+              setBusy(false);
+            }
+          })();
+        },
+        onClose: () => {
+          setBusy(false);
+        },
+      });
+      handler.openIframe();
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Paystack checkout failed.');
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open={Boolean(activePlanModalPlan)} onOpenChange={(open) => !open && closePlanPaymentModal()}>
+      <DialogContent className="max-w-lg p-0 overflow-hidden border-2 border-[#0A0A0A] bg-[#FFFFFF] text-[#0A0A0A]">
+        <DialogHeader className="bg-[#0A0A0A] text-[#FFFFFF] px-5 py-4 pr-14 border-b border-[#333333]">
+          <DialogTitle className="text-lg font-extrabold text-[#FFFFFF] flex items-center justify-between gap-2">
+            <span>Pay to Activate — {activePlanModalPlan.name}</span>
+            <span className="font-mono text-[#D9A441]">
+              ₦{activePlanModalPlan.amountNaira.toLocaleString()}
+            </span>
+          </DialogTitle>
+          <DialogDescription className="text-xs text-[#F5F5F5]">
+            Choose Bank Transfer (manual confirmation) or instant Card / Transfer via Paystack.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto bg-[#FFFFFF] text-[#0A0A0A]">
+          {/* Method Tabs */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setMethod('bank_transfer');
+                setErrorMsg(null);
+              }}
+              className={`h-11 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                method === 'bank_transfer'
+                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  : 'bg-[#F5F5F5] text-[#333333] hover:bg-[#F5F5F5]/80'
+              }`}
+            >
+              <Building2 className="h-4 w-4" />
+              Bank Transfer
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMethod('paystack');
+                setErrorMsg(null);
+              }}
+              className={`h-11 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
+                method === 'paystack'
+                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  : 'bg-[#F5F5F5] text-[#333333] hover:bg-[#F5F5F5]/80'
+              }`}
+            >
+              <CreditCard className="h-4 w-4" />
+              Paystack
+            </button>
+          </div>
+
+          {successMsg ? (
+            <div className="rounded-xl border-2 border-[#16A34A] bg-[#16A34A]/10 p-4 space-y-3">
+              <div className="flex items-start gap-2 text-sm font-extrabold text-[#15803D]">
+                <CheckCircle2 className="h-5 w-5 shrink-0 mt-0.5" />
+                <span>{successMsg}</span>
+              </div>
+              <Button
+                type="button"
+                onClick={closePlanPaymentModal}
+                className="w-full h-11 bg-[#0A0A0A] text-[#FFFFFF] hover:bg-[#0A0A0A]/90"
+              >
+                Done
+              </Button>
+            </div>
+          ) : method === 'bank_transfer' ? (
+            <div className="space-y-4">
+              {/* Hidden Bank Details Box until clicked */}
+              <div className="rounded-xl border-2 border-[#0A0A0A] bg-[#F5F5F5] p-4 space-y-3">
+                {!accountRevealed ? (
+                  <div className="text-center space-y-2.5">
+                    <p className="text-xs font-semibold text-[#333333] flex items-center justify-center gap-1.5">
+                      <Lock className="h-3.5 w-3.5 text-[#D9A441]" />
+                      Account details are hidden for security until you click below.
+                    </p>
+                    <Button
+                      type="button"
+                      onClick={() => setAccountRevealed(true)}
+                      className="w-full h-11 bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold"
+                    >
+                      <Eye className="h-4 w-4" />
+                      Click to Reveal Account Details
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-[#333333] uppercase">Bank Name</span>
+                      <span className="font-extrabold text-sm text-[#0A0A0A]">
+                        {paymentSettings.bankName}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-[#333333] uppercase">Account Name</span>
+                      <span className="font-extrabold text-sm text-[#0A0A0A]">
+                        {paymentSettings.accountName}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-bold text-[#333333] uppercase">Account Number</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-extrabold text-base text-[#0A0A0A]">
+                          {paymentSettings.accountNumber}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCopyAccount}
+                          className="inline-flex items-center gap-1 rounded-md bg-[#0A0A0A] text-[#D9A441] px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                        >
+                          {copiedAccount ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                          {copiedAccount ? 'Copied' : 'Copy'}
+                        </button>
+                      </div>
+                    </div>
+                    <div className="pt-2 border-t border-[#333333]/15 flex items-center justify-between text-xs">
+                      <span className="font-bold text-[#333333] uppercase">Amount to Pay</span>
+                      <span className="font-mono font-extrabold text-base text-[#D9A441]">
+                        ₦{activePlanModalPlan.amountNaira.toLocaleString()}
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {!showPaidForm ? (
+                <Button
+                  type="button"
+                  onClick={() => setShowPaidForm(true)}
+                  className="w-full h-11 bg-[#0A0A0A] text-[#FFFFFF] hover:bg-[#0A0A0A]/90 font-extrabold"
+                >
+                  I Have Paid
+                </Button>
+              ) : (
+                <form onSubmit={handleSubmitBankTransfer} className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-xs font-extrabold text-[#0A0A0A] block">
+                        Sender Name *
+                      </label>
+                      <Input
+                        required
+                        value={senderName}
+                        onChange={(e) => setSenderName(e.target.value)}
+                        placeholder="Name on your bank account"
+                        className="h-10 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-extrabold text-[#0A0A0A] block">
+                        Amount Paid (₦) *
+                      </label>
+                      <Input
+                        required
+                        type="number"
+                        min={activePlanModalPlan.amountNaira}
+                        value={amountPaid}
+                        onChange={(e) => setAmountPaid(e.target.value)}
+                        className="h-10 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] block">
+                      Transaction Reference (optional)
+                    </label>
+                    <Input
+                      value={reference}
+                      onChange={(e) => setReference(e.target.value)}
+                      placeholder="e.g. UBA-9981203"
+                      className="h-10 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] block">
+                      Upload Proof / Receipt Screenshot
+                    </label>
+                    <label className="flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#333333]/40 bg-[#F5F5F5] px-4 py-3 text-xs font-bold text-[#0A0A0A] hover:border-[#D9A441] cursor-pointer">
+                      <Upload className="h-4 w-4 text-[#D9A441]" />
+                      <span>
+                        {uploadingProof
+                          ? 'Compressing receipt...'
+                          : proofImage
+                            ? 'Receipt Attached (Click to replace)'
+                            : 'Choose Receipt Photo (JPG / PNG / HEIC)'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*,.heic,.heif"
+                        onChange={handleProofUpload}
+                        className="hidden"
+                      />
+                    </label>
+                    {proofImage && (
+                      <div className="relative h-28 w-full overflow-hidden rounded-lg border border-[#333333]/20 bg-[#0A0A0A]">
+                        <img
+                          src={proofImage}
+                          alt="Payment proof preview"
+                          className="h-full w-full object-contain"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {errorMsg && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-3 py-2 text-xs font-bold text-[#DC2626]"
+                    >
+                      {errorMsg}
+                    </div>
+                  )}
+
+                  <Button
+                    type="submit"
+                    disabled={busy || uploadingProof}
+                    className="w-full h-12 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-sm"
+                  >
+                    {busy ? 'Submitting...' : 'Submit For Confirmation'}
+                  </Button>
+                </form>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="rounded-xl border-2 border-[#0A0A0A] bg-[#F5F5F5] p-4 space-y-2">
+                <p className="text-sm font-extrabold text-[#0A0A0A]">
+                  Instant Activation via Paystack
+                </p>
+                <p className="text-xs text-[#333333]">
+                  Pay ₦{activePlanModalPlan.amountNaira.toLocaleString()} with Debit Card, Bank
+                  App, or USSD. Your {activePlanModalPlan.name} plan activates automatically on
+                  success.
+                </p>
+              </div>
+
+              {errorMsg && (
+                <div
+                  role="alert"
+                  className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-3 py-2 text-xs font-bold text-[#DC2626]"
+                >
+                  {errorMsg}
+                </div>
+              )}
+
+              <Button
+                type="button"
+                disabled={busy}
+                onClick={handlePayWithPaystack}
+                className="w-full h-12 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-sm"
+              >
+                <CreditCard className="h-4 w-4" />
+                {busy
+                  ? 'Opening Paystack...'
+                  : `Pay with Card / Transfer (₦${activePlanModalPlan.amountNaira.toLocaleString()})`}
+              </Button>
+            </div>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+};

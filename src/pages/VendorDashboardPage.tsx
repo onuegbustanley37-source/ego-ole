@@ -1,0 +1,3226 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { AlertTriangle, ArrowRight, Camera, Check, Clock, ExternalLink, ImagePlus, Lock, LogOut, MessageCircle, Pencil, Phone, PhoneCall, Plus, ShieldCheck, Sparkles, Tag, Trash2, X, XCircle } from 'lucide-react';
+import { useMarket } from '../context/MarketContext';
+import {
+  formatCategoryDisplay,
+  normalizeCategoryKey,
+  OTHER_CATEGORY_SENTINEL,
+  parseTagsInput,
+} from '../lib/categoryUtils';
+import {
+  ADMIN_SUPPORT_PHONE_DISPLAY,
+  ADMIN_SUPPORT_TEL,
+  cleanDigits,
+} from '../lib/phoneAuth';
+import { SE_STATES, STATE_LGAS } from '../data/igboMarkets';
+import { MARKET_DAYS } from '../lib/igboCalendar';
+import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
+import {
+  formatProductPriceDisplay,
+  isLegacyUnpricedProduct,
+  MISSING_PRICE_ERROR_MSG,
+  MISSING_PRICE_VENDOR_WARNING,
+  normalizeVariants,
+} from '../lib/pricingUtils';
+import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
+import { formatNaira, getEffectiveStallLocationType } from '../lib/utils';
+import { computeVendorPlanStatus } from '../lib/vendorPlans';
+import {
+  requestAiStallRedesign,
+  renderEnhancedSquareStallCard,
+} from '../lib/aiStallRedesign';
+import {
+  ItemCategory,
+  MarketDay,
+  ProductPriceVariant,
+  ProductPricingMode,
+  SEState,
+  StallItem,
+  StallLocationType,
+  VENDOR_WHATSAPP_NUMBER_DISPLAY,
+  VENDOR_WHATSAPP_ONBOARDING_URL,
+} from '../types/market';
+import { AiStallRedesignDraft, AiStallRedesignModal } from '../components/AiStallRedesignModal';
+import { BrandLogo } from '../components/BrandLogo';
+import { VendorLocationPicker } from '../components/LocationMapPicker';
+import { MarketImage } from '../components/MarketImage';
+import { PlanExpiryBanner } from '../components/PlanExpiryBanner';
+import { StallPictureUploader } from '../components/StallPictureUploader';
+import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
+import { VendorPricingSection } from '../components/VendorPricingSection';
+import { Button } from '../components/ui/button';
+import { Card } from '../components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog';
+import { Input } from '../components/ui/input';
+
+interface VendorDashboardPageProps {
+  initialMode?: 'dashboard' | 'add-product' | 'edit-product';
+}
+
+export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
+  initialMode = 'dashboard',
+}) => {
+  const { itemId: routeItemId } = useParams<{ itemId?: string }>();
+  const navigate = useNavigate();
+  const productFormRef = useRef<HTMLDivElement | null>(null);
+
+  const {
+    user,
+    currentVendor,
+    activeActorId,
+    authReady,
+    isAdmin,
+    enterVendorWithPhone,
+    signOutUser,
+    vendorExpiryBanner,
+    markets,
+    pendingMarkets,
+    vendorPlan,
+    planPayments,
+    openPlanPaymentModal,
+    items,
+    stalls,
+    stallItems,
+    allCategories,
+    resolveCategory,
+    saveVendorStall,
+    updateStallPictures,
+    saveStallItem,
+    updateProductPhoto,
+    deleteVendorStallItem,
+    vendorRequests,
+    vendorPlanDefinitions,
+    userNotificationPrefs,
+    updateUserNotificationPrefs,
+  } = useMarket();
+
+  const myStall = useMemo(
+    () =>
+      activeActorId
+        ? stalls.find((s) => s.ownerId === activeActorId || s.vendorId === activeActorId)
+        : undefined,
+    [activeActorId, stalls]
+  );
+
+  const myItems = useMemo(
+    () =>
+      myStall
+        ? stallItems.filter((si) => si.stallId === myStall.id && si.status === 'active')
+        : [],
+    [myStall, stallItems]
+  );
+
+  const latestVendorRequest = useMemo(
+    () =>
+      activeActorId
+        ? vendorRequests.find(
+            (vr) => vr.vendorId === activeActorId || vr.ownerId === activeActorId
+          ) || null
+        : null,
+    [activeActorId, vendorRequests]
+  );
+
+  const onboardingPending =
+    !isAdmin &&
+    (latestVendorRequest?.status === 'pending' || myStall?.approvalStatus === 'pending');
+  const onboardingRejected =
+    !isAdmin &&
+    (latestVendorRequest?.status === 'rejected' || myStall?.approvalStatus === 'rejected');
+  const onboardingBlocked = onboardingPending || onboardingRejected;
+
+  const planStatus = useMemo(
+    () => computeVendorPlanStatus(currentVendor, vendorPlan, Date.now(), vendorPlanDefinitions),
+    [currentVendor, vendorPlan, vendorPlanDefinitions]
+  );
+
+  const topPhotoPlan = useMemo(
+    () =>
+      [...vendorPlanDefinitions]
+        .filter((p) => p.isActive !== false)
+        .sort((a, b) => (b.maxPhotosPerProduct || 0) - (a.maxPhotosPerProduct || 0))[0] ||
+      planStatus.plan,
+    [vendorPlanDefinitions, planStatus.plan]
+  );
+
+  const nextUpgradePlan = useMemo(
+    () =>
+      vendorPlanDefinitions.find(
+        (p) =>
+          p.isActive !== false &&
+          p.amountNaira > 0 &&
+          p.id !== planStatus.plan.id &&
+          (p.productLimit < 0 || p.productLimit > planStatus.productLimit)
+      ) ||
+      vendorPlanDefinitions.find((p) => p.isActive !== false && p.amountNaira > 0) ||
+      planStatus.plan,
+    [vendorPlanDefinitions, planStatus.plan, planStatus.productLimit]
+  );
+
+  const paidUpgradePlansSummary = useMemo(() => {
+    const options = vendorPlanDefinitions.filter(
+      (p) =>
+        p.isActive !== false &&
+        p.amountNaira > 0 &&
+        (p.productLimit < 0 || p.productLimit > planStatus.productLimit)
+    );
+    if (options.length === 0) return 'a paid plan';
+    return options.map((p) => `${p.name} (${p.priceDisplay})`).join(', ');
+  }, [vendorPlanDefinitions, planStatus.productLimit]);
+
+  const myPlanPayments = useMemo(
+    () =>
+      activeActorId
+        ? planPayments.filter((p) => p.vendorId === activeActorId)
+        : [],
+    [planPayments, activeActorId]
+  );
+  const latestPayment = myPlanPayments[0] || null;
+  const planExpired = !isAdmin && planStatus.isExpired;
+
+  // Stall Form State
+  const [stallName, setStallName] = useState('');
+  const [vendorName, setVendorName] = useState('');
+  const [phone, setPhone] = useState('+234');
+  const [waUpdatesOptIn, setWaUpdatesOptIn] = useState(userNotificationPrefs.whatsappOptIn);
+  const [marketId, setMarketId] = useState(markets[0]?.id || 'mkt_eke_awka');
+  const [customState, setCustomState] = useState<SEState>('Anambra');
+  const [customLga, setCustomLga] = useState<string>(STATE_LGAS['Anambra'][0]);
+  const [pendingMarketName, setPendingMarketName] = useState('');
+  const [pendingMarketDay, setPendingMarketDay] = useState<MarketDay>('Eke');
+  const [pendingMarketLocation, setPendingMarketLocation] = useState('');
+  const [image, setImage] = useState('');
+  const [profileImage, setProfileImage] = useState('');
+  const [areaName, setAreaName] = useState('');
+  const [landmark, setLandmark] = useState('');
+  const [latitude, setLatitude] = useState<number | undefined>(undefined);
+  const [longitude, setLongitude] = useState<number | undefined>(undefined);
+  const [showExactLocation, setShowExactLocation] = useState(true);
+  const [isHomeBased, setIsHomeBased] = useState(false);
+  const [description, setDescription] = useState('');
+  const [selectedCats, setSelectedCats] = useState<ItemCategory[]>(['Foodstuff']);
+  const [showCustomStallCatInput, setShowCustomStallCatInput] = useState(false);
+  const [customStallCatInput, setCustomStallCatInput] = useState('');
+  const [stallSaving, setStallSaving] = useState(false);
+  const [stallStatusMsg, setStallStatusMsg] = useState<string | null>(null);
+
+  // Item Form State (Add + Edit Product)
+  const [editingStallItemId, setEditingStallItemId] = useState<string | null>(null);
+  const [selectedPresetItemId, setSelectedPresetItemId] = useState<string>('custom');
+  const [itemName, setItemName] = useState('');
+  const [itemCategory, setItemCategory] = useState<ItemCategory>('Cakes');
+  const [customItemCategory, setCustomItemCategory] = useState('');
+  const [itemTags, setItemTags] = useState<string[]>([]);
+  const [tagDraft, setTagDraft] = useState('');
+  const [itemDescription, setItemDescription] = useState('');
+  const [itemUnit, setItemUnit] = useState('unit');
+  const [pricingMode, setPricingMode] = useState<ProductPricingMode>('single');
+  const [itemPrice, setItemPrice] = useState('950');
+  const [itemPrevPrice, setItemPrevPrice] = useState('1100');
+  const [rangeMinPrice, setRangeMinPrice] = useState('2500');
+  const [rangeMaxPrice, setRangeMaxPrice] = useState('5000');
+  const [priceRangeNote, setPriceRangeNote] = useState('Depends on size');
+  const [priceVariantsDraft, setPriceVariantsDraft] = useState<
+    Array<{ label: string; priceText: string }>
+  >([
+    { label: 'Small Paint', priceText: '2500' },
+    { label: 'Big Paint', priceText: '5000' },
+  ]);
+  const [inStock, setInStock] = useState(true);
+  const [itemQty, setItemQty] = useState('25');
+  const [itemPhoto, setItemPhoto] = useState('');
+  const [extraPhotos, setExtraPhotos] = useState<string[]>([]);
+  const [productPhotoUploading, setProductPhotoUploading] = useState(false);
+  const [productPhotoProgress, setProductPhotoProgress] = useState<string | null>(null);
+  const [extraUploadingIdx, setExtraUploadingIdx] = useState<number | null>(null);
+  const [productPhotoError, setProductPhotoError] = useState<string | null>(null);
+  const [photoLimitModalOpen, setPhotoLimitModalOpen] = useState(false);
+  const [availableDays, setAvailableDays] = useState<MarketDay[]>(['Eke', 'Orie', 'Afor', 'Nkwo']);
+  const [itemSaving, setItemSaving] = useState(false);
+  const [itemStatusMsg, setItemStatusMsg] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [inventoryBusyId, setInventoryBusyId] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [inventoryMsg, setInventoryMsg] = useState<string | null>(null);
+
+  // Optional AI Stall Redesign State
+  const [itemAiRedesigned, setItemAiRedesigned] = useState(false);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiSaving, setAiSaving] = useState(false);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiDraft, setAiDraft] = useState<AiStallRedesignDraft | null>(null);
+
+  // Phone-Only Vendor Login State
+  const [authPhone, setAuthPhone] = useState('');
+  const [authBusy, setAuthBusy] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  // Combined list of categories for Stall multi-select pills
+  const stallCategoryChoices = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const c of [...allCategories, ...selectedCats]) {
+      const resolved = resolveCategory(c) || formatCategoryDisplay(c);
+      const key = normalizeCategoryKey(resolved);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(resolved);
+    }
+    return out;
+  }, [allCategories, selectedCats, resolveCategory]);
+
+  const syncedStallIdRef = useRef<string | null>(null);
+  const prevServerCoverRef = useRef<string>('');
+  const prevServerProfileRef = useRef<string>('');
+  const prevServerMarketIdRef = useRef<string>('');
+
+  const mapStallToSelectValue = (s: NonNullable<typeof myStall>): string => {
+    const locType = getEffectiveStallLocationType(s);
+    if (locType === 'home_shop') return '__home_shop__';
+    if (locType === 'online_only') return '__online_only__';
+    return s.marketId;
+  };
+
+  useEffect(() => {
+    if (myStall) {
+      const serverCover = myStall.image || '';
+      const serverProfile = myStall.profileImage || '';
+      const serverSelectValue = mapStallToSelectValue(myStall);
+      if (syncedStallIdRef.current !== myStall.id) {
+        syncedStallIdRef.current = myStall.id;
+        prevServerCoverRef.current = serverCover;
+        prevServerProfileRef.current = serverProfile;
+        prevServerMarketIdRef.current = serverSelectValue;
+        setStallName(myStall.stallName);
+        setVendorName(myStall.vendorName);
+        setPhone(myStall.phone);
+        setMarketId(serverSelectValue);
+        setCustomState(myStall.state || 'Anambra');
+        setCustomLga(myStall.lga || STATE_LGAS[myStall.state || 'Anambra'][0]);
+        setImage(serverCover);
+        setProfileImage(serverProfile);
+        setAreaName(myStall.areaName || '');
+        setLandmark(myStall.landmark || '');
+        setLatitude(typeof myStall.latitude === 'number' ? myStall.latitude : undefined);
+        setLongitude(typeof myStall.longitude === 'number' ? myStall.longitude : undefined);
+        setShowExactLocation(myStall.showExactLocation !== false);
+        setIsHomeBased(Boolean(myStall.isHomeBased));
+        setDescription(myStall.description);
+        setSelectedCats(myStall.categories);
+      } else {
+        if (prevServerCoverRef.current !== serverCover) {
+          prevServerCoverRef.current = serverCover;
+          setImage(serverCover);
+        }
+        if (prevServerProfileRef.current !== serverProfile) {
+          prevServerProfileRef.current = serverProfile;
+          setProfileImage(serverProfile);
+        }
+        if (prevServerMarketIdRef.current !== serverSelectValue) {
+          prevServerMarketIdRef.current = serverSelectValue;
+          setMarketId(serverSelectValue);
+        }
+      }
+    } else if (currentVendor) {
+      syncedStallIdRef.current = null;
+      setVendorName((prev) => prev || latestVendorRequest?.name || currentVendor.brandName);
+      setStallName((prev) => prev || latestVendorRequest?.marketOrStall || currentVendor.brandName);
+      setPhone((prev) => (prev === '+234' || !prev ? currentVendor.phone : prev));
+      if (latestVendorRequest?.whatTheySell) {
+        setDescription((prev) => prev || `What we sell: ${latestVendorRequest.whatTheySell}`);
+      }
+    } else if (user) {
+      syncedStallIdRef.current = null;
+      setVendorName(user.displayName || '');
+    }
+  }, [myStall, currentVendor, user, latestVendorRequest]);
+
+  const toggleCategory = (cat: ItemCategory) => {
+    const targetKey = normalizeCategoryKey(cat);
+    setSelectedCats((prev) => {
+      const exists = prev.some((c) => normalizeCategoryKey(c) === targetKey);
+      if (exists) {
+        return prev.length > 1 ? prev.filter((c) => normalizeCategoryKey(c) !== targetKey) : prev;
+      }
+      if (prev.length >= 12) return prev;
+      return [...prev, cat];
+    });
+  };
+
+  const handleAddCustomStallCategory = () => {
+    const formatted = formatCategoryDisplay(customStallCatInput).slice(0, 60);
+    if (formatted.length < 2) return;
+    const key = normalizeCategoryKey(formatted);
+    setSelectedCats((prev) => {
+      if (prev.some((c) => normalizeCategoryKey(c) === key)) return prev;
+      return [...prev, formatted].slice(0, 12);
+    });
+    setCustomStallCatInput('');
+    setShowCustomStallCatInput(false);
+  };
+
+  const toggleAvailableDay = (day: MarketDay) => {
+    setAvailableDays((prev) =>
+      prev.includes(day) ? (prev.length > 1 ? prev.filter((d) => d !== day) : prev) : [...prev, day]
+    );
+  };
+
+  const handlePresetItemChange = (id: string) => {
+    setSelectedPresetItemId(id);
+    if (id === 'custom') return;
+    const found = items.find((i) => i.id === id);
+    if (found) {
+      setItemName(found.name);
+      const resolved = resolveCategory(found.category);
+      if (allCategories.some((c) => normalizeCategoryKey(c) === normalizeCategoryKey(resolved))) {
+        setItemCategory(resolved);
+        setCustomItemCategory('');
+      } else {
+        setItemCategory(OTHER_CATEGORY_SENTINEL);
+        setCustomItemCategory(resolved);
+      }
+      setItemUnit(found.unit);
+    }
+  };
+
+  const handleAddTag = () => {
+    if (!tagDraft.trim()) return;
+    const parsed = parseTagsInput(tagDraft, 5);
+    setItemTags((prev) => {
+      const seen = new Set(prev.map((t) => t.toLowerCase()));
+      const next = [...prev];
+      for (const t of parsed) {
+        if (!seen.has(t.toLowerCase()) && next.length < 5) {
+          seen.add(t.toLowerCase());
+          next.push(t);
+        }
+      }
+      return next;
+    });
+    setTagDraft('');
+  };
+
+  const handleRemoveTag = (tagToRemove: string) => {
+    setItemTags((prev) => prev.filter((t) => t !== tagToRemove));
+  };
+
+  const startEditingItem = (si: StallItem, scrollToForm = true) => {
+    setEditingStallItemId(si.id);
+    setSelectedPresetItemId('custom');
+    setItemName(si.itemName);
+    const resolvedCat = resolveCategory(si.category) || si.category;
+    const matched = allCategories.find((c) => normalizeCategoryKey(c) === normalizeCategoryKey(resolvedCat));
+    if (matched) {
+      setItemCategory(matched);
+      setCustomItemCategory('');
+    } else {
+      setItemCategory(OTHER_CATEGORY_SENTINEL);
+      setCustomItemCategory(resolvedCat);
+    }
+    setItemUnit(si.unit);
+    const existingVariants = normalizeVariants(si.priceVariants);
+    if (si.pricingMode === 'variants' || existingVariants.length > 0) {
+      setPricingMode('variants');
+      setPriceVariantsDraft(
+        existingVariants.length > 0
+          ? existingVariants.map((v) => ({ label: v.label, priceText: String(v.price) }))
+          : [{ label: '', priceText: si.price > 0 ? String(si.price) : '' }]
+      );
+      setPriceRangeNote(si.priceRangeNote || 'Depends on size');
+      setItemPrice(si.price > 0 ? String(si.price) : '');
+      setItemPrevPrice(si.previousPrice > 0 ? String(si.previousPrice) : '');
+      setRangeMinPrice(si.minPrice && si.minPrice > 0 ? String(si.minPrice) : '');
+      setRangeMaxPrice(si.maxPrice && si.maxPrice > 0 ? String(si.maxPrice) : '');
+    } else if (
+      si.pricingMode === 'range' ||
+      (si.minPrice && si.maxPrice && si.maxPrice > si.minPrice) ||
+      si.priceVaries
+    ) {
+      setPricingMode('range');
+      const minVal = si.minPrice && si.minPrice > 0 ? si.minPrice : si.price;
+      const maxVal = si.maxPrice && si.maxPrice > 0 ? si.maxPrice : minVal;
+      setRangeMinPrice(minVal > 0 ? String(minVal) : '');
+      setRangeMaxPrice(maxVal > 0 ? String(maxVal) : '');
+      setPriceRangeNote(si.priceRangeNote || 'Depends on size');
+      setItemPrice(minVal > 0 ? String(minVal) : '');
+      setItemPrevPrice(si.previousPrice > 0 ? String(si.previousPrice) : '');
+    } else {
+      setPricingMode('single');
+      setItemPrice(si.price > 0 ? String(si.price) : '');
+      setItemPrevPrice(si.previousPrice > 0 ? String(si.previousPrice) : '');
+      setRangeMinPrice('2500');
+      setRangeMaxPrice('5000');
+      setPriceRangeNote(si.priceRangeNote || 'Depends on size');
+    }
+    setInStock(si.inStock !== false);
+    setItemQty(String(si.qty));
+    setItemPhoto(si.photo || '');
+    setExtraPhotos(Array.isArray(si.extraPhotos) ? si.extraPhotos.slice(0, 9) : []);
+    setProductPhotoError(null);
+    setItemTags(Array.isArray(si.tags) ? si.tags.slice(0, 5) : []);
+    setTagDraft('');
+    setItemDescription(si.description || '');
+    setItemAiRedesigned(Boolean(si.aiRedesigned));
+    setAvailableDays(si.availableDays.length > 0 ? si.availableDays : ['Eke']);
+    setItemStatusMsg(null);
+    setFormError(null);
+    if (scrollToForm) {
+      setTimeout(() => {
+        productFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 40);
+    }
+  };
+
+  const resetProductForm = () => {
+    setEditingStallItemId(null);
+    setSelectedPresetItemId('custom');
+    setItemName('');
+    setItemCategory('Cakes');
+    setCustomItemCategory('');
+    setItemTags([]);
+    setTagDraft('');
+    setItemDescription('');
+    setPricingMode('single');
+    setItemPrice('950');
+    setItemPrevPrice('1100');
+    setRangeMinPrice('2500');
+    setRangeMaxPrice('5000');
+    setPriceRangeNote('Depends on size');
+    setPriceVariantsDraft([
+      { label: 'Small Paint', priceText: '2500' },
+      { label: 'Big Paint', priceText: '5000' },
+    ]);
+    setInStock(true);
+    setItemQty('25');
+    setItemPhoto('');
+    setExtraPhotos([]);
+    setProductPhotoError(null);
+    setItemAiRedesigned(false);
+  };
+
+  useEffect(() => {
+    if (initialMode === 'edit-product' && routeItemId && myItems.length > 0) {
+      const target = myItems.find((si) => si.id === routeItemId);
+      if (target && editingStallItemId !== target.id) {
+        startEditingItem(target, false);
+      }
+    } else if (initialMode === 'add-product' && editingStallItemId) {
+      resetProductForm();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialMode, routeItemId, myItems]);
+
+  const handleProductPhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setProductPhotoError(null);
+    setFormError(null);
+    setProductPhotoUploading(true);
+    setProductPhotoProgress('Compressing... 25%');
+    try {
+      const processed = await processStallImageFile(file, 'product', (pct, stage) => {
+        setProductPhotoProgress(`${stage} ${pct}%`);
+      });
+      setItemPhoto(processed);
+      setProductPhotoProgress(null);
+    } catch (err) {
+      setProductPhotoProgress(null);
+      setProductPhotoError(formatUploadErrorMessage(err));
+    } finally {
+      setProductPhotoUploading(false);
+    }
+  };
+
+  const handleExtraPhotoSelect = async (
+    slotIdx: number | null,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+    setProductPhotoError(null);
+
+    const maxAllowed = isAdmin ? 10 : planStatus.maxPhotosPerProduct;
+    const isReplacingExisting = slotIdx !== null && slotIdx < extraPhotos.length;
+
+    // Replacing an existing slot keeps total count unchanged; adding new photos must respect plan limit
+    if (!isReplacingExisting) {
+      const currentTotal = (itemPhoto ? 1 : 0) + extraPhotos.length;
+      if (!isAdmin && currentTotal + files.length > maxAllowed) {
+        setPhotoLimitModalOpen(true);
+        return;
+      }
+    }
+
+    setExtraUploadingIdx(slotIdx !== null ? slotIdx : extraPhotos.length);
+    try {
+      if (isReplacingExisting && slotIdx !== null) {
+        const processed = await processStallImageFile(files[0], 'product-extra');
+        setExtraPhotos((prev) => {
+          const next = [...prev];
+          next[slotIdx] = processed;
+          return next.filter(Boolean).slice(0, 9);
+        });
+      } else {
+        const maxNewSlots = Math.max(0, maxAllowed - (itemPhoto ? 1 : 0) - extraPhotos.length);
+        const filesToProcess = isAdmin ? files.slice(0, Math.max(0, 9 - extraPhotos.length)) : files.slice(0, maxNewSlots);
+        if (filesToProcess.length === 0) {
+          setPhotoLimitModalOpen(true);
+          return;
+        }
+        const processedList: string[] = [];
+        for (const f of filesToProcess) {
+          const processed = await processStallImageFile(f, 'product-extra');
+          processedList.push(processed);
+        }
+        if (!itemPhoto && processedList.length > 0) {
+          setItemPhoto(processedList[0]);
+          if (processedList.length > 1) {
+            setExtraPhotos((prev) =>
+              [...prev, ...processedList.slice(1)].filter(Boolean).slice(0, 9)
+            );
+          }
+        } else {
+          setExtraPhotos((prev) => [...prev, ...processedList].filter(Boolean).slice(0, 9));
+        }
+      }
+    } catch (err) {
+      setProductPhotoError(formatUploadErrorMessage(err));
+    } finally {
+      setExtraUploadingIdx(null);
+    }
+  };
+
+  const handleRemoveExtraPhoto = (slotIdx: number) => {
+    setExtraPhotos((prev) => prev.filter((_, idx) => idx !== slotIdx));
+  };
+
+  const handleInventoryChangePhoto = async (
+    si: StallItem,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFormError(null);
+    setInventoryMsg(null);
+    setInventoryBusyId(si.id);
+    try {
+      const processed = await processStallImageFile(file, 'product');
+      await updateProductPhoto(si.id, processed);
+      setInventoryMsg(`"${si.itemName}" picture updated.`);
+      if (editingStallItemId === si.id) {
+        setItemPhoto(processed);
+      }
+    } catch (err) {
+      setFormError(formatUploadErrorMessage(err));
+    } finally {
+      setInventoryBusyId(null);
+    }
+  };
+
+  const handleInventoryConfirmDelete = async (si: StallItem) => {
+    setFormError(null);
+    setInventoryMsg(null);
+    setInventoryBusyId(si.id);
+    try {
+      await deleteVendorStallItem(si.id);
+      setConfirmDeleteId(null);
+      setInventoryMsg(`"${si.itemName}" deleted from your stall.`);
+      if (editingStallItemId === si.id) {
+        resetProductForm();
+      }
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : 'Unable to delete product.');
+    } finally {
+      setInventoryBusyId(null);
+    }
+  };
+
+  const derivedLocationType: StallLocationType =
+    marketId === '__home_shop__'
+      ? 'home_shop'
+      : marketId === '__online_only__'
+        ? 'online_only'
+        : 'in_market';
+
+  const effectiveMarketIdForSave =
+    marketId === '__home_shop__'
+      ? 'mkt_home_shop'
+      : marketId === '__online_only__'
+        ? 'mkt_online_only'
+        : marketId === '__unlisted_market__'
+          ? markets[0]?.id || 'mkt_eke_awka'
+          : marketId;
+
+  const myPendingMarket = useMemo(
+    () =>
+      myStall
+        ? pendingMarkets.find((pm) => pm.id === myStall.marketId) || null
+        : null,
+    [myStall, pendingMarkets]
+  );
+
+  const handleSaveStall = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setStallStatusMsg(null);
+    if (stallName.trim().length < 2 || vendorName.trim().length < 2 || phone.trim().length < 7) {
+      setFormError('Please enter a valid stall name, vendor name, and WhatsApp phone number.');
+      return;
+    }
+
+    if (marketId === '__unlisted_market__' && pendingMarketName.trim().length < 2) {
+      setFormError('Please type your Market Name (at least 2 characters).');
+      return;
+    }
+
+    if (marketId === '__home_shop__') {
+      if (areaName.trim().length < 2) {
+        setFormError('Please enter your Shop Address (e.g. No. 5 Zik Avenue, Awka) below.');
+        return;
+      }
+      if (landmark.trim().length < 2) {
+        setFormError('Please enter your Landmark / Junction (e.g. Near UNIZIK Gate) below.');
+        return;
+      }
+      if (typeof latitude !== 'number' || typeof longitude !== 'number') {
+        setFormError('Please pin your shop or nearby junction on the map below so buyers can find you.');
+        return;
+      }
+    }
+
+    const extraCustom =
+      showCustomStallCatInput && customStallCatInput.trim().length >= 2
+        ? [formatCategoryDisplay(customStallCatInput)]
+        : [];
+    const finalCategories = [...selectedCats, ...extraCustom];
+
+    const submittedPendingMarketName = pendingMarketName.trim();
+    const isSubmittingUnlisted = marketId === '__unlisted_market__';
+
+    setStallSaving(true);
+    try {
+      await saveVendorStall({
+        stallId: myStall?.id,
+        vendorName,
+        stallName,
+        phone,
+        marketId: effectiveMarketIdForSave,
+        image,
+        profileImage,
+        areaName,
+        landmark,
+        latitude,
+        longitude,
+        showExactLocation,
+        isHomeBased: derivedLocationType === 'home_shop' ? true : isHomeBased,
+        locationType: derivedLocationType,
+        customState,
+        customLga,
+        unlistedMarket: isSubmittingUnlisted
+          ? {
+              name: submittedPendingMarketName,
+              state: customState,
+              lga: customLga,
+              marketDay: pendingMarketDay,
+              location: pendingMarketLocation.trim() || customLga,
+            }
+          : undefined,
+        description:
+          description.trim().length >= 4
+            ? description
+            : `${stallName.trim()} selling quality goods at fair market prices.`,
+        categories: finalCategories,
+      });
+      await updateUserNotificationPrefs({
+        displayName: vendorName.trim() || stallName.trim(),
+        whatsappNumber: phone.trim(),
+        whatsappOptIn: waUpdatesOptIn,
+      });
+      if (extraCustom.length > 0) {
+        setSelectedCats(finalCategories.slice(0, 12));
+        setCustomStallCatInput('');
+        setShowCustomStallCatInput(false);
+      }
+      if (isSubmittingUnlisted) {
+        setPendingMarketName('');
+        setPendingMarketLocation('');
+        setStallStatusMsg(
+          `Stall saved! "${submittedPendingMarketName}" saved as Pending for Admin approval.`
+        );
+      } else {
+        setStallStatusMsg(
+          image || profileImage
+            ? 'Stall saved and picture is live.'
+            : 'Stall saved to live directory.'
+        );
+      }
+    } catch (err) {
+      setFormError(formatUploadErrorMessage(err));
+    } finally {
+      setStallSaving(false);
+    }
+  };
+
+  const atStarterLimit =
+    !isAdmin &&
+    !editingStallItemId &&
+    planStatus.productLimit >= 0 &&
+    myItems.length >= planStatus.productLimit;
+  const productAddBlocked =
+    !isAdmin && !editingStallItemId && (onboardingBlocked || planExpired || atStarterLimit);
+  const maxPhotosAllowed = isAdmin ? 10 : planStatus.maxPhotosPerProduct;
+  const totalPhotosCount = (itemPhoto ? 1 : 0) + extraPhotos.length;
+  const atPhotoLimit = !isAdmin && totalPhotosCount >= maxPhotosAllowed;
+  const isOverDowngradedLimit = !isAdmin && totalPhotosCount > maxPhotosAllowed;
+
+  const handleSaveProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!myStall) return;
+    setFormError(null);
+    setProductPhotoError(null);
+    setItemStatusMsg(null);
+
+    if (onboardingPending && !editingStallItemId) {
+      setFormError(
+        `Your vendor request is awaiting Admin approval. Admin will contact you on WhatsApp ${VENDOR_WHATSAPP_NUMBER_DISPLAY}.`
+      );
+      return;
+    }
+
+    if (onboardingRejected && !editingStallItemId) {
+      setFormError(
+        `Your vendor onboarding request was rejected. Contact Admin on WhatsApp ${VENDOR_WHATSAPP_NUMBER_DISPLAY}.`
+      );
+      return;
+    }
+
+    if (planExpired && !editingStallItemId) {
+      setFormError('Temporarily Closed - Renew Plan. Renew your vendor plan to add products.');
+      openPlanPaymentModal(planStatus.plan.amountNaira <= 0 ? nextUpgradePlan.id : planStatus.plan.id);
+      return;
+    }
+
+    if (atStarterLimit) {
+      setFormError(
+        `${planStatus.plan.name} plan is limited to ${planStatus.productLimit} ${
+          planStatus.productLimit === 1 ? 'product' : 'products'
+        }. Upgrade to add more.`
+      );
+      openPlanPaymentModal(nextUpgradePlan.id);
+      return;
+    }
+
+    const effectiveMainPhoto = itemPhoto.trim() || extraPhotos.find(Boolean)?.trim() || '';
+    const remainingExtras = itemPhoto.trim()
+      ? extraPhotos.filter(Boolean).slice(0, 9)
+      : extraPhotos.filter(Boolean).slice(1, 10);
+    const editingExistingTarget = editingStallItemId
+      ? myItems.find((si) => si.id === editingStallItemId)
+      : undefined;
+    const editingLegacyWithoutPhoto = Boolean(
+      editingExistingTarget &&
+        !editingExistingTarget.photo?.trim() &&
+        (!Array.isArray(editingExistingTarget.extraPhotos) ||
+          editingExistingTarget.extraPhotos.length === 0)
+    );
+
+    if (!effectiveMainPhoto && !editingLegacyWithoutPhoto) {
+      setProductPhotoError('Please add photo of this product');
+      setFormError('Please add photo of this product');
+      productFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+
+    if (itemName.trim().length < 2) {
+      setFormError('Please provide a product name (at least 2 characters).');
+      return;
+    }
+
+    const buildPricingPayload = ():
+      | {
+          ok: true;
+          pricingMode: ProductPricingMode;
+          price: number;
+          previousPrice: number;
+          priceVaries: boolean;
+          minPrice: number;
+          maxPrice: number;
+          priceRangeNote: string;
+          priceVariants: ProductPriceVariant[];
+        }
+      | { ok: false; error: string } => {
+      if (pricingMode === 'range') {
+        const minNum = Math.round(Number(rangeMinPrice));
+        const maxNum = Math.round(Number(rangeMaxPrice));
+        if (!Number.isFinite(minNum) || minNum <= 0 || !Number.isFinite(maxNum) || maxNum <= 0) {
+          return { ok: false, error: MISSING_PRICE_ERROR_MSG };
+        }
+        if (maxNum < minNum) {
+          return {
+            ok: false,
+            error: 'Max Price must be greater than or equal to Min Price.',
+          };
+        }
+        return {
+          ok: true,
+          pricingMode: 'range',
+          price: minNum,
+          previousPrice: minNum,
+          priceVaries: true,
+          minPrice: minNum,
+          maxPrice: maxNum,
+          priceRangeNote: priceRangeNote.trim() || 'Depends on size',
+          priceVariants: [],
+        };
+      }
+
+      if (pricingMode === 'variants') {
+        const hasIncompleteRow = priceVariantsDraft.some(
+          (row) =>
+            (row.label.trim().length > 0 && (!Number.isFinite(Number(row.priceText)) || Number(row.priceText) <= 0)) ||
+            (row.label.trim().length === 0 && Number(row.priceText) > 0)
+        );
+        const normalized = normalizeVariants(
+          priceVariantsDraft.map((row) => ({
+            label: row.label,
+            price: Number(row.priceText) || 0,
+          }))
+        );
+        if (normalized.length === 0 || hasIncompleteRow) {
+          return { ok: false, error: MISSING_PRICE_ERROR_MSG };
+        }
+        const pricesOnly = normalized.map((v) => v.price);
+        const minNum = Math.min(...pricesOnly);
+        const maxNum = Math.max(...pricesOnly);
+        return {
+          ok: true,
+          pricingMode: 'variants',
+          price: minNum,
+          previousPrice: minNum,
+          priceVaries: true,
+          minPrice: minNum,
+          maxPrice: maxNum,
+          priceRangeNote: priceRangeNote.trim() || 'Depends on size',
+          priceVariants: normalized,
+        };
+      }
+
+      const priceNum = Math.round(Number(itemPrice));
+      if (!Number.isFinite(priceNum) || priceNum <= 0) {
+        return { ok: false, error: MISSING_PRICE_ERROR_MSG };
+      }
+      const prevNum = Math.round(Number(itemPrevPrice));
+      return {
+        ok: true,
+        pricingMode: 'single',
+        price: priceNum,
+        previousPrice: Number.isFinite(prevNum) && prevNum > 0 ? prevNum : priceNum,
+        priceVaries: false,
+        minPrice: priceNum,
+        maxPrice: priceNum,
+        priceRangeNote: '',
+        priceVariants: [],
+      };
+    };
+
+    const pricingResult = buildPricingPayload();
+    if (!pricingResult.ok) {
+      setFormError(pricingResult.error);
+      productFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
+
+    const effectiveCategory =
+      itemCategory === OTHER_CATEGORY_SENTINEL ? customItemCategory.trim() : itemCategory.trim();
+
+    if (effectiveCategory.length < 2) {
+      setFormError('Please type what you sell in the custom category box (at least 2 characters).');
+      return;
+    }
+
+    // Merge any un-submitted draft tags typed in the textbox (up to 5 total)
+    const draftParsed = tagDraft.trim() ? parseTagsInput(tagDraft, 5) : [];
+    const combinedTags: string[] = [];
+    const seenTags = new Set<string>();
+    for (const t of [...itemTags, ...draftParsed]) {
+      const k = t.toLowerCase();
+      if (!seenTags.has(k) && combinedTags.length < 5) {
+        seenTags.add(k);
+        combinedTags.push(t);
+      }
+    }
+
+    const savedName = itemName.trim();
+    setItemSaving(true);
+    try {
+      await saveStallItem({
+        stallItemId: editingStallItemId || undefined,
+        stallId: myStall.id,
+        itemId:
+          !editingStallItemId && selectedPresetItemId !== 'custom'
+            ? selectedPresetItemId
+            : undefined,
+        itemName: savedName,
+        category: effectiveCategory,
+        unit: itemUnit || 'unit',
+        price: pricingResult.price,
+        previousPrice: pricingResult.previousPrice,
+        priceVaries: pricingResult.priceVaries,
+        pricingMode: pricingResult.pricingMode,
+        minPrice: pricingResult.minPrice,
+        maxPrice: pricingResult.maxPrice,
+        priceRangeNote: pricingResult.priceRangeNote,
+        priceVariants: pricingResult.priceVariants,
+        inStock,
+        qty: inStock ? Math.max(1, Number(itemQty) || 1) : 0,
+        photo: effectiveMainPhoto,
+        extraPhotos: remainingExtras,
+        tags: combinedTags,
+        description: itemDescription.trim(),
+        availableDays,
+        aiRedesigned: itemAiRedesigned,
+      });
+      setItemStatusMsg(
+        editingStallItemId
+          ? `"${savedName}" updated and live on your stall right now.`
+          : `"${savedName}" added and live on your stall under "${formatCategoryDisplay(effectiveCategory)}".`
+      );
+      resetProductForm();
+      if (initialMode === 'edit-product' && routeItemId) {
+        navigate('/vendor/dashboard', { replace: true });
+      }
+    } catch (err) {
+      const friendly = formatUploadErrorMessage(err);
+      setFormError(
+        friendly === 'Upload failed - Please try again' && err instanceof Error
+          ? err.message
+          : friendly
+      );
+    } finally {
+      setItemSaving(false);
+    }
+  };
+
+  const applyAiDraftToForm = (draft: AiStallRedesignDraft) => {
+    const { enhancedPhoto, suggestion } = draft;
+    setItemPhoto(enhancedPhoto);
+    setItemName(suggestion.suggestedTitle);
+    setItemDescription(suggestion.suggestedDescription);
+    const resolvedCat =
+      resolveCategory(suggestion.suggestedCategory) || suggestion.suggestedCategory;
+    const matchedCat = allCategories.find(
+      (c) => normalizeCategoryKey(c) === normalizeCategoryKey(resolvedCat)
+    );
+    if (matchedCat) {
+      setItemCategory(matchedCat);
+      setCustomItemCategory('');
+    } else {
+      setItemCategory(OTHER_CATEGORY_SENTINEL);
+      setCustomItemCategory(resolvedCat);
+    }
+    setItemTags(suggestion.suggestedTags.slice(0, 5));
+    setTagDraft('');
+    if (pricingMode === 'single' && suggestion.suggestedFairPrice > 0) {
+      setItemPrice(String(suggestion.suggestedFairPrice));
+    }
+    setItemAiRedesigned(true);
+    setProductPhotoError(null);
+    setFormError(null);
+  };
+
+  const handleOpenAiRedesign = async () => {
+    if (!myStall) return;
+    if (productAddBlocked) return;
+    if (!itemPhoto.trim()) {
+      setProductPhotoError('Please add photo of this product first before using AI Redesign.');
+      setFormError('Please add photo of this product first before using AI Redesign.');
+      return;
+    }
+
+    setProductPhotoError(null);
+    setFormError(null);
+    setAiError(null);
+    setAiDraft(null);
+    setAiModalOpen(true);
+    setAiLoading(true);
+
+    try {
+      const rawPhoto = itemPhoto;
+      const effectiveCat =
+        itemCategory === OTHER_CATEGORY_SENTINEL ? customItemCategory.trim() : itemCategory.trim();
+      const suggestion = await requestAiStallRedesign({
+        photoDataUrl: rawPhoto,
+        itemName: itemName.trim(),
+        description: itemDescription.trim(),
+        category: effectiveCat,
+        unit: itemUnit || 'unit',
+        currentPrice: Number(itemPrice) || 0,
+        stallName: myStall.stallName,
+        marketName: myStall.marketName,
+        state: myStall.state,
+        availableCategories: allCategories,
+      });
+      const enhancedPhoto = await renderEnhancedSquareStallCard(rawPhoto, suggestion.photoAnalysis);
+      setAiDraft({
+        rawPhoto,
+        enhancedPhoto,
+        suggestion,
+      });
+    } catch (err) {
+      setAiError(
+        err instanceof Error ? err.message : 'Unable to run AI Redesign right now. Please try again.'
+      );
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleAiAccept = async (draft: AiStallRedesignDraft) => {
+    if (!myStall) return;
+    const { enhancedPhoto, suggestion } = draft;
+    applyAiDraftToForm(draft);
+
+    const effectiveCat = (
+      resolveCategory(suggestion.suggestedCategory) ||
+      suggestion.suggestedCategory ||
+      'Foodstuff'
+    ).trim();
+
+    const normalizedDraftVariants = normalizeVariants(
+      priceVariantsDraft.map((row) => ({
+        label: row.label,
+        price: Number(row.priceText) || 0,
+      }))
+    );
+    const rangeMinVal = Math.round(Number(rangeMinPrice));
+    const rangeMaxVal = Math.round(Number(rangeMaxPrice));
+    const fallbackSinglePrice = Math.max(
+      1,
+      Math.round(suggestion.suggestedFairPrice || Number(itemPrice) || 1000)
+    );
+
+    let acceptMode: ProductPricingMode = 'single';
+    let acceptPrice = fallbackSinglePrice;
+    let acceptPrevPrice =
+      Number(itemPrevPrice) > 0 ? Math.round(Number(itemPrevPrice)) : fallbackSinglePrice;
+    let acceptMin = fallbackSinglePrice;
+    let acceptMax = fallbackSinglePrice;
+    let acceptNote = '';
+    let acceptVariants: ProductPriceVariant[] = [];
+    let acceptVaries = false;
+
+    if (pricingMode === 'variants' && normalizedDraftVariants.length > 0) {
+      const pricesOnly = normalizedDraftVariants.map((v) => v.price);
+      acceptMode = 'variants';
+      acceptMin = Math.min(...pricesOnly);
+      acceptMax = Math.max(...pricesOnly);
+      acceptPrice = acceptMin;
+      acceptPrevPrice = acceptMin;
+      acceptNote = priceRangeNote.trim() || 'Depends on size';
+      acceptVariants = normalizedDraftVariants;
+      acceptVaries = true;
+    } else if (
+      pricingMode === 'range' &&
+      Number.isFinite(rangeMinVal) &&
+      rangeMinVal > 0 &&
+      Number.isFinite(rangeMaxVal) &&
+      rangeMaxVal >= rangeMinVal
+    ) {
+      acceptMode = 'range';
+      acceptMin = rangeMinVal;
+      acceptMax = rangeMaxVal;
+      acceptPrice = rangeMinVal;
+      acceptPrevPrice = rangeMinVal;
+      acceptNote = priceRangeNote.trim() || 'Depends on size';
+      acceptVaries = true;
+    }
+
+    setAiSaving(true);
+    setAiError(null);
+    try {
+      await saveStallItem({
+        stallItemId: editingStallItemId || undefined,
+        stallId: myStall.id,
+        itemId:
+          !editingStallItemId && selectedPresetItemId !== 'custom'
+            ? selectedPresetItemId
+            : undefined,
+        itemName: suggestion.suggestedTitle.trim(),
+        category: effectiveCat,
+        unit: itemUnit || 'unit',
+        price: acceptPrice,
+        previousPrice: acceptPrevPrice,
+        priceVaries: acceptVaries,
+        pricingMode: acceptMode,
+        minPrice: acceptMin,
+        maxPrice: acceptMax,
+        priceRangeNote: acceptNote,
+        priceVariants: acceptVariants,
+        inStock,
+        qty: inStock ? Math.max(1, Number(itemQty) || 1) : 0,
+        photo: enhancedPhoto,
+        extraPhotos: extraPhotos.filter(Boolean).slice(0, 9),
+        tags: suggestion.suggestedTags.slice(0, 5),
+        description: suggestion.suggestedDescription.trim(),
+        availableDays,
+        aiRedesigned: true,
+      });
+      setAiModalOpen(false);
+      setAiDraft(null);
+      setItemStatusMsg(
+        editingStallItemId
+          ? `AI Redesign accepted — "${suggestion.suggestedTitle}" updated in place (no duplicate created).`
+          : `AI Redesign accepted — "${suggestion.suggestedTitle}" added and live on your stall.`
+      );
+      resetProductForm();
+      if (initialMode === 'edit-product' && routeItemId) {
+        navigate('/vendor/dashboard', { replace: true });
+      }
+    } catch (err) {
+      setAiError(
+        err instanceof Error ? err.message : 'Unable to save AI Redesigned product right now.'
+      );
+    } finally {
+      setAiSaving(false);
+    }
+  };
+
+  const handleAiEditInForm = (draft: AiStallRedesignDraft) => {
+    applyAiDraftToForm(draft);
+    setAiModalOpen(false);
+    setAiDraft(null);
+    setItemStatusMsg(
+      'AI Redesign loaded into the form below. Edit any field and tap Save to publish.'
+    );
+  };
+
+  const handleAiCancel = () => {
+    setAiModalOpen(false);
+    setAiDraft(null);
+    setAiError(null);
+  };
+
+  const handleVendorAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    const digits = cleanDigits(authPhone);
+    if (digits.length < 10) {
+      setAuthError('Phone number must be at least 10 digits.');
+      return;
+    }
+
+    setAuthBusy(true);
+    try {
+      await enterVendorWithPhone(digits);
+      setAuthPhone('');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to enter stall. Please try again.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLogoutSwitchStall = async () => {
+    await signOutUser();
+    setAuthPhone('');
+    setAuthError(null);
+    navigate('/vendor/login', { replace: true });
+  };
+
+  if (!authReady) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 sm:px-6 py-16 text-center text-sm text-[#333333] dark:text-[#F5F5F5]">
+        Loading vendor session...
+      </div>
+    );
+  }
+
+  if (!activeActorId) {
+    return (
+      <div className="space-y-12 py-8 sm:py-10">
+        <div className="mx-auto max-w-lg px-4 sm:px-6">
+          <div className="rounded-2xl border-2 border-[#0A0A0A] bg-[#FFFFFF] text-[#0A0A0A] overflow-hidden shadow-lg">
+            {/* Black #0A0A0A Header */}
+            <div className="bg-[#0A0A0A] text-[#FFFFFF] px-5 py-5 flex items-center gap-3.5 border-b border-[#333333]">
+              <BrandLogo sizeClass="h-12 w-12" />
+              <div>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-[#FFFFFF]">
+                  Vendor Login
+                </h1>
+                <p className="text-xs sm:text-sm text-[#F5F5F5]">
+                  Enter your phone number once — no password, email, or OTP needed.
+                </p>
+              </div>
+            </div>
+
+            {/* White #FFFFFF Body */}
+            <div className="p-5 sm:p-6 space-y-5 bg-[#FFFFFF] text-[#0A0A0A]">
+              <form onSubmit={handleVendorAuthSubmit} className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                    <Phone className="h-4 w-4 text-[#D9A441]" />
+                    Phone Number
+                  </label>
+                  <Input
+                    required
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={15}
+                    value={authPhone}
+                    onChange={(e) => {
+                      setAuthPhone(cleanDigits(e.target.value).slice(0, 15));
+                      if (authError) setAuthError(null);
+                    }}
+                    placeholder="e.g. 0803 123 4567"
+                    className="h-12 text-base font-mono tracking-wide bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                  />
+                </div>
+
+                {authError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-3.5 py-2.5 text-sm font-bold text-[#DC2626]"
+                  >
+                    {authError}
+                  </div>
+                )}
+
+                <Button
+                  type="submit"
+                  disabled={authBusy}
+                  className="w-full h-14 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-base font-extrabold"
+                >
+                  <span>{authBusy ? 'Entering Stall...' : 'Enter My Stall'}</span>
+                  <ArrowRight className="h-5 w-5" />
+                </Button>
+              </form>
+
+              <div className="pt-2 border-t border-[#F5F5F5]">
+                <a
+                  href={ADMIN_SUPPORT_TEL}
+                  className="w-full h-10 rounded-xl border border-[#333333]/25 bg-[#F5F5F5]/60 text-[#333333] hover:bg-[#F5F5F5] hover:text-[#0A0A0A] text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <PhoneCall className="h-3.5 w-3.5 text-[#D9A441]" />
+                  Need help? Call Admin ({ADMIN_SUPPORT_PHONE_DISPLAY})
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <VendorOnboardingCard compact />
+
+        <VendorPricingSection />
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8 space-y-8">
+      {/* Vendor Dashboard Header — Black #0A0A0A with Gold #D9A441 CTA */}
+      <div className="rounded-2xl bg-[#0A0A0A] text-[#FFFFFF] border-b-2 border-[#D9A441] p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-3.5">
+          <BrandLogo sizeClass="h-11 w-11" />
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#FFFFFF]">
+              {initialMode === 'add-product'
+                ? 'Add New Product'
+                : initialMode === 'edit-product' || editingStallItemId
+                  ? 'Edit Product'
+                  : 'Vendor Dashboard'}
+            </h1>
+            <p className="text-xs sm:text-sm text-[#F5F5F5] mt-0.5">
+              Logged in as{' '}
+              <span className="font-semibold text-[#D9A441]">
+                {currentVendor
+                  ? `${currentVendor.phone} - ${currentVendor.brandName}`
+                  : user?.email || 'Vendor'}
+              </span>
+              {vendorPlan && (
+                <span className="ml-2 inline-block rounded bg-[#D9A441] px-2 py-0.5 text-[10px] font-extrabold text-[#0A0A0A]">
+                  PLAN: {vendorPlan.planName.toUpperCase()} ({vendorPlan.planPrice})
+                </span>
+              )}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {myStall && (
+            planExpired || onboardingBlocked ? (
+              <Button
+                type="button"
+                size="sm"
+                disabled
+                className="bg-[#D9A441]/50 text-[#0A0A0A] font-extrabold opacity-60 cursor-not-allowed"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                Add Product
+              </Button>
+            ) : (
+              <Button asChild size="sm" className="bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold">
+                <Link to="/vendor/add-product">
+                  <Plus className="h-4 w-4" />
+                  Add Product
+                </Link>
+              </Button>
+            )
+          )}
+          {initialMode !== 'dashboard' && (
+            <Button asChild size="sm" className="bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#F5F5F5] font-bold">
+              <Link to="/vendor/dashboard">My Stall & Inventory</Link>
+            </Button>
+          )}
+          {isAdmin && (
+            <Button asChild size="sm" className="bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#F5F5F5] font-bold">
+              <Link to="/admin">Admin Dashboard</Link>
+            </Button>
+          )}
+          {myStall && (
+            <Button asChild size="sm" className="border border-[#D9A441] bg-transparent text-[#D9A441] hover:bg-[#D9A441]/10 font-bold">
+              <Link to={`/stall/${myStall.slug || myStall.id}`}>
+                View Public Stall
+                <ExternalLink className="h-3.5 w-3.5" />
+              </Link>
+            </Button>
+          )}
+          <Button
+            type="button"
+            size="sm"
+            onClick={handleLogoutSwitchStall}
+            className="border border-[#FFFFFF]/30 bg-transparent text-[#FFFFFF] hover:bg-[#FFFFFF]/10 font-bold"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            Logout / Switch Stall
+          </Button>
+        </div>
+      </div>
+
+      {/* Live Plan Expiry Notification Banner (3 days Yellow / 1 day Orange / Expired Red) */}
+      <PlanExpiryBanner
+        banner={vendorExpiryBanner}
+        onRenew={() =>
+          openPlanPaymentModal(planStatus.plan.id === 'starter' ? 'weekly' : planStatus.plan.id)
+        }
+      />
+
+      {/* Vendor Rent & Plan Status Card (Pay to Activate / Renew / Upgrade) */}
+      <div className="rounded-2xl border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+        <div className="space-y-1.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-[#D9A441] text-[#0A0A0A] px-2.5 py-0.5 text-xs font-extrabold uppercase">
+              <Sparkles className="h-3.5 w-3.5" />
+              {planStatus.plan.name}
+            </span>
+            {planStatus.isVerifiedPremium && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#FFFFFF] text-[#0A0A0A] px-2 py-0.5 text-[11px] font-extrabold">
+                <ShieldCheck className="h-3.5 w-3.5 text-[#D9A441]" />
+                Verified Premium
+              </span>
+            )}
+            <span
+              className={`rounded-md px-2 py-0.5 text-[11px] font-extrabold ${
+                planExpired
+                  ? 'bg-[#DC2626] text-[#FFFFFF]'
+                  : 'bg-[#FFFFFF]/10 text-[#D9A441] border border-[#D9A441]/40'
+              }`}
+            >
+              {planExpired ? 'EXPIRED' : 'ACTIVE'}
+            </span>
+            {latestPayment && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-extrabold ${
+                  latestPayment.status === 'pending'
+                    ? 'bg-[#D9A441]/20 text-[#D9A441] border border-[#D9A441]/50'
+                    : latestPayment.status === 'approved'
+                      ? 'bg-[#16A34A]/20 text-[#86EFAC] border border-[#16A34A]/50'
+                      : 'bg-[#DC2626]/20 text-[#FCA5A5] border border-[#DC2626]/50'
+                }`}
+              >
+                {latestPayment.status === 'pending' ? (
+                  <>
+                    <Clock className="h-3 w-3" />
+                    Payment Pending ({latestPayment.planName})
+                  </>
+                ) : latestPayment.status === 'approved' ? (
+                  <>
+                    <Check className="h-3 w-3" />
+                    Payment Approved
+                  </>
+                ) : (
+                  <>
+                    <XCircle className="h-3 w-3" />
+                    Payment Rejected
+                  </>
+                )}
+              </span>
+            )}
+          </div>
+
+          <p className="text-base sm:text-lg font-extrabold text-[#FFFFFF]">
+            Your Plan: {planStatus.plan.name} -{' '}
+            {planExpired ? (
+              <span className="text-[#F87171]">Expired (Temporarily Closed - Renew Plan)</span>
+            ) : (
+              <span className="text-[#D9A441]">Expires in {planStatus.remainingLabel}</span>
+            )}
+          </p>
+
+          <p className="text-xs text-[#F5F5F5]/85">
+            {planStatus.productLimit >= 0
+              ? `Products used: ${myItems.length}/${planStatus.productLimit} · ${planStatus.maxPhotosPerProduct} ${planStatus.maxPhotosPerProduct === 1 ? 'photo' : 'photos'} / product`
+              : `Unlimited products active (${myItems.length} published) · Up to ${planStatus.maxPhotosPerProduct} photos / product`}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <Button
+            type="button"
+            onClick={() =>
+              openPlanPaymentModal(
+                planStatus.plan.id === 'starter' ? 'weekly' : planStatus.plan.id
+              )
+            }
+            className="bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold h-11 px-4"
+          >
+            {planStatus.plan.id === 'starter' || planExpired ? 'Pay to Activate / Upgrade' : 'Renew / Upgrade'}
+          </Button>
+          <a
+            href="#vendor-plans"
+            className="inline-flex items-center justify-center h-11 px-4 rounded-xl border border-[#D9A441] text-[#D9A441] hover:bg-[#D9A441]/10 text-xs font-extrabold transition-colors"
+          >
+            Compare All 5 Plans
+          </a>
+        </div>
+      </div>
+
+      {formError && (
+        <div
+          role="alert"
+          className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+        >
+          {formError}
+        </div>
+      )}
+
+      {onboardingPending && (
+        <div
+          role="status"
+          className="rounded-xl border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5">
+            <p className="text-sm font-extrabold text-[#D9A441] flex items-center gap-1.5">
+              <Clock className="h-4 w-4 shrink-0" />
+              Vendor Onboarding Pending Admin Approval
+            </p>
+            <p className="text-xs text-[#F5F5F5]/90">
+              Request Sent - Admin will contact you on WhatsApp {VENDOR_WHATSAPP_NUMBER_DISPLAY}. Adding new products unlocks as soon as Admin approves your account.
+            </p>
+          </div>
+          <a
+            href={VENDOR_WHATSAPP_ONBOARDING_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90 text-xs font-extrabold transition-colors shrink-0"
+          >
+            <MessageCircle className="h-4 w-4 shrink-0" />
+            WhatsApp {VENDOR_WHATSAPP_NUMBER_DISPLAY}
+          </a>
+        </div>
+      )}
+
+      {onboardingRejected && (
+        <div
+          role="alert"
+          className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <p className="text-xs sm:text-sm font-bold text-[#DC2626] dark:text-[#F87171]">
+            Your vendor request or stall was rejected by Admin and cannot publish products. Update your stall details or contact Admin on WhatsApp {VENDOR_WHATSAPP_NUMBER_DISPLAY}.
+          </p>
+          <a
+            href={VENDOR_WHATSAPP_ONBOARDING_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90 text-xs font-extrabold transition-colors shrink-0"
+          >
+            <MessageCircle className="h-4 w-4 shrink-0" />
+            Chat Admin ({VENDOR_WHATSAPP_NUMBER_DISPLAY})
+          </a>
+        </div>
+      )}
+
+      {myStall?.status === 'suspended' && (
+        <div
+          role="alert"
+          className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-xs sm:text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+        >
+          Your stall is currently suspended by Admin and is hidden from buyers. Contact support on 0911 658 6105 to reactivate it.
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Left: Create / Edit Stall */}
+        <Card
+          className={`lg:col-span-5 min-w-0 p-4 sm:p-6 space-y-5 ${
+            initialMode !== 'dashboard' && myStall ? 'order-2 lg:order-1' : ''
+          }`}
+        >
+          <div className="flex items-center gap-3">
+            <BrandLogo sizeClass="h-9 w-9" />
+            <div>
+              <h2 className="text-lg font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                {myStall ? 'My Stall' : '1. My Stall — Create Stall'}
+              </h2>
+              <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                Connect your online storefront to a physical Igbo market.
+              </p>
+            </div>
+          </div>
+
+          <StallPictureUploader
+            stallName={stallName || myStall?.stallName || 'My Stall'}
+            coverImage={image}
+            profileImage={profileImage}
+            savedCoverImage={myStall?.image || ''}
+            savedProfileImage={myStall?.profileImage || ''}
+            pictureHidden={Boolean(myStall?.pictureHidden)}
+            onChangeCover={setImage}
+            onChangeProfile={setProfileImage}
+            onSavePictures={
+              myStall
+                ? async (cover, profile) => {
+                    await updateStallPictures({
+                      stallId: myStall.id,
+                      image: cover,
+                      profileImage: profile,
+                    });
+                  }
+                : stallName.trim().length >= 2 &&
+                    vendorName.trim().length >= 2 &&
+                    phone.trim().length >= 7 &&
+                    (marketId !== '__unlisted_market__' || pendingMarketName.trim().length >= 2)
+                  ? async (cover, profile) => {
+                      await saveVendorStall({
+                        vendorName,
+                        stallName,
+                        phone,
+                        marketId: effectiveMarketIdForSave,
+                        image: cover,
+                        profileImage: profile,
+                        areaName,
+                        landmark,
+                        latitude,
+                        longitude,
+                        showExactLocation,
+                        isHomeBased: derivedLocationType === 'home_shop' ? true : isHomeBased,
+                        locationType: derivedLocationType,
+                        customState,
+                        customLga,
+                        unlistedMarket:
+                          marketId === '__unlisted_market__'
+                            ? {
+                                name: pendingMarketName.trim(),
+                                state: customState,
+                                lga: customLga,
+                                marketDay: pendingMarketDay,
+                                location: pendingMarketLocation.trim() || customLga,
+                              }
+                            : undefined,
+                        description:
+                          description.trim().length >= 4
+                            ? description
+                            : `${stallName.trim()} selling quality goods at fair market prices.`,
+                        categories: selectedCats,
+                      });
+                    }
+                  : undefined
+            }
+          />
+
+          <form onSubmit={handleSaveStall} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">Stall Name</label>
+              <Input
+                required
+                value={stallName}
+                onChange={(e) => setStallName(e.target.value)}
+                placeholder="e.g. Jossy Cakes & Small Chops"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">Vendor Name</label>
+                <Input
+                  required
+                  value={vendorName}
+                  onChange={(e) => setVendorName(e.target.value)}
+                  placeholder="Your full name"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">WhatsApp / Phone</label>
+                <Input
+                  required
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                  placeholder="+234803..."
+                />
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2.5 rounded-xl border border-[#25D366]/40 bg-[#25D366]/10 px-3 py-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={waUpdatesOptIn}
+                onChange={(e) => setWaUpdatesOptIn(e.target.checked)}
+                className="h-4 w-4 accent-[#25D366] cursor-pointer"
+              />
+              <span className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Send me price updates on WhatsApp
+              </span>
+            </label>
+
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Select Market / Shop Type
+              </label>
+              <select
+                aria-label="Physical Market Location"
+                value={marketId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setMarketId(val);
+                  if (val === '__home_shop__') {
+                    setIsHomeBased(true);
+                  } else {
+                    setIsHomeBased(false);
+                  }
+                }}
+                className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+              >
+                <option value="__home_shop__">
+                  🏠 My Shop is NOT in a Market - Home / Street Shop
+                </option>
+                <option value="__online_only__">
+                  🛵 I Sell Online / Delivery Only - No Physical Stall
+                </option>
+                <option value="__unlisted_market__">
+                  ➕ My Market is Not Listed - Add It
+                </option>
+                <optgroup label="Igbo Physical Markets">
+                  {myPendingMarket && !markets.some((m) => m.id === myPendingMarket.id) && (
+                    <option value={myPendingMarket.id}>
+                      {myPendingMarket.name} ({myPendingMarket.state} · {myPendingMarket.marketDay}) — Pending Admin Approval
+                    </option>
+                  )}
+                  {markets.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.name} ({m.state} · {m.marketDay})
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+
+              {myPendingMarket && marketId === myPendingMarket.id && (
+                <p className="rounded-lg border border-[#D9A441] bg-[#D9A441]/10 px-3 py-2 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Market "{myPendingMarket.name}" is saved as Pending for Admin approval. Your stall is still active.
+                </p>
+              )}
+
+              {marketId === '__unlisted_market__' && (
+                <div className="rounded-xl border-2 border-[#D9A441] bg-[#D9A441]/10 p-3.5 space-y-3">
+                  <div className="space-y-1">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Type Market Name *
+                    </label>
+                    <Input
+                      required
+                      value={pendingMarketName}
+                      onChange={(e) => setPendingMarketName(e.target.value)}
+                      placeholder="Type Market Name (e.g. Afor Nkpor Market)"
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        State
+                      </label>
+                      <select
+                        aria-label="Unlisted Market State"
+                        value={customState}
+                        onChange={(e) => {
+                          const st = e.target.value as SEState;
+                          setCustomState(st);
+                          setCustomLga(STATE_LGAS[st][0]);
+                        }}
+                        className="w-full h-10 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        {SE_STATES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        LGA
+                      </label>
+                      <select
+                        aria-label="Unlisted Market LGA"
+                        value={customLga}
+                        onChange={(e) => setCustomLga(e.target.value)}
+                        className="w-full h-10 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        {STATE_LGAS[customState].map((lga) => (
+                          <option key={lga} value={lga}>
+                            {lga}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        Market Day
+                      </label>
+                      <select
+                        aria-label="Unlisted Market Day"
+                        value={pendingMarketDay}
+                        onChange={(e) => setPendingMarketDay(e.target.value as MarketDay)}
+                        className="w-full h-10 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        {MARKET_DAYS.map((day) => (
+                          <option key={day} value={day}>
+                            {day}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Town / Area
+                    </label>
+                    <Input
+                      value={pendingMarketLocation}
+                      onChange={(e) => setPendingMarketLocation(e.target.value)}
+                      placeholder="e.g. Nkpor, Onitsha"
+                    />
+                  </div>
+                  <p className="text-[11px] font-semibold text-[#333333] dark:text-[#F5F5F5]">
+                    Your new market is saved as Pending so Admin can approve and add it to the public markets list.
+                  </p>
+                </div>
+              )}
+
+              {(marketId === '__home_shop__' || marketId === '__online_only__') && (
+                <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/10 p-3.5 space-y-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        State
+                      </label>
+                      <select
+                        aria-label="Shop State"
+                        value={customState}
+                        onChange={(e) => {
+                          const st = e.target.value as SEState;
+                          setCustomState(st);
+                          setCustomLga(STATE_LGAS[st][0]);
+                        }}
+                        className="w-full h-10 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        {SE_STATES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        LGA / Town
+                      </label>
+                      <select
+                        aria-label="Shop LGA"
+                        value={customLga}
+                        onChange={(e) => setCustomLga(e.target.value)}
+                        className="w-full h-10 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        {STATE_LGAS[customState].map((lga) => (
+                          <option key={lga} value={lga}>
+                            {lga}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                  <p className="text-[11px] font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    {marketId === '__home_shop__'
+                      ? `Buyers will see "${customLga} - Home Shop". Fill Shop Address, Landmark & Map Pin below (Required).`
+                      : `Buyers will see "${customLga} - Online Only". No physical market stall required.`}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <VendorLocationPicker
+              stallId={myStall?.id}
+              areaName={areaName}
+              landmark={landmark}
+              latitude={latitude}
+              longitude={longitude}
+              showExactLocation={showExactLocation}
+              isHomeBased={isHomeBased}
+              onChange={(next) => {
+                setAreaName(next.areaName);
+                setLandmark(next.landmark);
+                setLatitude(next.latitude);
+                setLongitude(next.longitude);
+                setShowExactLocation(next.showExactLocation);
+                setIsHomeBased(next.isHomeBased);
+              }}
+            />
+
+            <div className="space-y-2">
+              <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                What You Sell (Categories)
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {stallCategoryChoices.map((cat) => {
+                  const active = selectedCats.some(
+                    (c) => normalizeCategoryKey(c) === normalizeCategoryKey(cat)
+                  );
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => toggleCategory(cat)}
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                        active
+                          ? 'bg-[#D9A441] text-[#0A0A0A]'
+                          : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                      }`}
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => setShowCustomStallCatInput((prev) => !prev)}
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[#D9A441] text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer"
+                >
+                  + Other / Add Category
+                </button>
+              </div>
+
+              {showCustomStallCatInput && (
+                <div className="flex items-center gap-2 pt-1">
+                  <Input
+                    value={customStallCatInput}
+                    onChange={(e) => setCustomStallCatInput(e.target.value)}
+                    placeholder="What do you sell? e.g. Zobo Drink, Hair Oil"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddCustomStallCategory();
+                      }
+                    }}
+                  />
+                  <Button type="button" size="sm" onClick={handleAddCustomStallCategory}>
+                    Add
+                  </Button>
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">Stall Description</label>
+              <textarea
+                rows={3}
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="Fresh cakes, small chops, provisions, or wholesale goods..."
+                className="w-full rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3.5 py-2.5 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus-visible:outline-none"
+              />
+            </div>
+
+            {stallStatusMsg && (
+              <p className="text-xs font-semibold text-[#D9A441] flex items-center gap-1.5">
+                <Check className="h-4 w-4" />
+                {stallStatusMsg}
+              </p>
+            )}
+
+            <Button type="submit" disabled={stallSaving} className="w-full">
+              {stallSaving ? 'Saving Stall...' : myStall ? 'Update Stall' : 'Create Stall'}
+            </Button>
+          </form>
+        </Card>
+
+        {/* Right: Add / Edit Product & Manage Live Inventory */}
+        <div
+          ref={productFormRef}
+          className={`lg:col-span-7 min-w-0 space-y-6 ${
+            initialMode !== 'dashboard' && myStall ? 'order-1 lg:order-2' : ''
+          }`}
+        >
+          <div className="rounded-2xl border-2 border-[#0A0A0A] bg-[#FFFFFF] text-[#0A0A0A] overflow-hidden shadow-sm">
+            {/* Black #0A0A0A Card Header */}
+            <div className="bg-[#0A0A0A] text-[#FFFFFF] px-4 sm:px-6 py-4 flex items-start justify-between gap-3 border-b-2 border-[#D9A441]">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#FFFFFF]">
+                  {editingStallItemId ? 'Edit Product & Picture' : 'Add Product & Picture'}
+                </h2>
+                <p className="text-xs text-[#F5F5F5] mt-0.5">
+                  {myStall
+                    ? 'Add product photo first (required). It shows immediately on all product cards & markets.'
+                    : 'Create your stall first before adding products.'}
+                </p>
+              </div>
+              {editingStallItemId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetProductForm();
+                    if (initialMode === 'edit-product') {
+                      navigate('/vendor/add-product');
+                    }
+                  }}
+                  className="text-xs font-extrabold px-3 py-1.5 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 cursor-pointer shrink-0"
+                >
+                  Cancel Edit
+                </button>
+              )}
+            </div>
+
+            <form onSubmit={handleSaveProduct} className="p-4 sm:p-6 space-y-5 bg-[#FFFFFF] text-[#0A0A0A]">
+              {productAddBlocked && (
+                <div className="rounded-xl border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="text-sm font-extrabold text-[#D9A441] flex items-center gap-1.5">
+                      <Lock className="h-4 w-4 shrink-0" />
+                      {onboardingPending
+                        ? 'Awaiting Admin Vendor Approval'
+                        : onboardingRejected
+                          ? 'Vendor Request Rejected'
+                          : planExpired
+                            ? 'Temporarily Closed - Renew Plan'
+                            : `Upgrade to add more (${planStatus.plan.name} limit: ${planStatus.productLimit} ${
+                                planStatus.productLimit === 1 ? 'product' : 'products'
+                              })`}
+                    </p>
+                    <p className="text-xs text-[#F5F5F5]/85">
+                      {onboardingPending
+                        ? `Request Sent - Admin will contact you on WhatsApp ${VENDOR_WHATSAPP_NUMBER_DISPLAY}. Once approved, you can add products with price, photo, and quantity.`
+                        : onboardingRejected
+                          ? `Your vendor onboarding request was rejected. Contact Admin on WhatsApp ${VENDOR_WHATSAPP_NUMBER_DISPLAY}.`
+                          : planExpired
+                            ? 'Your subscription expired. Renew any paid plan to unlock adding products and reopen your stall.'
+                            : `You have reached the ${planStatus.productLimit}-product limit on ${planStatus.plan.name}. Upgrade to ${paidUpgradePlansSummary} for more products.`}
+                    </p>
+                  </div>
+                  {onboardingBlocked ? (
+                    <a
+                      href={VENDOR_WHATSAPP_ONBOARDING_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90 text-xs font-extrabold transition-colors shrink-0"
+                    >
+                      <MessageCircle className="h-4 w-4 shrink-0" />
+                      WhatsApp {VENDOR_WHATSAPP_NUMBER_DISPLAY}
+                    </a>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() =>
+                        openPlanPaymentModal(
+                          planStatus.plan.amountNaira <= 0 ? nextUpgradePlan.id : planStatus.plan.id
+                        )
+                      }
+                      className="bg-[#D9A441] text-[#0A0A0A] font-extrabold shrink-0"
+                    >
+                      {planExpired ? 'Renew Plan' : 'Upgrade to add more'}
+                    </Button>
+                  )}
+                </div>
+              )}
+
+              {/* PRODUCT PICTURE UPLOAD — REQUIRED AT VERY TOP */}
+              <div className="rounded-2xl border-2 border-[#D9A441] bg-[#FFFFFF] p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-sm font-extrabold text-[#0A0A0A] block">
+                      Product Picture <span className="text-[#DC2626]">* (Required)</span>
+                    </span>
+                    <span className="text-xs text-[#333333]">
+                      {maxPhotosAllowed === 1
+                        ? `${planStatus.plan.name} plan: 1 photo per product. Upgrade for up to ${topPhotoPlan.maxPhotosPerProduct} photos.`
+                        : `Your ${isAdmin ? 'Admin' : planStatus.plan.name} plan allows up to ${maxPhotosAllowed} photos per product.`}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span
+                      className={`px-2.5 py-1 rounded-md font-mono text-xs font-extrabold ${
+                        isOverDowngradedLimit
+                          ? 'bg-[#DC2626]/10 text-[#DC2626] border border-[#DC2626]/40'
+                          : 'bg-[#0A0A0A] text-[#D9A441]'
+                      }`}
+                    >
+                      Photos: {totalPhotosCount} / {maxPhotosAllowed}
+                    </span>
+                    {itemPhoto && (
+                      <button
+                        type="button"
+                        disabled={!myStall}
+                        onClick={() => {
+                          if (extraPhotos.length > 0) {
+                            setItemPhoto(extraPhotos[0]);
+                            setExtraPhotos((prev) => prev.slice(1));
+                          } else {
+                            setItemPhoto('');
+                          }
+                        }}
+                        className="text-xs font-extrabold text-[#DC2626] hover:underline cursor-pointer disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {!itemPhoto ? (
+                  <div className="space-y-2.5">
+                    <label
+                      className={`w-full min-h-[168px] rounded-2xl border-2 border-dashed border-[#D9A441] bg-[#F5F5F5] hover:bg-[#D9A441]/15 p-5 flex flex-col items-center justify-center gap-2.5 text-center transition-colors ${
+                        !myStall || productPhotoUploading
+                          ? 'opacity-50 pointer-events-none'
+                          : 'cursor-pointer'
+                      }`}
+                    >
+                      <span className="h-14 w-14 rounded-full bg-[#D9A441] text-[#0A0A0A] flex items-center justify-center shadow-sm">
+                        <Camera className="h-7 w-7" />
+                      </span>
+                      <span className="text-base font-extrabold text-[#0A0A0A]">
+                        {productPhotoUploading
+                          ? productPhotoProgress || 'Compressing Photo... 50%'
+                          : 'Add Product Photo'}
+                      </span>
+                      <span className="text-xs font-semibold text-[#333333]">
+                        Choose from gallery or camera (JPG, PNG, HEIC · max 15MB, auto-compressed)
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/heic,image/heif,image/*"
+                        disabled={!myStall || productPhotoUploading}
+                        onChange={handleProductPhotoSelect}
+                        className="sr-only"
+                      />
+                    </label>
+
+                    <label
+                      className={`w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-sm flex items-center justify-center gap-2 transition-colors ${
+                        !myStall || productPhotoUploading
+                          ? 'opacity-50 pointer-events-none'
+                          : 'cursor-pointer'
+                      }`}
+                    >
+                      <Camera className="h-4 w-4 shrink-0" />
+                      <span>Take Photo with Camera</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/heic,image/heif,image/*"
+                        capture="environment"
+                        disabled={!myStall || productPhotoUploading}
+                        onChange={handleProductPhotoSelect}
+                        className="sr-only"
+                      />
+                    </label>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    <div className="relative aspect-[4/3] max-h-64 w-full rounded-xl overflow-hidden bg-[#0A0A0A] border-2 border-[#D9A441]">
+                      <MarketImage
+                        src={itemPhoto}
+                        alt={itemName || 'Product picture preview'}
+                        fallbackLabel="No Picture Yet"
+                        className="w-full h-full"
+                      />
+                      <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-md bg-[#D9A441] text-[#0A0A0A] text-xs font-extrabold">
+                        Main Picture
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <label
+                        className={`w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-sm flex items-center justify-center gap-2 transition-colors ${
+                          !myStall || productPhotoUploading
+                            ? 'opacity-50 pointer-events-none'
+                            : 'cursor-pointer'
+                        }`}
+                      >
+                        <ImagePlus className="h-4 w-4 shrink-0" />
+                        <span>{productPhotoUploading ? 'Preparing...' : 'Change Picture'}</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/heic,image/heif,image/*"
+                          disabled={!myStall || productPhotoUploading}
+                          onChange={handleProductPhotoSelect}
+                          className="sr-only"
+                        />
+                      </label>
+
+                      <label
+                        className={`w-full min-h-[48px] px-4 py-2.5 rounded-xl border-2 border-[#0A0A0A] bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#F5F5F5] font-extrabold text-sm flex items-center justify-center gap-2 transition-colors ${
+                          !myStall || productPhotoUploading
+                            ? 'opacity-50 pointer-events-none'
+                            : 'cursor-pointer'
+                        }`}
+                      >
+                        <Camera className="h-4 w-4 shrink-0" />
+                        <span>Take New Photo</span>
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/heic,image/heif,image/*"
+                          capture="environment"
+                          disabled={!myStall || productPhotoUploading}
+                          onChange={handleProductPhotoSelect}
+                          className="sr-only"
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
+
+                {/* Additional Product Gallery Pictures (1-10 total depending on plan; downgraded items preserve saved photos) */}
+                <div className="pt-3 border-t border-[#F5F5F5] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#0A0A0A]">
+                      Additional Pictures (Photos: {totalPhotosCount} / {maxPhotosAllowed})
+                    </span>
+                    {!isAdmin && planStatus.plan.id !== 'premium' && (
+                      <button
+                        type="button"
+                        onClick={() => openPlanPaymentModal('premium')}
+                        className="text-xs font-extrabold text-[#D9A441] hover:underline cursor-pointer"
+                      >
+                        Upgrade to Premium (10 photos) →
+                      </button>
+                    )}
+                  </div>
+
+                  {isOverDowngradedLimit && (
+                    <div className="rounded-lg border border-[#D9A441] bg-[#D9A441]/10 px-3 py-2 text-xs font-semibold text-[#0A0A0A]">
+                      This product currently has {totalPhotosCount} saved photos from your previous plan. Existing photos are kept safe, but adding new photos is locked until your count is within {maxPhotosAllowed} or you upgrade.
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {extraPhotos.map((slotSrc, slotIdx) => {
+                      const isUploading = extraUploadingIdx === slotIdx;
+                      return (
+                        <div
+                          key={`extra-slot-${slotIdx}`}
+                          className="rounded-xl border border-[#333333]/25 bg-[#F5F5F5] p-2.5 space-y-2"
+                        >
+                          <div className="relative aspect-[4/3] w-full rounded-lg overflow-hidden bg-[#0A0A0A]">
+                            <MarketImage
+                              src={slotSrc}
+                              alt={`Extra product picture ${slotIdx + 2}`}
+                              className="w-full h-full"
+                            />
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#0A0A0A]/80 text-[#D9A441] font-mono text-[10px] font-bold">
+                              #{slotIdx + 2}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            <label
+                              className={`flex-1 h-9 rounded-lg bg-[#D9A441] text-[#0A0A0A] text-xs font-extrabold flex items-center justify-center gap-1 ${
+                                !myStall || isUploading
+                                  ? 'opacity-50 pointer-events-none'
+                                  : 'cursor-pointer'
+                              }`}
+                            >
+                              <span>{isUploading ? 'Saving...' : 'Change'}</span>
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/heic,image/heif,image/*"
+                                disabled={!myStall || isUploading}
+                                onChange={(e) => handleExtraPhotoSelect(slotIdx, e)}
+                                className="sr-only"
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              disabled={!myStall}
+                              onClick={() => handleRemoveExtraPhoto(slotIdx)}
+                              aria-label={`Remove extra picture ${slotIdx + 2}`}
+                              className="h-9 px-2.5 rounded-lg border border-[#DC2626] text-[#DC2626] text-xs font-bold cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {/* Add New Photo Slot: active upload if under plan limit, or limit popup trigger if at/over limit */}
+                    {!atPhotoLimit && totalPhotosCount < maxPhotosAllowed ? (
+                      <label
+                        className={`rounded-xl border-2 border-dashed border-[#0A0A0A]/30 bg-[#FFFFFF] hover:border-[#D9A441] min-h-[126px] p-3 flex flex-col items-center justify-center gap-1.5 text-center transition-colors ${
+                          !myStall || extraUploadingIdx !== null
+                            ? 'opacity-50 pointer-events-none'
+                            : 'cursor-pointer'
+                        }`}
+                      >
+                        <Plus className="h-5 w-5 text-[#D9A441]" />
+                        <span className="text-xs font-extrabold text-[#0A0A0A]">
+                          {extraUploadingIdx !== null
+                            ? 'Loading...'
+                            : `Add Photo (${totalPhotosCount + 1}/${maxPhotosAllowed})`}
+                        </span>
+                        <span className="text-[11px] text-[#333333]">
+                          {maxPhotosAllowed - totalPhotosCount} more allowed
+                        </span>
+                        <input
+                          type="file"
+                          multiple={maxPhotosAllowed - totalPhotosCount > 1}
+                          accept="image/jpeg,image/png,image/heic,image/heif,image/*"
+                          disabled={!myStall || extraUploadingIdx !== null}
+                          onChange={(e) => handleExtraPhotoSelect(null, e)}
+                          className="sr-only"
+                        />
+                      </label>
+                    ) : (
+                      (!isAdmin || totalPhotosCount < 10) && (
+                        <button
+                          type="button"
+                          disabled={!myStall}
+                          onClick={() => setPhotoLimitModalOpen(true)}
+                          className="rounded-xl border-2 border-dashed border-[#D9A441]/60 bg-[#F5F5F5] hover:bg-[#D9A441]/10 min-h-[126px] p-3 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <Lock className="h-5 w-5 text-[#D9A441]" />
+                          <span className="text-xs font-extrabold text-[#0A0A0A]">
+                            Add More Photos
+                          </span>
+                          <span className="text-[11px] font-semibold text-[#333333]">
+                            Limit reached ({totalPhotosCount}/{maxPhotosAllowed})
+                          </span>
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+
+                {productPhotoError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-3.5 py-2.5 text-sm font-extrabold text-[#DC2626]"
+                  >
+                    {productPhotoError}
+                  </div>
+                )}
+
+                {/* Optional EGO OLE AI Stall Redesign Trigger */}
+                <div className="pt-3 border-t border-[#F5F5F5] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs font-extrabold text-[#0A0A0A]">
+                        Optional AI Polish
+                      </span>
+                      {itemAiRedesigned && (
+                        <span className="rounded px-1.5 py-0.5 text-[10px] font-extrabold bg-[#D9A441] text-[#0A0A0A]">
+                          AI Enhanced 1:1
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#333333]">
+                      Brighten, clean &amp; crop to 1:1 stall card + suggest title, description, tags &amp; fair price. Skip if not needed.
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    disabled={!myStall || productPhotoUploading || productAddBlocked || aiLoading}
+                    onClick={handleOpenAiRedesign}
+                    className="min-h-[44px] px-4 rounded-xl bg-[#0A0A0A] text-[#D9A441] border-2 border-[#D9A441] hover:bg-[#0A0A0A]/90 font-extrabold text-xs shrink-0"
+                  >
+                    <Sparkles className="h-4 w-4 shrink-0" />
+                    AI Redesign My Stall
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Quick-Pick Commodity (Optional)
+                  </label>
+                  <select
+                    aria-label="Quick-Pick Commodity"
+                    value={selectedPresetItemId}
+                    onChange={(e) => handlePresetItemChange(e.target.value)}
+                    disabled={!myStall || Boolean(editingStallItemId)}
+                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none disabled:opacity-50"
+                  >
+                    <option value="custom">Custom Product Name</option>
+                    {items.map((it) => (
+                      <option key={it.id} value={it.id}>
+                        {it.name} ({it.unit})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">Product Name</label>
+                  <Input
+                    required
+                    disabled={!myStall}
+                    value={itemName}
+                    onChange={(e) => setItemName(e.target.value)}
+                    placeholder="e.g. Small Chops Pack, Fresh Zobo"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">Category</label>
+                  <select
+                    aria-label="Item Category"
+                    disabled={!myStall}
+                    value={itemCategory}
+                    onChange={(e) => setItemCategory(e.target.value)}
+                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none disabled:opacity-50"
+                  >
+                    {allCategories.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                    <option value={OTHER_CATEGORY_SENTINEL}>
+                      + Other / My Product Is Not Listed
+                    </option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">Unit</label>
+                  <Input
+                    required
+                    disabled={!myStall}
+                    value={itemUnit}
+                    onChange={(e) => setItemUnit(e.target.value)}
+                    placeholder="pack / bottle / paint / kg"
+                  />
+                </div>
+              </div>
+
+              {itemCategory === OTHER_CATEGORY_SENTINEL && (
+                <div className="rounded-xl border-2 border-[#D9A441] bg-[#F5F5F5] dark:bg-[#333333]/60 p-3.5 space-y-1.5">
+                  <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    What do you sell? Type it
+                  </label>
+                  <Input
+                    required
+                    disabled={!myStall}
+                    value={customItemCategory}
+                    onChange={(e) => setCustomItemCategory(e.target.value)}
+                    placeholder="e.g. Zobo Drink, Chin Chin, Akara, Hair Oil"
+                  />
+                  <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]">
+                    Publishes immediately as a live category for buyers and suggests it to Admin.
+                  </p>
+                </div>
+              )}
+
+              {/* 3-Option Product Pricing (Required — No "Price Varies" Alone) + Stock Status */}
+              {(() => {
+                const parsedVariants = normalizeVariants(
+                  priceVariantsDraft.map((row) => ({
+                    label: row.label,
+                    price: Number(row.priceText) || 0,
+                  }))
+                );
+                const livePricePreview = formatProductPriceDisplay({
+                  pricingMode,
+                  price:
+                    pricingMode === 'single'
+                      ? Number(itemPrice) || 0
+                      : pricingMode === 'range'
+                        ? Number(rangeMinPrice) || 0
+                        : parsedVariants[0]?.price || 0,
+                  previousPrice: Number(itemPrevPrice) || 0,
+                  priceVaries: pricingMode !== 'single',
+                  minPrice:
+                    pricingMode === 'range'
+                      ? Number(rangeMinPrice) || 0
+                      : pricingMode === 'variants' && parsedVariants.length > 0
+                        ? Math.min(...parsedVariants.map((v) => v.price))
+                        : Number(itemPrice) || 0,
+                  maxPrice:
+                    pricingMode === 'range'
+                      ? Number(rangeMaxPrice) || 0
+                      : pricingMode === 'variants' && parsedVariants.length > 0
+                        ? Math.max(...parsedVariants.map((v) => v.price))
+                        : Number(itemPrice) || 0,
+                  priceRangeNote,
+                  priceVariants: parsedVariants,
+                  unit: itemUnit || 'unit',
+                });
+
+                return (
+                  <div className="rounded-2xl border-2 border-[#D9A441] bg-[#FFFFFF] p-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <label className="text-sm font-extrabold text-[#0A0A0A] block">
+                          Product Price <span className="text-[#DC2626]">* (Required)</span>
+                        </label>
+                        <p className="text-xs text-[#333333]">
+                          Choose 1 of the 3 options below. Products cannot be published without a price.
+                        </p>
+                      </div>
+                      <span className="rounded-md bg-[#0A0A0A] text-[#D9A441] px-2.5 py-1 text-[11px] font-extrabold">
+                        No &ldquo;Price Varies&rdquo; alone
+                      </span>
+                    </div>
+
+                    {/* 3 Pricing Mode Buttons */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        disabled={!myStall}
+                        onClick={() => {
+                          setPricingMode('single');
+                          setFormError(null);
+                        }}
+                        className={`min-h-[48px] px-3 py-2 rounded-xl text-left transition-colors cursor-pointer disabled:opacity-50 border-2 ${
+                          pricingMode === 'single'
+                            ? 'bg-[#D9A441] text-[#0A0A0A] border-[#0A0A0A]'
+                            : 'bg-[#F5F5F5] text-[#0A0A0A] border-transparent hover:border-[#D9A441]'
+                        }`}
+                      >
+                        <span className="block text-xs font-extrabold">1. Single Price</span>
+                        <span className="block text-[11px] font-semibold opacity-80">e.g. ₦4,200</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={!myStall}
+                        onClick={() => {
+                          setPricingMode('range');
+                          setFormError(null);
+                        }}
+                        className={`min-h-[48px] px-3 py-2 rounded-xl text-left transition-colors cursor-pointer disabled:opacity-50 border-2 ${
+                          pricingMode === 'range'
+                            ? 'bg-[#D9A441] text-[#0A0A0A] border-[#0A0A0A]'
+                            : 'bg-[#F5F5F5] text-[#0A0A0A] border-transparent hover:border-[#D9A441]'
+                        }`}
+                      >
+                        <span className="block text-xs font-extrabold">2. Price Range</span>
+                        <span className="block text-[11px] font-semibold opacity-80">₦2,500 - ₦5,000</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={!myStall}
+                        onClick={() => {
+                          setPricingMode('variants');
+                          setFormError(null);
+                        }}
+                        className={`min-h-[48px] px-3 py-2 rounded-xl text-left transition-colors cursor-pointer disabled:opacity-50 border-2 ${
+                          pricingMode === 'variants'
+                            ? 'bg-[#D9A441] text-[#0A0A0A] border-[#0A0A0A]'
+                            : 'bg-[#F5F5F5] text-[#0A0A0A] border-transparent hover:border-[#D9A441]'
+                        }`}
+                      >
+                        <span className="block text-xs font-extrabold">3. Variants / Sizes</span>
+                        <span className="block text-[11px] font-semibold opacity-80">Small, Big, Bag...</span>
+                      </button>
+                    </div>
+
+                    {/* Option 1: Single Price */}
+                    {pricingMode === 'single' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-bold text-[#0A0A0A]">
+                            Today&apos;s Price (₦) <span className="text-[#DC2626]">*</span>
+                          </label>
+                          <Input
+                            type="number"
+                            min={1}
+                            disabled={!myStall}
+                            value={itemPrice}
+                            onChange={(e) => {
+                              setItemPrice(e.target.value);
+                              if (formError) setFormError(null);
+                            }}
+                            placeholder="e.g. 4200"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-bold text-[#0A0A0A]">
+                            Previous Price (₦) (Optional)
+                          </label>
+                          <Input
+                            type="number"
+                            min={1}
+                            disabled={!myStall}
+                            value={itemPrevPrice}
+                            onChange={(e) => setItemPrevPrice(e.target.value)}
+                            placeholder="e.g. 5000"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Option 2: Price Range */}
+                    {pricingMode === 'range' && (
+                      <div className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-bold text-[#0A0A0A]">
+                              Min Price (₦) <span className="text-[#DC2626]">*</span>
+                            </label>
+                            <Input
+                              type="number"
+                              min={1}
+                              disabled={!myStall}
+                              value={rangeMinPrice}
+                              onChange={(e) => {
+                                setRangeMinPrice(e.target.value);
+                                if (formError) setFormError(null);
+                              }}
+                              placeholder="e.g. 2500"
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-bold text-[#0A0A0A]">
+                              Max Price (₦) <span className="text-[#DC2626]">*</span>
+                            </label>
+                            <Input
+                              type="number"
+                              min={1}
+                              disabled={!myStall}
+                              value={rangeMaxPrice}
+                              onChange={(e) => {
+                                setRangeMaxPrice(e.target.value);
+                                if (formError) setFormError(null);
+                              }}
+                              placeholder="e.g. 5000"
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <label className="text-xs font-bold text-[#0A0A0A]">
+                              Price Note
+                            </label>
+                            <Input
+                              disabled={!myStall}
+                              value={priceRangeNote}
+                              onChange={(e) => setPriceRangeNote(e.target.value)}
+                              placeholder="Depends on size"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Option 3: Variants / Sizes */}
+                    {pricingMode === 'variants' && (
+                      <div className="space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <p className="text-xs font-bold text-[#0A0A0A]">
+                            Add Sizes &amp; Prices (e.g. Small Paint - ₦2,500, Big Paint - ₦5,000, Bag - ₦45,000)
+                          </p>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={!myStall || priceVariantsDraft.length >= 15}
+                            onClick={() =>
+                              setPriceVariantsDraft((prev) => [
+                                ...prev,
+                                { label: '', priceText: '' },
+                              ])
+                            }
+                            className="h-9 px-3 bg-[#0A0A0A] text-[#D9A441] hover:bg-[#0A0A0A]/90 font-extrabold text-xs"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Add Size
+                          </Button>
+                        </div>
+
+                        <div className="space-y-2">
+                          {priceVariantsDraft.map((variant, vIdx) => (
+                            <div
+                              key={`variant-row-${vIdx}`}
+                              className="grid grid-cols-12 gap-2 items-center rounded-xl border border-[#333333]/20 bg-[#F5F5F5] p-2.5"
+                            >
+                              <div className="col-span-6 sm:col-span-7">
+                                <Input
+                                  disabled={!myStall}
+                                  value={variant.label}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setPriceVariantsDraft((prev) =>
+                                      prev.map((row, idx) =>
+                                        idx === vIdx ? { ...row, label: val } : row
+                                      )
+                                    );
+                                    if (formError) setFormError(null);
+                                  }}
+                                  placeholder={
+                                    vIdx === 0
+                                      ? 'e.g. Small Paint'
+                                      : vIdx === 1
+                                        ? 'e.g. Big Paint'
+                                        : 'e.g. Bag'
+                                  }
+                                />
+                              </div>
+                              <div className="col-span-4 sm:col-span-4">
+                                <Input
+                                  type="number"
+                                  min={1}
+                                  disabled={!myStall}
+                                  value={variant.priceText}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setPriceVariantsDraft((prev) =>
+                                      prev.map((row, idx) =>
+                                        idx === vIdx ? { ...row, priceText: val } : row
+                                      )
+                                    );
+                                    if (formError) setFormError(null);
+                                  }}
+                                  placeholder="Price ₦"
+                                />
+                              </div>
+                              <div className="col-span-2 sm:col-span-1 flex justify-end">
+                                <button
+                                  type="button"
+                                  disabled={!myStall || priceVariantsDraft.length <= 1}
+                                  onClick={() =>
+                                    setPriceVariantsDraft((prev) =>
+                                      prev.length > 1
+                                        ? prev.filter((_, idx) => idx !== vIdx)
+                                        : prev
+                                    )
+                                  }
+                                  aria-label={`Remove size ${vIdx + 1}`}
+                                  className="h-9 w-9 rounded-lg border border-[#DC2626]/40 text-[#DC2626] hover:bg-[#DC2626]/10 flex items-center justify-center cursor-pointer disabled:opacity-40"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Buyer Card Preview */}
+                    <div className="rounded-xl border border-[#D9A441]/60 bg-[#0A0A0A] text-[#FFFFFF] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#F5F5F5]/80 uppercase tracking-wider">
+                        Buyer Card Preview:
+                      </span>
+                      {livePricePreview.hasValidPrice ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-extrabold text-[#D9A441]">
+                            {livePricePreview.headline}
+                          </span>
+                          {livePricePreview.tagLabel && (
+                            <span className="rounded bg-[#FFFFFF]/15 px-2 py-0.5 text-[10px] font-bold text-[#FFFFFF]">
+                              {livePricePreview.tagLabel}
+                            </span>
+                          )}
+                          {livePricePreview.noteLabel && (
+                            <span className="text-[11px] text-[#F5F5F5]/75">
+                              ({livePricePreview.noteLabel})
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="text-xs font-extrabold text-[#F87171]">
+                          {MISSING_PRICE_ERROR_MSG}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Stock Status & Quantity */}
+                    <div className="pt-2 border-t border-[#F5F5F5] grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-bold text-[#0A0A0A] block">
+                          Stock Status
+                        </label>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            disabled={!myStall}
+                            onClick={() => setInStock(true)}
+                            className={`h-10 px-3 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50 ${
+                              inStock
+                                ? 'bg-[#D9A441] text-[#0A0A0A]'
+                                : 'bg-[#F5F5F5] text-[#333333]'
+                            }`}
+                          >
+                            In Stock
+                          </button>
+                          <button
+                            type="button"
+                            disabled={!myStall}
+                            onClick={() => setInStock(false)}
+                            className={`h-10 px-3 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50 ${
+                              !inStock
+                                ? 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441]'
+                                : 'bg-[#F5F5F5] text-[#333333]'
+                            }`}
+                          >
+                            Out of Stock
+                          </button>
+                        </div>
+                      </div>
+
+                      {inStock && (
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-bold text-[#0A0A0A]">Qty Available</label>
+                          <Input
+                            type="number"
+                            min={1}
+                            disabled={!myStall}
+                            value={itemQty}
+                            onChange={(e) => setItemQty(e.target.value)}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Tags (up to 5) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
+                    <Tag className="h-3.5 w-3.5 text-[#D9A441]" />
+                    Product Tags (up to 5)
+                  </label>
+                  <span className="text-[11px] font-mono text-[#333333] dark:text-[#F5F5F5]">
+                    {itemTags.length}/5 tags
+                  </span>
+                </div>
+                <div className="flex gap-2">
+                  <Input
+                    disabled={!myStall || itemTags.length >= 5}
+                    value={tagDraft}
+                    onChange={(e) => setTagDraft(e.target.value)}
+                    placeholder="e.g. birthday cake, small chops, Ifite"
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddTag();
+                      }
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!myStall || itemTags.length >= 5 || !tagDraft.trim()}
+                    onClick={handleAddTag}
+                  >
+                    Add Tag
+                  </Button>
+                </div>
+                {itemTags.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {itemTags.map((t) => (
+                      <span
+                        key={t}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#F5F5F5] dark:bg-[#333333] text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        #{t}
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveTag(t)}
+                          aria-label={`Remove tag ${t}`}
+                          className="text-[#333333] dark:text-[#F5F5F5] hover:text-[#D9A441] cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Description */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Product Description
+                </label>
+                <textarea
+                  rows={2}
+                  disabled={!myStall}
+                  value={itemDescription}
+                  onChange={(e) => setItemDescription(e.target.value)}
+                  placeholder="Pack contents, flavour, freshness, or delivery note..."
+                  className="w-full rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 py-2 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus-visible:outline-none disabled:opacity-50"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Available Market Days
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  {MARKET_DAYS.map((d) => {
+                    const active = availableDays.includes(d);
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        disabled={!myStall}
+                        onClick={() => toggleAvailableDay(d)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                          active
+                            ? 'bg-[#D9A441] text-[#0A0A0A]'
+                            : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                        }`}
+                      >
+                        {d}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {itemStatusMsg && (
+                <div className="rounded-lg border border-[#D9A441] bg-[#D9A441]/10 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
+                    <Check className="h-4 w-4 text-[#D9A441] shrink-0" />
+                    {itemStatusMsg}
+                  </p>
+                  {myStall && (
+                    <Link
+                      to={`/stall/${myStall.slug || myStall.id}`}
+                      className="text-xs font-extrabold text-[#D9A441] hover:underline"
+                    >
+                      View on Stall →
+                    </Link>
+                  )}
+                </div>
+              )}
+
+              <Button
+                type="submit"
+                disabled={!myStall || itemSaving || productAddBlocked}
+                className="w-full h-14 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-base font-extrabold"
+              >
+                {editingStallItemId ? <Check className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
+                {itemSaving
+                  ? 'Saving Product...'
+                  : editingStallItemId
+                    ? 'Save Product Changes'
+                    : onboardingPending
+                      ? 'Pending Admin Approval'
+                      : onboardingRejected
+                        ? 'Vendor Request Rejected'
+                        : planExpired
+                          ? 'Temporarily Closed - Renew Plan'
+                          : atStarterLimit
+                            ? 'Upgrade to add more'
+                            : 'Save & Publish Product'}
+              </Button>
+            </form>
+          </div>
+
+          {/* Listed Items */}
+          <Card className="p-4 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Your Live Inventory ({myItems.length})
+              </h3>
+              {inventoryMsg && (
+                <span className="text-xs font-bold text-[#D9A441] flex items-center gap-1">
+                  <Check className="h-3.5 w-3.5" />
+                  {inventoryMsg}
+                </span>
+              )}
+            </div>
+            {myItems.some(isLegacyUnpricedProduct) && (
+              <div
+                role="alert"
+                className="rounded-xl border-2 border-[#D9A441] bg-[#D9A441]/15 px-3.5 py-3 flex items-start gap-2.5 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+              >
+                <AlertTriangle className="h-4 w-4 text-[#D9A441] shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-extrabold">{MISSING_PRICE_VENDOR_WARNING}</p>
+                  <p className="text-[11px] font-semibold opacity-85 mt-0.5">
+                    Tap &ldquo;Add Price&rdquo; on any item below to set a Single Price, Price Range, or Variants.
+                  </p>
+                </div>
+              </div>
+            )}
+            {myItems.length === 0 ? (
+              <p className="text-sm text-[#333333] dark:text-[#F5F5F5]">
+                No items published in your stall yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+                {myItems.map((si) => {
+                  const displayCat = resolveCategory(si.category) || si.category;
+                  const isInStock = si.inStock !== false;
+                  const extraCount = Array.isArray(si.extraPhotos) ? si.extraPhotos.length : 0;
+                  const isBusy = inventoryBusyId === si.id;
+                  const isConfirmingDelete = confirmDeleteId === si.id;
+                  const priceDisplay = formatProductPriceDisplay(si);
+                  const needsPrice = isLegacyUnpricedProduct(si);
+
+                  return (
+                    <div key={si.id} className="py-3.5 space-y-3">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="relative h-14 w-14 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] border border-[#D9A441]/30">
+                            <MarketImage
+                              src={resolveProductImage({
+                                itemName: si.itemName,
+                                category: displayCat,
+                                photo: si.photo,
+                                extraPhotos: si.extraPhotos,
+                              })}
+                              fallbackSrc={getDefaultCategoryImage(displayCat)}
+                              alt={si.itemName}
+                              fallbackLabel="No Pic"
+                              className="w-full h-full"
+                            />
+                            {extraCount > 0 && (
+                              <span className="absolute bottom-0.5 right-0.5 rounded bg-[#0A0A0A]/85 px-1 text-[10px] font-bold text-[#D9A441]">
+                                +{extraCount}
+                              </span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-sm font-bold truncate text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                {si.itemName}
+                              </p>
+                              <span
+                                className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
+                                  isInStock
+                                    ? 'bg-[#D9A441]/20 text-[#0A0A0A] dark:text-[#D9A441]'
+                                    : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441]'
+                                }`}
+                              >
+                                {isInStock ? 'IN STOCK' : 'OUT OF STOCK'}
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
+                              {displayCat} · {si.unit} · {si.availableDays.join(', ')}
+                            </p>
+                            {si.tags && si.tags.length > 0 && (
+                              <p className="text-[11px] text-[#D9A441] truncate mt-0.5">
+                                {si.tags.map((t) => `#${t}`).join(' ')}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span
+                            className={`font-mono text-sm font-bold block ${
+                              needsPrice ? 'text-[#DC2626] dark:text-[#F87171]' : 'text-[#D9A441]'
+                            }`}
+                          >
+                            {priceDisplay.headline}
+                          </span>
+                          {priceDisplay.tagLabel && (
+                            <span className="text-[10px] font-semibold text-[#333333] dark:text-[#F5F5F5]/80 block">
+                              {priceDisplay.tagLabel}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {needsPrice && (
+                        <div className="rounded-lg border border-[#DC2626]/40 bg-[#DC2626]/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11px] font-extrabold text-[#DC2626] dark:text-[#FCA5A5] flex items-center gap-1.5">
+                            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                            {MISSING_PRICE_VENDOR_WARNING}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => startEditingItem(si, true)}
+                            className="px-2.5 py-1 rounded bg-[#D9A441] text-[#0A0A0A] text-[11px] font-extrabold cursor-pointer hover:bg-[#D9A441]/90"
+                          >
+                            Add Price
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <label
+                          className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-xs font-extrabold transition-colors ${
+                            isBusy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                          }`}
+                        >
+                          <Camera className="h-3.5 w-3.5" />
+                          <span>{isBusy ? 'Saving...' : 'Change Picture'}</span>
+                          <input
+                            type="file"
+                            accept="image/jpeg,image/png,image/heic,image/heif,image/*"
+                            disabled={isBusy}
+                            onChange={(e) => handleInventoryChangePhoto(si, e)}
+                            className="sr-only"
+                          />
+                        </label>
+
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => startEditingItem(si, true)}
+                          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D9A441] hover:text-[#0A0A0A] text-xs font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit
+                        </button>
+
+                        {isConfirmingDelete ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleInventoryConfirmDelete(si)}
+                              className="h-9 px-3 rounded-lg bg-[#DC2626] text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                            >
+                              Confirm Delete
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="h-9 px-2.5 rounded-lg bg-[#F5F5F5] text-[#0A0A0A] text-xs font-bold cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmDeleteId(si.id)}
+                            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#DC2626] text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10 text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        </div>
+      </div>
+
+      {/* Vendor Plans */}
+      <div id="vendor-plans" className="pt-4">
+        <VendorPricingSection />
+      </div>
+
+      {/* Photo Limit Upgrade Popup */}
+      <Dialog open={photoLimitModalOpen} onOpenChange={setPhotoLimitModalOpen}>
+        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] border-2 border-[#0A0A0A] max-w-md">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b-2 border-[#D9A441]">
+            <DialogHeader>
+              <DialogTitle className="text-lg font-extrabold text-[#FFFFFF]">
+                Photo Limit Reached ({maxPhotosAllowed}{' '}
+                {maxPhotosAllowed === 1 ? 'Photo' : 'Photos'})
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#D9A441] font-semibold">
+                {planStatus.plan.name} Plan
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          <div className="p-6 space-y-5 bg-[#FFFFFF] text-[#0A0A0A]">
+            <p className="text-sm font-semibold text-[#0A0A0A] leading-relaxed">
+              {planStatus.plan.id === topPhotoPlan.id ||
+              maxPhotosAllowed >= topPhotoPlan.maxPhotosPerProduct ||
+              isAdmin
+                ? `Your ${planStatus.plan.name} plan allows up to ${maxPhotosAllowed} ${maxPhotosAllowed === 1 ? 'photo' : 'photos'} per product.`
+                : `Your plan allows only ${maxPhotosAllowed} ${maxPhotosAllowed === 1 ? 'photo' : 'photos'}. Upgrade to ${topPhotoPlan.name} to add up to ${topPhotoPlan.maxPhotosPerProduct} photos.`}
+            </p>
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPhotoLimitModalOpen(false)}
+                className="border-[#0A0A0A]/25 text-[#0A0A0A]"
+              >
+                Close
+              </Button>
+              {planStatus.plan.id !== topPhotoPlan.id &&
+                maxPhotosAllowed < topPhotoPlan.maxPhotosPerProduct &&
+                !isAdmin && (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setPhotoLimitModalOpen(false);
+                    openPlanPaymentModal(topPhotoPlan.id);
+                  }}
+                  className="bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] font-extrabold"
+                >
+                  Upgrade Now
+                </Button>
+              )}
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Optional EGO OLE AI Stall Redesign Before/After Preview Modal */}
+      <AiStallRedesignModal
+        open={aiModalOpen}
+        loading={aiLoading}
+        saving={aiSaving}
+        error={aiError}
+        draft={aiDraft}
+        currentTitle={itemName}
+        currentDescription={itemDescription}
+        currentCategory={
+          itemCategory === OTHER_CATEGORY_SENTINEL ? customItemCategory : itemCategory
+        }
+        currentPrice={Number(itemPrice) || Number(rangeMinPrice) || 0}
+        currentPriceVaries={pricingMode !== 'single'}
+        currentPricingMode={pricingMode}
+        currentMinPrice={Number(rangeMinPrice) || Number(itemPrice) || 0}
+        currentMaxPrice={Number(rangeMaxPrice) || Number(itemPrice) || 0}
+        currentPriceRangeNote={priceRangeNote}
+        currentPriceVariants={normalizeVariants(
+          priceVariantsDraft.map((row) => ({
+            label: row.label,
+            price: Number(row.priceText) || 0,
+          }))
+        )}
+        unit={itemUnit || 'unit'}
+        isEditingExisting={Boolean(editingStallItemId)}
+        onRetry={handleOpenAiRedesign}
+        onAccept={handleAiAccept}
+        onEditInForm={handleAiEditInForm}
+        onCancel={handleAiCancel}
+      />
+    </div>
+  );
+};

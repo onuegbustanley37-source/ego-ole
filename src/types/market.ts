@@ -1,0 +1,500 @@
+export type MarketDay = 'Eke' | 'Orie' | 'Afor' | 'Nkwo';
+
+export type SEState = 'Abia' | 'Anambra' | 'Ebonyi' | 'Enugu' | 'Imo';
+
+export type ItemCategory = string;
+
+export interface CategoryRecord {
+  id: string;
+  name: string;
+  normalizedKey: string;
+  status: 'official' | 'suggested' | 'merged';
+  mergedInto?: string;
+  suggestedBy?: string;
+  ownerId: string;
+}
+
+export interface Market {
+  id: string;
+  name: string;
+  state: SEState;
+  lga: string;
+  marketDay: MarketDay;
+  location: string;
+  status: 'active' | 'pending' | 'archived';
+  ownerId?: string;
+}
+
+export interface MarketItem {
+  id: string;
+  name: string;
+  category: ItemCategory;
+  unit: string;
+  status: 'active' | 'archived';
+  ownerId?: string;
+}
+
+export interface PriceEntry {
+  id: string;
+  itemId: string;
+  itemName: string;
+  category: ItemCategory;
+  unit: string;
+  marketId: string;
+  marketName: string;
+  state: SEState;
+  lga: string;
+  marketDay: MarketDay;
+  price: number;
+  previousPrice: number;
+  date: string;
+  vendorId: string;
+  stallId: string;
+  status: 'active' | 'archived';
+  ownerId?: string;
+}
+
+export type StallLocationType = 'in_market' | 'home_shop' | 'online_only';
+
+export interface Stall {
+  id: string;
+  slug?: string;
+  vendorId?: string;
+  vendorName: string;
+  stallName: string;
+  phone: string;
+  marketId: string;
+  marketName: string;
+  state: SEState;
+  lga: string;
+  marketDay: MarketDay;
+  image: string;
+  profileImage?: string;
+  areaName?: string;
+  landmark?: string;
+  latitude?: number;
+  longitude?: number;
+  showExactLocation?: boolean;
+  isHomeBased?: boolean;
+  locationType?: StallLocationType;
+  description: string;
+  categories: ItemCategory[];
+  approvalStatus?: 'pending' | 'approved' | 'rejected';
+  pictureHidden?: boolean;
+  status: 'active' | 'suspended' | 'archived';
+  ownerId: string;
+}
+
+export type ProductPricingMode = 'single' | 'range' | 'variants';
+
+export interface ProductPriceVariant {
+  label: string;
+  price: number;
+}
+
+export interface StallItem {
+  id: string;
+  stallId: string;
+  itemId: string;
+  itemName: string;
+  category: ItemCategory;
+  unit: string;
+  price: number;
+  previousPrice: number;
+  priceVaries?: boolean;
+  pricingMode?: ProductPricingMode;
+  minPrice?: number;
+  maxPrice?: number;
+  priceRangeNote?: string;
+  priceVariants?: ProductPriceVariant[];
+  inStock?: boolean;
+  qty: number;
+  photo: string;
+  extraPhotos?: string[];
+  tags?: string[];
+  description?: string;
+  hiddenByAdmin?: boolean;
+  aiRedesigned?: boolean;
+  marketId: string;
+  marketName: string;
+  state: SEState;
+  availableDays: MarketDay[];
+  status: 'active' | 'archived';
+  ownerId: string;
+}
+
+export interface PriceAlert {
+  id: string;
+  ownerId: string;
+  type: 'price_drop' | 'market_day';
+  itemId: string;
+  itemName: string;
+  targetPrice: number;
+  marketDay: MarketDay | 'Any';
+  notifyHour: number;
+  enabled: boolean;
+}
+
+export interface UserProfile {
+  ownerId: string;
+  displayName: string;
+  selectedState: SEState | 'All';
+  selectedLga: string;
+  favorites: string[];
+  subscribedMarketDays: MarketDay[];
+  notifyHour: number;
+}
+
+export interface AdminRoleRecord {
+  id: string;
+  email: string;
+  displayName: string;
+  role: 'owner' | 'super_admin';
+  status: 'active' | 'revoked';
+  addedBy: string;
+  ownerId: string;
+}
+
+export interface AdminCredentialSession {
+  id: string;
+  email: string;
+  displayName: string;
+  role: 'admin';
+  status: 'active';
+}
+
+export interface AdminEmailInfo {
+  currentAdminEmail: string;
+  adminEmails: string[];
+  hasPasswordAdmin: boolean;
+}
+
+export interface VendorAccount {
+  id: string;
+  brandName: string;
+  phone: string;
+  role: 'vendor' | 'admin';
+  status: 'active' | 'suspended';
+  ownerId: string;
+  pinResetCount?: number;
+  currentPlan?: VendorPlanId;
+  planExpiresAt?: number;
+  productLimit?: number;
+}
+
+export type OrderPaymentType = 'safe_pay' | 'pay_on_delivery' | 'direct';
+export type OrderStatus = 'pending' | 'confirmed' | 'completed' | 'cancelled';
+
+export interface Order {
+  id: string;
+  orderCode: string;
+  stallId: string;
+  stallName: string;
+  vendorName: string;
+  vendorPhone: string;
+  vendorOwnerId: string;
+  stallItemId: string;
+  itemId: string;
+  itemName: string;
+  unit: string;
+  quantity: number;
+  unitPrice: number;
+  productPrice: number;
+  safePayFee: number;
+  totalAmount: number;
+  paymentType: OrderPaymentType;
+  buyerName: string;
+  buyerPhone: string;
+  deliveryNote: string;
+  buyerOwnerId: string;
+  status: OrderStatus;
+}
+
+export type BuiltInVendorPlanId = 'starter' | 'daily' | 'weekly' | 'pro' | 'premium';
+export type VendorPlanId = string;
+
+export interface VendorPlanSubscription {
+  id: string;
+  planId: VendorPlanId;
+  planName: string;
+  planPrice: string;
+  brandName: string;
+  status: 'active' | 'pending' | 'cancelled';
+  planExpiresAt?: number;
+  productLimit?: number;
+  ownerId: string;
+}
+
+export interface PlanPricingOverrides {
+  starterPrice?: number;
+  dailyPrice?: number;
+  weeklyPrice?: number;
+  proPrice?: number;
+  premiumPrice?: number;
+}
+
+export interface PaymentSettings {
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+  paystackPublicKey: string;
+}
+
+export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
+  bankName: 'UBA',
+  accountNumber: '2087484005',
+  accountName: 'Ego Ole',
+  paystackPublicKey: '',
+};
+
+export interface TrendingHeroConfig {
+  title: string;
+  description: string;
+  imageUrl: string;
+}
+
+export const DEFAULT_TRENDING_HERO_CONFIG: TrendingHeroConfig = {
+  title: '',
+  description: '',
+  imageUrl: '',
+};
+
+export type MarketDayPicturesConfig = Record<MarketDay, string>;
+
+export const DEFAULT_MARKET_DAY_PICTURES_CONFIG: MarketDayPicturesConfig = {
+  Eke: '',
+  Orie: '',
+  Afor: '',
+  Nkwo: '',
+};
+
+export type PlanPaymentMethod = 'bank_transfer' | 'paystack';
+export type PlanPaymentStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PlanPayment {
+  id: string;
+  vendorId: string;
+  vendorName: string;
+  planId: VendorPlanId;
+  planName: string;
+  amount: number;
+  method: PlanPaymentMethod;
+  senderName: string;
+  reference: string;
+  proofImage: string;
+  status: PlanPaymentStatus;
+  durationHours: number;
+  productLimit: number;
+  reviewedBy?: string;
+  ownerId: string;
+  createdAt?: unknown;
+}
+
+export interface CartItem {
+  stallItemId: string;
+  stallId: string;
+  stallName: string;
+  vendorName: string;
+  vendorPhone: string;
+  itemId: string;
+  itemName: string;
+  unit: string;
+  price: number;
+  priceVaries?: boolean;
+  pricingMode?: ProductPricingMode;
+  minPrice?: number;
+  maxPrice?: number;
+  priceRangeNote?: string;
+  variantLabel?: string;
+  photo: string;
+  quantity: number;
+}
+
+export type AdvertPosition = 'hero_background';
+export type AdvertStatus = 'pending' | 'active' | 'paused';
+export type AdvertComputedStatus = 'Pending' | 'Active' | 'Paused' | 'Expired';
+
+export const DEFAULT_ADVERT_MONTHLY_PRICE = 5000;
+export const ADVERT_DEFAULT_DURATION_DAYS = 30;
+export const ADVERT_PAYMENT_DETAILS = {
+  bankName: 'UBA',
+  accountNumber: '2087484005',
+  accountName: 'Ego Ole',
+} as const;
+
+export interface Advert {
+  id: string;
+  advertiserName: string;
+  imageUrl: string;
+  linkOrWhatsapp: string;
+  position: AdvertPosition;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  status: AdvertStatus;
+  monthlyPrice?: number;
+  amountPaid?: number;
+  ownerId: string;
+}
+
+export type VendorRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface VendorOnboardingRequest {
+  id: string;
+  name: string;
+  phone: string;
+  marketOrStall: string;
+  whatTheySell: string;
+  status: VendorRequestStatus;
+  vendorId: string;
+  reviewedBy?: string;
+  ownerId: string;
+  createdAt?: unknown;
+}
+
+export const VENDOR_WHATSAPP_NUMBER_DISPLAY = '0911 658 6105';
+export const VENDOR_WHATSAPP_ONBOARDING_URL =
+  'https://wa.me/2349116586105?text=Hello%20EGO%20OLE%2C%20I%20want%20to%20become%20a%20vendor';
+
+export type AnalyticsEventType = 'visit' | 'price_click' | 'stall_view' | 'whatsapp_click' | 'market_day_view';
+
+export interface AnalyticsEvent {
+  id: string;
+  type: AnalyticsEventType;
+  title: string;
+  targetName?: string;
+  marketName?: string;
+  marketDay?: MarketDay;
+  price?: number;
+  ownerName?: string;
+  status?: string;
+  timestamp: number; // ms
+}
+
+export type AppNotificationType =
+  | 'price_drop'
+  | 'price_change'
+  | 'new_item'
+  | 'out_of_stock'
+  | 'back_in_stock'
+  | 'location_change'
+  | 'market_day_change'
+  | 'market_reminder'
+  | 'admin_broadcast';
+
+export type NotificationTargetAudience =
+  | 'all'
+  | 'market'
+  | 'vendor_followers'
+  | 'product_watchers';
+
+export interface AppNotification {
+  id: string;
+  type: AppNotificationType;
+  title: string;
+  message: string;
+  whatsappMessage: string;
+  vendorId: string;
+  vendorName: string;
+  vendorPhoto: string;
+  vendorPhone: string;
+  stallId: string;
+  stallSlug: string;
+  stallLocation: string;
+  marketId: string;
+  marketName: string;
+  marketDay: MarketDay | 'All';
+  stallItemId: string;
+  productName: string;
+  productPhoto: string;
+  oldPrice: number;
+  newPrice: number;
+  targetAudience: NotificationTargetAudience;
+  sendApp: boolean;
+  sendWhatsapp: boolean;
+  appSentCount: number;
+  whatsappSentCount: number;
+  groupedUpdateCount: number;
+  dedupeKey: string;
+  createdAtMs: number;
+  ownerId: string;
+}
+
+export interface AdminNotificationSettings {
+  whatsappPriceDrops: boolean;
+  whatsappNewItems: boolean;
+  whatsappStockUpdates: boolean;
+  whatsappLocationChanges: boolean;
+  whatsappMarketReminders: boolean;
+  whatsappBroadcasts: boolean;
+}
+
+export const DEFAULT_ADMIN_NOTIFICATION_SETTINGS: AdminNotificationSettings = {
+  whatsappPriceDrops: true,
+  whatsappNewItems: true,
+  whatsappStockUpdates: true,
+  whatsappLocationChanges: true,
+  whatsappMarketReminders: true,
+  whatsappBroadcasts: true,
+};
+
+export interface NotificationChannelPrefs {
+  priceDrops: boolean;
+  newItems: boolean;
+  stockUpdates: boolean;
+  locationChanges: boolean;
+  marketDayReminders: boolean;
+}
+
+export interface UserNotificationPreferences {
+  displayName: string;
+  whatsappNumber: string;
+  whatsappOptIn: boolean;
+  whatsappFrequency: 'smart_limit' | 'all'; // smart_limit = max 3/day + 1hr vendor grouping
+  scope: 'followed_only' | 'all_markets';
+  app: NotificationChannelPrefs;
+  whatsapp: NotificationChannelPrefs;
+  marketRemindersByMarketId: Record<string, boolean>;
+  followedVendorIds: string[];
+  notifyVendorIds: string[];
+  savedProductIds: string[];
+  viewedProductIds: string[];
+  notifyMarketIds: string[];
+  readNotificationIds: string[];
+  clearedNotificationIds: string[];
+  waDailyDate: string; // YYYY-MM-DD
+  waDailyCount: number;
+  lastVendorWaAt: Record<string, number>; // vendorId -> ms timestamp
+}
+
+export const DEFAULT_USER_NOTIFICATION_PREFERENCES: UserNotificationPreferences = {
+  displayName: 'Market Shopper',
+  whatsappNumber: '',
+  whatsappOptIn: false,
+  whatsappFrequency: 'smart_limit',
+  scope: 'all_markets',
+  app: {
+    priceDrops: true,
+    newItems: true,
+    stockUpdates: true,
+    locationChanges: true,
+    marketDayReminders: true,
+  },
+  whatsapp: {
+    priceDrops: true,
+    newItems: true,
+    stockUpdates: true,
+    locationChanges: true,
+    marketDayReminders: true,
+  },
+  marketRemindersByMarketId: {},
+  followedVendorIds: [],
+  notifyVendorIds: [],
+  savedProductIds: [],
+  viewedProductIds: [],
+  notifyMarketIds: [],
+  readNotificationIds: [],
+  clearedNotificationIds: [],
+  waDailyDate: '',
+  waDailyCount: 0,
+  lastVendorWaAt: {},
+};

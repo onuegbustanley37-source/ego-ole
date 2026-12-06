@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0A0A0A"/>
+      <stop offset="100%" stop-color="#17120B"/>
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#8B1A1A"/>
+      <stop offset="50%" stop-color="#D4AF37"/>
+      <stop offset="100%" stop-color="#FFD700"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bgGrad)"/>
+  <rect x="32" y="32" width="448" height="448" rx="88" fill="none" stroke="#D4AF37" stroke-opacity="0.28" stroke-width="4"/>
+  <text x="256" y="238" text-anchor="middle" font-family="DejaVu Sans, Arial Black, sans-serif" font-weight="900" font-size="118" fill="url(#goldGrad)">EGO</text>
+  <text x="256" y="346" text-anchor="middle" font-family="DejaVu Sans, Arial Black, sans-serif" font-weight="900" font-size="96" fill="#FFFFFF">OLE?</text>
+  <circle cx="152" cy="404" r="7" fill="#8B1A1A"/>
+  <circle cx="221" cy="404" r="7" fill="#D4AF37"/>
+  <circle cx="290" cy="404" r="7" fill="#FFD700"/>
+  <circle cx="359" cy="404" r="7" fill="#E8E0C8"/>
+</svg>

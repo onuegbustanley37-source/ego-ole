@@ -1,0 +1,8 @@
+{
+  "name": "EGO OLE? - Live Market Prices & Online Stalls",
+  "description": "Live Igbo market prices, 4-day market calendar (Eke, Orie, Afor, Nkwo), cheapest-today rankings, and online vendor stalls across Southeast Nigeria.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

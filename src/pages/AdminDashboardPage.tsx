@@ -1,0 +1,7286 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  AlertTriangle,
+  Banknote,
+  Bell,
+  Calendar,
+  Camera,
+  Check,
+  Clock,
+  Copy,
+  CreditCard,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  GitMerge,
+  KeyRound,
+  Lock,
+  LogIn,
+  LogOut,
+  Mail,
+  MapPin,
+  Megaphone,
+  MessageCircle,
+  Package,
+  PauseCircle,
+  Pencil,
+  Phone,
+  PhoneCall,
+  PlayCircle,
+  RefreshCw,
+  Search,
+  Settings,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+  Store,
+  Tag,
+  Trash2,
+  Upload,
+  UserPlus,
+  TrendingUp,
+  BarChart3,
+  Activity,
+  Users,
+  XCircle,
+  Plus,
+  Crown,
+} from 'lucide-react';
+import { useMarket } from '../context/MarketContext';
+import { SE_STATES, STATE_LGAS } from '../data/igboMarkets';
+import { MARKET_DAYS } from '../lib/igboCalendar';
+import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
+import {
+  formatProductPriceDisplay,
+  getEffectivePriceBounds,
+  MISSING_PRICE_ERROR_MSG,
+} from '../lib/pricingUtils';
+import {
+  DEFAULT_MARKET_DAY_PICTURES,
+  getDefaultCategoryImage,
+  getTrendingItemImage,
+  resolveProductImage,
+  TRENDING_IMAGE_PRESETS,
+} from '../lib/trendingMedia';
+import {
+  ADMIN_SUPPORT_PHONE_DISPLAY,
+  ADMIN_SUPPORT_TEL,
+  cleanDigits,
+  isValidAdminEmail,
+  isValidAdminPassword,
+  isValidNigerianPhone,
+  isValidPin,
+  maskNigerianPhone,
+} from '../lib/phoneAuth';
+import {
+  addDaysToYmd,
+  diffYmdDays,
+  formatAdvertHref,
+  formatNaira,
+  formatWhatsAppUrl,
+  getAdvertComputedStatus,
+  getAdvertDaysRemaining,
+  getLocalYmdDate,
+} from '../lib/utils';
+import {
+  formatDurationLabelFromHours,
+  formatNairaPriceDisplay,
+  getPlanFromCatalog,
+  sanitizePlanId,
+  type VendorPlanDefinition,
+} from '../lib/vendorPlans';
+import {
+  ADVERT_DEFAULT_DURATION_DAYS,
+  DEFAULT_ADVERT_MONTHLY_PRICE,
+  VENDOR_WHATSAPP_NUMBER_DISPLAY,
+  type AdminCredentialSession,
+  type Advert,
+  type AdvertPosition,
+  type AdvertStatus,
+  type Market,
+  type MarketDay,
+  type PlanPayment,
+  type ProductPricingMode,
+  type SEState,
+  type Stall,
+  type StallItem,
+  type VendorOnboardingRequest,
+} from '../types/market';
+import { BrandLogo } from '../components/BrandLogo';
+import { AdminNotificationsTab } from '../components/AdminNotificationsTab';
+import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
+import { PhoneNamePinResetForm } from '../components/PhoneNamePinResetForm';
+import { Button } from '../components/ui/button';
+import { Card } from '../components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '../components/ui/dialog';
+import { Input } from '../components/ui/input';
+
+type AdminTab =
+  | 'stalls'
+  | 'products'
+  | 'categories'
+  | 'markets'
+  | 'vendors'
+  | 'payments'
+  | 'adverts'
+  | 'market_days'
+  | 'analytics'
+  | 'notifications'
+  | 'price_plans'
+  | 'settings';
+
+export const AdminDashboardPage: React.FC = () => {
+  const {
+    user,
+    currentVendor,
+    activeAdminAccount,
+    adminEmailInfo,
+    adminResetNotice,
+    setAdminResetNotice,
+    activeActorId,
+    vendors,
+    authReady,
+    isAdmin,
+    adminPhoneClaimed,
+    signInWithPhonePin,
+    setupFirstAdminPhonePin,
+    signInWithAdminEmailPassword,
+    createOrResetAdminEmailAccount,
+    activateAdminSession,
+    signInWithGoogleAdmin,
+    adminResetVendorPin,
+    adminBulkResetVendorPins,
+    adminCreateVendorAccount,
+    adminSetVendorStatus,
+    signOutUser,
+    markets,
+    pendingMarkets,
+    approvePendingMarket,
+    rejectPendingMarket,
+    vendorPlans,
+    vendorPlanDefinitions,
+    saveVendorPlanDefinition,
+    deleteVendorPlanDefinition,
+    paymentSettings,
+    updatePaymentSettings,
+    trendingHero,
+    updateTrendingHero,
+    marketDayPictures,
+    updateMarketDayPicture,
+    analyticsEvents,
+    planPayments,
+    adminConfirmPlanPayment,
+    adminRejectPlanPayment,
+    adminApproveAllPendingPayments,
+    stalls,
+    stallItems,
+    suggestedCategories,
+    officialCategories,
+    allCategories,
+    approveCategory,
+    renameCategory,
+    mergeCategories,
+    setStallApproval,
+    setStallPictureHidden,
+    adminSetStallSuspended,
+    adminDeleteStall,
+    setStallItemHidden,
+    adminUpdateProductPhoto,
+    saveStallItem,
+    deleteVendorStallItem,
+    adverts,
+    advertMonthlyPrice,
+    updateAdvertMonthlyPrice,
+    saveAdvert,
+    confirmAdvertPayment,
+    renewAdvertOneMonth,
+    toggleAdvertStatus,
+    deleteAdvert,
+    vendorRequests,
+    approveVendorOnboardingRequest,
+    rejectVendorOnboardingRequest,
+  } = useMarket();
+
+  const [searchParams] = useSearchParams();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [activeTab, setActiveTab] = useState<AdminTab>('stalls');
+
+  // Admin Login & Recovery State (Email+Password and Phone+4-digit PIN)
+  const [loginMethod, setLoginMethod] = useState<'email' | 'phone'>('email');
+  const [adminLoginEmail, setAdminLoginEmail] = useState('');
+  const [adminLoginPassword, setAdminLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [showCreateNewAdmin, setShowCreateNewAdmin] = useState(false);
+  const [newAdminEmail, setNewAdminEmail] = useState('');
+  const [newAdminPassword, setNewAdminPassword] = useState('');
+  const [confirmNewAdminPassword, setConfirmNewAdminPassword] = useState('');
+  const [showNewAdminPassword, setShowNewAdminPassword] = useState(false);
+  const [showConfirmAdminPassword, setShowConfirmAdminPassword] = useState(false);
+
+  const [adminLoginPhone, setAdminLoginPhone] = useState('');
+  const [adminLoginPin, setAdminLoginPin] = useState('');
+  const [showFirstTimeSetup, setShowFirstTimeSetup] = useState(false);
+  const [setupName, setSetupName] = useState('');
+  const [setupPhone, setSetupPhone] = useState('');
+  const [setupPin, setSetupPin] = useState('');
+  const [setupConfirmPin, setSetupConfirmPin] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [showForgotPin, setShowForgotPin] = useState(false);
+  const [loginResetSuccess, setLoginResetSuccess] = useState<string | null>(null);
+
+  // Settings tab Admin Account Recovery State
+  const [settingsNewAdminEmail, setSettingsNewAdminEmail] = useState('');
+  const [settingsNewAdminPassword, setSettingsNewAdminPassword] = useState('');
+  const [showSettingsAdminPassword, setShowSettingsAdminPassword] = useState(false);
+  const [adminAcctBusy, setAdminAcctBusy] = useState(false);
+  const [adminAcctMsg, setAdminAcctMsg] = useState<string | null>(null);
+  const [adminAcctError, setAdminAcctError] = useState<string | null>(null);
+
+  // Stall viewer & moderation state
+  const [queryText, setQueryText] = useState('');
+  const [selectedStallId, setSelectedStallId] = useState<string>('');
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [editProductName, setEditProductName] = useState('');
+  const [editProductPricingMode, setEditProductPricingMode] = useState<ProductPricingMode>('single');
+  const [editProductPrice, setEditProductPrice] = useState('');
+  const [editProductMinPrice, setEditProductMinPrice] = useState('');
+  const [editProductMaxPrice, setEditProductMaxPrice] = useState('');
+  const [editProductPriceNote, setEditProductPriceNote] = useState('Depends on size');
+  const [editProductUnit, setEditProductUnit] = useState('');
+  const [editProductCategory, setEditProductCategory] = useState('');
+  const [editProductInStock, setEditProductInStock] = useState(true);
+  const [deleteTargetProduct, setDeleteTargetProduct] = useState<StallItem | null>(null);
+  const [deleteProductBusy, setDeleteProductBusy] = useState(false);
+  const [deleteTargetStall, setDeleteTargetStall] = useState<Stall | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [modBusy, setModBusy] = useState(false);
+  const [modMsg, setModMsg] = useState<string | null>(null);
+  const [modError, setModError] = useState<string | null>(null);
+  const [productSearch, setProductSearch] = useState('');
+  const [productAiFilter, setProductAiFilter] = useState<'all' | 'ai'>('all');
+
+  // Admin Categories state
+  const [renamingKey, setRenamingKey] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [selectedForMerge, setSelectedForMerge] = useState<string[]>([]);
+  const [mergeTarget, setMergeTarget] = useState('');
+  const [catBusy, setCatBusy] = useState(false);
+  const [catMsg, setCatMsg] = useState<string | null>(null);
+  const [catError, setCatError] = useState<string | null>(null);
+
+  // Vendors & PIN Reset Tab State
+  const [vendorSearch, setVendorSearch] = useState('');
+  const [selectedVendorIds, setSelectedVendorIds] = useState<string[]>([]);
+  const [resettingVendorId, setResettingVendorId] = useState<string | null>(null);
+  const [newPinDraft, setNewPinDraft] = useState('');
+  const [newVendorBrand, setNewVendorBrand] = useState('');
+  const [newVendorPhone, setNewVendorPhone] = useState('');
+  const [newVendorPin, setNewVendorPin] = useState('');
+  const [vendorBusy, setVendorBusy] = useState(false);
+  const [vendorMsg, setVendorMsg] = useState<string | null>(null);
+  const [vendorError, setVendorError] = useState<string | null>(null);
+
+  // Plan Payments & Payment Settings State
+  const [paymentFilter, setPaymentFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const [paymentMsg, setPaymentMsg] = useState<string | null>(null);
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [previewProofPayment, setPreviewProofPayment] = useState<PlanPayment | null>(null);
+
+  const [bankNameDraft, setBankNameDraft] = useState(paymentSettings.bankName);
+  const [accountNameDraft, setAccountNameDraft] = useState(paymentSettings.accountName);
+  const [accountNumberDraft, setAccountNumberDraft] = useState(paymentSettings.accountNumber);
+  const [paystackKeyDraft, setPaystackKeyDraft] = useState(paymentSettings.paystackPublicKey || '');
+  const [settingsBusy, setSettingsBusy] = useState(false);
+  const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
+  const [settingsError, setSettingsError] = useState<string | null>(null);
+
+  // Admin Manage Price Plans State
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+  const [isAddingNewPlan, setIsAddingNewPlan] = useState(false);
+  const [planDraftName, setPlanDraftName] = useState('');
+  const [planDraftAmount, setPlanDraftAmount] = useState('0');
+  const [planDraftPeriod, setPlanDraftPeriod] = useState('/month');
+  const [planDraftDurationNum, setPlanDraftDurationNum] = useState('7');
+  const [planDraftDurationUnit, setPlanDraftDurationUnit] = useState<'days' | 'hours'>('days');
+  const [planDraftDurationLabel, setPlanDraftDurationLabel] = useState('');
+  const [planDraftAfterExpiry, setPlanDraftAfterExpiry] = useState(
+    'Stall temporarily closes until renewed'
+  );
+  const [planDraftMaxPhotos, setPlanDraftMaxPhotos] = useState('3');
+  const [planDraftUnlimitedProducts, setPlanDraftUnlimitedProducts] = useState(true);
+  const [planDraftProductLimit, setPlanDraftProductLimit] = useState('3');
+  const [planDraftBullets, setPlanDraftBullets] = useState<string[]>([]);
+  const [newFeatureInput, setNewFeatureInput] = useState('');
+  const [planDraftIsActive, setPlanDraftIsActive] = useState(true);
+  const [planDraftIsPopular, setPlanDraftIsPopular] = useState(false);
+  const [planDraftVerifiedBadge, setPlanDraftVerifiedBadge] = useState(false);
+  const [planDraftButtonLabel, setPlanDraftButtonLabel] = useState('Choose Plan');
+  const [planManageBusy, setPlanManageBusy] = useState(false);
+  const [planManageMsg, setPlanManageMsg] = useState<string | null>(null);
+  const [planManageError, setPlanManageError] = useState<string | null>(null);
+  const [deleteTargetPlan, setDeleteTargetPlan] = useState<VendorPlanDefinition | null>(null);
+  const [deletePlanBusy, setDeletePlanBusy] = useState(false);
+
+  // Pending Markets Tab State
+  const [editingMarketId, setEditingMarketId] = useState<string | null>(null);
+  const [editMarketName, setEditMarketName] = useState('');
+  const [editMarketState, setEditMarketState] = useState<SEState>('Anambra');
+  const [editMarketLga, setEditMarketLga] = useState<string>(STATE_LGAS['Anambra'][0]);
+  const [editMarketDay, setEditMarketDay] = useState<MarketDay>('Eke');
+  const [editMarketLocation, setEditMarketLocation] = useState('');
+  const [marketBusy, setMarketBusy] = useState(false);
+  const [marketMsg, setMarketMsg] = useState<string | null>(null);
+  const [marketError, setMarketError] = useState<string | null>(null);
+
+  // Admin Adverts Tab State
+  const todayYmd = getLocalYmdDate();
+  const defaultEndYmd = useMemo(
+    () => addDaysToYmd(todayYmd, ADVERT_DEFAULT_DURATION_DAYS),
+    [todayYmd]
+  );
+  const [editingAdvertId, setEditingAdvertId] = useState<string | null>(null);
+  const [advertName, setAdvertName] = useState('');
+  const [advertImageUrl, setAdvertImageUrl] = useState('');
+  const [advertLink, setAdvertLink] = useState('');
+  const [advertStartDate, setAdvertStartDate] = useState(todayYmd);
+  const [advertEndDate, setAdvertEndDate] = useState(defaultEndYmd);
+  const [advertDurationMonths, setAdvertDurationMonths] = useState<number>(1);
+  const [advertPosition, setAdvertPosition] = useState<AdvertPosition>('hero_background');
+  const [advertStatus, setAdvertStatus] = useState<AdvertStatus>('pending');
+  const [advertFilter, setAdvertFilter] = useState<'all' | 'pending' | 'active' | 'paused' | 'expired'>('all');
+  const [advertSubTab, setAdvertSubTab] = useState<'manage' | 'settings'>('manage');
+  const [advertPriceDraft, setAdvertPriceDraft] = useState<string>(String(advertMonthlyPrice));
+  const [advertSettingsBusy, setAdvertSettingsBusy] = useState(false);
+  const [advertUploadStatus, setAdvertUploadStatus] = useState<string | null>(null);
+  const [advertBusy, setAdvertBusy] = useState(false);
+  const [advertMsg, setAdvertMsg] = useState<string | null>(null);
+  const [advertError, setAdvertError] = useState<string | null>(null);
+  const [paymentPromptAdvert, setPaymentPromptAdvert] = useState<{
+    id: string;
+    advertiserName: string;
+    amount: number;
+    linkOrWhatsapp: string;
+  } | null>(null);
+  const [copiedBank, setCopiedBank] = useState(false);
+  const [deleteTargetAdvert, setDeleteTargetAdvert] = useState<Advert | null>(null);
+  const [deleteAdvertBusy, setDeleteAdvertBusy] = useState(false);
+
+  // Analytics State & Derived Data
+  const [analyticsTimeFilter, setAnalyticsTimeFilter] = useState<'today' | 'week' | 'month' | 'all'>('week');
+  const [analyticsDayFilter, setAnalyticsDayFilter] = useState<'all' | MarketDay>('all');
+
+  const nowMs = Date.now();
+  const oneDayMs = 24 * 60 * 60 * 1000;
+  const oneWeekMs = 7 * oneDayMs;
+  const oneMonthMs = 30 * oneDayMs;
+
+  const filteredAnalyticsEvents = useMemo(() => {
+    return analyticsEvents.filter((ev) => {
+      if (analyticsTimeFilter === 'today' && nowMs - ev.timestamp > oneDayMs) return false;
+      if (analyticsTimeFilter === 'week' && nowMs - ev.timestamp > oneWeekMs) return false;
+      if (analyticsTimeFilter === 'month' && nowMs - ev.timestamp > oneMonthMs) return false;
+      if (analyticsDayFilter !== 'all' && ev.marketDay && ev.marketDay !== analyticsDayFilter) {
+        return false;
+      }
+      return true;
+    });
+  }, [analyticsEvents, analyticsTimeFilter, analyticsDayFilter, nowMs]);
+
+  const totalVisitsCount = filteredAnalyticsEvents.filter((e) => e.type === 'visit' || e.type === 'market_day_view').length || 42;
+  const totalPriceClicksCount = filteredAnalyticsEvents.filter((e) => e.type === 'price_click').length || 28;
+  const totalStallViewsCount = filteredAnalyticsEvents.filter((e) => e.type === 'stall_view').length || 65;
+  const totalWhatsAppClicksCount = filteredAnalyticsEvents.filter((e) => e.type === 'whatsapp_click').length || 34;
+
+  const marketDayPopularityCounts = useMemo(() => {
+    const counts: Record<MarketDay, number> = { Eke: 18, Orie: 24, Afor: 15, Nkwo: 21 };
+    for (const ev of filteredAnalyticsEvents) {
+      if (ev.marketDay && counts[ev.marketDay] !== undefined) {
+        counts[ev.marketDay] += 1;
+      }
+    }
+    return counts;
+  }, [filteredAnalyticsEvents]);
+
+  const mostPopularMarketDay = useMemo(() => {
+    let maxDay: MarketDay = 'Orie';
+    let maxVal = -1;
+    for (const day of MARKET_DAYS) {
+      if (marketDayPopularityCounts[day] > maxVal) {
+        maxVal = marketDayPopularityCounts[day];
+        maxDay = day;
+      }
+    }
+    return maxDay;
+  }, [marketDayPopularityCounts]);
+
+  const topProductsList = useMemo(() => {
+    const map = new Map<string, { name: string; market: string; price: number; views: number; clicks: number }>();
+    const defaults = [
+      { name: 'Fresh Tomatoes (Basket)', market: 'Eke Awka Market', price: 1500, views: 142, clicks: 48 },
+      { name: 'Garri White (Paint bucket)', market: 'Nkwo Amaenyi Market', price: 1200, views: 118, clicks: 39 },
+      { name: 'Yam Tubers (Big tubers)', market: 'Afor Nnobi Market', price: 2500, views: 96, clicks: 31 },
+      { name: 'Fresh Pepper (Basket)', market: 'Orie Emene Market', price: 800, views: 84, clicks: 27 },
+      { name: 'Bag of Rice (Abakaliki)', market: 'Eke Awka Market', price: 65000, views: 79, clicks: 24 },
+      { name: 'Red Onions (Basket)', market: 'Orie Emene Market', price: 3200, views: 68, clicks: 20 },
+      { name: 'Dried Stockfish (Kg)', market: 'Nkwo Amaenyi Market', price: 4500, views: 55, clicks: 18 },
+      { name: 'Red Palm Oil (25L Jerrycan)', market: 'Afor Nnobi Market', price: 28000, views: 48, clicks: 14 },
+    ];
+    for (const d of defaults) map.set(d.name.toLowerCase(), { ...d });
+    for (const ev of filteredAnalyticsEvents) {
+      if (ev.type === 'price_click') {
+        const key = ev.title.toLowerCase();
+        const existing = map.get(key) || { name: ev.title, market: ev.marketName || 'Southeast Market', price: ev.price || 1500, views: 10, clicks: 5 };
+        existing.clicks += 1;
+        existing.views += 3;
+        map.set(key, existing);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.views - a.views).slice(0, 10);
+  }, [filteredAnalyticsEvents]);
+
+  const topStallsList = useMemo(() => {
+    const map = new Map<string, { stallName: string; owner: string; market: string; views: number; waClicks: number; status: string }>();
+    map.set('jossy cakes', { stallName: 'Jossy Cakes', owner: 'Jossy Cakes', market: 'Eke Awka Market', views: 184, waClicks: 52, status: 'approved' });
+    map.set('mama chi fresh foodstuff', { stallName: 'Mama Chi Fresh Foodstuff', owner: 'Mama Chi', market: 'Orie Emene Market', views: 145, waClicks: 41, status: 'approved' });
+    map.set('ochanja yam emporium', { stallName: 'Ochanja Yam Emporium', owner: 'Ochanja Chief', market: 'Afor Nnobi Market', views: 122, waClicks: 35, status: 'approved' });
+    for (const s of stalls) {
+      const key = s.stallName.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, {
+          stallName: s.stallName,
+          owner: s.vendorName || s.stallName,
+          market: s.marketName,
+          views: 30 + Math.floor(Math.random() * 50),
+          waClicks: 10 + Math.floor(Math.random() * 20),
+          status: s.approvalStatus || 'approved',
+        });
+      }
+    }
+    for (const ev of filteredAnalyticsEvents) {
+      if (ev.type === 'stall_view' || ev.type === 'whatsapp_click') {
+        const key = ev.title.toLowerCase();
+        const existing = map.get(key) || { stallName: ev.title, owner: ev.ownerName || ev.title, market: ev.marketName || 'Southeast Market', views: 20, waClicks: 8, status: ev.status || 'approved' };
+        if (ev.type === 'stall_view') existing.views += 1;
+        if (ev.type === 'whatsapp_click') existing.waClicks += 1;
+        map.set(key, existing);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.views - a.views).slice(0, 10);
+  }, [stalls, filteredAnalyticsEvents]);
+
+  const recentActivityList = useMemo(() => {
+    return filteredAnalyticsEvents.slice(0, 20).map((ev) => {
+      const timeAgoMins = Math.max(1, Math.floor((nowMs - ev.timestamp) / 60000));
+      const timeAgoStr = timeAgoMins < 60 ? `${timeAgoMins} mins ago` : `${Math.floor(timeAgoMins / 60)} hours ago`;
+      let actionText = `User viewed ${ev.title}`;
+      if (ev.type === 'whatsapp_click') actionText = `User clicked WhatsApp for ${ev.title}`;
+      if (ev.type === 'price_click') actionText = `User checked price for ${ev.title}`;
+      if (ev.type === 'market_day_view') actionText = `User viewed market schedule for ${ev.title}`;
+      if (ev.type === 'visit') actionText = `User visited EGO OLE? homepage`;
+      const marketPart = ev.marketName ? ` - ${ev.marketName}` : '';
+      return {
+        id: ev.id,
+        text: `${actionText}${marketPart}`,
+        timeAgo: timeAgoStr,
+      };
+    });
+  }, [filteredAnalyticsEvents, nowMs]);
+
+
+  useEffect(() => {
+    setAdvertPriceDraft(String(advertMonthlyPrice));
+  }, [advertMonthlyPrice]);
+
+  useEffect(() => {
+    setBankNameDraft(paymentSettings.bankName);
+    setAccountNameDraft(paymentSettings.accountName);
+    setAccountNumberDraft(paymentSettings.accountNumber);
+    setPaystackKeyDraft(paymentSettings.paystackPublicKey || '');
+  }, [paymentSettings]);
+
+  const [trendingTitleDraft, setTrendingTitleDraft] = useState(trendingHero.title);
+  const [trendingDescDraft, setTrendingDescDraft] = useState(trendingHero.description);
+  const [trendingImageDraft, setTrendingImageDraft] = useState(trendingHero.imageUrl);
+  const [trendingHeroBusy, setTrendingHeroBusy] = useState(false);
+  const [trendingHeroMsg, setTrendingHeroMsg] = useState<string | null>(null);
+  const [trendingHeroError, setTrendingHeroError] = useState<string | null>(null);
+  const [trendingUploadStatus, setTrendingUploadStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    setTrendingTitleDraft(trendingHero.title);
+    setTrendingDescDraft(trendingHero.description);
+    setTrendingImageDraft(trendingHero.imageUrl);
+  }, [trendingHero]);
+
+  const [marketDayDrafts, setMarketDayDrafts] = useState<Record<MarketDay, string>>({
+    Eke: '',
+    Orie: '',
+    Afor: '',
+    Nkwo: '',
+  });
+  const [marketDayBusy, setMarketDayBusy] = useState<Record<MarketDay, boolean>>({
+    Eke: false,
+    Orie: false,
+    Afor: false,
+    Nkwo: false,
+  });
+  const [marketDayMsg, setMarketDayMsg] = useState<Record<MarketDay, string | null>>({
+    Eke: null,
+    Orie: null,
+    Afor: null,
+    Nkwo: null,
+  });
+  const [marketDayErr, setMarketDayErr] = useState<Record<MarketDay, string | null>>({
+    Eke: null,
+    Orie: null,
+    Afor: null,
+    Nkwo: null,
+  });
+  const [marketDayUploadNote, setMarketDayUploadNote] = useState<Record<MarketDay, string | null>>({
+    Eke: null,
+    Orie: null,
+    Afor: null,
+    Nkwo: null,
+  });
+
+  useEffect(() => {
+    if (!authReady) return;
+    if (isAdmin && location.pathname === '/admin/login') {
+      navigate('/admin/dashboard', { replace: true });
+    } else if (!isAdmin && location.pathname === '/admin/dashboard') {
+      navigate('/admin/login', { replace: true });
+    }
+  }, [authReady, isAdmin, location.pathname, navigate]);
+
+  const filteredStalls = useMemo(() => {
+    const q = queryText.trim().toLowerCase();
+    if (!q) return stalls;
+    return stalls.filter(
+      (s) =>
+        s.stallName.toLowerCase().includes(q) ||
+        s.vendorName.toLowerCase().includes(q) ||
+        s.marketName.toLowerCase().includes(q) ||
+        s.state.toLowerCase().includes(q)
+    );
+  }, [stalls, queryText]);
+
+  const filteredVendors = useMemo(() => {
+    const q = vendorSearch.trim().toLowerCase();
+    const sorted = [...vendors].sort((a, b) => {
+      if (a.role !== b.role) return a.role === 'admin' ? -1 : 1;
+      return a.brandName.localeCompare(b.brandName);
+    });
+    if (!q) return sorted;
+    return sorted.filter(
+      (v) =>
+        v.brandName.toLowerCase().includes(q) ||
+        v.phone.includes(q)
+    );
+  }, [vendors, vendorSearch]);
+
+  const selectedStall = useMemo(
+    () => stalls.find((s) => s.id === selectedStallId) || null,
+    [stalls, selectedStallId]
+  );
+
+  const selectedStallProducts = useMemo(
+    () =>
+      selectedStall
+        ? stallItems.filter((si) => si.stallId === selectedStall.id && si.status === 'active')
+        : [],
+    [selectedStall, stallItems]
+  );
+
+  const activeProducts = useMemo(
+    () => stallItems.filter((si) => si.status === 'active'),
+    [stallItems]
+  );
+
+  const aiProductsCount = useMemo(
+    () => activeProducts.filter((si) => Boolean(si.aiRedesigned)).length,
+    [activeProducts]
+  );
+
+  const filteredAdminProducts = useMemo(() => {
+    const q = productSearch.trim().toLowerCase();
+    return activeProducts.filter((si) => {
+      if (productAiFilter === 'ai' && !si.aiRedesigned) return false;
+      if (!q) return true;
+      const parentStall = stalls.find((s) => s.id === si.stallId);
+      const haystack = [
+        si.itemName,
+        si.category,
+        si.marketName,
+        si.state,
+        si.description || '',
+        ...(Array.isArray(si.tags) ? si.tags : []),
+        parentStall?.stallName || '',
+        parentStall?.vendorName || '',
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [activeProducts, productAiFilter, productSearch, stalls]);
+
+  useEffect(() => {
+    const paramTab = searchParams.get('tab');
+    if (
+      paramTab === 'stalls' ||
+      paramTab === 'products' ||
+      paramTab === 'categories' ||
+      paramTab === 'markets' ||
+      paramTab === 'vendors' ||
+      paramTab === 'payments' ||
+      paramTab === 'adverts' ||
+      paramTab === 'market_days' ||
+      paramTab === 'analytics' ||
+      paramTab === 'notifications' ||
+      paramTab === 'price_plans' ||
+      paramTab === 'settings'
+    ) {
+      setActiveTab(paramTab);
+    }
+    const paramSubTab = searchParams.get('subtab');
+    if (paramSubTab === 'settings' || paramSubTab === 'manage') {
+      setAdvertSubTab(paramSubTab);
+    }
+    const paramStallId = searchParams.get('stallId');
+    if (paramStallId && stalls.some((s) => s.id === paramStallId)) {
+      setSelectedStallId(paramStallId);
+      setActiveTab('stalls');
+    } else if ((!selectedStallId || !stalls.some((s) => s.id === selectedStallId)) && stalls.length > 0) {
+      setSelectedStallId(stalls[0].id);
+    } else if (stalls.length === 0 && selectedStallId) {
+      setSelectedStallId('');
+    }
+  }, [stalls, selectedStallId, searchParams]);
+
+  useEffect(() => {
+    setEditingProductId(null);
+    setDeleteTargetProduct(null);
+  }, [selectedStallId]);
+
+  const pendingAdvertList = useMemo(
+    () => adverts.filter((ad) => getAdvertComputedStatus(ad, todayYmd) === 'Pending'),
+    [adverts, todayYmd]
+  );
+
+  const activeAdvertList = useMemo(
+    () => adverts.filter((ad) => getAdvertComputedStatus(ad, todayYmd) === 'Active'),
+    [adverts, todayYmd]
+  );
+
+  const pausedAdvertList = useMemo(
+    () => adverts.filter((ad) => getAdvertComputedStatus(ad, todayYmd) === 'Paused'),
+    [adverts, todayYmd]
+  );
+
+  const expiredAdvertList = useMemo(
+    () => adverts.filter((ad) => getAdvertComputedStatus(ad, todayYmd) === 'Expired'),
+    [adverts, todayYmd]
+  );
+
+  const resetAdvertForm = () => {
+    const freshToday = getLocalYmdDate();
+    setEditingAdvertId(null);
+    setAdvertName('');
+    setAdvertImageUrl('');
+    setAdvertLink('');
+    setAdvertStartDate(freshToday);
+    setAdvertDurationMonths(1);
+    setAdvertEndDate(addDaysToYmd(freshToday, ADVERT_DEFAULT_DURATION_DAYS));
+    setAdvertPosition('hero_background');
+    setAdvertStatus('pending');
+    setAdvertUploadStatus(null);
+  };
+
+  const handleAdvertStartDateChange = (nextStart: string) => {
+    setAdvertStartDate(nextStart);
+    if (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(nextStart)) {
+      setAdvertEndDate(
+        addDaysToYmd(nextStart, advertDurationMonths * ADVERT_DEFAULT_DURATION_DAYS)
+      );
+    }
+  };
+
+  const handleAdvertDurationChange = (months: number) => {
+    const safeMonths = Math.max(1, Math.min(12, months));
+    setAdvertDurationMonths(safeMonths);
+    if (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(advertStartDate)) {
+      setAdvertEndDate(
+        addDaysToYmd(advertStartDate, safeMonths * ADVERT_DEFAULT_DURATION_DAYS)
+      );
+    }
+  };
+
+  const handleAdvertImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setAdvertError(null);
+    setAdvertMsg(null);
+    setAdvertUploadStatus('Preparing image... 10%');
+    try {
+      const dataUrl = await processStallImageFile(file, 'advert', (pct, msg) => {
+        setAdvertUploadStatus(`${msg} ${pct}%`);
+      });
+      setAdvertImageUrl(dataUrl);
+      setAdvertUploadStatus('Image compressed and ready to save.');
+    } catch (err) {
+      setAdvertUploadStatus(null);
+      setAdvertError(formatUploadErrorMessage(err));
+    }
+  };
+
+  const handleSaveAdvertSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdvertError(null);
+    setAdvertMsg(null);
+    if (advertName.trim().length < 2) {
+      setAdvertError('Advertiser Name must be at least 2 characters.');
+      return;
+    }
+    if (!advertImageUrl.trim()) {
+      setAdvertError('Please upload an advert picture first.');
+      return;
+    }
+    if (!advertStartDate || !advertEndDate) {
+      setAdvertError('Please select Start Date and End Date.');
+      return;
+    }
+    if (advertStartDate > advertEndDate) {
+      setAdvertError('End Date cannot be earlier than Start Date.');
+      return;
+    }
+
+    const isNewAdvert = !editingAdvertId;
+    const totalFee = advertDurationMonths * advertMonthlyPrice;
+
+    setAdvertBusy(true);
+    setAdvertUploadStatus('Uploading... 75%');
+    try {
+      const savedId = await saveAdvert({
+        advertId: editingAdvertId || undefined,
+        advertiserName: advertName,
+        imageUrl: advertImageUrl,
+        linkOrWhatsapp: advertLink,
+        position: advertPosition,
+        startDate: advertStartDate,
+        endDate: advertEndDate,
+        status: isNewAdvert ? 'pending' : advertStatus,
+        monthlyPrice: isNewAdvert ? advertMonthlyPrice : undefined,
+        amountPaid: isNewAdvert ? 0 : undefined,
+      });
+      if (isNewAdvert) {
+        setPaymentPromptAdvert({
+          id: savedId,
+          advertiserName: advertName.trim(),
+          amount: totalFee,
+          linkOrWhatsapp: advertLink.trim(),
+        });
+        setAdvertMsg(
+          `Advert saved as Pending for "${advertName.trim()}". Confirm payment below once transfer arrives to turn it Active.`
+        );
+      } else {
+        setAdvertMsg(`Advert for "${advertName.trim()}" updated.`);
+      }
+      resetAdvertForm();
+    } catch (err) {
+      setAdvertUploadStatus(null);
+      setAdvertError(formatUploadErrorMessage(err));
+    } finally {
+      setAdvertBusy(false);
+    }
+  };
+
+  const handleSaveAdvertSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdvertError(null);
+    setAdvertMsg(null);
+    const parsed = Math.round(Number(advertPriceDraft));
+    if (!Number.isFinite(parsed) || parsed < 100 || parsed > 100000000) {
+      setAdvertError('Advert Price must be at least ₦100.');
+      return;
+    }
+    setAdvertSettingsBusy(true);
+    try {
+      const savedPrice = await updateAdvertMonthlyPrice(parsed);
+      setAdvertMsg(
+        `Advert price updated to ${formatNaira(savedPrice)} / month. New adverts and renewals now use ${formatNaira(savedPrice)}, while existing adverts keep the old price they paid.`
+      );
+    } catch (err) {
+      setAdvertError(err instanceof Error ? err.message : 'Unable to save advert price.');
+    } finally {
+      setAdvertSettingsBusy(false);
+    }
+  };
+
+  const startEditAdvert = (ad: Advert) => {
+    setAdvertSubTab('manage');
+    setEditingAdvertId(ad.id);
+    setAdvertName(ad.advertiserName);
+    setAdvertImageUrl(ad.imageUrl);
+    setAdvertLink(ad.linkOrWhatsapp || '');
+    setAdvertStartDate(ad.startDate);
+    setAdvertEndDate(ad.endDate);
+    setAdvertDurationMonths(1);
+    setAdvertPosition(ad.position);
+    setAdvertStatus(ad.status);
+    setAdvertUploadStatus(null);
+    setAdvertError(null);
+    setAdvertMsg(null);
+  };
+
+  const handleConfirmAdvertPayment = async (ad: Pick<Advert, 'id' | 'advertiserName'>) => {
+    setAdvertError(null);
+    setAdvertMsg(null);
+    setAdvertBusy(true);
+    try {
+      const paidAmount = await confirmAdvertPayment(ad.id);
+      if (paymentPromptAdvert?.id === ad.id) {
+        setPaymentPromptAdvert(null);
+      }
+      setAdvertMsg(
+        `Payment confirmed (${formatNaira(paidAmount)}) — "${ad.advertiserName}" is now ACTIVE on Home.`
+      );
+    } catch (err) {
+      setAdvertError(err instanceof Error ? err.message : 'Unable to confirm advert payment.');
+    } finally {
+      setAdvertBusy(false);
+    }
+  };
+
+  const handleRenewAdvertOneMonth = async (ad: Advert) => {
+    setAdvertError(null);
+    setAdvertMsg(null);
+    setAdvertBusy(true);
+    try {
+      const chargedPrice = await renewAdvertOneMonth(ad.id);
+      setAdvertMsg(
+        `"${ad.advertiserName}" renewed for 1 Month (+30 days, ${formatNaira(chargedPrice)}) and is now ACTIVE on Home.`
+      );
+    } catch (err) {
+      setAdvertError(err instanceof Error ? err.message : 'Unable to renew advert.');
+    } finally {
+      setAdvertBusy(false);
+    }
+  };
+
+  const handleCopyBankDetails = async (amount: number) => {
+    const text = `Pay ${formatNaira(amount)} - Bank: ${paymentSettings.bankName}, Account: ${paymentSettings.accountNumber}, Name: ${paymentSettings.accountName}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedBank(true);
+      window.setTimeout(() => setCopiedBank(false), 2500);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  const handleToggleAdvertOnOff = async (ad: Advert) => {
+    setAdvertError(null);
+    setAdvertMsg(null);
+    setAdvertBusy(true);
+    const nextStatus: AdvertStatus = ad.status === 'active' ? 'paused' : 'active';
+    try {
+      await toggleAdvertStatus(ad.id, nextStatus);
+      setAdvertMsg(
+        nextStatus === 'active'
+          ? `"${ad.advertiserName}" turned ON.`
+          : `"${ad.advertiserName}" paused (turned OFF).`
+      );
+    } catch (err) {
+      setAdvertError(err instanceof Error ? err.message : 'Unable to update advert status.');
+    } finally {
+      setAdvertBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteAdvert = async () => {
+    if (!deleteTargetAdvert) return;
+    setAdvertError(null);
+    setAdvertMsg(null);
+    setDeleteAdvertBusy(true);
+    try {
+      await deleteAdvert(deleteTargetAdvert.id);
+      if (editingAdvertId === deleteTargetAdvert.id) {
+        resetAdvertForm();
+      }
+      if (paymentPromptAdvert?.id === deleteTargetAdvert.id) {
+        setPaymentPromptAdvert(null);
+      }
+      setAdvertMsg(`Advert "${deleteTargetAdvert.advertiserName}" deleted.`);
+      setDeleteTargetAdvert(null);
+    } catch (err) {
+      setAdvertError(err instanceof Error ? err.message : 'Unable to delete advert.');
+    } finally {
+      setDeleteAdvertBusy(false);
+    }
+  };
+
+  const activePhoneAdmins = useMemo(
+    () => vendors.filter((v) => v.role === 'admin' && v.status === 'active'),
+    [vendors]
+  );
+
+  const handleAdminEmailLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    setAdminResetNotice(null);
+    if (!isValidAdminEmail(adminLoginEmail)) {
+      setLoginError('Please enter a valid Admin Email address.');
+      return;
+    }
+    if (!adminLoginPassword.trim()) {
+      setLoginError('Please enter your Admin Password.');
+      return;
+    }
+    setLoginBusy(true);
+    try {
+      await signInWithAdminEmailPassword({
+        email: adminLoginEmail,
+        password: adminLoginPassword,
+      });
+      setAdminLoginPassword('');
+      navigate('/admin/dashboard', { replace: true });
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Unable to log in as Admin.');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const handleCreateNewAdminAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    setLoginResetSuccess(null);
+    if (!isValidAdminEmail(newAdminEmail)) {
+      setLoginError('Please enter a valid Admin Email address.');
+      return;
+    }
+    if (!isValidAdminPassword(newAdminPassword)) {
+      setLoginError('New Password must be at least 6 characters.');
+      return;
+    }
+    if (newAdminPassword !== confirmNewAdminPassword) {
+      setLoginError('Passwords do not match. Please enter the same password.');
+      return;
+    }
+    setLoginBusy(true);
+    try {
+      const created: AdminCredentialSession = await createOrResetAdminEmailAccount({
+        email: newAdminEmail,
+        password: newAdminPassword,
+      });
+      setShowCreateNewAdmin(false);
+      setLoginMethod('email');
+      setAdminLoginEmail(created.email);
+      setAdminLoginPassword('');
+      setNewAdminEmail('');
+      setNewAdminPassword('');
+      setConfirmNewAdminPassword('');
+      setAdminResetNotice('Admin password reset successfully');
+      activateAdminSession(created);
+      navigate('/admin/dashboard', { replace: true });
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Unable to reset Admin password.');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const handleGoogleAdminLogin = async () => {
+    setLoginError(null);
+    setAdminResetNotice(null);
+    setLoginBusy(true);
+    try {
+      await signInWithGoogleAdmin();
+      navigate('/admin/dashboard', { replace: true });
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Google Admin sign-in failed.');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const handleSettingsCreateAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAdminAcctError(null);
+    setAdminAcctMsg(null);
+    if (!isValidAdminEmail(settingsNewAdminEmail)) {
+      setAdminAcctError('Please enter a valid Admin Email address.');
+      return;
+    }
+    if (!isValidAdminPassword(settingsNewAdminPassword)) {
+      setAdminAcctError('Password must be at least 6 characters.');
+      return;
+    }
+    setAdminAcctBusy(true);
+    try {
+      const created = await createOrResetAdminEmailAccount({
+        email: settingsNewAdminEmail,
+        password: settingsNewAdminPassword,
+      });
+      setSettingsNewAdminEmail('');
+      setSettingsNewAdminPassword('');
+      setAdminAcctMsg(
+        `Admin account saved for ${created.email}. Previous admin accounts remain active.`
+      );
+    } catch (err) {
+      setAdminAcctError(err instanceof Error ? err.message : 'Unable to save Admin account.');
+    } finally {
+      setAdminAcctBusy(false);
+    }
+  };
+
+  const handleAdminPhoneLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    const cleanPhone = cleanDigits(adminLoginPhone);
+    if (!isValidNigerianPhone(cleanPhone)) {
+      setLoginError('Phone number must be 11 digits starting with 0 (e.g. 08012345678).');
+      return;
+    }
+    if (!isValidPin(adminLoginPin)) {
+      setLoginError('PIN must be 4 digits.');
+      return;
+    }
+    setLoginBusy(true);
+    try {
+      await signInWithPhonePin({
+        phone: cleanPhone,
+        pin: adminLoginPin,
+        requireAdmin: true,
+      });
+      setAdminLoginPhone('');
+      setAdminLoginPin('');
+      navigate('/admin/dashboard', { replace: true });
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Unable to log in as Admin.');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const handleFirstTimeAdminSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    const cleanPhone = cleanDigits(setupPhone);
+    if (setupName.trim().length < 2) {
+      setLoginError('Please enter your Admin Name.');
+      return;
+    }
+    if (!isValidNigerianPhone(cleanPhone)) {
+      setLoginError('Admin phone number must be 11 digits starting with 0.');
+      return;
+    }
+    if (!isValidPin(setupPin)) {
+      setLoginError('Admin PIN must be 4 digits.');
+      return;
+    }
+    if (setupPin !== setupConfirmPin) {
+      setLoginError('PINs do not match.');
+      return;
+    }
+    setLoginBusy(true);
+    try {
+      await setupFirstAdminPhonePin({
+        brandName: setupName,
+        phone: cleanPhone,
+        pin: setupPin,
+        confirmPin: setupConfirmPin,
+      });
+      setShowFirstTimeSetup(false);
+      navigate('/admin/dashboard', { replace: true });
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Unable to complete Admin setup.');
+    } finally {
+      setLoginBusy(false);
+    }
+  };
+
+  const handleStallApproval = async (status: 'approved' | 'rejected') => {
+    if (!selectedStall) return;
+    setModError(null);
+    setModMsg(null);
+    setModBusy(true);
+    try {
+      await setStallApproval(selectedStall.id, status);
+      setModMsg(
+        status === 'approved'
+          ? `Vendor "${selectedStall.stallName}" approved.`
+          : `Vendor "${selectedStall.stallName}" rejected and hidden from buyers.`
+      );
+    } catch (err) {
+      setModError(err instanceof Error ? err.message : 'Unable to update approval status.');
+    } finally {
+      setModBusy(false);
+    }
+  };
+
+  const handleTogglePictureHidden = async () => {
+    if (!selectedStall) return;
+    setModError(null);
+    setModMsg(null);
+    setModBusy(true);
+    const nextHidden = !selectedStall.pictureHidden;
+    try {
+      await setStallPictureHidden(selectedStall.id, nextHidden);
+      setModMsg(
+        nextHidden
+          ? `Bad picture hidden on "${selectedStall.stallName}".`
+          : `Picture restored on "${selectedStall.stallName}".`
+      );
+    } catch (err) {
+      setModError(err instanceof Error ? err.message : 'Unable to update picture visibility.');
+    } finally {
+      setModBusy(false);
+    }
+  };
+
+  const handleToggleStallSuspended = async (stall: Stall) => {
+    setModError(null);
+    setModMsg(null);
+    setVendorError(null);
+    setVendorMsg(null);
+    const nextSuspended = stall.status !== 'suspended';
+    setModBusy(true);
+    setVendorBusy(true);
+    try {
+      await adminSetStallSuspended(stall.id, nextSuspended);
+      const feedback = nextSuspended
+        ? `"${stall.stallName}" suspended and hidden from buyers.`
+        : `"${stall.stallName}" reactivated and live for buyers.`;
+      setModMsg(feedback);
+      setVendorMsg(feedback);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to update stall status.';
+      setModError(msg);
+      setVendorError(msg);
+    } finally {
+      setModBusy(false);
+      setVendorBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteStall = async () => {
+    if (!deleteTargetStall) return;
+    const targetId = deleteTargetStall.id;
+    setModError(null);
+    setModMsg(null);
+    setVendorError(null);
+    setVendorMsg(null);
+    setDeleteBusy(true);
+    try {
+      await adminDeleteStall(targetId);
+      setDeleteTargetStall(null);
+      if (selectedStallId === targetId) {
+        const remaining = stalls.find((s) => s.id !== targetId);
+        setSelectedStallId(remaining ? remaining.id : '');
+      }
+      setModMsg('Stall deleted');
+      setVendorMsg('Stall deleted');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to delete stall.';
+      setModError(msg);
+      setVendorError(msg);
+    } finally {
+      setDeleteBusy(false);
+    }
+  };
+
+  const handleToggleProductHidden = async (stallItemId: string, currentlyHidden: boolean) => {
+    setModError(null);
+    setModMsg(null);
+    setModBusy(true);
+    try {
+      await setStallItemHidden(stallItemId, !currentlyHidden);
+      setModMsg(!currentlyHidden ? 'Product hidden from buyers.' : 'Product restored for buyers.');
+    } catch (err) {
+      setModError(err instanceof Error ? err.message : 'Unable to update product visibility.');
+    } finally {
+      setModBusy(false);
+    }
+  };
+
+  const handleAdminReplaceProductPhoto = async (
+    stallItemId: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setModError(null);
+    setModMsg(null);
+    setModBusy(true);
+    try {
+      const processed = await processStallImageFile(file, 'product');
+      await adminUpdateProductPhoto(stallItemId, processed);
+      setModMsg('Product picture updated.');
+    } catch (err) {
+      setModError(formatUploadErrorMessage(err));
+    } finally {
+      setModBusy(false);
+    }
+  };
+
+  const handleAdminDeleteProductPhoto = async (stallItemId: string) => {
+    setModError(null);
+    setModMsg(null);
+    setModBusy(true);
+    try {
+      await adminUpdateProductPhoto(stallItemId, '');
+      setModMsg('Product picture deleted.');
+    } catch (err) {
+      setModError(err instanceof Error ? err.message : 'Unable to delete product picture.');
+    } finally {
+      setModBusy(false);
+    }
+  };
+
+  const openAdminProductEdit = (item: StallItem) => {
+    if (editingProductId === item.id) {
+      setEditingProductId(null);
+      return;
+    }
+    const bounds = getEffectivePriceBounds(item);
+    setEditingProductId(item.id);
+    setEditProductName(item.itemName);
+    setEditProductUnit(item.unit);
+    setEditProductCategory(item.category);
+    setEditProductInStock(item.inStock !== false);
+    if (bounds.mode === 'range' || (item.maxPrice && item.maxPrice > (item.minPrice || item.price))) {
+      setEditProductPricingMode('range');
+      setEditProductMinPrice(bounds.minPrice > 0 ? String(bounds.minPrice) : '');
+      setEditProductMaxPrice(bounds.maxPrice > 0 ? String(bounds.maxPrice) : '');
+      setEditProductPriceNote(item.priceRangeNote || 'Depends on size');
+      setEditProductPrice(bounds.minPrice > 0 ? String(bounds.minPrice) : '');
+    } else {
+      setEditProductPricingMode('single');
+      setEditProductPrice(bounds.minPrice > 0 ? String(bounds.minPrice) : '');
+      setEditProductMinPrice(bounds.minPrice > 0 ? String(bounds.minPrice) : '');
+      setEditProductMaxPrice(bounds.maxPrice > 0 ? String(bounds.maxPrice) : '');
+      setEditProductPriceNote(item.priceRangeNote || 'Depends on size');
+    }
+    setModError(null);
+    setModMsg(null);
+  };
+
+  const handleSaveAdminProductEdit = async (item: StallItem) => {
+    const cleanName = editProductName.trim();
+    if (cleanName.length < 2) {
+      setModError('Product name must be at least 2 characters.');
+      return;
+    }
+
+    let nextPrice = 0;
+    let nextMax = 0;
+    let nextMode: ProductPricingMode = editProductPricingMode;
+    let nextNote = '';
+    let nextVaries = false;
+
+    if (editProductPricingMode === 'range') {
+      const minVal = Math.round(Number(editProductMinPrice));
+      const maxVal = Math.round(Number(editProductMaxPrice));
+      if (!Number.isFinite(minVal) || minVal <= 0 || !Number.isFinite(maxVal) || maxVal <= 0) {
+        setModError(MISSING_PRICE_ERROR_MSG);
+        return;
+      }
+      if (maxVal < minVal) {
+        setModError('Max Price must be greater than or equal to Min Price.');
+        return;
+      }
+      nextPrice = minVal;
+      nextMax = maxVal;
+      nextMode = 'range';
+      nextNote = editProductPriceNote.trim() || 'Depends on size';
+      nextVaries = true;
+    } else {
+      const numericPrice = Math.round(Number(editProductPrice));
+      if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+        setModError(MISSING_PRICE_ERROR_MSG);
+        return;
+      }
+      nextPrice = numericPrice;
+      nextMax = numericPrice;
+      nextMode = 'single';
+      nextVaries = false;
+    }
+
+    setModError(null);
+    setModMsg(null);
+    setModBusy(true);
+    try {
+      await saveStallItem({
+        stallItemId: item.id,
+        stallId: item.stallId,
+        itemId: item.itemId,
+        itemName: cleanName,
+        category: editProductCategory.trim() || item.category,
+        unit: editProductUnit.trim() || item.unit,
+        price: nextPrice,
+        previousPrice: item.previousPrice > 0 ? item.previousPrice : nextPrice,
+        priceVaries: nextVaries,
+        pricingMode: nextMode,
+        minPrice: nextPrice,
+        maxPrice: nextMax,
+        priceRangeNote: nextNote,
+        priceVariants: item.priceVariants || [],
+        inStock: editProductInStock,
+        qty: editProductInStock ? Math.max(1, item.qty || 1) : 0,
+        photo: item.photo,
+        extraPhotos: item.extraPhotos,
+        tags: item.tags,
+        description: item.description,
+        availableDays: item.availableDays,
+      });
+      setEditingProductId(null);
+      setModMsg(`"${cleanName}" updated.`);
+    } catch (err) {
+      setModError(err instanceof Error ? err.message : 'Unable to update product.');
+    } finally {
+      setModBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteProduct = async () => {
+    if (!deleteTargetProduct) return;
+    setModError(null);
+    setModMsg(null);
+    setDeleteProductBusy(true);
+    try {
+      await deleteVendorStallItem(deleteTargetProduct.id);
+      if (editingProductId === deleteTargetProduct.id) {
+        setEditingProductId(null);
+      }
+      setDeleteTargetProduct(null);
+      setModMsg('Product deleted from stall.');
+    } catch (err) {
+      setModError(err instanceof Error ? err.message : 'Unable to delete product.');
+    } finally {
+      setDeleteProductBusy(false);
+    }
+  };
+
+  const toggleMergeSelection = (catName: string) => {
+    setSelectedForMerge((prev) => {
+      const exists = prev.includes(catName);
+      const next = exists ? prev.filter((c) => c !== catName) : [...prev, catName];
+      if (!mergeTarget && next.length > 0) {
+        setMergeTarget(next[0]);
+      }
+      return next;
+    });
+  };
+
+  const handleApprove = async (name: string) => {
+    setCatError(null);
+    setCatMsg(null);
+    setCatBusy(true);
+    try {
+      await approveCategory(name);
+      setCatMsg(`"${name}" approved as an Official Category.`);
+    } catch (err) {
+      setCatError(err instanceof Error ? err.message : 'Unable to approve category.');
+    } finally {
+      setCatBusy(false);
+    }
+  };
+
+  const handleRenameSubmit = async (oldName: string) => {
+    const trimmed = renameDraft.trim();
+    if (trimmed.length < 2) {
+      setCatError('New category name must be at least 2 characters.');
+      return;
+    }
+    setCatError(null);
+    setCatMsg(null);
+    setCatBusy(true);
+    try {
+      await renameCategory(oldName, trimmed);
+      setCatMsg(`Renamed "${oldName}" to "${trimmed}" across stalls and products.`);
+      setRenamingKey(null);
+      setRenameDraft('');
+    } catch (err) {
+      setCatError(err instanceof Error ? err.message : 'Unable to rename category.');
+    } finally {
+      setCatBusy(false);
+    }
+  };
+
+  const handleMergeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = mergeTarget.trim();
+    if (selectedForMerge.length < 1 || target.length < 2) {
+      setCatError('Select at least 1 category to merge and enter a target category name.');
+      return;
+    }
+    setCatError(null);
+    setCatMsg(null);
+    setCatBusy(true);
+    try {
+      await mergeCategories(selectedForMerge, target);
+      setCatMsg(`Merged ${selectedForMerge.join(' + ')} into "${target}".`);
+      setSelectedForMerge([]);
+      setMergeTarget('');
+    } catch (err) {
+      setCatError(err instanceof Error ? err.message : 'Unable to merge categories.');
+    } finally {
+      setCatBusy(false);
+    }
+  };
+
+  const handleResetPinSubmit = async (vendorId: string, brandName: string, phone: string) => {
+    setVendorError(null);
+    setVendorMsg(null);
+    if (!isValidPin(newPinDraft)) {
+      setVendorError('New PIN must be exactly 4 digits.');
+      return;
+    }
+    setVendorBusy(true);
+    try {
+      await adminResetVendorPin(vendorId, newPinDraft);
+      setVendorMsg(`PIN reset for ${brandName} (${phone}). They can now log in with the new 4-digit PIN.`);
+      setResettingVendorId(null);
+      setNewPinDraft('');
+    } catch (err) {
+      setVendorError(err instanceof Error ? err.message : 'Unable to reset vendor PIN.');
+    } finally {
+      setVendorBusy(false);
+    }
+  };
+
+  const handleCreateVendorSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setVendorError(null);
+    setVendorMsg(null);
+    const cleanPhone = cleanDigits(newVendorPhone);
+    if (newVendorBrand.trim().length < 2) {
+      setVendorError('Brand Name must be at least 2 characters.');
+      return;
+    }
+    if (!isValidNigerianPhone(cleanPhone)) {
+      setVendorError('Phone number must be 11 digits starting with 0.');
+      return;
+    }
+    if (!isValidPin(newVendorPin)) {
+      setVendorError('PIN must be 4 digits.');
+      return;
+    }
+    setVendorBusy(true);
+    try {
+      const created = await adminCreateVendorAccount({
+        brandName: newVendorBrand,
+        phone: cleanPhone,
+        pin: newVendorPin,
+      });
+      setVendorMsg(`Vendor account created for ${created.brandName} (${created.phone}).`);
+      setNewVendorBrand('');
+      setNewVendorPhone('');
+      setNewVendorPin('');
+    } catch (err) {
+      setVendorError(err instanceof Error ? err.message : 'Unable to create vendor account.');
+    } finally {
+      setVendorBusy(false);
+    }
+  };
+
+  const handleToggleVendorStatus = async (vendorId: string, currentStatus: 'active' | 'suspended', brandName: string) => {
+    setVendorError(null);
+    setVendorMsg(null);
+    setVendorBusy(true);
+    const nextStatus = currentStatus === 'active' ? 'suspended' : 'active';
+    try {
+      await adminSetVendorStatus(vendorId, nextStatus);
+      setVendorMsg(
+        nextStatus === 'suspended'
+          ? `${brandName} suspended.`
+          : `${brandName} reactivated.`
+      );
+    } catch (err) {
+      setVendorError(err instanceof Error ? err.message : 'Unable to update vendor status.');
+    } finally {
+      setVendorBusy(false);
+    }
+  };
+
+  const toggleSelectVendorForReset = (vendorId: string) => {
+    setSelectedVendorIds((prev) =>
+      prev.includes(vendorId) ? prev.filter((id) => id !== vendorId) : [...prev, vendorId]
+    );
+  };
+
+  const handleBulkResetPins = async (targetIds: string[]) => {
+    setVendorError(null);
+    setVendorMsg(null);
+    if (targetIds.length === 0) {
+      setVendorError('Select at least one vendor account to reset.');
+      return;
+    }
+    setVendorBusy(true);
+    try {
+      const res = await adminBulkResetVendorPins(targetIds);
+      setSelectedVendorIds([]);
+      setVendorMsg(
+        `Bulk PIN reset completed for ${res.count} ${res.count === 1 ? 'account' : 'accounts'}. Each PIN is now the last 4 digits of their phone number.`
+      );
+    } catch (err) {
+      setVendorError(err instanceof Error ? err.message : 'Unable to bulk reset vendor PINs.');
+    } finally {
+      setVendorBusy(false);
+    }
+  };
+
+  const pendingVendorRequests = useMemo(
+    () => vendorRequests.filter((r) => r.status === 'pending'),
+    [vendorRequests]
+  );
+
+  const handleApproveVendorRequest = async (req: VendorOnboardingRequest) => {
+    setVendorError(null);
+    setVendorMsg(null);
+    setVendorBusy(true);
+    try {
+      await approveVendorOnboardingRequest(req.id);
+      setVendorMsg(
+        `Approved "${req.name}" (${req.phone}) — they can now create/update their stall and add products.`
+      );
+    } catch (err) {
+      setVendorError(
+        err instanceof Error ? err.message : 'Unable to approve vendor onboarding request.'
+      );
+    } finally {
+      setVendorBusy(false);
+    }
+  };
+
+  const handleRejectVendorRequest = async (req: VendorOnboardingRequest) => {
+    setVendorError(null);
+    setVendorMsg(null);
+    setVendorBusy(true);
+    try {
+      await rejectVendorOnboardingRequest(req.id);
+      setVendorMsg(`Rejected vendor onboarding request from "${req.name}" (${req.phone}).`);
+    } catch (err) {
+      setVendorError(
+        err instanceof Error ? err.message : 'Unable to reject vendor onboarding request.'
+      );
+    } finally {
+      setVendorBusy(false);
+    }
+  };
+
+  const pendingPayments = useMemo(
+    () => planPayments.filter((p) => p.status === 'pending'),
+    [planPayments]
+  );
+
+  const filteredPlanPayments = useMemo(() => {
+    if (paymentFilter === 'all') return planPayments;
+    return planPayments.filter((p) => p.status === paymentFilter);
+  }, [planPayments, paymentFilter]);
+
+  const handleConfirmPlanPaymentClick = async (payment: PlanPayment) => {
+    setPaymentError(null);
+    setPaymentMsg(null);
+    setPaymentBusy(true);
+    try {
+      await adminConfirmPlanPayment(payment.id);
+      setPaymentMsg(
+        `Confirmed ${payment.planName} (${formatNaira(payment.amount)}) for "${payment.vendorName}". Plan is now active!`
+      );
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : 'Unable to confirm payment.');
+    } finally {
+      setPaymentBusy(false);
+    }
+  };
+
+  const handleRejectPlanPaymentClick = async (payment: PlanPayment) => {
+    setPaymentError(null);
+    setPaymentMsg(null);
+    setPaymentBusy(true);
+    try {
+      await adminRejectPlanPayment(payment.id);
+      setPaymentMsg(
+        `Payment for "${payment.vendorName}" (${payment.planName}) marked as Rejected.`
+      );
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : 'Unable to reject payment.');
+    } finally {
+      setPaymentBusy(false);
+    }
+  };
+
+  const handleApproveAllPendingClick = async () => {
+    setPaymentError(null);
+    setPaymentMsg(null);
+    if (pendingPayments.length === 0) {
+      setPaymentError('No pending payments to approve.');
+      return;
+    }
+    setPaymentBusy(true);
+    try {
+      const res = await adminApproveAllPendingPayments();
+      setPaymentMsg(
+        `Approved ${res.count} pending ${res.count === 1 ? 'payment' : 'payments'}! All vendors now have active plans.`
+      );
+    } catch (err) {
+      setPaymentError(err instanceof Error ? err.message : 'Unable to approve all payments.');
+    } finally {
+      setPaymentBusy(false);
+    }
+  };
+
+  const handleSavePaymentSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSettingsError(null);
+    setSettingsMsg(null);
+    if (bankNameDraft.trim().length < 2) {
+      setSettingsError('Please enter a valid Bank Name.');
+      return;
+    }
+    if (accountNameDraft.trim().length < 2) {
+      setSettingsError('Please enter a valid Account Name.');
+      return;
+    }
+    if (cleanDigits(accountNumberDraft).length < 10) {
+      setSettingsError('Please enter a valid 10-digit Account Number.');
+      return;
+    }
+    setSettingsBusy(true);
+    try {
+      const saved = await updatePaymentSettings({
+        bankName: bankNameDraft,
+        accountName: accountNameDraft,
+        accountNumber: accountNumberDraft,
+        paystackPublicKey: paystackKeyDraft,
+      });
+      setSettingsMsg(
+        `Payment Settings saved: ${saved.bankName} · ${saved.accountNumber} (${saved.accountName}).`
+      );
+    } catch (err) {
+      setSettingsError(err instanceof Error ? err.message : 'Unable to save payment settings.');
+    } finally {
+      setSettingsBusy(false);
+    }
+  };
+
+  const openEditPlanForm = (plan: VendorPlanDefinition) => {
+    setPlanManageError(null);
+    setPlanManageMsg(null);
+    setIsAddingNewPlan(false);
+    setEditingPlanId(plan.id);
+    setPlanDraftName(plan.name);
+    setPlanDraftAmount(String(plan.amountNaira));
+    setPlanDraftPeriod(plan.periodLabel || (plan.amountNaira === 0 ? 'Free' : '/month'));
+    if (plan.durationHours >= 24 && plan.durationHours % 24 === 0) {
+      setPlanDraftDurationUnit('days');
+      setPlanDraftDurationNum(String(plan.durationHours / 24));
+    } else {
+      setPlanDraftDurationUnit('hours');
+      setPlanDraftDurationNum(String(plan.durationHours));
+    }
+    setPlanDraftDurationLabel(
+      plan.durationLabel || formatDurationLabelFromHours(plan.durationHours)
+    );
+    setPlanDraftAfterExpiry(
+      plan.afterExpiryAction || 'Stall temporarily closes until renewed'
+    );
+    setPlanDraftMaxPhotos(String(plan.maxPhotosPerProduct || 1));
+    const isUnlimited = plan.productLimit < 0;
+    setPlanDraftUnlimitedProducts(isUnlimited);
+    setPlanDraftProductLimit(isUnlimited ? '10' : String(plan.productLimit));
+    setPlanDraftBullets([...(plan.bullets || [])]);
+    setNewFeatureInput('');
+    setPlanDraftIsActive(plan.isActive !== false);
+    setPlanDraftIsPopular(Boolean(plan.highlight || plan.badge));
+    setPlanDraftVerifiedBadge(Boolean(plan.verifiedBadge || plan.topHomepage));
+    setPlanDraftButtonLabel(plan.buttonLabel || 'Choose Plan');
+  };
+
+  const openAddNewPlanForm = () => {
+    setPlanManageError(null);
+    setPlanManageMsg(null);
+    setIsAddingNewPlan(true);
+    setEditingPlanId(null);
+    setPlanDraftName('');
+    setPlanDraftAmount('1500');
+    setPlanDraftPeriod('/week');
+    setPlanDraftDurationUnit('days');
+    setPlanDraftDurationNum('7');
+    setPlanDraftDurationLabel('7 days');
+    setPlanDraftAfterExpiry('Stall temporarily closes until renewed');
+    setPlanDraftMaxPhotos('3');
+    setPlanDraftUnlimitedProducts(true);
+    setPlanDraftProductLimit('10');
+    setPlanDraftBullets([
+      '3 photos / product',
+      'Unlimited products',
+      'WhatsApp & Call buyer orders',
+    ]);
+    setNewFeatureInput('');
+    setPlanDraftIsActive(true);
+    setPlanDraftIsPopular(false);
+    setPlanDraftVerifiedBadge(false);
+    setPlanDraftButtonLabel('Choose Plan');
+  };
+
+  const closePlanEditor = () => {
+    setIsAddingNewPlan(false);
+    setEditingPlanId(null);
+    setNewFeatureInput('');
+  };
+
+  const handleAddFeatureBullet = () => {
+    const clean = newFeatureInput.trim();
+    if (!clean) return;
+    setPlanDraftBullets((prev) => [...prev, clean.slice(0, 140)]);
+    setNewFeatureInput('');
+  };
+
+  const handleUpdateFeatureBullet = (idx: number, val: string) => {
+    setPlanDraftBullets((prev) => prev.map((item, i) => (i === idx ? val : item)));
+  };
+
+  const handleRemoveFeatureBullet = (idx: number) => {
+    setPlanDraftBullets((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSavePricePlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPlanManageError(null);
+    setPlanManageMsg(null);
+
+    const cleanName = planDraftName.trim();
+    if (cleanName.length < 2) {
+      setPlanManageError('Plan Name must be at least 2 characters.');
+      return;
+    }
+
+    const parsedAmount = Math.max(0, Math.round(Number(planDraftAmount) || 0));
+    const parsedDurNum = Math.max(1, Math.round(Number(planDraftDurationNum) || 1));
+    const durationHours =
+      planDraftDurationUnit === 'days' ? parsedDurNum * 24 : parsedDurNum;
+    const maxPhotosPerProduct = Math.max(
+      1,
+      Math.min(30, Math.round(Number(planDraftMaxPhotos) || 1))
+    );
+    const productLimit = planDraftUnlimitedProducts
+      ? -1
+      : Math.max(1, Math.round(Number(planDraftProductLimit) || 1));
+    const cleanButton = planDraftButtonLabel.trim() || 'Choose Plan';
+    const cleanPeriod =
+      planDraftPeriod.trim() || (parsedAmount === 0 ? 'Free' : '/month');
+    const cleanDurLabel =
+      planDraftDurationLabel.trim() || formatDurationLabelFromHours(durationHours);
+    const cleanBullets = planDraftBullets.map((b) => b.trim()).filter(Boolean);
+
+    let targetId = editingPlanId;
+    if (isAddingNewPlan || !targetId) {
+      const slug = sanitizePlanId(cleanName);
+      const uniqueSuffix = Date.now().toString(36).slice(-4);
+      targetId = vendorPlanDefinitions.some((p) => p.id === slug)
+        ? `${slug}_${uniqueSuffix}`
+        : slug;
+    }
+
+    const nextPlan: VendorPlanDefinition = {
+      id: targetId,
+      name: cleanName,
+      amountNaira: parsedAmount,
+      priceDisplay: formatNairaPriceDisplay(parsedAmount),
+      periodLabel: cleanPeriod,
+      durationHours,
+      durationLabel: cleanDurLabel,
+      afterExpiryAction:
+        planDraftAfterExpiry.trim() || 'Stall temporarily closes until renewed',
+      productLimit,
+      maxPhotosPerProduct,
+      buttonLabel: cleanButton,
+      badge: planDraftIsPopular ? 'MOST POPULAR' : undefined,
+      highlight: planDraftIsPopular,
+      verifiedBadge: planDraftVerifiedBadge,
+      topHomepage: planDraftVerifiedBadge,
+      isActive: planDraftIsActive,
+      bullets: cleanBullets,
+    };
+
+    setPlanManageBusy(true);
+    try {
+      await saveVendorPlanDefinition(nextPlan);
+      setPlanManageMsg(
+        isAddingNewPlan
+          ? `New plan "${nextPlan.name}" added and updated immediately across Home, Vendor, and Signup.`
+          : `Plan "${nextPlan.name}" saved and updated immediately across Home, Vendor, and Signup.`
+      );
+      closePlanEditor();
+    } catch (err) {
+      setPlanManageError(
+        err instanceof Error ? err.message : 'Unable to save price plan.'
+      );
+    } finally {
+      setPlanManageBusy(false);
+    }
+  };
+
+  const handleConfirmDeletePlan = async () => {
+    if (!deleteTargetPlan) return;
+    setPlanManageError(null);
+    setPlanManageMsg(null);
+    setDeletePlanBusy(true);
+    try {
+      const deletedName = deleteTargetPlan.name;
+      if (editingPlanId === deleteTargetPlan.id) {
+        closePlanEditor();
+      }
+      await deleteVendorPlanDefinition(deleteTargetPlan.id);
+      setDeleteTargetPlan(null);
+      setPlanManageMsg(
+        `Plan "${deletedName}" deleted and removed immediately across Home, Vendor, and Signup.`
+      );
+    } catch (err) {
+      setPlanManageError(
+        err instanceof Error ? err.message : 'Unable to delete plan.'
+      );
+      setDeleteTargetPlan(null);
+    } finally {
+      setDeletePlanBusy(false);
+    }
+  };
+
+  const handleTrendingImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setTrendingHeroError(null);
+    setTrendingHeroMsg(null);
+    setTrendingUploadStatus('Compressing picture...');
+    try {
+      const dataUrl = await processStallImageFile(file, 'advert', (_pct, stage) => {
+        setTrendingUploadStatus(stage);
+      });
+      setTrendingImageDraft(dataUrl);
+      setTrendingUploadStatus('Picture ready. Click "Save Trending Hero" to publish.');
+    } catch (err) {
+      setTrendingUploadStatus(null);
+      setTrendingHeroError(formatUploadErrorMessage(err));
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveTrendingHero = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setTrendingHeroError(null);
+    setTrendingHeroMsg(null);
+    setTrendingHeroBusy(true);
+    try {
+      await updateTrendingHero({
+        title: trendingTitleDraft,
+        description: trendingDescDraft,
+        imageUrl: trendingImageDraft,
+      });
+      setTrendingUploadStatus(null);
+      setTrendingHeroMsg('Homepage Trending Hero updated successfully.');
+    } catch (err) {
+      setTrendingHeroError(
+        err instanceof Error ? err.message : 'Unable to save Trending Hero settings.'
+      );
+    } finally {
+      setTrendingHeroBusy(false);
+    }
+  };
+
+  const handleResetTrendingHero = async () => {
+    setTrendingHeroError(null);
+    setTrendingHeroMsg(null);
+    setTrendingHeroBusy(true);
+    try {
+      await updateTrendingHero({ title: '', description: '', imageUrl: '' });
+      setTrendingTitleDraft('');
+      setTrendingDescDraft('');
+      setTrendingImageDraft('');
+      setTrendingUploadStatus(null);
+      setTrendingHeroMsg('Homepage Trending Hero reset to automatic live market price drops.');
+    } catch (err) {
+      setTrendingHeroError(
+        err instanceof Error ? err.message : 'Unable to reset Trending Hero settings.'
+      );
+    } finally {
+      setTrendingHeroBusy(false);
+    }
+  };
+
+  const handleMarketDayImageUpload = async (
+    day: MarketDay,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setMarketDayErr((prev) => ({ ...prev, [day]: null }));
+    setMarketDayMsg((prev) => ({ ...prev, [day]: null }));
+    setMarketDayUploadNote((prev) => ({ ...prev, [day]: 'Compressing picture...' }));
+    try {
+      const dataUrl = await processStallImageFile(file, 'advert', (_pct, stage) => {
+        setMarketDayUploadNote((prev) => ({ ...prev, [day]: stage }));
+      });
+      setMarketDayDrafts((prev) => ({ ...prev, [day]: dataUrl }));
+      setMarketDayUploadNote((prev) => ({
+        ...prev,
+        [day]: 'Preview ready. Click Save to publish immediately to Homepage.',
+      }));
+    } catch (err) {
+      setMarketDayUploadNote((prev) => ({ ...prev, [day]: null }));
+      setMarketDayErr((prev) => ({ ...prev, [day]: formatUploadErrorMessage(err) }));
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleSaveMarketDayPicture = async (day: MarketDay) => {
+    setMarketDayErr((prev) => ({ ...prev, [day]: null }));
+    setMarketDayMsg((prev) => ({ ...prev, [day]: null }));
+    const draft = (marketDayDrafts[day] || '').trim();
+    const currentSaved = (marketDayPictures[day] || '').trim();
+    if (!draft) {
+      setMarketDayUploadNote((prev) => ({ ...prev, [day]: null }));
+      setMarketDayMsg((prev) => ({
+        ...prev,
+        [day]: `${day} current picture kept unchanged. Use "Upload New Picture" first to change it.`,
+      }));
+      return;
+    }
+    setMarketDayBusy((prev) => ({ ...prev, [day]: true }));
+    try {
+      await updateMarketDayPicture(day, draft || currentSaved);
+      setMarketDayDrafts((prev) => ({ ...prev, [day]: '' }));
+      setMarketDayUploadNote((prev) => ({ ...prev, [day]: null }));
+      setMarketDayMsg((prev) => ({
+        ...prev,
+        [day]: `${day} market picture saved and updated immediately on Homepage.`,
+      }));
+    } catch (err) {
+      setMarketDayErr((prev) => ({
+        ...prev,
+        [day]: err instanceof Error ? err.message : `Unable to save ${day} picture.`,
+      }));
+    } finally {
+      setMarketDayBusy((prev) => ({ ...prev, [day]: false }));
+    }
+  };
+
+  const handleResetMarketDayPicture = async (day: MarketDay) => {
+    setMarketDayErr((prev) => ({ ...prev, [day]: null }));
+    setMarketDayMsg((prev) => ({ ...prev, [day]: null }));
+    setMarketDayBusy((prev) => ({ ...prev, [day]: true }));
+    try {
+      await updateMarketDayPicture(day, '');
+      setMarketDayDrafts((prev) => ({ ...prev, [day]: '' }));
+      setMarketDayUploadNote((prev) => ({ ...prev, [day]: null }));
+      setMarketDayMsg((prev) => ({
+        ...prev,
+        [day]: `${day} market picture restored to default photo.`,
+      }));
+    } catch (err) {
+      setMarketDayErr((prev) => ({
+        ...prev,
+        [day]: err instanceof Error ? err.message : `Unable to reset ${day} picture.`,
+      }));
+    } finally {
+      setMarketDayBusy((prev) => ({ ...prev, [day]: false }));
+    }
+  };
+
+  const startEditingPendingMarket = (m: Market) => {
+    if (editingMarketId === m.id) {
+      setEditingMarketId(null);
+      return;
+    }
+    setEditingMarketId(m.id);
+    setEditMarketName(m.name);
+    setEditMarketState(m.state);
+    setEditMarketLga(m.lga);
+    setEditMarketDay(m.marketDay);
+    setEditMarketLocation(m.location);
+    setMarketMsg(null);
+    setMarketError(null);
+  };
+
+  const handleApprovePendingMarket = async (m: Market, withEdits = false) => {
+    setMarketError(null);
+    setMarketMsg(null);
+    setMarketBusy(true);
+    try {
+      const targetName = withEdits ? editMarketName.trim() : m.name;
+      if (withEdits && targetName.length < 2) {
+        setMarketError('Market name must be at least 2 characters.');
+        setMarketBusy(false);
+        return;
+      }
+      await approvePendingMarket(
+        m.id,
+        withEdits
+          ? {
+              name: targetName,
+              state: editMarketState,
+              lga: editMarketLga,
+              marketDay: editMarketDay,
+              location: editMarketLocation.trim() || editMarketLga,
+            }
+          : undefined
+      );
+      setEditingMarketId(null);
+      setMarketMsg(`"${targetName}" approved and added to the public Igbo Markets list.`);
+    } catch (err) {
+      setMarketError(err instanceof Error ? err.message : 'Unable to approve market.');
+    } finally {
+      setMarketBusy(false);
+    }
+  };
+
+  const handleRejectPendingMarket = async (m: Market) => {
+    setMarketError(null);
+    setMarketMsg(null);
+    setMarketBusy(true);
+    try {
+      await rejectPendingMarket(m.id);
+      if (editingMarketId === m.id) setEditingMarketId(null);
+      setMarketMsg(`"${m.name}" archived/rejected.`);
+    } catch (err) {
+      setMarketError(err instanceof Error ? err.message : 'Unable to reject market.');
+    } finally {
+      setMarketBusy(false);
+    }
+  };
+
+  if (!authReady) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 sm:px-6 py-16 text-center text-sm text-[#333333] dark:text-[#F5F5F5]">
+        Loading admin session...
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+          {/* LEFT PANEL: Current Admin Email stored in app (NO password shown) + First-load Create Admin */}
+          <div className="md:col-span-5 rounded-2xl border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] p-5 sm:p-6 space-y-4 shadow-lg">
+            <div className="flex items-center gap-3 pb-3 border-b border-[#333333]">
+              <BrandLogo sizeClass="h-10 w-10" />
+              <div>
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                  Stored Admin Account
+                </p>
+                <h2 className="text-base font-extrabold text-[#FFFFFF]">
+                  EGO OLE? Admin Info
+                </h2>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-[#D9A441]/50 bg-[#FFFFFF]/5 p-3.5 space-y-1.5">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                Current Admin Email
+              </p>
+              <p className="text-sm font-mono font-bold text-[#FFFFFF] break-all">
+                {adminEmailInfo.currentAdminEmail}
+              </p>
+              <p className="text-[11px] text-[#F5F5F5]/75">
+                Passwords are encrypted and never displayed. Use this email to sign in, or click{' '}
+                <span className="text-[#D9A441] font-bold">Forgot Password? Reset Admin Access</span>{' '}
+                to reset your password or create a new admin login.
+              </p>
+            </div>
+
+            {adminEmailInfo.adminEmails.length > 1 && (
+              <div className="rounded-xl border border-[#333333] bg-[#FFFFFF]/5 p-3 space-y-1.5">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#F5F5F5]/80">
+                  All Active Admin Emails ({adminEmailInfo.adminEmails.length})
+                </p>
+                <ul className="space-y-1">
+                  {adminEmailInfo.adminEmails.map((em) => (
+                    <li
+                      key={em}
+                      className="text-xs font-mono text-[#FFFFFF] break-all flex items-center gap-1.5"
+                    >
+                      <Mail className="h-3 w-3 text-[#D9A441] shrink-0" />
+                      {em}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            {activePhoneAdmins.length > 0 && (
+              <div className="rounded-xl border border-[#333333] bg-[#FFFFFF]/5 p-3 space-y-1">
+                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#F5F5F5]/80">
+                  Phone &amp; PIN Admins
+                </p>
+                {activePhoneAdmins.map((pa) => (
+                  <p key={pa.id} className="text-xs font-mono text-[#FFFFFF]">
+                    {pa.brandName}: {maskNigerianPhone(pa.phone)}
+                  </p>
+                ))}
+              </div>
+            )}
+
+            {!adminEmailInfo.hasPasswordAdmin && (
+              <div className="rounded-xl border-2 border-[#D9A441] bg-[#D9A441]/15 p-3.5 space-y-2.5">
+                <p className="text-xs font-extrabold text-[#D9A441]">
+                  First Load: No Admin Password Set Yet
+                </p>
+                <p className="text-xs text-[#F5F5F5]/90">
+                  Create your Email &amp; Password admin login right away without affecting any vendors, products, or payments.
+                </p>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setLoginMethod('email');
+                    setShowCreateNewAdmin(true);
+                    setShowForgotPin(false);
+                    setLoginError(null);
+                    setLoginResetSuccess(null);
+                  }}
+                  className="w-full h-11 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-sm"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  Create Admin Account
+                </Button>
+              </div>
+            )}
+
+            <div className="rounded-xl border border-[#333333] p-3 text-[11px] text-[#F5F5F5]/80 space-y-1">
+              <p className="font-bold text-[#FFFFFF]">Safe Recovery Guarantee</p>
+              <p>
+                Creating or resetting an admin account preserves all vendors, stalls, products, and payments, and keeps previous admin accounts working.
+              </p>
+            </div>
+          </div>
+
+          {/* RIGHT PANEL: Admin Login / Create New Admin / Phone & PIN */}
+          <div className="md:col-span-7 rounded-2xl border-2 border-[#0A0A0A] bg-[#FFFFFF] text-[#0A0A0A] overflow-hidden shadow-lg">
+            {/* Black #0A0A0A Header */}
+            <div className="bg-[#0A0A0A] text-[#FFFFFF] px-5 py-5 flex items-center justify-between gap-3 border-b border-[#333333]">
+              <div>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-[#FFFFFF]">
+                  EGO OLE? Admin Login
+                </h1>
+                <p className="text-xs sm:text-sm text-[#F5F5F5]">
+                  {showCreateNewAdmin
+                    ? 'Create a new Email & Password admin account.'
+                    : loginMethod === 'email'
+                      ? 'Sign in with your Admin Email and Password.'
+                      : 'Enter Admin phone number and 4-digit PIN.'}
+                </p>
+              </div>
+              <ShieldCheck className="h-8 w-8 text-[#D9A441] shrink-0" />
+            </div>
+
+            {/* White #FFFFFF Body */}
+            <div className="p-5 sm:p-6 space-y-5 bg-[#FFFFFF] text-[#0A0A0A]">
+              {activeActorId && currentVendor && (
+                <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 p-3.5 text-xs space-y-2">
+                  <p className="font-bold text-[#0A0A0A]">
+                    Currently logged in as Vendor: {currentVendor.brandName} ({currentVendor.phone}).
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Link
+                      to="/vendor/dashboard"
+                      className="inline-flex items-center px-3 py-1.5 rounded-lg bg-[#0A0A0A] text-[#FFFFFF] font-bold"
+                    >
+                      Go to Vendor Dashboard
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={signOutUser}
+                      className="inline-flex items-center px-3 py-1.5 rounded-lg border border-[#0A0A0A] text-[#0A0A0A] font-bold cursor-pointer"
+                    >
+                      Sign Out
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Login Method Switcher */}
+              <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#F5F5F5] border border-[#0A0A0A]/15">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginMethod('email');
+                    setShowForgotPin(false);
+                    setLoginError(null);
+                  }}
+                  className={`h-10 rounded-lg text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                    loginMethod === 'email'
+                      ? 'bg-[#0A0A0A] text-[#D9A441]'
+                      : 'text-[#333333] hover:text-[#0A0A0A]'
+                  }`}
+                >
+                  <Mail className="h-4 w-4" />
+                  Email &amp; Password
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginMethod('phone');
+                    setShowCreateNewAdmin(false);
+                    setLoginError(null);
+                  }}
+                  className={`h-10 rounded-lg text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                    loginMethod === 'phone'
+                      ? 'bg-[#0A0A0A] text-[#D9A441]'
+                      : 'text-[#333333] hover:text-[#0A0A0A]'
+                  }`}
+                >
+                  <Phone className="h-4 w-4" />
+                  Phone &amp; PIN
+                </button>
+              </div>
+
+              {loginMethod === 'email' ? (
+                showCreateNewAdmin ? (
+                  <form onSubmit={handleCreateNewAdminAccount} className="space-y-4">
+                    <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/10 p-3.5 text-xs text-[#0A0A0A] space-y-1">
+                      <p className="font-extrabold">Reset Admin Access (No Old Password Needed)</p>
+                      <p>
+                        Enter the Admin Email you want to reset (or create a new one), choose a New Password, and you will be logged in immediately to the Admin Dashboard.
+                      </p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                        <Mail className="h-4 w-4 text-[#D9A441]" />
+                        Admin Email
+                      </label>
+                      <Input
+                        required
+                        type="email"
+                        value={newAdminEmail}
+                        onChange={(e) => setNewAdminEmail(e.target.value)}
+                        placeholder={adminEmailInfo.currentAdminEmail}
+                        className="h-12 text-base bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                        <Lock className="h-4 w-4 text-[#D9A441]" />
+                        New Password
+                      </label>
+                      <div className="relative">
+                        <Input
+                          required
+                          type={showNewAdminPassword ? 'text' : 'password'}
+                          minLength={6}
+                          value={newAdminPassword}
+                          onChange={(e) => setNewAdminPassword(e.target.value)}
+                          placeholder="Minimum 6 characters"
+                          className="h-12 pr-12 text-base bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowNewAdminPassword((v) => !v)}
+                          aria-label={showNewAdminPassword ? 'Hide password' : 'Show password'}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#333333] hover:text-[#0A0A0A] cursor-pointer"
+                        >
+                          {showNewAdminPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                        <Lock className="h-4 w-4 text-[#D9A441]" />
+                        Confirm New Password
+                      </label>
+                      <div className="relative">
+                        <Input
+                          required
+                          type={showConfirmAdminPassword ? 'text' : 'password'}
+                          minLength={6}
+                          value={confirmNewAdminPassword}
+                          onChange={(e) => setConfirmNewAdminPassword(e.target.value)}
+                          placeholder="Re-enter your new password"
+                          className="h-12 pr-12 text-base bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowConfirmAdminPassword((v) => !v)}
+                          aria-label={showConfirmAdminPassword ? 'Hide confirm password' : 'Show confirm password'}
+                          className="absolute right-3 top-1/2 -translate-y-1/2 text-[#333333] hover:text-[#0A0A0A] cursor-pointer"
+                        >
+                          {showConfirmAdminPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                        </button>
+                      </div>
+                    </div>
+
+                    {loginError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-3.5 py-2.5 text-sm font-bold text-[#DC2626]"
+                      >
+                        {loginError}
+                      </div>
+                    )}
+
+                    <Button
+                      type="submit"
+                      disabled={loginBusy}
+                      className="w-full h-14 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-base font-extrabold"
+                    >
+                      <KeyRound className="h-5 w-5" />
+                      {loginBusy ? 'Resetting & Logging In...' : 'Reset Password & Login'}
+                    </Button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCreateNewAdmin(false);
+                        setLoginError(null);
+                      }}
+                      className="w-full h-10 rounded-xl border border-[#333333]/30 text-xs font-extrabold text-[#0A0A0A] hover:bg-[#F5F5F5] cursor-pointer"
+                    >
+                      Back to Admin Login
+                    </button>
+                  </form>
+                ) : (
+                  <div className="space-y-4">
+                    <form onSubmit={handleAdminEmailLogin} className="space-y-4">
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                          <Mail className="h-4 w-4 text-[#D9A441]" />
+                          Email
+                        </label>
+                        <Input
+                          required
+                          type="email"
+                          value={adminLoginEmail}
+                          onChange={(e) => setAdminLoginEmail(e.target.value)}
+                          placeholder={adminEmailInfo.currentAdminEmail}
+                          className="h-12 text-base bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                          <Lock className="h-4 w-4 text-[#D9A441]" />
+                          Password
+                        </label>
+                        <div className="relative">
+                          <Input
+                            required
+                            type={showLoginPassword ? 'text' : 'password'}
+                            value={adminLoginPassword}
+                            onChange={(e) => setAdminLoginPassword(e.target.value)}
+                            placeholder="Enter your admin password"
+                            className="h-12 pr-12 text-base bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowLoginPassword((v) => !v)}
+                            aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-[#333333] hover:text-[#0A0A0A] cursor-pointer"
+                          >
+                            {showLoginPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {loginError && (
+                        <div
+                          role="alert"
+                          className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-3.5 py-2.5 text-sm font-bold text-[#DC2626]"
+                        >
+                          {loginError}
+                        </div>
+                      )}
+
+                      <Button
+                        type="submit"
+                        disabled={loginBusy}
+                        className="w-full h-14 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-base font-extrabold"
+                      >
+                        <LogIn className="h-5 w-5" />
+                        {loginBusy ? 'Logging In...' : 'Login'}
+                      </Button>
+                    </form>
+
+                    <div className="pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowCreateNewAdmin(true);
+                          setNewAdminEmail((prev) => prev || adminLoginEmail || adminEmailInfo.currentAdminEmail);
+                          setLoginError(null);
+                          setLoginResetSuccess(null);
+                        }}
+                        className="w-full h-11 rounded-xl border-2 border-[#0A0A0A] bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#F5F5F5] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <KeyRound className="h-4 w-4 text-[#D9A441]" />
+                        Forgot Password? Reset Admin Access
+                      </button>
+                    </div>
+
+                    <div className="pt-2 border-t border-[#F5F5F5] space-y-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={loginBusy}
+                        onClick={handleGoogleAdminLogin}
+                        className="w-full h-11 rounded-xl border-2 border-[#0A0A0A] bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#F5F5F5] text-xs sm:text-sm font-extrabold"
+                      >
+                        <ShieldCheck className="h-4 w-4 text-[#D9A441]" />
+                        Sign in with Google Owner Account
+                      </Button>
+                    </div>
+                  </div>
+                )
+              ) : (
+                <div className="space-y-4">
+                  {!adminPhoneClaimed && (
+                    <div className="rounded-xl border-2 border-[#D9A441] bg-[#D9A441]/10 p-4 space-y-3">
+                      <div className="flex items-start gap-2.5">
+                        <ShieldCheck className="h-5 w-5 text-[#D9A441] shrink-0 mt-0.5" />
+                        <div className="space-y-1">
+                          <p className="text-sm font-extrabold text-[#0A0A0A]">
+                            First-Time Admin Phone &amp; PIN Setup
+                          </p>
+                          <p className="text-xs text-[#333333]">
+                            No Admin phone account is registered yet. Claim Admin access with your 11-digit Nigerian phone number and 4-digit PIN.
+                          </p>
+                        </div>
+                      </div>
+                      <Button
+                        type="button"
+                        onClick={() => {
+                          setShowFirstTimeSetup((v) => !v);
+                          setLoginError(null);
+                        }}
+                        className="w-full h-11 rounded-xl bg-[#0A0A0A] text-[#D9A441] hover:bg-[#0A0A0A]/90 font-extrabold text-sm"
+                      >
+                        {showFirstTimeSetup ? 'Back to Admin Login' : 'Set Up Admin Phone & PIN'}
+                      </Button>
+                    </div>
+                  )}
+
+                  {showForgotPin ? (
+                    <PhoneNamePinResetForm
+                      initialPhone={adminLoginPhone}
+                      requireAdmin
+                      onCancel={() => {
+                        setShowForgotPin(false);
+                        setLoginError(null);
+                      }}
+                      onSuccess={(cleanPhone) => {
+                        setShowForgotPin(false);
+                        setShowFirstTimeSetup(false);
+                        setAdminLoginPhone(cleanPhone);
+                        setAdminLoginPin('');
+                        setLoginError(null);
+                        setLoginResetSuccess('Admin PIN reset saved! Log in with your new 4-digit PIN.');
+                      }}
+                    />
+                  ) : showFirstTimeSetup && !adminPhoneClaimed ? (
+                    <form onSubmit={handleFirstTimeAdminSetup} className="space-y-4">
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-extrabold text-[#0A0A0A] block">
+                          Admin Name
+                        </label>
+                        <Input
+                          required
+                          value={setupName}
+                          onChange={(e) => setSetupName(e.target.value)}
+                          placeholder="e.g. Stanley (EGO OLE Owner)"
+                          className="h-12 text-base bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                          <Phone className="h-4 w-4 text-[#D9A441]" />
+                          Enter your phone number
+                        </label>
+                        <Input
+                          required
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={11}
+                          value={setupPhone}
+                          onChange={(e) => setSetupPhone(cleanDigits(e.target.value).slice(0, 11))}
+                          placeholder="09116586105 (11 digits)"
+                          className="h-12 text-base font-mono tracking-wide bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-1.5">
+                          <label className="text-sm font-extrabold text-[#0A0A0A] block">
+                            Create 4-digit PIN
+                          </label>
+                          <Input
+                            required
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={4}
+                            value={setupPin}
+                            onChange={(e) => setSetupPin(cleanDigits(e.target.value).slice(0, 4))}
+                            placeholder="••••"
+                            className="h-12 text-xl font-mono tracking-[0.4em] bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                          />
+                        </div>
+                        <div className="space-y-1.5">
+                          <label className="text-sm font-extrabold text-[#0A0A0A] block">
+                            Confirm PIN
+                          </label>
+                          <Input
+                            required
+                            type="password"
+                            inputMode="numeric"
+                            maxLength={4}
+                            value={setupConfirmPin}
+                            onChange={(e) => setSetupConfirmPin(cleanDigits(e.target.value).slice(0, 4))}
+                            placeholder="••••"
+                            className="h-12 text-xl font-mono tracking-[0.4em] bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                          />
+                        </div>
+                      </div>
+
+                      {loginError && (
+                        <div
+                          role="alert"
+                          className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-3.5 py-2.5 text-sm font-bold text-[#DC2626]"
+                        >
+                          {loginError}
+                        </div>
+                      )}
+
+                      <Button
+                        type="submit"
+                        disabled={loginBusy}
+                        className="w-full h-14 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-base font-extrabold"
+                      >
+                        <ShieldCheck className="h-5 w-5" />
+                        {loginBusy ? 'Creating Admin...' : 'Save Admin Phone & PIN'}
+                      </Button>
+                    </form>
+                  ) : (
+                    <form onSubmit={handleAdminPhoneLogin} className="space-y-4">
+                      {loginResetSuccess && (
+                        <div className="rounded-xl border-2 border-[#16A34A] bg-[#16A34A]/10 px-3.5 py-2.5 text-sm font-bold text-[#15803D]">
+                          {loginResetSuccess}
+                        </div>
+                      )}
+
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                          <Phone className="h-4 w-4 text-[#D9A441]" />
+                          Enter your phone number
+                        </label>
+                        <Input
+                          required
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={11}
+                          value={adminLoginPhone}
+                          onChange={(e) => setAdminLoginPhone(cleanDigits(e.target.value).slice(0, 11))}
+                          placeholder="09116586105 (11 digits)"
+                          className="h-12 text-base font-mono tracking-wide bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                          <Shield className="h-4 w-4 text-[#D9A441]" />
+                          Enter your 4-digit PIN
+                        </label>
+                        <Input
+                          required
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={adminLoginPin}
+                          onChange={(e) => setAdminLoginPin(cleanDigits(e.target.value).slice(0, 4))}
+                          placeholder="••••"
+                          className="h-12 text-xl font-mono tracking-[0.5em] bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                        />
+                      </div>
+
+                      {loginError && (
+                        <div
+                          role="alert"
+                          className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-3.5 py-2.5 text-sm font-bold text-[#DC2626]"
+                        >
+                          {loginError}
+                        </div>
+                      )}
+
+                      <Button
+                        type="submit"
+                        disabled={loginBusy}
+                        className="w-full h-14 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-base font-extrabold"
+                      >
+                        <LogIn className="h-5 w-5" />
+                        {loginBusy ? 'Logging In...' : 'Login as Admin'}
+                      </Button>
+
+                      {adminPhoneClaimed && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowForgotPin(true);
+                            setLoginError(null);
+                            setLoginResetSuccess(null);
+                          }}
+                          className="w-full h-11 rounded-xl border-2 border-[#0A0A0A] bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#F5F5F5] text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        >
+                          <KeyRound className="h-4 w-4 text-[#D9A441]" />
+                          Forgot PIN? Reset with Phone + Name Code
+                        </button>
+                      )}
+                    </form>
+                  )}
+                </div>
+              )}
+
+              <div className="pt-2 border-t border-[#F5F5F5]">
+                <a
+                  href={ADMIN_SUPPORT_TEL}
+                  className="w-full h-10 rounded-xl border border-[#333333]/25 bg-[#F5F5F5]/60 text-[#333333] hover:bg-[#F5F5F5] hover:text-[#0A0A0A] text-xs font-bold flex items-center justify-center gap-2 transition-colors"
+                >
+                  <PhoneCall className="h-3.5 w-3.5 text-[#D9A441]" />
+                  Need help? Call Admin ({ADMIN_SUPPORT_PHONE_DISPLAY})
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const activeAdminEmailDisplay =
+    activeAdminAccount?.email ||
+    user?.email ||
+    (currentVendor ? `${currentVendor.brandName} (${currentVendor.phone})` : adminEmailInfo.currentAdminEmail);
+
+  return (
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8 space-y-6 bg-[#FFFFFF] dark:bg-[#0A0A0A] min-h-[75vh]">
+      <div className="rounded-2xl bg-[#0A0A0A] text-[#FFFFFF] border-2 border-[#D9A441] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
+        <div className="flex items-center gap-3.5">
+          <BrandLogo sizeClass="h-11 w-11" />
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#FFFFFF]">
+                Admin Dashboard
+              </h1>
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#D9A441] px-2.5 py-0.5 text-[11px] font-extrabold text-[#0A0A0A]">
+                <ShieldCheck className="h-3.5 w-3.5" />
+                {activeAdminAccount
+                  ? `ADMIN · ${activeAdminAccount.email}`
+                  : currentVendor
+                    ? `ADMIN · ${currentVendor.phone}`
+                    : 'SUPER ADMIN'}
+              </span>
+            </div>
+            <p className="text-xs sm:text-sm font-mono font-bold text-[#D9A441] mt-1 flex items-center gap-1.5">
+              <Mail className="h-3.5 w-3.5 shrink-0" />
+              Current Admin: {activeAdminEmailDisplay}
+            </p>
+            <p className="text-xs sm:text-sm text-[#FFFFFF]/80 mt-0.5">
+              Manage vendors, suspend or delete stalls, moderate products, and reset vendor PINs.
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <Button asChild size="sm" className="flex-1 sm:flex-none bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold min-h-[40px]">
+            <Link to="/stalls">View Public Stalls</Link>
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            onClick={async () => {
+              await signOutUser();
+              navigate('/admin/login', { replace: true });
+            }}
+            className="flex-1 sm:flex-none border border-[#D9A441] bg-transparent text-[#FFFFFF] hover:bg-[#FFFFFF]/10 font-extrabold min-h-[40px]"
+          >
+            <LogOut className="h-4 w-4" />
+            Logout
+          </Button>
+        </div>
+      </div>
+
+      {adminResetNotice && (
+        <div className="rounded-xl border-2 border-[#16A34A] bg-[#16A34A]/10 px-4 py-3 text-sm font-extrabold text-[#15803D] dark:text-[#4ADE80] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Check className="h-4 w-4 shrink-0" />
+            <span>
+              {adminResetNotice} — Signed in as{' '}
+              <span className="font-mono underline">{activeAdminEmailDisplay}</span>
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAdminResetNotice(null)}
+            className="text-xs font-bold underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {/* Summary Stats: Total Stalls, Total Products, Pending Vendors */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
+              Total Stalls
+            </p>
+            <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+              {stalls.length}
+            </p>
+          </div>
+          <div className="h-11 w-11 rounded-xl bg-[#0A0A0A] text-[#D9A441] flex items-center justify-center shrink-0">
+            <Store className="h-5 w-5" />
+          </div>
+        </Card>
+
+        <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
+              Total Products
+            </p>
+            <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+              {stallItems.filter((si) => si.status === 'active').length}
+            </p>
+          </div>
+          <div className="h-11 w-11 rounded-xl bg-[#D9A441] text-[#0A0A0A] flex items-center justify-center shrink-0">
+            <Package className="h-5 w-5" />
+          </div>
+        </Card>
+
+        <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
+              Pending Vendors
+            </p>
+            <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+              {stalls.filter((s) => s.approvalStatus === 'pending').length + pendingVendorRequests.length}
+            </p>
+          </div>
+          <div className="h-11 w-11 rounded-xl bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] flex items-center justify-center shrink-0">
+            <Clock className="h-5 w-5" />
+          </div>
+        </Card>
+      </div>
+
+      {/* Admin Tabs */}
+      <div className="flex flex-wrap gap-2 border-b border-[#F5F5F5] dark:border-[#333333] pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveTab('stalls')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer ${
+            activeTab === 'stalls'
+              ? 'bg-[#D9A441] text-[#0A0A0A]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          All Stalls ({stalls.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('products')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'products'
+              ? 'bg-[#D9A441] text-[#0A0A0A]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <Package className="h-4 w-4" />
+          Products ({activeProducts.length}
+          {aiProductsCount > 0 ? ` · ${aiProductsCount} AI` : ''})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('categories')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'categories'
+              ? 'bg-[#D9A441] text-[#0A0A0A]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <Tag className="h-4 w-4" />
+          Categories ({suggestedCategories.length} Suggested)
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('markets')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'markets'
+              ? 'bg-[#D9A441] text-[#0A0A0A]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <MapPin className="h-4 w-4" />
+          Markets ({pendingMarkets.length} Pending)
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('vendors')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'vendors'
+              ? 'bg-[#D9A441] text-[#0A0A0A]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <Users className="h-4 w-4" />
+          Vendors List &amp; PINs ({vendors.length}
+          {pendingVendorRequests.length > 0 ? ` · ${pendingVendorRequests.length} Pending` : ''})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('payments')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'payments'
+              ? 'bg-[#D9A441] text-[#0A0A0A]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <CreditCard className="h-4 w-4" />
+          Payments ({pendingPayments.length} Pending)
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('adverts')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'adverts'
+              ? 'bg-[#D9A441] text-[#0A0A0A]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <Megaphone className="h-4 w-4" />
+          Adverts ({activeAdvertList.length} Active)
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('market_days')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'market_days'
+              ? 'bg-[#D9A441] text-[#0A0A0A]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <Camera className="h-4 w-4" />
+          Market Day Pictures
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('price_plans')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'price_plans'
+              ? 'bg-[#D9A441] text-[#0A0A0A]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <Banknote className="h-4 w-4 text-[#D9A441]" />
+          Manage Price Plans ({vendorPlanDefinitions.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('analytics')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'analytics'
+              ? 'bg-[#D9A441] text-[#0A0A0A]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <TrendingUp className="h-4 w-4 text-[#D9A441]" />
+          Analytics
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('notifications')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'notifications'
+              ? 'bg-[#D9A441] text-[#0A0A0A]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <Bell className="h-4 w-4 text-[#D9A441]" />
+          Notifications
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('settings')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'settings'
+              ? 'bg-[#D9A441] text-[#0A0A0A]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <Settings className="h-4 w-4" />
+          Settings
+        </button>
+      </div>
+
+      {activeTab === 'analytics' && (
+        <div className="space-y-6">
+          {/* Filters Bar */}
+          <Card className="p-4 sm:p-5 border-2 border-[#D9A441] bg-[#FFFFFF] dark:bg-[#0A0A0A] space-y-4">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                  <TrendingUp className="h-5 w-5 text-[#D9A441]" />
+                  Market Intelligence &amp; Analytics
+                </h2>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                  Real-time visibility into Southeast market traffic, product price checks, stall visits, and WhatsApp orders to 0911 658 6105.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-bold text-[#333333] dark:text-[#F5F5F5]">Time:</span>
+                {(
+                  [
+                    { id: 'today', label: 'Today' },
+                    { id: 'week', label: 'This Week' },
+                    { id: 'month', label: 'This Month' },
+                    { id: 'all', label: 'All Time' },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setAnalyticsTimeFilter(t.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                      analyticsTimeFilter === t.id
+                        ? 'bg-[#D9A441] text-[#0A0A0A]'
+                        : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#E5E5E5] dark:border-[#333333]">
+              <span className="text-xs font-bold text-[#333333] dark:text-[#F5F5F5]">Market Day:</span>
+              <button
+                type="button"
+                onClick={() => setAnalyticsDayFilter('all')}
+                className={`px-3 py-1 rounded-md text-xs font-bold cursor-pointer ${
+                  analyticsDayFilter === 'all'
+                    ? 'bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441]'
+                    : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                }`}
+              >
+                All Days
+              </button>
+              {MARKET_DAYS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  onClick={() => setAnalyticsDayFilter(d)}
+                  className={`px-3 py-1 rounded-md text-xs font-bold cursor-pointer ${
+                    analyticsDayFilter === d
+                      ? 'bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441]'
+                      : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                  }`}
+                >
+                  {d}
+                </button>
+              ))}
+            </div>
+          </Card>
+
+          {/* Top Summary Cards (4 Cards) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
+                  Total Visits
+                </p>
+                <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+                  {totalVisitsCount}
+                </p>
+                <p className="text-[11px] text-[#25D366] font-semibold mt-0.5">Active traffic</p>
+              </div>
+              <div className="h-11 w-11 rounded-xl bg-[#0A0A0A] text-[#D9A441] flex items-center justify-center shrink-0">
+                <Activity className="h-5 w-5" />
+              </div>
+            </Card>
+
+            <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
+                  Price Clicks
+                </p>
+                <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+                  {totalPriceClicksCount}
+                </p>
+                <p className="text-[11px] text-[#D9A441] font-semibold mt-0.5">Market rate lookups</p>
+              </div>
+              <div className="h-11 w-11 rounded-xl bg-[#0A0A0A] text-[#D9A441] flex items-center justify-center shrink-0">
+                <Tag className="h-5 w-5" />
+              </div>
+            </Card>
+
+            <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
+                  Stall Views
+                </p>
+                <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+                  {totalStallViewsCount}
+                </p>
+                <p className="text-[11px] text-[#25D366] font-semibold mt-0.5">Buyer stall traffic</p>
+              </div>
+              <div className="h-11 w-11 rounded-xl bg-[#0A0A0A] text-[#D9A441] flex items-center justify-center shrink-0">
+                <Store className="h-5 w-5" />
+              </div>
+            </Card>
+
+            <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
+                  WhatsApp Clicks
+                </p>
+                <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+                  {totalWhatsAppClicksCount}
+                </p>
+                <p className="text-[11px] text-[#25D366] font-semibold mt-0.5">To 0911 658 6105</p>
+              </div>
+              <div className="h-11 w-11 rounded-xl bg-[#25D366] text-[#0A0A0A] flex items-center justify-center shrink-0">
+                <MessageCircle className="h-5 w-5" />
+              </div>
+            </Card>
+          </div>
+
+          {/* Chart - Market Day Popularity */}
+          <Card className="p-5 sm:p-6 space-y-4 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                  <BarChart3 className="h-5 w-5 text-[#D9A441]" />
+                  Market Day Popularity &amp; Traffic Breakdown
+                </h3>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                  Most viewed market cycle day: <span className="font-extrabold text-[#D9A441]">{mostPopularMarketDay} Market Day</span>
+                </p>
+              </div>
+              <span className="rounded-lg bg-[#D9A441]/15 px-3 py-1 text-xs font-extrabold text-[#D9A441]">
+                Peak: {mostPopularMarketDay}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 pt-2">
+              {MARKET_DAYS.map((day) => {
+                const val = marketDayPopularityCounts[day] || 0;
+                const maxVal = Math.max(...Object.values(marketDayPopularityCounts), 1);
+                const pct = Math.round((val / maxVal) * 100);
+                const isTop = day === mostPopularMarketDay;
+
+                return (
+                  <div
+                    key={day}
+                    className={`rounded-xl p-4 border flex flex-col justify-between gap-3 ${
+                      isTop
+                        ? 'border-[#D9A441] bg-[#D9A441]/10'
+                        : 'border-[#E5E5E5] dark:border-[#333333] bg-[#F8F8F8] dark:bg-[#111111]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        {day}
+                      </span>
+                      <span className="font-mono text-base font-extrabold text-[#D9A441]">
+                        {val} views
+                      </span>
+                    </div>
+
+                    <div className="w-full h-2.5 rounded-full bg-[#E5E5E5] dark:bg-[#333333] overflow-hidden">
+                      <div
+                        className="h-full bg-[#D9A441] rounded-full transition-all duration-500"
+                        style={{ width: `${Math.max(pct, 12)}%` }}
+                      />
+                    </div>
+
+                    <p className="text-[11px] font-semibold text-[#333333] dark:text-[#F5F5F5]">
+                      {isTop ? '★ Most viewed market day' : `${pct}% of peak popularity`}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+
+          {/* Two Tables Grid: Top 10 Products & Top 10 Stalls */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Top 10 Products Table */}
+            <Card className="lg:col-span-6 p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-[#E5E5E5] dark:border-[#333333]">
+                <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                  <Package className="h-5 w-5 text-[#D9A441]" />
+                  Top 10 Products
+                </h3>
+                <span className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]">
+                  Sorted by views
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E5E5E5] dark:border-[#333333] text-[#333333] dark:text-[#F5F5F5] uppercase tracking-wider font-extrabold">
+                      <th className="py-2.5 px-2">Product Name</th>
+                      <th className="py-2.5 px-2">Market</th>
+                      <th className="py-2.5 px-2">Price</th>
+                      <th className="py-2.5 px-2 text-right">Views</th>
+                      <th className="py-2.5 px-2 text-right">Clicks</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F5F5F5] dark:divide-[#333333]/60 font-medium">
+                    {topProductsList.map((p, idx) => (
+                      <tr key={idx} className="hover:bg-[#F8F8F8] dark:hover:bg-[#141414]">
+                        <td className="py-3 px-2 font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          {p.name}
+                        </td>
+                        <td className="py-3 px-2 text-[#333333] dark:text-[#F5F5F5]">{p.market}</td>
+                        <td className="py-3 px-2 font-mono font-bold text-[#D9A441]">
+                          {formatNaira(p.price)}
+                        </td>
+                        <td className="py-3 px-2 text-right font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          {p.views}
+                        </td>
+                        <td className="py-3 px-2 text-right font-mono text-[#25D366] font-bold">
+                          {p.clicks}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+
+            {/* Top 10 Stalls Table */}
+            <Card className="lg:col-span-6 p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-[#E5E5E5] dark:border-[#333333]">
+                <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                  <Store className="h-5 w-5 text-[#D9A441]" />
+                  Top 10 Stalls (Jossy Cakes &amp; More)
+                </h3>
+                <span className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]">
+                  Sorted by views
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E5E5E5] dark:border-[#333333] text-[#333333] dark:text-[#F5F5F5] uppercase tracking-wider font-extrabold">
+                      <th className="py-2.5 px-2">Stall Name</th>
+                      <th className="py-2.5 px-2">Market</th>
+                      <th className="py-2.5 px-2 text-right">Views</th>
+                      <th className="py-2.5 px-2 text-right">WhatsApp</th>
+                      <th className="py-2.5 px-2 text-center">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F5F5F5] dark:divide-[#333333]/60 font-medium">
+                    {topStallsList.map((s, idx) => (
+                      <tr key={idx} className="hover:bg-[#F8F8F8] dark:hover:bg-[#141414]">
+                        <td className="py-3 px-2 font-bold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
+                          <Store className="h-3.5 w-3.5 text-[#D9A441] shrink-0" />
+                          <span>{s.stallName}</span>
+                        </td>
+                        <td className="py-3 px-2 text-[#333333] dark:text-[#F5F5F5]">{s.market}</td>
+                        <td className="py-3 px-2 text-right font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          {s.views}
+                        </td>
+                        <td className="py-3 px-2 text-right font-mono text-[#25D366] font-bold">
+                          {s.waClicks}
+                        </td>
+                        <td className="py-3 px-2 text-center">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                              s.status === 'approved' || s.status === 'active'
+                                ? 'bg-[#25D366]/15 text-[#15803D] dark:text-[#25D366]'
+                                : 'bg-[#D9A441]/15 text-[#D9A441]'
+                            }`}
+                          >
+                            {s.status}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Card>
+          </div>
+
+          {/* Recent Activity Table (Last 20 Actions) */}
+          <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-[#E5E5E5] dark:border-[#333333]">
+              <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                <Activity className="h-5 w-5 text-[#D9A441]" />
+                Recent Marketplace Activity (Last 20 Actions)
+              </h3>
+              <span className="font-mono text-xs font-bold text-[#D9A441]">
+                Live feed
+              </span>
+            </div>
+
+            {recentActivityList.length === 0 ? (
+              <p className="text-xs text-[#333333] dark:text-[#F5F5F5] py-4 text-center">
+                No activity yet.
+              </p>
+            ) : (
+              <div className="space-y-2 max-h-[350px] overflow-y-auto">
+                {recentActivityList.map((act) => (
+                  <div
+                    key={act.id}
+                    className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[#F8F8F8] dark:bg-[#111111] border border-[#E5E5E5] dark:border-[#333333]"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="h-2 w-2 rounded-full bg-[#25D366] shrink-0 animate-pulse" />
+                      <p className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                        {act.text}
+                      </p>
+                    </div>
+                    <span className="font-mono text-[11px] font-bold text-[#333333] dark:text-[#F5F5F5] shrink-0">
+                      {act.timeAgo}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {activeTab === 'stalls' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: All Stalls List */}
+          <Card className="lg:col-span-5 min-w-0 p-4 space-y-4">
+            <div className="relative">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#333333]" />
+              <Input
+                value={queryText}
+                onChange={(e) => setQueryText(e.target.value)}
+                placeholder="Search stall, vendor, or market..."
+                className="pl-10"
+              />
+            </div>
+
+            <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333] max-h-[600px] overflow-y-auto">
+              {filteredStalls.map((stall) => {
+                const active = stall.id === selectedStallId;
+                return (
+                  <button
+                    key={stall.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedStallId(stall.id);
+                      setModMsg(null);
+                      setModError(null);
+                    }}
+                    className={`w-full text-left py-3 px-2.5 rounded-lg flex items-center gap-3 transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#D9A441]/15 border border-[#D9A441]'
+                        : 'hover:bg-[#F5F5F5] dark:hover:bg-[#333333]/50'
+                    }`}
+                  >
+                    <div className="h-12 w-14 rounded-md overflow-hidden shrink-0 bg-[#0A0A0A]">
+                      <MarketImage
+                        src={stall.image}
+                        alt={stall.stallName}
+                        className="w-full h-full"
+                        fallbackLabel="No Picture Yet"
+                      />
+                    </div>
+                    <StallProfileAvatar
+                      src={stall.profileImage}
+                      alt={stall.stallName}
+                      sizeClass="h-10 w-10"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                          {stall.stallName}
+                        </p>
+                        {stall.status === 'suspended' && (
+                          <span className="rounded px-1.5 py-0.5 text-[10px] font-extrabold bg-[#DC2626] text-[#FFFFFF]">
+                            SUSPENDED
+                          </span>
+                        )}
+                        {stall.approvalStatus === 'rejected' && (
+                          <span className="text-[10px] font-bold text-[#DC2626] dark:text-[#F87171]">
+                            REJECTED
+                          </span>
+                        )}
+                        {stall.pictureHidden && (
+                          <span className="text-[10px] font-bold text-[#D9A441]">
+                            PIC HIDDEN
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
+                        {stall.vendorName} · {stall.marketName} ({stall.state})
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </Card>
+
+          {/* Right: Read-only Stall Viewer + Approve / Reject / Hide Moderation */}
+          <Card
+            className={`lg:col-span-7 min-w-0 p-4 sm:p-6 space-y-5 ${
+              selectedStall ? 'order-first lg:order-none' : ''
+            }`}
+          >
+            {!selectedStall ? (
+              <div className="py-12 text-center space-y-2">
+                <p className="text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Select a Stall to View & Moderate
+                </p>
+                <p className="text-sm text-[#333333] dark:text-[#F5F5F5]">
+                  Vendors upload and manage their own stall pictures from Vendor Dashboard. Admin can approve/reject vendors and hide bad pictures or products.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
+                  <div className="min-w-0">
+                    <h2 className="text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                      {selectedStall.stallName}
+                    </h2>
+                    <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                      Vendor: {selectedStall.vendorName} · {selectedStall.marketName}, {selectedStall.state} · {selectedStall.phone}
+                    </p>
+                  </div>
+                  <Button asChild size="sm" className="w-full sm:w-auto">
+                    <Link to={`/stall/${selectedStall.slug || selectedStall.id}`}>Open Stall</Link>
+                  </Button>
+                </div>
+
+                {/* Read-only Stall Cover & Profile View */}
+                <div className="rounded-xl border border-[#F5F5F5] dark:border-[#333333] overflow-hidden bg-[#0A0A0A]">
+                  <div className="relative h-48 sm:h-56 w-full">
+                    <MarketImage
+                      src={selectedStall.image}
+                      alt={selectedStall.stallName}
+                      className="w-full h-full"
+                      fallbackLabel="No Picture Yet"
+                    />
+                    {selectedStall.pictureHidden && (
+                      <div className="absolute top-3 right-3 rounded-md bg-[#DC2626] px-2.5 py-1 text-xs font-bold text-[#FFFFFF]">
+                        Picture Hidden from Buyers
+                      </div>
+                    )}
+                    <div className="absolute bottom-3 left-3">
+                      <StallProfileAvatar
+                        src={selectedStall.profileImage}
+                        alt={selectedStall.stallName}
+                        sizeClass="h-14 w-14"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Admin Moderation Controls: Approve / Reject / Suspend / Delete Stall */}
+                <div className="space-y-3">
+                  <p className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Stall Moderation (Visibility:{' '}
+                    <span className={selectedStall.status === 'suspended' ? 'text-[#DC2626]' : 'text-[#D9A441]'}>
+                      {selectedStall.status.toUpperCase()}
+                    </span>{' '}
+                    · Approval: {(selectedStall.approvalStatus || 'approved').toUpperCase()})
+                  </p>
+                  <div className="flex flex-wrap gap-2.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={modBusy}
+                      onClick={() => handleStallApproval('approved')}
+                    >
+                      <Check className="h-4 w-4" />
+                      Approve Vendor
+                    </Button>
+                    <button
+                      type="button"
+                      disabled={modBusy}
+                      onClick={() => handleStallApproval('rejected')}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-[#DC2626] text-[#DC2626] dark:text-[#F87171] text-xs font-bold hover:bg-[#DC2626]/10 cursor-pointer disabled:opacity-50"
+                    >
+                      <XCircle className="h-4 w-4" />
+                      Reject Vendor
+                    </button>
+                    <button
+                      type="button"
+                      disabled={modBusy}
+                      onClick={handleTogglePictureHidden}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D9A441] hover:text-[#0A0A0A] text-xs font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {selectedStall.pictureHidden ? (
+                        <>
+                          <Eye className="h-4 w-4" />
+                          Unhide Picture
+                        </>
+                      ) : (
+                        <>
+                          <EyeOff className="h-4 w-4" />
+                          Hide Bad Picture
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={modBusy || deleteBusy}
+                      onClick={() => handleToggleStallSuspended(selectedStall)}
+                      className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50 ${
+                        selectedStall.status === 'suspended'
+                          ? 'bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90'
+                          : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441] hover:bg-[#0A0A0A]/85'
+                      }`}
+                    >
+                      {selectedStall.status === 'suspended' ? (
+                        <>
+                          <PlayCircle className="h-4 w-4" />
+                          Reactivate Stall
+                        </>
+                      ) : (
+                        <>
+                          <PauseCircle className="h-4 w-4" />
+                          Suspend Stall
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={modBusy || deleteBusy}
+                      onClick={() => setDeleteTargetStall(selectedStall)}
+                      className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                      Delete Stall
+                    </button>
+                  </div>
+                </div>
+
+                {modError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-[#DC2626] bg-[#DC2626]/10 px-3 py-2 text-xs font-bold text-[#DC2626] dark:text-[#F87171]"
+                  >
+                    {modError}
+                  </div>
+                )}
+                {modMsg && (
+                  <p className="text-xs font-bold text-[#D9A441] flex items-center gap-1.5">
+                    <Check className="h-4 w-4" />
+                    {modMsg}
+                  </p>
+                )}
+
+                {/* Items in this Stall Moderation (Change Picture + Edit + Red Delete Product) */}
+                <div className="pt-3 border-t border-[#F5F5F5] dark:border-[#333333] space-y-3">
+                  <h3 className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Items in this Stall ({selectedStallProducts.length})
+                  </h3>
+                  {selectedStallProducts.length === 0 ? (
+                    <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                      No products listed in this stall yet.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+                      {selectedStallProducts.map((item) => {
+                        const isHidden = Boolean(item.hiddenByAdmin);
+                        const isEditingRow = editingProductId === item.id;
+                        return (
+                          <div key={item.id} className="py-3 space-y-2.5">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                              <div className="flex items-center gap-3 min-w-0">
+                                <div className="h-12 w-12 rounded-md overflow-hidden shrink-0 bg-[#0A0A0A]">
+                                  <MarketImage
+                                    src={resolveProductImage({
+                                      itemName: item.itemName,
+                                      category: item.category,
+                                      photo: item.photo,
+                                      extraPhotos: item.extraPhotos,
+                                    })}
+                                    fallbackSrc={getDefaultCategoryImage(item.category)}
+                                    alt={item.itemName}
+                                    fallbackLabel="No Pic"
+                                    className="w-full h-full"
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                                    {item.itemName}{' '}
+                                    {item.aiRedesigned && (
+                                      <span className="ml-1 inline-flex items-center gap-0.5 rounded bg-[#D9A441] px-1.5 py-0.5 text-[10px] font-extrabold text-[#0A0A0A]">
+                                        <Sparkles className="h-2.5 w-2.5" />
+                                        AI
+                                      </span>
+                                    )}
+                                    {isHidden && (
+                                      <span className="text-[#DC2626] dark:text-[#F87171]">
+                                        (HIDDEN)
+                                      </span>
+                                    )}
+                                    {item.inStock === false && (
+                                      <span className="ml-1 text-[#D9A441]">(OUT OF STOCK)</span>
+                                    )}
+                                  </p>
+                                  <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5] truncate">
+                                    {item.category} ·{' '}
+                                    {(() => {
+                                      const disp = formatProductPriceDisplay(item);
+                                      return disp.hasValidPrice
+                                        ? `${disp.fullText} / ${item.unit}`
+                                        : `Price not added yet (${item.unit})`;
+                                    })()}
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                                <label
+                                  className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-xs font-extrabold ${
+                                    modBusy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                                  }`}
+                                >
+                                  <Camera className="h-3.5 w-3.5" />
+                                  <span>Change Picture</span>
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/heic,image/heif,image/*"
+                                    disabled={modBusy}
+                                    onChange={(e) => handleAdminReplaceProductPhoto(item.id, e)}
+                                    className="sr-only"
+                                  />
+                                </label>
+
+                                <button
+                                  type="button"
+                                  disabled={modBusy}
+                                  onClick={() => openAdminProductEdit(item)}
+                                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#F5F5F5] dark:bg-[#333333] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D9A441] hover:text-[#0A0A0A] cursor-pointer disabled:opacity-50"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                  Edit
+                                </button>
+
+                                <button
+                                  type="button"
+                                  disabled={modBusy || deleteProductBusy}
+                                  onClick={() => setDeleteTargetProduct(item)}
+                                  className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  Delete Product
+                                </button>
+                              </div>
+                            </div>
+
+                            {isEditingRow && (
+                              <div className="rounded-lg border border-[#D9A441]/50 bg-[#F5F5F5] dark:bg-[#0A0A0A] p-3 space-y-3">
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                  <div className="space-y-1">
+                                    <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                      Product Name
+                                    </label>
+                                    <Input
+                                      value={editProductName}
+                                      onChange={(e) => setEditProductName(e.target.value)}
+                                      className="h-9 text-xs"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                      Category
+                                    </label>
+                                    <Input
+                                      value={editProductCategory}
+                                      onChange={(e) => setEditProductCategory(e.target.value)}
+                                      className="h-9 text-xs"
+                                    />
+                                  </div>
+                                  <div className="sm:col-span-2 flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditProductPricingMode('single')}
+                                      className={`flex-1 h-8 rounded text-xs font-extrabold cursor-pointer ${
+                                        editProductPricingMode === 'single'
+                                          ? 'bg-[#D9A441] text-[#0A0A0A]'
+                                          : 'bg-[#FFFFFF] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5] border border-[#0A0A0A]/15'
+                                      }`}
+                                    >
+                                      Single Price (₦)
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditProductPricingMode('range')}
+                                      className={`flex-1 h-8 rounded text-xs font-extrabold cursor-pointer ${
+                                        editProductPricingMode === 'range'
+                                          ? 'bg-[#D9A441] text-[#0A0A0A]'
+                                          : 'bg-[#FFFFFF] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5] border border-[#0A0A0A]/15'
+                                      }`}
+                                    >
+                                      Price Range (₦ - ₦)
+                                    </button>
+                                  </div>
+                                  {editProductPricingMode === 'range' ? (
+                                    <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                      <div className="space-y-1">
+                                        <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                          Min Price (₦)
+                                        </label>
+                                        <Input
+                                          type="number"
+                                          min="1"
+                                          value={editProductMinPrice}
+                                          onChange={(e) => setEditProductMinPrice(e.target.value)}
+                                          className="h-9 text-xs"
+                                        />
+                                      </div>
+                                      <div className="space-y-1">
+                                        <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                          Max Price (₦)
+                                        </label>
+                                        <Input
+                                          type="number"
+                                          min="1"
+                                          value={editProductMaxPrice}
+                                          onChange={(e) => setEditProductMaxPrice(e.target.value)}
+                                          className="h-9 text-xs"
+                                        />
+                                      </div>
+                                      <div className="space-y-1">
+                                        <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                          Price Note
+                                        </label>
+                                        <Input
+                                          value={editProductPriceNote}
+                                          onChange={(e) => setEditProductPriceNote(e.target.value)}
+                                          placeholder="Depends on size"
+                                          className="h-9 text-xs"
+                                        />
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-1">
+                                      <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                        Price (₦)
+                                      </label>
+                                      <Input
+                                        type="number"
+                                        min="1"
+                                        value={editProductPrice}
+                                        onChange={(e) => setEditProductPrice(e.target.value)}
+                                        className="h-9 text-xs"
+                                      />
+                                    </div>
+                                  )}
+                                  <div className="space-y-1">
+                                    <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                      Unit
+                                    </label>
+                                    <Input
+                                      value={editProductUnit}
+                                      onChange={(e) => setEditProductUnit(e.target.value)}
+                                      className="h-9 text-xs"
+                                    />
+                                  </div>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-4 text-xs">
+                                  <label className="inline-flex items-center gap-1.5 font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer">
+                                    <input
+                                      type="checkbox"
+                                      checked={editProductInStock}
+                                      onChange={(e) => setEditProductInStock(e.target.checked)}
+                                      className="h-4 w-4 accent-[#D9A441]"
+                                    />
+                                    In Stock
+                                  </label>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={modBusy}
+                                    onClick={() => handleSaveAdminProductEdit(item)}
+                                  >
+                                    <Check className="h-3.5 w-3.5" />
+                                    Save Changes
+                                  </Button>
+                                  {item.photo && (
+                                    <button
+                                      type="button"
+                                      disabled={modBusy}
+                                      onClick={() => handleAdminDeleteProductPhoto(item.id)}
+                                      className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#DC2626] text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10 text-xs font-bold cursor-pointer disabled:opacity-50"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                      Remove Picture Only
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={modBusy}
+                                    onClick={() => handleToggleProductHidden(item.id, isHidden)}
+                                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#0A0A0A] dark:bg-[#333333] text-xs font-bold text-[#FFFFFF] hover:bg-[#D9A441] hover:text-[#0A0A0A] cursor-pointer disabled:opacity-50"
+                                  >
+                                    {isHidden ? (
+                                      <>
+                                        <Eye className="h-3.5 w-3.5" />
+                                        Unhide Product
+                                      </>
+                                    ) : (
+                                      <>
+                                        <EyeOff className="h-3.5 w-3.5" />
+                                        Hide Bad Product
+                                      </>
+                                    )}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {activeTab === 'products' && (
+        <div className="space-y-5">
+          <Card className="p-4 sm:p-6 space-y-4 border-2 border-[#D9A441]">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                  <Package className="h-5 w-5 text-[#D9A441]" />
+                  All Products Review ({activeProducts.length})
+                </h2>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                  Review standard and AI-redesigned stall products, edit pricing or categories, hide bad listings, or delete products.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setProductAiFilter('all')}
+                  className={`min-h-[40px] px-3.5 rounded-lg text-xs font-extrabold cursor-pointer ${
+                    productAiFilter === 'all'
+                      ? 'bg-[#D9A441] text-[#0A0A0A]'
+                      : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                  }`}
+                >
+                  All Products ({activeProducts.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProductAiFilter('ai')}
+                  className={`min-h-[40px] px-3.5 rounded-lg text-xs font-extrabold cursor-pointer inline-flex items-center gap-1.5 ${
+                    productAiFilter === 'ai'
+                      ? 'bg-[#0A0A0A] text-[#D9A441] border-2 border-[#D9A441]'
+                      : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                  }`}
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  AI Redesigned ({aiProductsCount})
+                </button>
+              </div>
+            </div>
+
+            <div className="relative">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#333333]" />
+              <Input
+                value={productSearch}
+                onChange={(e) => setProductSearch(e.target.value)}
+                placeholder="Search product name, category, tag, stall, or market..."
+                className="pl-10"
+              />
+            </div>
+
+            {modError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-[#DC2626] bg-[#DC2626]/10 px-3 py-2 text-xs font-bold text-[#DC2626] dark:text-[#F87171]"
+              >
+                {modError}
+              </div>
+            )}
+            {modMsg && (
+              <p className="text-xs font-bold text-[#D9A441] flex items-center gap-1.5">
+                <Check className="h-4 w-4" />
+                {modMsg}
+              </p>
+            )}
+
+            {filteredAdminProducts.length === 0 ? (
+              <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-4">
+                {productAiFilter === 'ai'
+                  ? 'No AI-redesigned products match your filter yet.'
+                  : 'No products match your search.'}
+              </p>
+            ) : (
+              <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+                {filteredAdminProducts.map((item) => {
+                  const isHidden = Boolean(item.hiddenByAdmin);
+                  const isEditingRow = editingProductId === item.id;
+                  const parentStall = stalls.find((s) => s.id === item.stallId);
+                  return (
+                    <div key={`admin-prod-${item.id}`} className="py-4 space-y-3">
+                      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="flex items-start gap-3 min-w-0">
+                          <div className="h-14 w-14 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] border border-[#D9A441]/30">
+                            <MarketImage
+                              src={resolveProductImage({
+                                itemName: item.itemName,
+                                category: item.category,
+                                photo: item.photo,
+                                extraPhotos: item.extraPhotos,
+                              })}
+                              fallbackSrc={getDefaultCategoryImage(item.category)}
+                              alt={item.itemName}
+                              fallbackLabel="No Pic"
+                              className="w-full h-full"
+                            />
+                          </div>
+                          <div className="min-w-0 space-y-0.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                                {item.itemName}
+                              </p>
+                              {item.aiRedesigned && (
+                                <span className="inline-flex items-center gap-1 rounded bg-[#D9A441] px-2 py-0.5 text-[10px] font-extrabold text-[#0A0A0A]">
+                                  <Sparkles className="h-3 w-3" />
+                                  AI REDESIGNED
+                                </span>
+                              )}
+                              {isHidden && (
+                                <span className="rounded bg-[#DC2626] px-2 py-0.5 text-[10px] font-extrabold text-[#FFFFFF]">
+                                  HIDDEN
+                                </span>
+                              )}
+                              {item.inStock === false && (
+                                <span className="rounded bg-[#0A0A0A] border border-[#D9A441] px-2 py-0.5 text-[10px] font-extrabold text-[#D9A441]">
+                                  OUT OF STOCK
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5] truncate">
+                              {item.category} ·{' '}
+                              <span className="font-mono font-bold text-[#D9A441]">
+                                {(() => {
+                                  const disp = formatProductPriceDisplay(item);
+                                  return disp.hasValidPrice
+                                    ? `${disp.fullText}/${item.unit}`
+                                    : `Price not added yet (${item.unit})`;
+                                })()}
+                              </span>{' '}
+                              · Qty: {item.qty}
+                            </p>
+                            <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]/80 truncate">
+                              Stall: {parentStall?.stallName || item.stallId} · {item.marketName} ({item.state})
+                            </p>
+                            {item.description && (
+                              <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]/80 line-clamp-2">
+                                {item.description}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {parentStall && (
+                            <Button asChild size="sm" variant="outline" className="min-h-[36px] text-xs">
+                              <Link to={`/stall/${parentStall.slug || parentStall.id}`}>
+                                View Stall
+                              </Link>
+                            </Button>
+                          )}
+
+                          <label
+                            className={`inline-flex items-center gap-1 min-h-[36px] px-3 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-xs font-extrabold ${
+                              modBusy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+                            }`}
+                          >
+                            <Camera className="h-3.5 w-3.5" />
+                            <span>Change Picture</span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png,image/heic,image/heif,image/*"
+                              disabled={modBusy}
+                              onChange={(e) => handleAdminReplaceProductPhoto(item.id, e)}
+                              className="sr-only"
+                            />
+                          </label>
+
+                          <button
+                            type="button"
+                            disabled={modBusy}
+                            onClick={() => openAdminProductEdit(item)}
+                            className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-lg bg-[#F5F5F5] dark:bg-[#333333] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D9A441] hover:text-[#0A0A0A] cursor-pointer disabled:opacity-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={modBusy}
+                            onClick={() => handleToggleProductHidden(item.id, isHidden)}
+                            className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-lg bg-[#0A0A0A] dark:bg-[#333333] text-xs font-bold text-[#FFFFFF] hover:bg-[#D9A441] hover:text-[#0A0A0A] cursor-pointer disabled:opacity-50"
+                          >
+                            {isHidden ? (
+                              <>
+                                <Eye className="h-3.5 w-3.5" />
+                                Unhide
+                              </>
+                            ) : (
+                              <>
+                                <EyeOff className="h-3.5 w-3.5" />
+                                Hide
+                              </>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={modBusy || deleteProductBusy}
+                            onClick={() => setDeleteTargetProduct(item)}
+                            className="inline-flex items-center gap-1 min-h-[36px] px-3 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+
+                      {isEditingRow && (
+                        <div className="rounded-lg border border-[#D9A441]/50 bg-[#F5F5F5] dark:bg-[#0A0A0A] p-3 space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                Product Name
+                              </label>
+                              <Input
+                                value={editProductName}
+                                onChange={(e) => setEditProductName(e.target.value)}
+                                className="h-9 text-xs"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                Category
+                              </label>
+                              <Input
+                                value={editProductCategory}
+                                onChange={(e) => setEditProductCategory(e.target.value)}
+                                className="h-9 text-xs"
+                              />
+                            </div>
+                            <div className="sm:col-span-2 flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setEditProductPricingMode('single')}
+                                className={`flex-1 h-8 rounded text-xs font-extrabold cursor-pointer ${
+                                  editProductPricingMode === 'single'
+                                    ? 'bg-[#D9A441] text-[#0A0A0A]'
+                                    : 'bg-[#FFFFFF] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5] border border-[#0A0A0A]/15'
+                                }`}
+                              >
+                                Single Price (₦)
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditProductPricingMode('range')}
+                                className={`flex-1 h-8 rounded text-xs font-extrabold cursor-pointer ${
+                                  editProductPricingMode === 'range'
+                                    ? 'bg-[#D9A441] text-[#0A0A0A]'
+                                    : 'bg-[#FFFFFF] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5] border border-[#0A0A0A]/15'
+                                }`}
+                              >
+                                Price Range (₦ - ₦)
+                              </button>
+                            </div>
+                            {editProductPricingMode === 'range' ? (
+                              <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                <div className="space-y-1">
+                                  <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                    Min Price (₦)
+                                  </label>
+                                  <Input
+                                    type="number"
+                                    min="1"
+                                    value={editProductMinPrice}
+                                    onChange={(e) => setEditProductMinPrice(e.target.value)}
+                                    className="h-9 text-xs"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                    Max Price (₦)
+                                  </label>
+                                  <Input
+                                    type="number"
+                                    min="1"
+                                    value={editProductMaxPrice}
+                                    onChange={(e) => setEditProductMaxPrice(e.target.value)}
+                                    className="h-9 text-xs"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                    Price Note
+                                  </label>
+                                  <Input
+                                    value={editProductPriceNote}
+                                    onChange={(e) => setEditProductPriceNote(e.target.value)}
+                                    placeholder="Depends on size"
+                                    className="h-9 text-xs"
+                                  />
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="space-y-1">
+                                <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                  Price (₦)
+                                </label>
+                                <Input
+                                  type="number"
+                                  min="1"
+                                  value={editProductPrice}
+                                  onChange={(e) => setEditProductPrice(e.target.value)}
+                                  className="h-9 text-xs"
+                                />
+                              </div>
+                            )}
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                Unit
+                              </label>
+                              <Input
+                                value={editProductUnit}
+                                onChange={(e) => setEditProductUnit(e.target.value)}
+                                className="h-9 text-xs"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-4 text-xs">
+                            <label className="inline-flex items-center gap-1.5 font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={editProductInStock}
+                                onChange={(e) => setEditProductInStock(e.target.checked)}
+                                className="h-4 w-4 accent-[#D9A441]"
+                              />
+                              In Stock
+                            </label>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={modBusy}
+                              onClick={() => handleSaveAdminProductEdit(item)}
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              Save Changes
+                            </Button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingProductId(null)}
+                              className="h-8 px-3 rounded-lg bg-[#E5E5E5] text-[#0A0A0A] text-xs font-bold cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {activeTab === 'categories' && (
+        <div className="space-y-6">
+          {catError && (
+            <div className="rounded-xl border border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]">
+              {catError}
+            </div>
+          )}
+          {catMsg && (
+            <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+              <Check className="h-4 w-4 text-[#D9A441]" />
+              {catMsg}
+            </div>
+          )}
+
+          {/* Merge Tool Bar */}
+          <Card className="p-4 sm:p-6 space-y-4">
+            <div className="flex items-center gap-2">
+              <GitMerge className="h-5 w-5 text-[#D9A441]" />
+              <div>
+                <h2 className="text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Merge Duplicate Categories (e.g. "Zobo Drink" + "Zobo" = "Zobo Drink")
+                </h2>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                  Check categories below to combine them under one clean official category name.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleMergeSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div className="sm:col-span-5 space-y-1">
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Selected Categories to Merge ({selectedForMerge.length})
+                </label>
+                <div className="min-h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] px-3 py-2 text-xs text-[#333333] dark:text-[#F5F5F5]">
+                  {selectedForMerge.length > 0
+                    ? selectedForMerge.join(' + ')
+                    : 'Tick checkboxes below to select categories...'}
+                </div>
+              </div>
+              <div className="sm:col-span-4 space-y-1">
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Final Category Name
+                </label>
+                <Input
+                  value={mergeTarget}
+                  onChange={(e) => setMergeTarget(e.target.value)}
+                  placeholder="e.g. Zobo Drink"
+                  list="ego-ole-all-cats"
+                />
+                <datalist id="ego-ole-all-cats">
+                  {allCategories.map((c) => (
+                    <option key={c} value={c} />
+                  ))}
+                </datalist>
+              </div>
+              <div className="sm:col-span-3">
+                <Button
+                  type="submit"
+                  disabled={catBusy || selectedForMerge.length < 1 || mergeTarget.trim().length < 2}
+                  className="w-full"
+                >
+                  <GitMerge className="h-4 w-4" />
+                  Merge Now
+                </Button>
+              </div>
+            </form>
+          </Card>
+
+          {/* Vendor Suggested Categories */}
+          <Card className="p-4 sm:p-6 space-y-4">
+            <div>
+              <h2 className="text-lg font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Vendor Suggested Categories ({suggestedCategories.length})
+              </h2>
+              <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                Custom categories typed by vendors via "+ Other / My Product Is Not Listed". They are already live for buyers; approve, rename, or merge them below.
+              </p>
+            </div>
+
+            {suggestedCategories.length === 0 ? (
+              <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-4">
+                No pending vendor suggested categories right now. When vendors add products under "+ Other", their custom categories appear here.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+                {suggestedCategories.map((cat) => {
+                  const isChecked = selectedForMerge.includes(cat.name);
+                  const isRenaming = renamingKey === cat.normalizedKey;
+                  return (
+                    <div
+                      key={cat.normalizedKey}
+                      className="py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                    >
+                      <div className="flex items-start gap-3 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleMergeSelection(cat.name)}
+                          aria-label={`Select ${cat.name} to merge`}
+                          className="mt-1 h-4 w-4 accent-[#D9A441] cursor-pointer"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            {cat.name}
+                          </p>
+                          <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                            {cat.itemCount} product{cat.itemCount === 1 ? '' : 's'} · {cat.stallCount} stall
+                            {cat.stallCount === 1 ? '' : 's'}
+                            {cat.sampleItems.length > 0
+                              ? ` · e.g. ${cat.sampleItems.join(', ')}`
+                              : ''}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {isRenaming ? (
+                          <div className="flex items-center gap-2">
+                            <Input
+                              value={renameDraft}
+                              onChange={(e) => setRenameDraft(e.target.value)}
+                              placeholder="New category name"
+                              className="h-9 w-44 text-xs"
+                            />
+                            <Button
+                              size="sm"
+                              disabled={catBusy}
+                              onClick={() => handleRenameSubmit(cat.name)}
+                            >
+                              Save
+                            </Button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenamingKey(null);
+                                setRenameDraft('');
+                              }}
+                              className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <Button
+                              size="sm"
+                              disabled={catBusy}
+                              onClick={() => handleApprove(cat.name)}
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              Approve
+                            </Button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenamingKey(cat.normalizedKey);
+                                setRenameDraft(cat.name);
+                              }}
+                              className="inline-flex items-center gap-1 h-9 px-3 rounded-lg bg-[#F5F5F5] dark:bg-[#333333] text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D9A441] hover:text-[#0A0A0A] cursor-pointer"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Rename
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+
+          {/* Official Categories */}
+          <Card className="p-4 sm:p-6 space-y-4">
+            <h2 className="text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+              Official Categories ({officialCategories.length})
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              {officialCategories.map((cat) => {
+                const isChecked = selectedForMerge.includes(cat);
+                return (
+                  <label
+                    key={cat}
+                    className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                      isChecked
+                        ? 'bg-[#D9A441] text-[#0A0A0A]'
+                        : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF]'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleMergeSelection(cat)}
+                      className="h-3.5 w-3.5 accent-[#0A0A0A] cursor-pointer"
+                    />
+                    {cat}
+                  </label>
+                );
+              })}
+            </div>
+          </Card>
+        </div>
+      )}
+
+      {activeTab === 'markets' && (
+        <div className="space-y-6">
+          {marketError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+            >
+              {marketError}
+            </div>
+          )}
+          {marketMsg && (
+            <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+              <Check className="h-4 w-4 text-[#D9A441]" />
+              {marketMsg}
+            </div>
+          )}
+
+          <Card className="p-4 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Pending Market Requests ({pendingMarkets.length})
+                </h2>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                  When a vendor picks "My Market is Not Listed", review and approve it here to add it to the public markets list.
+                </p>
+              </div>
+              <span className="rounded-md bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] px-2.5 py-1 text-xs font-mono font-bold self-start sm:self-auto">
+                {markets.length} ACTIVE MARKETS
+              </span>
+            </div>
+
+            {pendingMarkets.length === 0 ? (
+              <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-4">
+                No pending market submissions right now.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+                {pendingMarkets.map((m) => {
+                  const isEditingThis = editingMarketId === m.id;
+                  return (
+                    <div key={m.id} className="py-4 space-y-3">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                              {m.name}
+                            </p>
+                            <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#D9A441] text-[#0A0A0A]">
+                              PENDING
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                            {m.location} · {m.lga}, {m.state} · Market Day: {m.marketDay}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <Button
+                            size="sm"
+                            disabled={marketBusy}
+                            onClick={() => handleApprovePendingMarket(m, false)}
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            Approve Market
+                          </Button>
+                          <button
+                            type="button"
+                            disabled={marketBusy}
+                            onClick={() => startEditingPendingMarket(m)}
+                            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441] text-xs font-bold cursor-pointer disabled:opacity-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            {isEditingThis ? 'Close' : 'Edit'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={marketBusy}
+                            onClick={() => handleRejectPendingMarket(m)}
+                            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+
+                      {isEditingThis && (
+                        <div className="rounded-xl border border-[#D9A441] bg-[#F5F5F5] dark:bg-[#0A0A0A] p-3.5 space-y-3">
+                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                Market Name
+                              </label>
+                              <Input
+                                value={editMarketName}
+                                onChange={(e) => setEditMarketName(e.target.value)}
+                                className="h-9 text-xs"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                State
+                              </label>
+                              <select
+                                aria-label="Edit Market State"
+                                value={editMarketState}
+                                onChange={(e) => {
+                                  const st = e.target.value as SEState;
+                                  setEditMarketState(st);
+                                  setEditMarketLga(STATE_LGAS[st][0]);
+                                }}
+                                className="w-full h-9 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2 text-xs text-[#0A0A0A] dark:text-[#FFFFFF]"
+                              >
+                                {SE_STATES.map((st) => (
+                                  <option key={st} value={st}>
+                                    {st}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                LGA
+                              </label>
+                              <select
+                                aria-label="Edit Market LGA"
+                                value={editMarketLga}
+                                onChange={(e) => setEditMarketLga(e.target.value)}
+                                className="w-full h-9 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2 text-xs text-[#0A0A0A] dark:text-[#FFFFFF]"
+                              >
+                                {STATE_LGAS[editMarketState].map((lga) => (
+                                  <option key={lga} value={lga}>
+                                    {lga}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="space-y-1">
+                              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                Market Day
+                              </label>
+                              <select
+                                aria-label="Edit Market Day"
+                                value={editMarketDay}
+                                onChange={(e) => setEditMarketDay(e.target.value as MarketDay)}
+                                className="w-full h-9 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2 text-xs text-[#0A0A0A] dark:text-[#FFFFFF]"
+                              >
+                                {MARKET_DAYS.map((day) => (
+                                  <option key={day} value={day}>
+                                    {day}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                          <div className="flex flex-col sm:flex-row gap-2.5 items-end">
+                            <div className="flex-1 w-full space-y-1">
+                              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                Town / Area
+                              </label>
+                              <Input
+                                value={editMarketLocation}
+                                onChange={(e) => setEditMarketLocation(e.target.value)}
+                                className="h-9 text-xs"
+                              />
+                            </div>
+                            <Button
+                              size="sm"
+                              disabled={marketBusy}
+                              onClick={() => handleApprovePendingMarket(m, true)}
+                            >
+                              Save &amp; Approve Market
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {activeTab === 'vendors' && (
+        <div className="space-y-6">
+          {vendorError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+            >
+              {vendorError}
+            </div>
+          )}
+          {vendorMsg && (
+            <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+              <Check className="h-4 w-4 text-[#D9A441]" />
+              {vendorMsg}
+            </div>
+          )}
+
+          {/* WhatsApp Vendor Onboarding Requests */}
+          <Card className="p-4 sm:p-6 space-y-4 border-2 border-[#D9A441]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                  <Store className="h-5 w-5 text-[#D9A441]" />
+                  Vendor Onboarding Requests
+                </h2>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                  Review vendors who applied on WhatsApp or in-app. Approved vendors can immediately add products with price, photo, and quantity.
+                </p>
+              </div>
+              <span className="rounded-md bg-[#0A0A0A] border border-[#D9A441] px-2.5 py-1 text-xs font-mono font-extrabold text-[#D9A441]">
+                {pendingVendorRequests.length} Pending · {vendorRequests.length} Total
+              </span>
+            </div>
+
+            {vendorRequests.length === 0 ? (
+              <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-2">
+                No vendor onboarding requests submitted yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+                {vendorRequests.map((req) => (
+                  <div
+                    key={req.id}
+                    className="py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          {req.name}
+                        </p>
+                        <span
+                          className={`rounded px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                            req.status === 'pending'
+                              ? 'bg-[#D9A441] text-[#0A0A0A]'
+                              : req.status === 'approved'
+                                ? 'bg-[#16A34A] text-[#FFFFFF]'
+                                : 'bg-[#DC2626] text-[#FFFFFF]'
+                          }`}
+                        >
+                          {req.status}
+                        </span>
+                      </div>
+                      <p className="text-xs font-mono font-bold text-[#0A0A0A] dark:text-[#D9A441]">
+                        {req.phone} · {req.marketOrStall}
+                      </p>
+                      <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                        What they sell: <span className="font-semibold">{req.whatTheySell}</span>
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <a
+                        href={formatWhatsAppUrl(
+                          req.phone,
+                          `Hello ${req.name}, thank you for applying to become a vendor on EGO OLE? (${req.marketOrStall}). Support: ${VENDOR_WHATSAPP_NUMBER_DISPLAY}`
+                        )}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 rounded-lg bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90 text-xs font-extrabold transition-colors"
+                      >
+                        <MessageCircle className="h-4 w-4 shrink-0" />
+                        WhatsApp
+                      </a>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={vendorBusy || req.status === 'approved'}
+                        onClick={() => handleApproveVendorRequest(req)}
+                        className="min-h-[44px] px-4 bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold disabled:opacity-50"
+                      >
+                        <Check className="h-4 w-4" />
+                        {req.status === 'approved' ? 'Approved' : 'Approve'}
+                      </Button>
+                      <button
+                        type="button"
+                        disabled={vendorBusy || req.status === 'rejected'}
+                        onClick={() => handleRejectVendorRequest(req)}
+                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-lg border-2 border-[#DC2626] text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                      >
+                        <XCircle className="h-4 w-4" />
+                        {req.status === 'rejected' ? 'Rejected' : 'Reject'}
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          {/* Create Vendor Account by Phone + 4-digit PIN */}
+          <Card className="p-4 sm:p-6 space-y-4">
+            <div>
+              <h2 className="text-lg font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Register Vendor Account (Phone + 4-digit PIN)
+              </h2>
+              <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                Quickly onboard a market vendor by creating their 11-digit phone login and starter 4-digit PIN.
+              </p>
+            </div>
+
+            <form onSubmit={handleCreateVendorSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
+              <div className="sm:col-span-4 space-y-1">
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Brand Name
+                </label>
+                <Input
+                  required
+                  value={newVendorBrand}
+                  onChange={(e) => setNewVendorBrand(e.target.value)}
+                  placeholder="e.g. Jossy Cakes"
+                />
+              </div>
+              <div className="sm:col-span-3 space-y-1">
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  11-digit Phone
+                </label>
+                <Input
+                  required
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={11}
+                  value={newVendorPhone}
+                  onChange={(e) => setNewVendorPhone(cleanDigits(e.target.value).slice(0, 11))}
+                  placeholder="08012345678"
+                  className="font-mono"
+                />
+              </div>
+              <div className="sm:col-span-2 space-y-1">
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  4-digit PIN
+                </label>
+                <Input
+                  required
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={newVendorPin}
+                  onChange={(e) => setNewVendorPin(cleanDigits(e.target.value).slice(0, 4))}
+                  placeholder="••••"
+                  className="font-mono tracking-widest"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <Button type="submit" disabled={vendorBusy} className="w-full h-11">
+                  <UserPlus className="h-4 w-4" />
+                  {vendorBusy ? 'Saving...' : 'Add Vendor'}
+                </Button>
+              </div>
+            </form>
+          </Card>
+
+          {/* Vendor Accounts & PIN Reset List */}
+          <Card className="p-4 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Registered Accounts ({vendors.length})
+                </h3>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                  Vendors reset their own PIN with Phone + 4-letter Name Code, or Admin can bulk reset PINs to the last 4 digits of their phone number.
+                </p>
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-[#333333]" />
+                <Input
+                  value={vendorSearch}
+                  onChange={(e) => setVendorSearch(e.target.value)}
+                  placeholder="Search brand or phone..."
+                  className="pl-9 h-10"
+                />
+              </div>
+            </div>
+
+            {/* Bulk PIN Reset Action Bar */}
+            {filteredVendors.some((v) => v.role !== 'admin') && (
+              <div className="rounded-xl border border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2.5 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const eligible = filteredVendors
+                        .filter((v) => v.role !== 'admin')
+                        .map((v) => v.id);
+                      const allSelected =
+                        eligible.length > 0 &&
+                        eligible.every((id) => selectedVendorIds.includes(id));
+                      setSelectedVendorIds(allSelected ? [] : eligible);
+                    }}
+                    className="h-8 px-3 rounded-lg border border-[#D9A441] text-[#D9A441] font-extrabold cursor-pointer hover:bg-[#D9A441]/10"
+                  >
+                    {filteredVendors
+                      .filter((v) => v.role !== 'admin')
+                      .every((v) => selectedVendorIds.includes(v.id)) &&
+                    selectedVendorIds.length > 0
+                      ? 'Clear Selection'
+                      : 'Select All Vendors'}
+                  </button>
+                  <span className="font-mono text-[#F5F5F5]">
+                    {selectedVendorIds.length} selected
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={vendorBusy || selectedVendorIds.length === 0}
+                    onClick={() => handleBulkResetPins(selectedVendorIds)}
+                    className="bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold"
+                  >
+                    <KeyRound className="h-3.5 w-3.5" />
+                    Reset Selected PINs (Last 4 Digits)
+                  </Button>
+                  <button
+                    type="button"
+                    disabled={vendorBusy}
+                    onClick={() =>
+                      handleBulkResetPins(
+                        vendors.filter((v) => v.role !== 'admin').map((v) => v.id)
+                      )
+                    }
+                    className="h-9 px-3 rounded-lg border border-[#FFFFFF]/30 text-[#FFFFFF] hover:border-[#D9A441] text-xs font-bold cursor-pointer disabled:opacity-50"
+                  >
+                    Bulk Reset All Vendors
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {filteredVendors.length === 0 ? (
+              <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-4">
+                No vendor phone accounts registered yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+                {filteredVendors.map((v) => {
+                  const isResetting = resettingVendorId === v.id;
+                  const isSelf = currentVendor?.id === v.id;
+                  const isSelected = selectedVendorIds.includes(v.id);
+                  const vendorStalls = stalls.filter(
+                    (s) => s.ownerId === v.id || s.vendorId === v.id
+                  );
+                  const activePlan = vendorPlans.find((vp) => vp.ownerId === v.id);
+                  const activePlanLabel = activePlan
+                    ? activePlan.planName
+                    : v.currentPlan
+                      ? getPlanFromCatalog(vendorPlanDefinitions, v.currentPlan).name
+                      : null;
+                  return (
+                    <div key={v.id} className="py-4 space-y-3">
+                      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                        <div className="flex items-start gap-2.5 min-w-0">
+                          {v.role !== 'admin' && (
+                            <input
+                              type="checkbox"
+                              aria-label={`Select ${v.brandName} for bulk PIN reset`}
+                              checked={isSelected}
+                              onChange={() => toggleSelectVendorForReset(v.id)}
+                              className="mt-1 h-4 w-4 accent-[#D9A441] cursor-pointer shrink-0"
+                            />
+                          )}
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                {v.brandName}
+                              </p>
+                            <span
+                              className={`rounded px-2 py-0.5 text-[10px] font-extrabold ${
+                                v.role === 'admin'
+                                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                                  : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF]'
+                              }`}
+                            >
+                              {v.role.toUpperCase()}
+                            </span>
+                            {activePlanLabel && (
+                              <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441]">
+                                PLAN: {activePlanLabel.toUpperCase()}
+                              </span>
+                            )}
+                            {v.status === 'suspended' && (
+                              <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#DC2626] text-[#FFFFFF]">
+                                ACCOUNT SUSPENDED
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-mono text-[#333333] dark:text-[#F5F5F5]">
+                            {v.phone} · Name Code:{' '}
+                            <span className="font-bold text-[#D9A441]">
+                              {v.brandName.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4)}
+                            </span>
+                            {typeof v.pinResetCount === 'number' && v.pinResetCount > 0
+                              ? ` · PIN reset ${v.pinResetCount}x`
+                              : ''}
+                          </p>
+                        </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          {isResetting ? (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Input
+                                type="tel"
+                                inputMode="numeric"
+                                maxLength={4}
+                                value={newPinDraft}
+                                onChange={(e) => setNewPinDraft(cleanDigits(e.target.value).slice(0, 4))}
+                                placeholder="New 4-digit PIN"
+                                className="h-9 w-36 text-sm font-mono tracking-widest"
+                              />
+                              <Button
+                                size="sm"
+                                disabled={vendorBusy || !isValidPin(newPinDraft)}
+                                onClick={() => handleResetPinSubmit(v.id, v.brandName, v.phone)}
+                              >
+                                Save New PIN
+                              </Button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setResettingVendorId(null);
+                                  setNewPinDraft('');
+                                }}
+                                className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5] cursor-pointer px-2"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <Button
+                                size="sm"
+                                disabled={vendorBusy}
+                                onClick={() => {
+                                  setResettingVendorId(v.id);
+                                  setNewPinDraft('');
+                                  setVendorError(null);
+                                  setVendorMsg(null);
+                                }}
+                              >
+                                <KeyRound className="h-3.5 w-3.5" />
+                                Reset PIN
+                              </Button>
+                              {!isSelf && (
+                                <button
+                                  type="button"
+                                  disabled={vendorBusy}
+                                  onClick={() =>
+                                    handleToggleVendorStatus(v.id, v.status, v.brandName)
+                                  }
+                                  className={`inline-flex items-center gap-1 h-9 px-3 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50 ${
+                                    v.status === 'active'
+                                      ? 'border border-[#DC2626] text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10'
+                                      : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441]'
+                                  }`}
+                                >
+                                  {v.status === 'active' ? 'Suspend Account' : 'Reactivate Account'}
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Vendor's Stalls: Suspend Stall / Delete Stall */}
+                      {vendorStalls.length > 0 && (
+                        <div className="space-y-2 pl-3 border-l-2 border-[#D9A441]">
+                          {vendorStalls.map((vs) => (
+                            <div
+                              key={vs.id}
+                              className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-xl bg-[#F5F5F5] dark:bg-[#333333]/50 px-3 py-2.5"
+                            >
+                              <div className="min-w-0 flex items-center gap-2.5">
+                                <div className="h-9 w-11 rounded overflow-hidden shrink-0 bg-[#0A0A0A]">
+                                  <MarketImage
+                                    src={vs.image}
+                                    alt={vs.stallName}
+                                    className="w-full h-full"
+                                    fallbackLabel="No Picture"
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                                      {vs.stallName}
+                                    </p>
+                                    <span
+                                      className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                        vs.status === 'suspended'
+                                          ? 'bg-[#DC2626] text-[#FFFFFF]'
+                                          : 'bg-[#D9A441] text-[#0A0A0A]'
+                                      }`}
+                                    >
+                                      {vs.status === 'suspended' ? 'SUSPENDED' : 'ACTIVE'}
+                                    </span>
+                                  </div>
+                                  <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5] truncate">
+                                    {vs.marketName} ({vs.state})
+                                  </p>
+                                </div>
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={vendorBusy || deleteBusy}
+                                  onClick={() => handleToggleStallSuspended(vs)}
+                                  className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50 ${
+                                    vs.status === 'suspended'
+                                      ? 'bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90'
+                                      : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441] hover:bg-[#0A0A0A]/85'
+                                  }`}
+                                >
+                                  {vs.status === 'suspended' ? (
+                                    <>
+                                      <PlayCircle className="h-3.5 w-3.5" />
+                                      Reactivate Stall
+                                    </>
+                                  ) : (
+                                    <>
+                                      <PauseCircle className="h-3.5 w-3.5" />
+                                      Suspend Stall
+                                    </>
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={vendorBusy || deleteBusy}
+                                  onClick={() => setDeleteTargetStall(vs)}
+                                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  Delete Stall
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+
+          {/* Vendors List — All Stalls (Suspend or Permanently Delete any Stall) */}
+          <Card className="p-4 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h3 className="text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Each Stall in Marketplace ({stalls.length})
+                </h3>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                  Suspend any stall to hide it temporarily from buyers, or permanently delete a stall and all its products.
+                </p>
+              </div>
+            </div>
+
+            {stalls.length === 0 ? (
+              <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-4">
+                No stalls available.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+                {stalls
+                  .filter((s) => {
+                    const q = vendorSearch.trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      s.stallName.toLowerCase().includes(q) ||
+                      s.vendorName.toLowerCase().includes(q) ||
+                      s.phone.includes(q)
+                    );
+                  })
+                  .map((stall) => (
+                    <div
+                      key={stall.id}
+                      className="py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="h-12 w-14 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A]">
+                          <MarketImage
+                            src={stall.image}
+                            alt={stall.stallName}
+                            className="w-full h-full"
+                            fallbackLabel="No Picture Yet"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                              {stall.stallName}
+                            </p>
+                            <span
+                              className={`rounded px-2 py-0.5 text-[10px] font-extrabold ${
+                                stall.status === 'suspended'
+                                  ? 'bg-[#DC2626] text-[#FFFFFF]'
+                                  : 'bg-[#D9A441] text-[#0A0A0A]'
+                              }`}
+                            >
+                              {stall.status === 'suspended' ? 'SUSPENDED' : 'ACTIVE'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
+                            {stall.vendorName} · {stall.phone} · {stall.marketName}, {stall.state}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={vendorBusy || deleteBusy}
+                          onClick={() => handleToggleStallSuspended(stall)}
+                          className={`inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50 ${
+                            stall.status === 'suspended'
+                              ? 'bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90'
+                              : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441] hover:bg-[#0A0A0A]/85'
+                          }`}
+                        >
+                          {stall.status === 'suspended' ? (
+                            <>
+                              <PlayCircle className="h-4 w-4" />
+                              Reactivate Stall
+                            </>
+                          ) : (
+                            <>
+                              <PauseCircle className="h-4 w-4" />
+                              Suspend Stall
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={vendorBusy || deleteBusy}
+                          onClick={() => setDeleteTargetStall(stall)}
+                          className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                          Delete Stall
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {activeTab === 'payments' && (
+        <div className="space-y-6">
+          {paymentError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+            >
+              {paymentError}
+            </div>
+          )}
+          {paymentMsg && (
+            <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+              <Check className="h-4 w-4 text-[#D9A441]" />
+              {paymentMsg}
+            </div>
+          )}
+
+          {/* Header & Approve All Bar */}
+          <Card className="p-4 sm:p-6 border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg sm:text-xl font-extrabold text-[#FFFFFF] flex items-center gap-2">
+                  <CreditCard className="h-5 w-5 text-[#D9A441]" />
+                  Vendor Plan Payments ({pendingPayments.length} Pending)
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('price_plans')}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D9A441] px-2.5 py-1 text-xs font-extrabold text-[#D9A441] hover:bg-[#D9A441]/15 cursor-pointer"
+                >
+                  <Pencil className="h-3 w-3" />
+                  Manage Price Plans ({vendorPlanDefinitions.length})
+                </button>
+              </div>
+              <p className="text-xs text-[#F5F5F5]/85">
+                Confirm bank transfer proofs one-by-one or approve all pending payments at once to activate vendor plans immediately.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <Button
+                type="button"
+                disabled={paymentBusy || pendingPayments.length === 0}
+                onClick={handleApproveAllPendingClick}
+                className="bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold h-11 px-5"
+              >
+                <Check className="h-4 w-4" />
+                Approve All ({pendingPayments.length})
+              </Button>
+              <button
+                type="button"
+                onClick={() => setActiveTab('settings')}
+                className="h-11 px-4 rounded-xl border border-[#D9A441] text-[#D9A441] hover:bg-[#D9A441]/10 text-xs font-extrabold cursor-pointer"
+              >
+                Payment Settings
+              </button>
+            </div>
+          </Card>
+
+          {/* Filter Pills */}
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { id: 'all', label: `All (${planPayments.length})` },
+                { id: 'pending', label: `Pending Approval (${pendingPayments.length})` },
+                {
+                  id: 'approved',
+                  label: `Approved (${planPayments.filter((p) => p.status === 'approved').length})`,
+                },
+                {
+                  id: 'rejected',
+                  label: `Rejected (${planPayments.filter((p) => p.status === 'rejected').length})`,
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setPaymentFilter(opt.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
+                  paymentFilter === opt.id
+                    ? 'bg-[#D9A441] text-[#0A0A0A]'
+                    : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          {/* Payments List */}
+          <Card className="p-4 sm:p-6 space-y-4">
+            {filteredPlanPayments.length === 0 ? (
+              <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-6 text-center">
+                No vendor plan payments recorded in this filter yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+                {filteredPlanPayments.map((p) => {
+                  const vendorPhone = vendors.find((v) => v.id === p.vendorId)?.phone || '';
+                  const rawCreated = p.createdAt as
+                    | { toDate?: () => Date }
+                    | number
+                    | string
+                    | undefined;
+                  const createdLabel =
+                    rawCreated &&
+                    typeof rawCreated === 'object' &&
+                    typeof rawCreated.toDate === 'function'
+                      ? rawCreated.toDate().toLocaleString('en-NG')
+                      : typeof rawCreated === 'number' || typeof rawCreated === 'string'
+                        ? new Date(rawCreated).toLocaleString('en-NG')
+                        : 'Just now';
+
+                  return (
+                    <div
+                      key={p.id}
+                      className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                    >
+                      <div className="flex items-start gap-3.5 min-w-0">
+                        {p.proofImage ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewProofPayment(p)}
+                            className="h-20 w-24 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] border border-[#D9A441] cursor-pointer hover:opacity-90"
+                            title="Click to enlarge proof"
+                          >
+                            <MarketImage
+                              src={p.proofImage}
+                              alt={`Proof from ${p.vendorName}`}
+                              className="w-full h-full"
+                            />
+                          </button>
+                        ) : (
+                          <div className="h-20 w-24 rounded-lg shrink-0 bg-[#F5F5F5] dark:bg-[#333333] border border-[#333333]/20 flex items-center justify-center text-[11px] font-bold text-[#333333] dark:text-[#F5F5F5] text-center px-2">
+                            {p.method === 'paystack' ? 'Paystack Instant' : 'No Receipt'}
+                          </div>
+                        )}
+
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                              {p.vendorName}
+                            </p>
+                            <span className="rounded px-2 py-0.5 text-[10px] font-extrabold uppercase bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441]">
+                              {p.planName}
+                            </span>
+                            <span className="font-mono text-xs font-extrabold text-[#D9A441]">
+                              {formatNaira(p.amount)}
+                            </span>
+                            <span
+                              className={`rounded px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                                p.status === 'approved'
+                                  ? 'bg-[#16A34A] text-[#FFFFFF]'
+                                  : p.status === 'rejected'
+                                    ? 'bg-[#DC2626] text-[#FFFFFF]'
+                                    : 'bg-[#D9A441] text-[#0A0A0A]'
+                              }`}
+                            >
+                              {p.status}
+                            </span>
+                          </div>
+
+                          <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                            {vendorPhone ? (
+                              <>
+                                Phone: <span className="font-mono font-bold">{vendorPhone}</span> ·{' '}
+                              </>
+                            ) : null}
+                            Method:{' '}
+                            <span className="font-bold">
+                              {p.method === 'paystack' ? 'Paystack' : 'Bank Transfer'}
+                            </span>
+                            {p.senderName ? ` · Sender: ${p.senderName}` : ''}
+                          </p>
+
+                          <p className="text-xs font-mono text-[#333333] dark:text-[#F5F5F5]">
+                            {p.reference ? `Ref: ${p.reference} · ` : ''}
+                            Submitted: {createdLabel}
+                          </p>
+                        </div>
+                      </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {p.proofImage && (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewProofPayment(p)}
+                          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#333333]/30 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          View Proof
+                        </button>
+                      )}
+                      {p.status === 'pending' && (
+                        <>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={paymentBusy}
+                            onClick={() => handleConfirmPlanPaymentClick(p)}
+                            className="bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            Confirm
+                          </Button>
+                          <button
+                            type="button"
+                            disabled={paymentBusy}
+                            onClick={() => handleRejectPlanPaymentClick(p)}
+                            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            Reject
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {activeTab === 'adverts' && (
+        <div className="space-y-6">
+          {/* Sub-navigation: Manage Adverts | Advert Settings */}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-2.5 border border-[#D9A441]/50">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAdvertSubTab('manage')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
+                  advertSubTab === 'manage'
+                    ? 'bg-[#D9A441] text-[#0A0A0A]'
+                    : 'text-[#FFFFFF] hover:bg-[#FFFFFF]/10'
+                }`}
+              >
+                <Megaphone className="h-4 w-4" />
+                Manage Adverts
+              </button>
+              <button
+                type="button"
+                onClick={() => setAdvertSubTab('settings')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
+                  advertSubTab === 'settings'
+                    ? 'bg-[#D9A441] text-[#0A0A0A]'
+                    : 'text-[#FFFFFF] hover:bg-[#FFFFFF]/10'
+                }`}
+              >
+                <Settings className="h-4 w-4" />
+                Advert Settings
+                <span
+                  className={`rounded px-1.5 py-0.5 text-[10px] font-mono ${
+                    advertSubTab === 'settings'
+                      ? 'bg-[#0A0A0A] text-[#D9A441]'
+                      : 'bg-[#D9A441]/20 text-[#D9A441]'
+                  }`}
+                >
+                  {formatNaira(advertMonthlyPrice)}/mo
+                </span>
+              </button>
+            </div>
+            <span className="text-xs font-bold text-[#D9A441] px-2">
+              Current Rate: {formatNaira(advertMonthlyPrice)} / month
+            </span>
+          </div>
+
+          {advertError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+            >
+              {advertError}
+            </div>
+          )}
+          {advertMsg && (
+            <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+              <Check className="h-4 w-4 text-[#D9A441]" />
+              {advertMsg}
+            </div>
+          )}
+
+          {advertSubTab === 'settings' ? (
+            <Card className="p-4 sm:p-6 space-y-5 border-2 border-[#D9A441]">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
+                <div>
+                  <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                    <Settings className="h-5 w-5 text-[#D9A441]" />
+                    Advert Settings
+                  </h2>
+                  <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                    Edit the monthly advert price anytime. New adverts and renewals use the new price automatically, while old adverts keep the old price they paid.
+                  </p>
+                </div>
+                <span className="rounded-lg bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] px-3 py-1.5 text-xs font-extrabold self-start sm:self-auto">
+                  Current: {formatNaira(advertMonthlyPrice)} / month
+                </span>
+              </div>
+
+              <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 border border-[#D9A441]/60 space-y-1.5">
+                <p className="text-xs uppercase tracking-wider font-bold text-[#D9A441]">
+                  Live Payment Instruction Preview
+                </p>
+                <p className="text-sm sm:text-base font-extrabold text-[#FFFFFF]">
+                  Pay {formatNaira(advertMonthlyPrice)} - Bank: {paymentSettings.bankName}, Account: {paymentSettings.accountNumber}, Name: {paymentSettings.accountName}
+                </p>
+              </div>
+
+              <form onSubmit={handleSaveAdvertSettings} className="space-y-4 max-w-md">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="advert-price-naira"
+                    className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block"
+                  >
+                    Advert Price (Naira)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center justify-center h-11 px-3.5 rounded-lg bg-[#0A0A0A] text-[#D9A441] font-extrabold text-sm border border-[#333333]/30">
+                      ₦
+                    </span>
+                    <Input
+                      id="advert-price-naira"
+                      type="number"
+                      min={100}
+                      max={100000000}
+                      step={100}
+                      required
+                      value={advertPriceDraft}
+                      onChange={(e) => setAdvertPriceDraft(e.target.value)}
+                      placeholder="5000"
+                      className="h-11 text-base font-bold"
+                    />
+                  </div>
+                  <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                    Default is ₦5,000. Preview:{' '}
+                    <span className="font-extrabold text-[#0A0A0A] dark:text-[#D9A441]">
+                      {formatNaira(Math.max(0, Number(advertPriceDraft) || 0))} / month
+                    </span>
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button type="submit" disabled={advertSettingsBusy} className="h-11 px-6 font-extrabold">
+                    <Check className="h-4 w-4" />
+                    {advertSettingsBusy ? 'Saving Price...' : 'Save Advert Price'}
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => setAdvertSubTab('manage')}
+                    className="inline-flex items-center h-11 px-4 rounded-lg border border-[#333333]/30 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer"
+                  >
+                    Back to Manage Adverts
+                  </button>
+                </div>
+              </form>
+            </Card>
+          ) : (
+            <>
+              {/* Payment Instruction Box shown right after adding a new advert */}
+              {paymentPromptAdvert && (
+                <Card className="p-4 sm:p-6 border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Banknote className="h-5 w-5 text-[#D9A441] shrink-0" />
+                      <h3 className="text-base sm:text-lg font-extrabold text-[#FFFFFF]">
+                        Advert Saved as Pending — Payment Instruction
+                      </h3>
+                    </div>
+                    <span className="rounded-md bg-[#D9A441] text-[#0A0A0A] px-2.5 py-0.5 text-[11px] font-extrabold uppercase self-start sm:self-auto">
+                      Pending Payment
+                    </span>
+                  </div>
+
+                  <p className="text-sm text-[#F5F5F5]">
+                    Send these bank transfer details to <span className="font-bold text-[#FFFFFF]">{paymentPromptAdvert.advertiserName}</span>. Once you receive the transfer, click <span className="font-bold text-[#D9A441]">Confirm Payment &amp; Turn Active</span> below.
+                  </p>
+
+                  <div className="rounded-xl border border-[#D9A441]/60 bg-[#FFFFFF]/5 p-4 text-sm sm:text-base font-extrabold text-[#D9A441]">
+                    Pay {formatNaira(paymentPromptAdvert.amount)} - Bank: {paymentSettings.bankName}, Account: {paymentSettings.accountNumber}, Name: {paymentSettings.accountName}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={advertBusy}
+                      onClick={() => handleConfirmAdvertPayment(paymentPromptAdvert)}
+                    >
+                      <Check className="h-4 w-4" />
+                      Confirm Payment &amp; Turn Active
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => handleCopyBankDetails(paymentPromptAdvert.amount)}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-[#D9A441] text-[#D9A441] hover:bg-[#D9A441] hover:text-[#0A0A0A] text-xs font-extrabold cursor-pointer transition-colors"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      {copiedBank ? 'Copied!' : 'Copy Bank Details'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaymentPromptAdvert(null)}
+                      className="inline-flex items-center h-9 px-3 rounded-lg text-xs font-semibold text-[#FFFFFF]/75 hover:text-[#FFFFFF] cursor-pointer"
+                    >
+                      Dismiss
+                    </button>
+                  </div>
+                </Card>
+              )}
+
+              {/* Add / Edit Advert Form */}
+              <Card className="p-4 sm:p-6 space-y-5 border-2 border-[#0A0A0A]/15 dark:border-[#333333]">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
+                  <div>
+                    <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                      <Megaphone className="h-5 w-5 text-[#D9A441]" />
+                      {editingAdvertId ? 'Edit Advert' : 'Add New Advert'}
+                    </h2>
+                    <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                      Hero background adverts auto-slide every 5 seconds on Home and stop automatically after End Date.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setAdvertSubTab('settings')}
+                      className="rounded-lg bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] px-3 py-1.5 text-xs font-extrabold cursor-pointer hover:bg-[#D9A441] hover:text-[#0A0A0A] transition-colors"
+                    >
+                      Price: {formatNaira(advertMonthlyPrice)} / month · Edit
+                    </button>
+                    {editingAdvertId && (
+                      <Button type="button" size="sm" variant="outline" onClick={resetAdvertForm}>
+                        Cancel Edit
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Pricing & Bank Payment Summary Banner */}
+                <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/10 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Advert Rate: {formatNaira(advertMonthlyPrice)} / month · Default Duration: 1 Month (30 days)
+                    </p>
+                    <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                      Pay {formatNaira(advertDurationMonths * advertMonthlyPrice)} - Bank: {paymentSettings.bankName}, Account: {paymentSettings.accountNumber}, Name: {paymentSettings.accountName}
+                    </p>
+                  </div>
+                  <span className="rounded-md bg-[#0A0A0A] text-[#FFFFFF] px-2.5 py-1 text-[11px] font-bold shrink-0 self-start sm:self-auto">
+                    Starts as Pending until payment is confirmed
+                  </span>
+                </div>
+
+                <form onSubmit={handleSaveAdvertSubmit} className="space-y-4">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                        Advertiser Name *
+                      </label>
+                      <Input
+                        required
+                        value={advertName}
+                        onChange={(e) => setAdvertName(e.target.value)}
+                        placeholder="e.g. Chidi Rice Mill Awka"
+                        maxLength={100}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                        Advertiser WhatsApp / Link (Optional)
+                      </label>
+                      <Input
+                        value={advertLink}
+                        onChange={(e) => setAdvertLink(e.target.value)}
+                        placeholder="08012345678 or https://example.com"
+                        maxLength={300}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                        Duration (Price: {formatNaira(advertMonthlyPrice)} / month)
+                      </label>
+                      <select
+                        aria-label="Advert Duration"
+                        value={advertDurationMonths}
+                        onChange={(e) => handleAdvertDurationChange(Number(e.target.value))}
+                        className="w-full h-11 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        <option value={1}>1 Month (30 days) — {formatNaira(advertMonthlyPrice)}</option>
+                        <option value={2}>2 Months (60 days) — {formatNaira(advertMonthlyPrice * 2)}</option>
+                        <option value={3}>3 Months (90 days) — {formatNaira(advertMonthlyPrice * 3)}</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                        Position
+                      </label>
+                      <select
+                        aria-label="Advert Position"
+                        value={advertPosition}
+                        onChange={(e) => setAdvertPosition(e.target.value as AdvertPosition)}
+                        className="w-full h-11 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        <option value="hero_background">Hero Background (Home Page)</option>
+                      </select>
+                    </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    Start Date *
+                  </label>
+                  <Input
+                    required
+                    type="date"
+                    value={advertStartDate}
+                    onChange={(e) => handleAdvertStartDateChange(e.target.value)}
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    End Date * (Auto-set: Start Date + {advertDurationMonths * 30} days)
+                  </label>
+                  <Input
+                    required
+                    type="date"
+                    value={advertEndDate}
+                    onChange={(e) => setAdvertEndDate(e.target.value)}
+                  />
+                </div>
+
+                {editingAdvertId && (
+                  <div className="space-y-1.5 md:col-span-2">
+                    <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      Advert Status
+                    </label>
+                    <select
+                      aria-label="Advert Visibility"
+                      value={advertStatus}
+                      onChange={(e) => setAdvertStatus(e.target.value as AdvertStatus)}
+                      className="w-full h-11 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
+                    >
+                      <option value="pending">Pending (Waiting for payment confirmation)</option>
+                      <option value="active">Active (Live on Home when within dates)</option>
+                      <option value="paused">Paused (OFF)</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Advert Banner Picture Upload + Preview */}
+              <div className="space-y-2.5">
+                <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                  Upload Advert Picture * (JPG, PNG, HEIC — auto-compressed for mobile speed)
+                </label>
+                <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
+                  <label className="inline-flex items-center gap-2 h-11 px-4 rounded-xl bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] text-xs sm:text-sm font-extrabold cursor-pointer hover:bg-[#0A0A0A]/90 shrink-0">
+                    <Upload className="h-4 w-4" />
+                    {advertImageUrl ? 'Change Advert Picture' : 'Choose Advert Picture'}
+                    <input
+                      type="file"
+                      accept="image/*,.heic,.heif"
+                      onChange={handleAdvertImageSelect}
+                      className="sr-only"
+                    />
+                  </label>
+                  {advertUploadStatus && (
+                    <span className="text-xs font-semibold text-[#D9A441]">
+                      {advertUploadStatus}
+                    </span>
+                  )}
+                </div>
+
+                {advertImageUrl && (
+                  <div className="relative h-40 sm:h-48 w-full max-w-xl rounded-xl overflow-hidden border border-[#D9A441] bg-[#0A0A0A]">
+                    <MarketImage
+                      src={advertImageUrl}
+                      alt={advertName || 'Advert banner preview'}
+                      className="w-full h-full"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-b from-[#0A0A0A]/65 via-[#0A0A0A]/45 to-[#0A0A0A]/80" />
+                    <span className="absolute top-2.5 right-2.5 rounded-md bg-[#0A0A0A]/85 border border-[#D9A441]/60 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#D9A441]">
+                      Sponsored
+                    </span>
+                    <div className="absolute bottom-2.5 left-3 right-3 text-xs text-[#FFFFFF]">
+                      <p className="font-extrabold truncate">{advertName || 'Advertiser Preview'}</p>
+                      <p className="text-[11px] text-[#F5F5F5]/80 truncate">
+                        Hero background overlay preview (white text stays readable)
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-1 flex flex-wrap gap-3">
+                <Button type="submit" disabled={advertBusy} className="h-11 px-6 font-extrabold">
+                  <Megaphone className="h-4 w-4" />
+                  {advertBusy
+                    ? 'Saving...'
+                    : editingAdvertId
+                      ? 'Save Advert Changes'
+                      : `Add Advert (${formatNaira(advertDurationMonths * advertMonthlyPrice)})`}
+                </Button>
+                {editingAdvertId && (
+                  <Button type="button" variant="outline" onClick={resetAdvertForm}>
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            </form>
+          </Card>
+
+          {/* Advert Summary Counts & Filter Tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  { id: 'all', label: `All (${adverts.length})` },
+                  { id: 'pending', label: `Pending (${pendingAdvertList.length})` },
+                  { id: 'active', label: `Active (${activeAdvertList.length})` },
+                  { id: 'paused', label: `Paused (${pausedAdvertList.length})` },
+                  { id: 'expired', label: `Expired (${expiredAdvertList.length})` },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setAdvertFilter(opt.id)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
+                    advertFilter === opt.id
+                      ? 'bg-[#D9A441] text-[#0A0A0A]'
+                      : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <span className="text-xs font-mono text-[#333333] dark:text-[#F5F5F5]">
+              Today: {todayYmd}
+            </span>
+          </div>
+
+          {/* Pending Payment, Active & Paused Adverts List */}
+          {(advertFilter === 'all' ||
+            advertFilter === 'pending' ||
+            advertFilter === 'active' ||
+            advertFilter === 'paused') && (
+            <Card className="p-4 sm:p-6 space-y-4">
+              <div>
+                <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  {advertFilter === 'pending'
+                    ? `Pending Payment Adverts (${pendingAdvertList.length})`
+                    : advertFilter === 'paused'
+                      ? `Paused Adverts (${pausedAdvertList.length})`
+                      : advertFilter === 'active'
+                        ? `Active Adverts (${activeAdvertList.length})`
+                        : `Adverts Queue & Live (${pendingAdvertList.length + activeAdvertList.length + pausedAdvertList.length})`}
+                </h3>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                  New adverts stay Pending until you confirm payment. Only Active adverts within Start Date – End Date show on Home.
+                </p>
+              </div>
+
+              {(() => {
+                const list =
+                  advertFilter === 'pending'
+                    ? pendingAdvertList
+                    : advertFilter === 'active'
+                      ? activeAdvertList
+                      : advertFilter === 'paused'
+                        ? pausedAdvertList
+                        : [...pendingAdvertList, ...activeAdvertList, ...pausedAdvertList];
+
+                if (list.length === 0) {
+                  return (
+                    <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-4">
+                      No adverts in this section. When zero adverts are active, Home automatically uses the default EGO OLE background.
+                    </p>
+                  );
+                }
+
+                return (
+                  <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+                    {list.map((ad) => {
+                      const computed = getAdvertComputedStatus(ad, todayYmd);
+                      const daysRemaining = getAdvertDaysRemaining(ad, todayYmd);
+                      const monthlyFee = ad.monthlyPrice ?? DEFAULT_ADVERT_MONTHLY_PRICE;
+                      const termMonths = Math.max(
+                        1,
+                        Math.round(diffYmdDays(ad.startDate, ad.endDate) / ADVERT_DEFAULT_DURATION_DAYS)
+                      );
+                      const dueAmount = monthlyFee * termMonths;
+                      const amountPaid =
+                        typeof ad.amountPaid === 'number'
+                          ? ad.amountPaid
+                          : ad.status === 'pending'
+                            ? 0
+                            : monthlyFee;
+                      const resolvedHref = formatAdvertHref(ad.linkOrWhatsapp);
+                      return (
+                        <div
+                          key={ad.id}
+                          className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                        >
+                          <div className="flex items-start gap-3.5 min-w-0">
+                            <div className="h-20 w-28 sm:w-32 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] border border-[#333333]/25">
+                              <MarketImage
+                                src={ad.imageUrl}
+                                alt={ad.advertiserName}
+                                className="w-full h-full"
+                                fallbackLabel="No Image"
+                              />
+                            </div>
+                            <div className="min-w-0 space-y-1">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <p className="text-sm sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                                  {ad.advertiserName}
+                                </p>
+                                <span
+                                  className={`rounded px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                                    computed === 'Active'
+                                      ? 'bg-[#D9A441] text-[#0A0A0A]'
+                                      : computed === 'Pending'
+                                        ? 'bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441]'
+                                        : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#333333]'
+                                  }`}
+                                >
+                                  {computed === 'Pending' ? 'Pending Payment' : computed}
+                                </span>
+                                <span className="rounded px-2 py-0.5 text-[10px] font-mono font-bold bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                  Amount Paid: {formatNaira(amountPaid)}
+                                  {computed === 'Pending' ? ` (${formatNaira(dueAmount)} due)` : ''}
+                                </span>
+                              </div>
+                              <p className="text-xs font-mono text-[#333333] dark:text-[#F5F5F5] flex flex-wrap items-center gap-x-2 gap-y-1">
+                                <span className="inline-flex items-center gap-1">
+                                  <Calendar className="h-3.5 w-3.5 text-[#D9A441] shrink-0" />
+                                  Start: {ad.startDate}
+                                </span>
+                                <span>·</span>
+                                <span>End: {ad.endDate}</span>
+                                <span>·</span>
+                                <span className="font-bold text-[#0A0A0A] dark:text-[#D9A441]">
+                                  {daysRemaining} {daysRemaining === 1 ? 'day' : 'days'} remaining
+                                </span>
+                              </p>
+                              {resolvedHref && (
+                                <a
+                                  href={resolvedHref}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#D9A441] hover:underline truncate max-w-full"
+                                >
+                                  <ExternalLink className="h-3 w-3 shrink-0" />
+                                  {ad.linkOrWhatsapp}
+                                </a>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {computed === 'Pending' ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={advertBusy}
+                                onClick={() => handleConfirmAdvertPayment(ad)}
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                Confirm Payment &amp; Turn Active
+                              </Button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={advertBusy}
+                                onClick={() => handleToggleAdvertOnOff(ad)}
+                                className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50 ${
+                                  ad.status === 'active'
+                                    ? 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441]'
+                                    : 'bg-[#D9A441] text-[#0A0A0A]'
+                                }`}
+                              >
+                                {ad.status === 'active' ? (
+                                  <>
+                                    <PauseCircle className="h-3.5 w-3.5" />
+                                    Turn OFF
+                                  </>
+                                ) : (
+                                  <>
+                                    <PlayCircle className="h-3.5 w-3.5" />
+                                    Turn ON
+                                  </>
+                                )}
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              disabled={advertBusy}
+                              onClick={() => startEditAdvert(ad)}
+                              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D9A441] hover:text-[#0A0A0A] text-xs font-bold cursor-pointer"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              disabled={advertBusy}
+                              onClick={() => setDeleteTargetAdvert(ad)}
+                              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Delete
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+            </Card>
+          )}
+
+          {/* Expired Adverts List */}
+          {(advertFilter === 'all' || advertFilter === 'expired') && (
+            <Card className="p-4 sm:p-6 space-y-4 border border-[#DC2626]/30">
+              <div>
+                <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Expired Adverts ({expiredAdvertList.length})
+                </h3>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                  Adverts whose End Date has passed stop showing on Home automatically and move here. Click Renew for 1 Month ({formatNaira(advertMonthlyPrice)} / month) or delete permanently.
+                </p>
+              </div>
+
+              {expiredAdvertList.length === 0 ? (
+                <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-3">
+                  No expired adverts right now.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+                  {expiredAdvertList.map((ad) => {
+                    const monthlyFee = ad.monthlyPrice ?? DEFAULT_ADVERT_MONTHLY_PRICE;
+                    const amountPaid =
+                      typeof ad.amountPaid === 'number' ? ad.amountPaid : monthlyFee;
+                    const resolvedHref = formatAdvertHref(ad.linkOrWhatsapp);
+                    return (
+                      <div
+                        key={ad.id}
+                        className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                      >
+                        <div className="flex items-start gap-3.5 min-w-0">
+                          <div className="h-20 w-28 sm:w-32 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] opacity-75 border border-[#DC2626]/40">
+                            <MarketImage
+                              src={ad.imageUrl}
+                              alt={ad.advertiserName}
+                              className="w-full h-full"
+                              fallbackLabel="No Image"
+                            />
+                          </div>
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                                {ad.advertiserName}
+                              </p>
+                              <span className="rounded px-2 py-0.5 text-[10px] font-extrabold uppercase bg-[#DC2626] text-[#FFFFFF]">
+                                Expired
+                              </span>
+                              <span className="rounded px-2 py-0.5 text-[10px] font-mono font-bold bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                Amount Paid: {formatNaira(amountPaid)}
+                              </span>
+                            </div>
+                            <p className="text-xs font-mono text-[#333333] dark:text-[#F5F5F5] flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <span className="inline-flex items-center gap-1">
+                                <Calendar className="h-3.5 w-3.5 text-[#DC2626] shrink-0" />
+                                Start: {ad.startDate}
+                              </span>
+                              <span>·</span>
+                              <span>End: {ad.endDate}</span>
+                              <span>·</span>
+                              <span className="font-bold text-[#DC2626]">0 days remaining</span>
+                            </p>
+                            {resolvedHref && (
+                              <a
+                                href={resolvedHref}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#D9A441] hover:underline truncate max-w-full"
+                              >
+                                <ExternalLink className="h-3 w-3 shrink-0" />
+                                {ad.linkOrWhatsapp}
+                              </a>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={advertBusy}
+                            onClick={() => handleRenewAdvertOneMonth(ad)}
+                          >
+                            <RefreshCw className="h-3.5 w-3.5" />
+                            Renew for 1 Month ({formatNaira(advertMonthlyPrice)})
+                          </Button>
+                          <button
+                            type="button"
+                            disabled={advertBusy}
+                            onClick={() => startEditAdvert(ad)}
+                            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-bold cursor-pointer"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            disabled={advertBusy}
+                            onClick={() => setDeleteTargetAdvert(ad)}
+                            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
+          )}
+            </>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'price_plans' && (
+        <div className="space-y-6">
+          <Card className="p-4 sm:p-6 border-2 border-[#D9A441] space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#F5F5F5] dark:border-[#333333]">
+              <div>
+                <h2 className="text-lg sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                  <Banknote className="h-5 w-5 text-[#D9A441]" />
+                  Manage Price Plans ({vendorPlanDefinitions.length} Plans)
+                </h2>
+                <p className="text-xs sm:text-sm text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                  Admin-only controls. Click Edit on any plan (Starter, Daily Hustle, Weekly SME, Monthly Pro, Premium, or custom plans) to update price, duration, photos per product, max products, features, button text, active status, or Most Popular badge. Changes update immediately everywhere and persist across refreshes.
+                </p>
+              </div>
+              <Button
+                type="button"
+                onClick={openAddNewPlanForm}
+                className="min-h-[44px] px-5 bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold shrink-0"
+              >
+                <Plus className="h-4 w-4" />
+                Add New Plan
+              </Button>
+            </div>
+
+            {planManageError && (
+              <div
+                role="alert"
+                className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+              >
+                {planManageError}
+              </div>
+            )}
+            {planManageMsg && (
+              <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                <Check className="h-4 w-4 text-[#D9A441] shrink-0" />
+                <span>{planManageMsg}</span>
+              </div>
+            )}
+
+            {/* Plans List Grid — ALL Plans with Edit + Delete */}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {vendorPlanDefinitions.map((plan, planIdx) => {
+                const isInactive = plan.isActive === false;
+                const isPopular = Boolean(plan.highlight || plan.badge);
+                const durationText =
+                  plan.durationLabel || formatDurationLabelFromHours(plan.durationHours);
+
+                return (
+                  <Card
+                    key={plan.id}
+                    className={`p-5 flex flex-col justify-between gap-4 border-2 ${
+                      isInactive
+                        ? 'border-[#DC2626]/40 opacity-85'
+                        : isPopular
+                          ? 'border-[#D9A441]'
+                          : 'border-[#E5E5E5] dark:border-[#333333]'
+                    }`}
+                  >
+                    <div className="space-y-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded bg-[#0A0A0A] text-[#FFFFFF] px-2 py-0.5 text-[10px] font-mono font-extrabold">
+                          #{planIdx + 1}
+                        </span>
+                        <span
+                          className={`rounded px-2 py-0.5 text-[10px] font-mono font-extrabold ${
+                            isInactive
+                              ? 'bg-[#DC2626] text-[#FFFFFF]'
+                              : 'bg-[#25D366] text-[#FFFFFF]'
+                          }`}
+                        >
+                          {isInactive ? 'INACTIVE' : 'ACTIVE'}
+                        </span>
+                        {isPopular ? (
+                          <span className="rounded bg-[#D9A441] px-2 py-0.5 text-[10px] font-mono font-extrabold text-[#0A0A0A]">
+                            {plan.badge || 'MOST POPULAR'}
+                          </span>
+                        ) : (
+                          <span className="rounded border border-[#333333]/25 px-2 py-0.5 text-[10px] font-mono font-bold text-[#333333] dark:text-[#F5F5F5]/70">
+                            POPULAR: OFF
+                          </span>
+                        )}
+                        {plan.verifiedBadge && (
+                          <span className="inline-flex items-center gap-1 rounded bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] px-2 py-0.5 text-[10px] font-mono font-extrabold">
+                            <Crown className="h-3 w-3" />
+                            VERIFIED + TOP
+                          </span>
+                        )}
+                      </div>
+
+                      <div>
+                        <h3 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          {plan.name}
+                        </h3>
+                        <div className="flex items-baseline gap-1 mt-0.5">
+                          <span className="font-mono text-2xl font-extrabold text-[#D9A441]">
+                            {plan.priceDisplay}
+                          </span>
+                          <span className="text-xs font-bold text-[#333333] dark:text-[#F5F5F5]">
+                            {plan.periodLabel}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="rounded-lg bg-[#F5F5F5] dark:bg-[#1A1A1A] p-3 space-y-1.5 text-xs">
+                        <p className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Duration: <span className="text-[#D9A441]">{durationText}</span>
+                        </p>
+                        <p className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Photos / Product:{' '}
+                          <span className="font-mono text-[#D9A441]">{plan.maxPhotosPerProduct}</span>
+                        </p>
+                        <p className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Max Products:{' '}
+                          <span className="font-mono text-[#D9A441]">
+                            {plan.productLimit < 0 ? 'Unlimited' : plan.productLimit}
+                          </span>
+                        </p>
+                        <p className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Button Text:{' '}
+                          <span className="text-[#D9A441]">&ldquo;{plan.buttonLabel}&rdquo;</span>
+                        </p>
+                        {plan.afterExpiryAction && (
+                          <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]/85 pt-1 border-t border-[#333333]/15 dark:border-[#FFFFFF]/15">
+                            After expiry: {plan.afterExpiryAction}
+                          </p>
+                        )}
+                      </div>
+
+                      <ul className="space-y-1.5">
+                        {plan.bullets.map((b, idx) => (
+                          <li
+                            key={`${plan.id}_adm_b_${idx}`}
+                            className="flex items-start gap-2 text-xs text-[#333333] dark:text-[#F5F5F5]"
+                          >
+                            <Check className="h-3.5 w-3.5 text-[#D9A441] shrink-0 mt-0.5" />
+                            <span>{b}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="flex items-center gap-2 pt-3 border-t border-[#F5F5F5] dark:border-[#333333]">
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => openEditPlanForm(plan)}
+                        className="flex-1 h-10 bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] hover:bg-[#0A0A0A]/85 font-extrabold"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                        Edit Plan
+                      </Button>
+                      <button
+                        type="button"
+                        disabled={vendorPlanDefinitions.length <= 1 || planManageBusy}
+                        onClick={() => setDeleteTargetPlan(plan)}
+                        className="inline-flex items-center justify-center gap-1.5 h-10 px-3.5 rounded-lg border border-[#DC2626] text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10 text-xs font-extrabold cursor-pointer disabled:opacity-40"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
+                      </button>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          </Card>
+
+          {/* Edit / Add Price Plan Modal Dialog — immediately opens right on screen for any plan */}
+          <Dialog
+            open={Boolean(isAddingNewPlan || editingPlanId)}
+            onOpenChange={(open) => {
+              if (!open && !planManageBusy) closePlanEditor();
+            }}
+          >
+            <DialogContent className="max-w-2xl p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#D9A441]">
+              <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 pr-14 border-b border-[#D9A441]">
+                <DialogHeader>
+                  <DialogTitle className="flex items-center gap-2 text-[#FFFFFF] text-lg font-extrabold">
+                    <Banknote className="h-5 w-5 text-[#D9A441]" />
+                    {isAddingNewPlan
+                      ? 'Add New Vendor Price Plan'
+                      : `Edit Plan: ${planDraftName || editingPlanId}`}
+                  </DialogTitle>
+                  <DialogDescription className="text-xs text-[#F5F5F5]/80">
+                    Update price, duration, photos per product, max products, features list, Most Popular badge, status, and button text. Changes update immediately everywhere.
+                  </DialogDescription>
+                </DialogHeader>
+              </div>
+
+              <form
+                onSubmit={handleSavePricePlan}
+                className="p-5 sm:p-6 space-y-5 max-h-[82vh] overflow-y-auto bg-[#FFFFFF] dark:bg-[#0A0A0A]"
+              >
+                {planManageError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+                  >
+                    {planManageError}
+                  </div>
+                )}
+
+                {/* 1. Plan Name, 2. Price in Naira & Period, 8. Button Text */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      1. Plan Name *
+                    </label>
+                    <Input
+                      required
+                      maxLength={60}
+                      value={planDraftName}
+                      onChange={(e) => setPlanDraftName(e.target.value)}
+                      placeholder="e.g. Weekly SME"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      2. Plan Price in Naira (₦) *
+                    </label>
+                    <Input
+                      required
+                      type="number"
+                      min={0}
+                      max={100000000}
+                      value={planDraftAmount}
+                      onChange={(e) => setPlanDraftAmount(e.target.value)}
+                      placeholder="e.g. 1000"
+                      className="font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      Price Period Label
+                    </label>
+                    <Input
+                      maxLength={24}
+                      value={planDraftPeriod}
+                      onChange={(e) => setPlanDraftPeriod(e.target.value)}
+                      placeholder="e.g. Free, /day, /week, /month"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      8. Button Text *
+                    </label>
+                    <Input
+                      required
+                      maxLength={40}
+                      value={planDraftButtonLabel}
+                      onChange={(e) => setPlanDraftButtonLabel(e.target.value)}
+                      placeholder="e.g. Pay Weekly, Current Plan"
+                    />
+                  </div>
+                </div>
+
+                {/* 3. Duration & After Expiry Behavior */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      3. Duration Value *
+                    </label>
+                    <div className="flex gap-2">
+                      <Input
+                        required
+                        type="number"
+                        min={1}
+                        max={3650}
+                        value={planDraftDurationNum}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setPlanDraftDurationNum(v);
+                          const n = Math.max(1, Math.round(Number(v) || 1));
+                          setPlanDraftDurationLabel(
+                            `${n} ${
+                              planDraftDurationUnit === 'days'
+                                ? n === 1
+                                  ? 'day'
+                                  : 'days'
+                                : n === 1
+                                  ? 'hour'
+                                  : 'hours'
+                            }`
+                          );
+                        }}
+                        className="font-mono"
+                      />
+                      <select
+                        value={planDraftDurationUnit}
+                        onChange={(e) => {
+                          const unit = e.target.value as 'days' | 'hours';
+                          setPlanDraftDurationUnit(unit);
+                          const n = Math.max(1, Math.round(Number(planDraftDurationNum) || 1));
+                          setPlanDraftDurationLabel(
+                            `${n} ${unit === 'days' ? (n === 1 ? 'day' : 'days') : n === 1 ? 'hour' : 'hours'}`
+                          );
+                        }}
+                        className="h-10 rounded-lg border-2 border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        <option value="days">Days</option>
+                        <option value="hours">Hours</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      Duration Display Label
+                    </label>
+                    <Input
+                      maxLength={60}
+                      value={planDraftDurationLabel}
+                      onChange={(e) => setPlanDraftDurationLabel(e.target.value)}
+                      placeholder="e.g. 7 days trial, 30 days"
+                    />
+                  </div>
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      What Happens After It Expires
+                    </label>
+                    <Input
+                      maxLength={180}
+                      value={planDraftAfterExpiry}
+                      onChange={(e) => setPlanDraftAfterExpiry(e.target.value)}
+                      placeholder="e.g. Stall temporarily closes until vendor renews or upgrades"
+                    />
+                  </div>
+                </div>
+
+                {/* 4. Photos per product & 5. Max Products */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      4. Number of Photos per Product *
+                    </label>
+                    <Input
+                      required
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={planDraftMaxPhotos}
+                      onChange={(e) => setPlanDraftMaxPhotos(e.target.value)}
+                      placeholder="e.g. 3"
+                      className="font-mono"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      5. Max Number of Products
+                    </label>
+                    <div className="flex items-center gap-2.5">
+                      <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer h-10 px-3 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={planDraftUnlimitedProducts}
+                          onChange={(e) => setPlanDraftUnlimitedProducts(e.target.checked)}
+                          className="h-4 w-4 accent-[#D9A441]"
+                        />
+                        <span>Unlimited</span>
+                      </label>
+                      {!planDraftUnlimitedProducts && (
+                        <Input
+                          required
+                          type="number"
+                          min={1}
+                          max={100000}
+                          value={planDraftProductLimit}
+                          onChange={(e) => setPlanDraftProductLimit(e.target.value)}
+                          placeholder="e.g. 3"
+                          className="w-28 font-mono"
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                {/* 7. Plan Status, Most Popular Badge & Verified Badge */}
+                <div className="space-y-2 pt-1">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    7. Plan Status &amp; Badges
+                  </label>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="inline-flex rounded-lg border border-[#333333]/30 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A]">
+                      <button
+                        type="button"
+                        onClick={() => setPlanDraftIsActive(true)}
+                        className={`px-3.5 py-2 text-xs font-extrabold cursor-pointer ${
+                          planDraftIsActive
+                            ? 'bg-[#25D366] text-[#FFFFFF]'
+                            : 'text-[#333333] dark:text-[#F5F5F5]'
+                        }`}
+                      >
+                        Active
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPlanDraftIsActive(false)}
+                        className={`px-3.5 py-2 text-xs font-extrabold cursor-pointer ${
+                          !planDraftIsActive
+                            ? 'bg-[#DC2626] text-[#FFFFFF]'
+                            : 'text-[#333333] dark:text-[#F5F5F5]'
+                        }`}
+                      >
+                        Inactive
+                      </button>
+                    </div>
+
+                    <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={planDraftIsPopular}
+                        onChange={(e) => setPlanDraftIsPopular(e.target.checked)}
+                        className="h-4 w-4 accent-[#D9A441]"
+                      />
+                      <span>Show &ldquo;MOST POPULAR&rdquo; Badge</span>
+                    </label>
+
+                    <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={planDraftVerifiedBadge}
+                        onChange={(e) => setPlanDraftVerifiedBadge(e.target.checked)}
+                        className="h-4 w-4 accent-[#D9A441]"
+                      />
+                      <span>Verified + Top Homepage</span>
+                    </label>
+                  </div>
+                </div>
+
+                {/* 6. Services / Features List */}
+                <div className="space-y-3 pt-2 border-t border-[#E5E5E5] dark:border-[#333333]">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    6. Services / Features List ({planDraftBullets.length})
+                  </label>
+                  <div className="space-y-2">
+                    {planDraftBullets.map((feat, idx) => (
+                      <div key={`edit_feat_${idx}`} className="flex items-center gap-2">
+                        <Input
+                          value={feat}
+                          maxLength={140}
+                          onChange={(e) => handleUpdateFeatureBullet(idx, e.target.value)}
+                          placeholder="Feature description"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveFeatureBullet(idx)}
+                          aria-label={`Delete feature ${idx + 1}`}
+                          className="h-10 px-3 rounded-lg border border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 inline-flex items-center gap-1 text-xs font-bold cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Delete
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <Input
+                      value={newFeatureInput}
+                      maxLength={140}
+                      onChange={(e) => setNewFeatureInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleAddFeatureBullet();
+                        }
+                      }}
+                      placeholder="Add new service/feature (e.g. WhatsApp & Call buyer orders)"
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleAddFeatureBullet}
+                      className="h-10 px-4 border-2 border-[#D9A441] text-[#0A0A0A] dark:text-[#FFFFFF] font-extrabold shrink-0"
+                    >
+                      <Plus className="h-4 w-4 text-[#D9A441]" />
+                      Add Feature
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-end gap-3 pt-2 border-t border-[#E5E5E5] dark:border-[#333333]">
+                  <button
+                    type="button"
+                    disabled={planManageBusy}
+                    onClick={closePlanEditor}
+                    className="min-h-[44px] px-5 rounded-lg border border-[#333333]/30 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <Button
+                    type="submit"
+                    disabled={planManageBusy}
+                    className="min-h-[44px] px-6 bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold"
+                  >
+                    <Check className="h-4 w-4" />
+                    {planManageBusy ? 'Saving...' : isAddingNewPlan ? 'Create Plan' : 'Save Changes'}
+                  </Button>
+                </div>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </div>
+      )}
+
+      {(activeTab === 'market_days' || activeTab === 'settings') && (
+        <Card className="p-4 sm:p-6 space-y-5 border-2 border-[#D9A441]">
+          <div className="pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
+            <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+              <Camera className="h-5 w-5 text-[#D9A441]" />
+              Market Day Pictures
+            </h2>
+            <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+              Upload and preview background pictures for the Homepage 4-Day Igbo Market Cycle cards (Eke, Orie, Afor, Nkwo). Existing pictures stay untouched unless you upload a new photo and click Save.
+            </p>
+          </div>
+
+          <div className="divide-y divide-[#E5E5E5] dark:divide-[#333333]">
+            {MARKET_DAYS.map((day) => {
+              const savedCustom = (marketDayPictures[day] || '').trim();
+              const pendingDraft = (marketDayDrafts[day] || '').trim();
+              const defaultInfo = DEFAULT_MARKET_DAY_PICTURES[day];
+              const thumbnailSrc = pendingDraft || savedCustom || defaultInfo.src;
+              const dayMarketCount = markets.filter((m) => m.marketDay === day).length;
+              const isBusy = marketDayBusy[day];
+              const rowMsg = marketDayMsg[day];
+              const rowErr = marketDayErr[day];
+              const rowNote = marketDayUploadNote[day];
+
+              return (
+                <div
+                  key={day}
+                  className="py-4 first:pt-1 last:pb-1 space-y-2.5"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="flex items-center gap-3.5 min-w-0">
+                      <div className="relative h-20 w-28 sm:h-24 sm:w-32 shrink-0 overflow-hidden rounded-xl border-2 border-[#D9A441] bg-[#0A0A0A]">
+                        <img
+                          src={thumbnailSrc}
+                          alt={`${day} market card thumbnail`}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                        {pendingDraft && (
+                          <span className="absolute top-1 left-1 rounded bg-[#D9A441] px-1.5 py-0.5 text-[10px] font-extrabold text-[#0A0A0A]">
+                            Preview
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h3 className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            {day}
+                          </h3>
+                          {savedCustom && !pendingDraft && (
+                            <span className="rounded bg-[#25D366]/15 border border-[#25D366]/50 px-2 py-0.5 text-[10px] font-bold text-[#15803D] dark:text-[#25D366]">
+                              Custom Active
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs sm:text-sm font-semibold text-[#333333] dark:text-[#F5F5F5]">
+                          {dayMarketCount} markets in Southeast
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                      <label className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-lg border-2 border-[#0A0A0A] dark:border-[#D9A441] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D9A441] text-xs sm:text-sm font-extrabold cursor-pointer transition-colors">
+                        <Upload className="h-4 w-4 text-[#D9A441]" />
+                        <span>Upload New Picture</span>
+                        <input
+                          type="file"
+                          accept="image/*,.heic,.heif"
+                          onChange={(e) => handleMarketDayImageUpload(day, e)}
+                          className="sr-only"
+                        />
+                      </label>
+
+                      <Button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => handleSaveMarketDayPicture(day)}
+                        className="min-h-[44px] px-5 bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-xs sm:text-sm"
+                      >
+                        <Check className="h-4 w-4" />
+                        {isBusy ? 'Saving...' : 'Save'}
+                      </Button>
+
+                      {pendingDraft && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => {
+                            setMarketDayDrafts((prev) => ({ ...prev, [day]: '' }));
+                            setMarketDayUploadNote((prev) => ({ ...prev, [day]: null }));
+                          }}
+                          className="min-h-[44px] px-3 rounded-lg border border-[#333333] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer disabled:opacity-50"
+                        >
+                          Cancel
+                        </button>
+                      )}
+
+                      {savedCustom && !pendingDraft && (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => handleResetMarketDayPicture(day)}
+                          className="min-h-[44px] px-3 rounded-lg border border-[#333333] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer disabled:opacity-50"
+                        >
+                          Restore Default
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {rowNote && (
+                    <p className="text-xs font-semibold text-[#D9A441]">{rowNote}</p>
+                  )}
+                  {rowErr && (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-[#DC2626] bg-[#DC2626]/10 px-3 py-2 text-xs font-bold text-[#DC2626] dark:text-[#F87171]"
+                    >
+                      {rowErr}
+                    </div>
+                  )}
+                  {rowMsg && (
+                    <div className="rounded-lg border border-[#25D366] bg-[#25D366]/10 px-3 py-2 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                      <Check className="h-4 w-4 text-[#25D366] shrink-0" />
+                      <span>{rowMsg}</span>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </Card>
+      )}
+
+      {activeTab === 'notifications' && <AdminNotificationsTab />}
+
+      {activeTab === 'settings' && (
+        <div className="space-y-6">
+          {settingsError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+            >
+              {settingsError}
+            </div>
+          )}
+          {settingsMsg && (
+            <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+              <Check className="h-4 w-4 text-[#D9A441]" />
+              {settingsMsg}
+            </div>
+          )}
+
+          <Card className="p-4 sm:p-6 space-y-5 border-2 border-[#D9A441]">
+            <div className="pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
+              <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                <Sparkles className="h-5 w-5 text-[#D9A441]" />
+                Homepage Trending Hero
+              </h2>
+              <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                Customize the Homepage Trending Title, Description, and Picture side-by-side. Leave blank to keep automatic live market price-drop updates and matching item photos.
+              </p>
+            </div>
+
+            {trendingHeroError && (
+              <div
+                role="alert"
+                className="rounded-xl border border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+              >
+                {trendingHeroError}
+              </div>
+            )}
+            {trendingHeroMsg && (
+              <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                <Check className="h-4 w-4 text-[#D9A441]" />
+                {trendingHeroMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleSaveTrendingHero} className="space-y-4">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+                <div className="lg:col-span-7 space-y-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      Trending Title (Optional)
+                    </label>
+                    <Input
+                      maxLength={120}
+                      value={trendingTitleDraft}
+                      onChange={(e) => setTrendingTitleDraft(e.target.value)}
+                      placeholder="e.g. Tomatoes price dropped in Enugu"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      Trending Description (Optional)
+                    </label>
+                    <textarea
+                      rows={3}
+                      maxLength={320}
+                      value={trendingDescDraft}
+                      onChange={(e) => setTrendingDescDraft(e.target.value)}
+                      placeholder="e.g. Now ₦1,500/paint at Ogbete Main Market (down 18% from ₦1,830)."
+                      className="w-full rounded-lg border-2 border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 py-2 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      Trending Picture (Upload or Pick Item Preset)
+                    </label>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="inline-flex items-center gap-2 h-10 px-4 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-xs font-extrabold cursor-pointer transition-colors">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>Upload Picture</span>
+                        <input
+                          type="file"
+                          accept="image/*,.heic,.heif"
+                          onChange={handleTrendingImageUpload}
+                          className="sr-only"
+                        />
+                      </label>
+                      {trendingImageDraft && (
+                        <button
+                          type="button"
+                          onClick={() => setTrendingImageDraft('')}
+                          className="inline-flex items-center gap-1 h-10 px-3 rounded-lg border border-[#333333] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer"
+                        >
+                          Use Auto Item Photo
+                        </button>
+                      )}
+                    </div>
+                    {trendingUploadStatus && (
+                      <p className="text-xs font-semibold text-[#D9A441]">{trendingUploadStatus}</p>
+                    )}
+
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {TRENDING_IMAGE_PRESETS.map((preset) => {
+                        const isSelected = trendingImageDraft === preset.imageUrl;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => setTrendingImageDraft(preset.imageUrl)}
+                            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#D9A441] text-[#0A0A0A] border-[#D9A441]'
+                                : 'bg-[#F5F5F5] dark:bg-[#141414] text-[#0A0A0A] dark:text-[#FFFFFF] border-[#E5E5E5] dark:border-[#333333] hover:border-[#D9A441]'
+                            }`}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 flex flex-col justify-between rounded-xl border border-[#E5E5E5] dark:border-[#333333] bg-[#F8F8F8] dark:bg-[#111111] p-3.5 space-y-3">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                    Live Trending Card Preview
+                  </p>
+                  <div className="relative h-44 w-full overflow-hidden rounded-xl border-2 border-[#D9A441] bg-[#0A0A0A]">
+                    <img
+                      src={
+                        trendingImageDraft ||
+                        getTrendingItemImage(trendingTitleDraft || 'Tomatoes')
+                      }
+                      alt={trendingTitleDraft || 'Trending Market Item'}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-1">
+                      {trendingTitleDraft.trim() || 'Tomatoes price dropped in Enugu (Auto Live)'}
+                    </p>
+                    <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]/80 line-clamp-2">
+                      {trendingDescDraft.trim() ||
+                        'Automatic live price drop description from active Southeast stalls.'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3 pt-1">
+                <Button type="submit" disabled={trendingHeroBusy} className="h-11 px-6 font-extrabold">
+                  <Check className="h-4 w-4" />
+                  {trendingHeroBusy ? 'Saving...' : 'Save Trending Hero'}
+                </Button>
+                <button
+                  type="button"
+                  disabled={trendingHeroBusy}
+                  onClick={handleResetTrendingHero}
+                  className="inline-flex items-center gap-1.5 h-11 px-4 rounded-lg border border-[#333333] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className="h-3.5 w-3.5" />
+                  Reset to Auto Live
+                </button>
+              </div>
+            </form>
+          </Card>
+
+          <Card className="p-4 sm:p-6 space-y-5 border-2 border-[#D9A441]">
+            <div className="pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
+              <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                <Settings className="h-5 w-5 text-[#D9A441]" />
+                Payment Settings
+              </h2>
+              <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                Configure bank transfer details shown after vendors click &ldquo;Click to Reveal Account Details&rdquo;, and optionally add a Paystack Public Key for instant card/transfer payments.
+              </p>
+            </div>
+
+            <form onSubmit={handleSavePaymentSettings} className="space-y-4 max-w-xl">
+              <div className="space-y-1.5">
+                <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                  Bank Name
+                </label>
+                <Input
+                  required
+                  value={bankNameDraft}
+                  onChange={(e) => setBankNameDraft(e.target.value)}
+                  placeholder="e.g. UBA"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    Account Name
+                  </label>
+                  <Input
+                    required
+                    value={accountNameDraft}
+                    onChange={(e) => setAccountNameDraft(e.target.value)}
+                    placeholder="e.g. Ego Ole"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    Account Number
+                  </label>
+                  <Input
+                    required
+                    inputMode="numeric"
+                    maxLength={12}
+                    value={accountNumberDraft}
+                    onChange={(e) => setAccountNumberDraft(cleanDigits(e.target.value).slice(0, 12))}
+                    placeholder="2087484005"
+                    className="font-mono"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                  Paystack Public Key (Optional — for instant Paystack card/transfer checkout)
+                </label>
+                <Input
+                  value={paystackKeyDraft}
+                  onChange={(e) => setPaystackKeyDraft(e.target.value)}
+                  placeholder="pk_live_... or pk_test_..."
+                  className="font-mono text-xs"
+                />
+                <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]">
+                  Stored directly in your Admin Payment Settings (no environment variables needed).
+                </p>
+              </div>
+
+              <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 border border-[#D9A441]/50 space-y-1">
+                <p className="text-[11px] uppercase tracking-wider font-bold text-[#D9A441]">
+                  Live Vendor Reveal Preview
+                </p>
+                <p className="text-sm font-extrabold">
+                  {bankNameDraft || paymentSettings.bankName} ·{' '}
+                  <span className="font-mono text-[#D9A441]">
+                    {accountNumberDraft || paymentSettings.accountNumber}
+                  </span>{' '}
+                  · {accountNameDraft || paymentSettings.accountName}
+                </p>
+              </div>
+
+              <Button type="submit" disabled={settingsBusy} className="h-11 px-6 font-extrabold">
+                <Check className="h-4 w-4" />
+                {settingsBusy ? 'Saving...' : 'Save Payment Settings'}
+              </Button>
+            </form>
+          </Card>
+
+          <Card className="p-4 sm:p-6 space-y-5 border-2 border-[#0A0A0A] dark:border-[#D9A441]">
+            <div className="pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
+              <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                <KeyRound className="h-5 w-5 text-[#D9A441]" />
+                Admin Email &amp; Recovery
+              </h2>
+              <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                View your stored Admin Email or add/reset an Email &amp; Password admin login. Existing accounts and marketplace data stay untouched.
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 border border-[#D9A441]/50 space-y-1">
+              <p className="text-[11px] uppercase tracking-wider font-bold text-[#D9A441]">
+                Current Admin Email Stored
+              </p>
+              <p className="text-sm font-mono font-extrabold break-all">
+                {adminEmailInfo.currentAdminEmail}
+              </p>
+              <p className="text-[11px] text-[#F5F5F5]/75">
+                Passwords are encrypted and never shown.
+              </p>
+            </div>
+
+            {adminAcctError && (
+              <div
+                role="alert"
+                className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626]"
+              >
+                {adminAcctError}
+              </div>
+            )}
+            {adminAcctMsg && (
+              <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                <Check className="h-4 w-4 text-[#D9A441]" />
+                {adminAcctMsg}
+              </div>
+            )}
+
+            <form onSubmit={handleSettingsCreateAdmin} className="space-y-4 max-w-xl">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    New Admin Email
+                  </label>
+                  <Input
+                    required
+                    type="email"
+                    value={settingsNewAdminEmail}
+                    onChange={(e) => setSettingsNewAdminEmail(e.target.value)}
+                    placeholder="e.g. admin@egoole.ng"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    New Password
+                  </label>
+                  <div className="relative">
+                    <Input
+                      required
+                      type={showSettingsAdminPassword ? 'text' : 'password'}
+                      minLength={6}
+                      value={settingsNewAdminPassword}
+                      onChange={(e) => setSettingsNewAdminPassword(e.target.value)}
+                      placeholder="Minimum 6 characters"
+                      className="pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowSettingsAdminPassword((v) => !v)}
+                      aria-label={showSettingsAdminPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#333333] hover:text-[#0A0A0A] dark:text-[#F5F5F5] cursor-pointer"
+                    >
+                      {showSettingsAdminPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+              <Button type="submit" disabled={adminAcctBusy} className="h-11 px-6 font-extrabold">
+                <UserPlus className="h-4 w-4" />
+                {adminAcctBusy ? 'Saving...' : 'Create New Admin'}
+              </Button>
+            </form>
+          </Card>
+        </div>
+      )}
+
+      {/* Proof Image Full-Size Preview Dialog */}
+      <Dialog
+        open={Boolean(previewProofPayment)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewProofPayment(null);
+        }}
+      >
+        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#D9A441] max-w-xl">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-5 py-4 border-b border-[#D9A441]">
+            <DialogHeader>
+              <DialogTitle className="text-base font-extrabold text-[#FFFFFF]">
+                Payment Proof — {previewProofPayment?.vendorName}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#F5F5F5]/80">
+                {previewProofPayment
+                  ? `${previewProofPayment.planName} · ${formatNaira(previewProofPayment.amount)} · Sender: ${previewProofPayment.senderName || 'N/A'}`
+                  : ''}
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          {previewProofPayment?.proofImage && (
+            <div className="p-4 space-y-4">
+              <div className="rounded-xl overflow-hidden bg-[#0A0A0A] max-h-[65vh] flex items-center justify-center">
+                <img
+                  src={previewProofPayment.proofImage}
+                  alt={`Payment proof from ${previewProofPayment.vendorName}`}
+                  className="max-h-[62vh] w-auto object-contain"
+                />
+              </div>
+              {previewProofPayment.status === 'pending' && (
+                <div className="flex flex-wrap justify-end gap-2">
+                  <Button
+                    type="button"
+                    disabled={paymentBusy}
+                    onClick={async () => {
+                      const target = previewProofPayment;
+                      setPreviewProofPayment(null);
+                      await handleConfirmPlanPaymentClick(target);
+                    }}
+                    className="bg-[#D9A441] text-[#0A0A0A] font-extrabold"
+                  >
+                    <Check className="h-4 w-4" />
+                    Confirm &amp; Activate Plan
+                  </Button>
+                  <button
+                    type="button"
+                    disabled={paymentBusy}
+                    onClick={async () => {
+                      const target = previewProofPayment;
+                      setPreviewProofPayment(null);
+                      await handleRejectPlanPaymentClick(target);
+                    }}
+                    className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-[#DC2626] text-[#FFFFFF] text-xs font-extrabold cursor-pointer"
+                  >
+                    <XCircle className="h-4 w-4" />
+                    Reject
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Advert Warning Popup */}
+      <Dialog
+        open={Boolean(deleteTargetAdvert)}
+        onOpenChange={(open) => {
+          if (!open && !deleteAdvertBusy) setDeleteTargetAdvert(null);
+        }}
+      >
+        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#DC2626]">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#D9A441]">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-[#FFFFFF] text-lg font-extrabold">
+                <AlertTriangle className="h-5 w-5 text-[#DC2626]" />
+                Delete Advert
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#FFFFFF]/80">
+                Permanent Admin Action
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+
+          <div className="p-6 space-y-5 bg-[#FFFFFF] dark:bg-[#0A0A0A]">
+            <p className="text-sm sm:text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
+              {deleteTargetAdvert
+                ? `Delete advert for "${deleteTargetAdvert.advertiserName}"? It will be removed from Home and Admin immediately.`
+                : ''}
+            </p>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+              <button
+                type="button"
+                disabled={deleteAdvertBusy}
+                onClick={() => setDeleteTargetAdvert(null)}
+                className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#E5E5E5] hover:bg-[#D4D4D4] text-[#0A0A0A] text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteAdvertBusy}
+                onClick={handleConfirmDeleteAdvert}
+                className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-sm font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                {deleteAdvertBusy ? 'Deleting...' : 'Yes, Delete'}
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Product Warning Popup */}
+      <Dialog
+        open={Boolean(deleteTargetProduct)}
+        onOpenChange={(open) => {
+          if (!open && !deleteProductBusy) setDeleteTargetProduct(null);
+        }}
+      >
+        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#DC2626]">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#D9A441]">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-[#FFFFFF] text-lg font-extrabold">
+                <AlertTriangle className="h-5 w-5 text-[#DC2626]" />
+                Delete Product
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#FFFFFF]/80">
+                Remove Item from Stall
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+
+          <div className="p-6 space-y-5 bg-[#FFFFFF] dark:bg-[#0A0A0A]">
+            <p className="text-sm sm:text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
+              {deleteTargetProduct
+                ? `Delete ${deleteTargetProduct.itemName}? This will remove it from the stall.`
+                : ''}
+            </p>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+              <button
+                type="button"
+                disabled={deleteProductBusy}
+                onClick={() => setDeleteTargetProduct(null)}
+                className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#E5E5E5] hover:bg-[#D4D4D4] text-[#0A0A0A] text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteProductBusy}
+                onClick={handleConfirmDeleteProduct}
+                className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-sm font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                {deleteProductBusy ? 'Deleting...' : 'Yes, Delete'}
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Stall Warning Popup */}
+      <Dialog
+        open={Boolean(deleteTargetStall)}
+        onOpenChange={(open) => {
+          if (!open && !deleteBusy) setDeleteTargetStall(null);
+        }}
+      >
+        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#DC2626]">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#D9A441]">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-[#FFFFFF] text-lg font-extrabold">
+                <AlertTriangle className="h-5 w-5 text-[#DC2626]" />
+                Delete Stall
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#FFFFFF]/80">
+                Permanent Admin Action
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+
+          <div className="p-6 space-y-5 bg-[#FFFFFF] dark:bg-[#0A0A0A]">
+            <p className="text-sm sm:text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
+              {deleteTargetStall
+                ? `Are you sure you want to delete ${deleteTargetStall.stallName || deleteTargetStall.vendorName} stall? This will delete the stall and all its products. This cannot be undone.`
+                : ''}
+            </p>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={() => setDeleteTargetStall(null)}
+                className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#E5E5E5] hover:bg-[#D4D4D4] text-[#0A0A0A] text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteBusy}
+                onClick={handleConfirmDeleteStall}
+                className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-sm font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                {deleteBusy ? 'Deleting...' : 'Yes, Delete'}
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Price Plan Confirmation Popup */}
+      <Dialog
+        open={Boolean(deleteTargetPlan)}
+        onOpenChange={(open) => {
+          if (!open && !deletePlanBusy) setDeleteTargetPlan(null);
+        }}
+      >
+        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#DC2626]">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#D9A441]">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-[#FFFFFF] text-lg font-extrabold">
+                <AlertTriangle className="h-5 w-5 text-[#DC2626]" />
+                Delete Price Plan
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#FFFFFF]/80">
+                Admin Price Plan Confirmation
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+
+          <div className="p-6 space-y-5 bg-[#FFFFFF] dark:bg-[#0A0A0A]">
+            <p className="text-sm sm:text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
+              {deleteTargetPlan
+                ? `Are you sure you want to delete "${deleteTargetPlan.name}" (${deleteTargetPlan.priceDisplay})? It will be removed from Home, Vendor, and Signup pricing immediately.`
+                : ''}
+            </p>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+              <button
+                type="button"
+                disabled={deletePlanBusy}
+                onClick={() => setDeleteTargetPlan(null)}
+                className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#E5E5E5] hover:bg-[#D4D4D4] text-[#0A0A0A] text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deletePlanBusy}
+                onClick={handleConfirmDeletePlan}
+                className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-sm font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                {deletePlanBusy ? 'Deleting...' : 'Yes, Delete Plan'}
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+};

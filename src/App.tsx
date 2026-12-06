@@ -1,0 +1,80 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { useEffect, useRef } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Layout } from './components/Layout';
+import { MarketProvider, useMarket } from './context/MarketContext';
+import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { CheckoutPage } from './pages/CheckoutPage';
+import { HomePage } from './pages/HomePage';
+import { MarketsPage } from './pages/MarketsPage';
+import { NotificationsPage } from './pages/NotificationsPage';
+import { PricesPage } from './pages/PricesPage';
+import { ProfileNotificationsPage } from './pages/ProfileNotificationsPage';
+import { StallDetailPage } from './pages/StallDetailPage';
+import { StallsPage } from './pages/StallsPage';
+import { VendorDashboardPage } from './pages/VendorDashboardPage';
+
+function VendorAutoRedirect() {
+  const { authReady, currentVendor, activeAdminAccount } = useMarket();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const hasAutoDirectedRef = useRef(false);
+
+  useEffect(() => {
+    if (!authReady || hasAutoDirectedRef.current) return;
+    hasAutoDirectedRef.current = true;
+
+    if (
+      currentVendor &&
+      currentVendor.role === 'vendor' &&
+      currentVendor.status === 'active' &&
+      !activeAdminAccount &&
+      (location.pathname === '/' ||
+        location.pathname === '/vendor' ||
+        location.pathname === '/vendor/login')
+    ) {
+      navigate('/vendor/dashboard', { replace: true });
+    }
+  }, [authReady, currentVendor, activeAdminAccount, location.pathname, navigate]);
+
+  return null;
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <MarketProvider>
+        <BrowserRouter>
+          <VendorAutoRedirect />
+          <Layout>
+            <Routes>
+              <Route path="/" element={<HomePage />} />
+              <Route path="/prices" element={<PricesPage />} />
+              <Route path="/stalls" element={<StallsPage />} />
+              <Route path="/markets" element={<MarketsPage />} />
+              <Route path="/notifications" element={<NotificationsPage />} />
+              <Route path="/profile" element={<ProfileNotificationsPage />} />
+              <Route path="/stall/:id" element={<StallDetailPage />} />
+              <Route path="/checkout" element={<CheckoutPage />} />
+              <Route path="/vendor" element={<VendorDashboardPage initialMode="dashboard" />} />
+              <Route path="/vendor/login" element={<VendorDashboardPage initialMode="dashboard" />} />
+              <Route path="/vendor/dashboard" element={<VendorDashboardPage initialMode="dashboard" />} />
+              <Route path="/vendor/add-product" element={<VendorDashboardPage initialMode="add-product" />} />
+              <Route path="/vendor/edit-product" element={<VendorDashboardPage initialMode="edit-product" />} />
+              <Route path="/vendor/edit-product/:itemId" element={<VendorDashboardPage initialMode="edit-product" />} />
+              <Route path="/admin" element={<AdminDashboardPage />} />
+              <Route path="/admin/login" element={<AdminDashboardPage />} />
+              <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </Layout>
+        </BrowserRouter>
+      </MarketProvider>
+    </ErrorBoundary>
+  );
+}

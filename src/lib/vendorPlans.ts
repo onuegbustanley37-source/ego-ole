@@ -1,0 +1,495 @@
+import {
+  DEFAULT_PAYMENT_SETTINGS,
+  PaymentSettings,
+  PlanPricingOverrides,
+  VendorAccount,
+  VendorPlanId,
+  VendorPlanSubscription,
+} from '../types/market';
+
+export interface VendorPlanDefinition {
+  id: VendorPlanId;
+  name: string;
+  amountNaira: number;
+  priceDisplay: string;
+  periodLabel: string;
+  durationHours: number;
+  durationLabel?: string;
+  afterExpiryAction?: string;
+  productLimit: number; // -1 = unlimited
+  maxPhotosPerProduct: number;
+  buttonLabel: string;
+  badge?: string;
+  verifiedBadge?: boolean;
+  topHomepage?: boolean;
+  highlight?: boolean;
+  isActive?: boolean; // default true
+  bullets: string[];
+}
+
+export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
+  {
+    id: 'starter',
+    name: 'Starter',
+    amountNaira: 0,
+    priceDisplay: '₦0',
+    periodLabel: 'Free',
+    durationHours: 24 * 7, // 7 days trial
+    durationLabel: '7 days trial',
+    afterExpiryAction: 'Stall temporarily closes until vendor upgrades or renews',
+    productLimit: 3,
+    maxPhotosPerProduct: 1,
+    buttonLabel: 'Start Free',
+    isActive: true,
+    bullets: [
+      '1 photo / product',
+      'Max 3 products total',
+      '7 days trial',
+      'WhatsApp & Call buyer orders',
+    ],
+  },
+  {
+    id: 'daily',
+    name: 'Daily Hustle',
+    amountNaira: 300,
+    priceDisplay: '₦300',
+    periodLabel: '/day',
+    durationHours: 24,
+    durationLabel: '1 day',
+    afterExpiryAction: 'Stall temporarily closes after 24 hours until renewed',
+    productLimit: -1,
+    maxPhotosPerProduct: 3,
+    buttonLabel: 'Pay Daily',
+    isActive: true,
+    bullets: [
+      '3 photos / product',
+      'Unlimited products for 1 day',
+      'Expires after 24 hours',
+      'Instant stall visibility',
+    ],
+  },
+  {
+    id: 'weekly',
+    name: 'Weekly SME',
+    amountNaira: 1000,
+    priceDisplay: '₦1,000',
+    periodLabel: '/week',
+    durationHours: 24 * 7,
+    durationLabel: '7 days',
+    afterExpiryAction: 'Stall temporarily closes after 7 days until renewed',
+    productLimit: -1,
+    maxPhotosPerProduct: 3,
+    buttonLabel: 'Pay Weekly',
+    badge: 'MOST POPULAR',
+    highlight: true,
+    isActive: true,
+    bullets: [
+      '3 photos / product',
+      'Unlimited products for 7 days',
+      'Market-day visibility across Southeast',
+      'Live price tracking on Cheapest Today',
+    ],
+  },
+  {
+    id: 'pro',
+    name: 'Monthly Pro',
+    amountNaira: 2000,
+    priceDisplay: '₦2,000',
+    periodLabel: '/month',
+    durationHours: 24 * 30,
+    durationLabel: '30 days',
+    afterExpiryAction: 'Stall temporarily closes after 30 days until renewed',
+    productLimit: -1,
+    maxPhotosPerProduct: 5,
+    buttonLabel: 'Pay Monthly',
+    isActive: true,
+    bullets: [
+      '5 photos / product',
+      'Unlimited products for 30 days',
+      'Full stall analytics & orders',
+      'Full month uninterrupted selling',
+    ],
+  },
+  {
+    id: 'premium',
+    name: 'Premium',
+    amountNaira: 5000,
+    priceDisplay: '₦5,000',
+    periodLabel: '/month',
+    durationHours: 24 * 30,
+    durationLabel: '30 days',
+    afterExpiryAction: 'Verified badge and homepage boost pause after 30 days until renewed',
+    productLimit: -1,
+    maxPhotosPerProduct: 10,
+    buttonLabel: 'Go Premium',
+    verifiedBadge: true,
+    topHomepage: true,
+    isActive: true,
+    bullets: [
+      '10 photos / product',
+      'Unlimited products for 30 days',
+      'Top of homepage + Verified badge',
+      'Priority support',
+    ],
+  },
+];
+
+export function formatNairaPriceDisplay(amountNaira: number): string {
+  const safe = Math.max(0, Math.round(Number(amountNaira) || 0));
+  return safe === 0 ? '₦0' : `₦${safe.toLocaleString()}`;
+}
+
+export function formatDurationLabelFromHours(durationHours: number): string {
+  const safeHours = Math.max(1, Math.round(Number(durationHours) || 24));
+  if (safeHours % 24 === 0) {
+    const days = safeHours / 24;
+    return `${days} ${days === 1 ? 'day' : 'days'}`;
+  }
+  return `${safeHours} ${safeHours === 1 ? 'hour' : 'hours'}`;
+}
+
+export function sanitizePlanId(raw: string): string {
+  const cleaned = (raw || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 48);
+  return cleaned || `plan_${Date.now().toString(36)}`;
+}
+
+export function normalizeVendorPlan(
+  raw: Partial<VendorPlanDefinition>,
+  fallback?: VendorPlanDefinition
+): VendorPlanDefinition {
+  const id = sanitizePlanId(String(raw.id || fallback?.id || `plan_${Date.now().toString(36)}`));
+  const name = (typeof raw.name === 'string' ? raw.name.trim() : fallback?.name || 'Custom Plan').slice(0, 60) || 'Custom Plan';
+  const rawAmount = Number(raw.amountNaira);
+  const amountNaira = Number.isFinite(rawAmount) && rawAmount >= 0
+    ? Math.min(100000000, Math.round(rawAmount))
+    : fallback?.amountNaira ?? 0;
+  const priceDisplay = formatNairaPriceDisplay(amountNaira);
+  const periodLabel = (
+    typeof raw.periodLabel === 'string' && raw.periodLabel.trim()
+      ? raw.periodLabel.trim()
+      : amountNaira === 0
+        ? 'Free'
+        : fallback?.periodLabel || '/month'
+  ).slice(0, 24);
+
+  const rawHours = Number(raw.durationHours);
+  const durationHours = Number.isFinite(rawHours) && rawHours >= 1
+    ? Math.min(100000, Math.round(rawHours))
+    : fallback?.durationHours ?? 24 * 7;
+
+  const durationLabel = (
+    typeof raw.durationLabel === 'string' && raw.durationLabel.trim()
+      ? raw.durationLabel.trim()
+      : fallback?.durationLabel || formatDurationLabelFromHours(durationHours)
+  ).slice(0, 60);
+
+  const afterExpiryAction = (
+    typeof raw.afterExpiryAction === 'string'
+      ? raw.afterExpiryAction.trim()
+      : fallback?.afterExpiryAction || 'Stall temporarily closes until renewed'
+  ).slice(0, 180);
+
+  const rawLimit = Number(raw.productLimit);
+  const productLimit = Number.isFinite(rawLimit)
+    ? rawLimit < 0
+      ? -1
+      : Math.min(100000, Math.max(1, Math.round(rawLimit)))
+    : fallback?.productLimit ?? -1;
+
+  const rawPhotos = Number(raw.maxPhotosPerProduct);
+  const maxPhotosPerProduct = Number.isFinite(rawPhotos) && rawPhotos >= 1
+    ? Math.min(30, Math.round(rawPhotos))
+    : fallback?.maxPhotosPerProduct ?? 3;
+
+  const buttonLabel = (
+    typeof raw.buttonLabel === 'string' && raw.buttonLabel.trim()
+      ? raw.buttonLabel.trim()
+      : fallback?.buttonLabel || (amountNaira === 0 ? 'Start Free' : 'Choose Plan')
+  ).slice(0, 40);
+
+  const highlight = typeof raw.highlight === 'boolean' ? raw.highlight : Boolean(fallback?.highlight);
+  const badge =
+    typeof raw.badge === 'string' && raw.badge.trim()
+      ? raw.badge.trim().slice(0, 32)
+      : highlight
+        ? 'MOST POPULAR'
+        : undefined;
+
+  const verifiedBadge =
+    typeof raw.verifiedBadge === 'boolean' ? raw.verifiedBadge : Boolean(fallback?.verifiedBadge);
+  const topHomepage =
+    typeof raw.topHomepage === 'boolean' ? raw.topHomepage : Boolean(fallback?.topHomepage);
+  const isActive =
+    typeof raw.isActive === 'boolean' ? raw.isActive : fallback?.isActive ?? true;
+
+  const rawBullets = Array.isArray(raw.bullets)
+    ? raw.bullets.map((b) => String(b || '').trim().slice(0, 140)).filter(Boolean)
+    : fallback?.bullets || [];
+
+  return {
+    id,
+    name,
+    amountNaira,
+    priceDisplay,
+    periodLabel,
+    durationHours,
+    durationLabel,
+    afterExpiryAction,
+    productLimit,
+    maxPhotosPerProduct,
+    buttonLabel,
+    badge,
+    verifiedBadge,
+    topHomepage,
+    highlight,
+    isActive,
+    bullets: rawBullets.slice(0, 16),
+  };
+}
+
+export function parseVendorPlansCatalogJson(
+  jsonText?: string | null,
+  fallback: VendorPlanDefinition[] = EGO_OLE_PLANS
+): VendorPlanDefinition[] {
+  if (!jsonText || typeof jsonText !== 'string') {
+    return fallback.map((p) => normalizeVendorPlan(p, p));
+  }
+  try {
+    const parsed = JSON.parse(jsonText);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+      return fallback.map((p) => normalizeVendorPlan(p, p));
+    }
+    const seen = new Set<string>();
+    const normalized: VendorPlanDefinition[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue;
+      const candidate = item as Partial<VendorPlanDefinition>;
+      const fb = fallback.find((f) => f.id === candidate.id);
+      const norm = normalizeVendorPlan(candidate, fb);
+      if (!seen.has(norm.id)) {
+        seen.add(norm.id);
+        normalized.push(norm);
+      }
+    }
+    return normalized.length > 0 ? normalized : fallback.map((p) => normalizeVendorPlan(p, p));
+  } catch {
+    return fallback.map((p) => normalizeVendorPlan(p, p));
+  }
+}
+
+export function getPlanFromCatalog(
+  plans: VendorPlanDefinition[] | null | undefined,
+  planId?: VendorPlanId | string | null
+): VendorPlanDefinition {
+  const list = plans && plans.length > 0 ? plans : EGO_OLE_PLANS;
+  return list.find((p) => p.id === planId) || EGO_OLE_PLANS.find((p) => p.id === planId) || list[0];
+}
+
+export function resolvePlans(overrides?: Partial<PlanPricingOverrides> | null): VendorPlanDefinition[] {
+  const plans = JSON.parse(JSON.stringify(EGO_OLE_PLANS)) as VendorPlanDefinition[];
+  if (overrides) {
+    if (typeof overrides.starterPrice === 'number') {
+      const p = plans.find((x) => x.id === 'starter');
+      if (p) {
+        p.amountNaira = overrides.starterPrice;
+        p.priceDisplay = formatNairaPriceDisplay(overrides.starterPrice);
+      }
+    }
+    if (typeof overrides.dailyPrice === 'number') {
+      const p = plans.find((x) => x.id === 'daily');
+      if (p) {
+        p.amountNaira = overrides.dailyPrice;
+        p.priceDisplay = formatNairaPriceDisplay(overrides.dailyPrice);
+      }
+    }
+    if (typeof overrides.weeklyPrice === 'number') {
+      const p = plans.find((x) => x.id === 'weekly');
+      if (p) {
+        p.amountNaira = overrides.weeklyPrice;
+        p.priceDisplay = formatNairaPriceDisplay(overrides.weeklyPrice);
+      }
+    }
+    if (typeof overrides.proPrice === 'number') {
+      const p = plans.find((x) => x.id === 'pro');
+      if (p) {
+        p.amountNaira = overrides.proPrice;
+        p.priceDisplay = formatNairaPriceDisplay(overrides.proPrice);
+      }
+    }
+    if (typeof overrides.premiumPrice === 'number') {
+      const p = plans.find((x) => x.id === 'premium');
+      if (p) {
+        p.amountNaira = overrides.premiumPrice;
+        p.priceDisplay = formatNairaPriceDisplay(overrides.premiumPrice);
+      }
+    }
+  }
+  return plans;
+}
+
+export function getPlanDefinition(
+  planId?: VendorPlanId | string | null,
+  plansCatalog?: VendorPlanDefinition[] | null
+): VendorPlanDefinition {
+  return getPlanFromCatalog(plansCatalog, planId);
+}
+
+export function getResolvedPlanDefinition(
+  planId?: VendorPlanId | string | null,
+  overrides?: Partial<PlanPricingOverrides> | null
+): VendorPlanDefinition {
+  const plans = resolvePlans(overrides);
+  return plans.find((p) => p.id === planId) || plans[0];
+}
+
+export function getVendorNameCode(brandName: string): string {
+  return (brandName || '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toLowerCase()
+    .slice(0, 4);
+}
+
+export interface ComputedVendorPlanStatus {
+  plan: VendorPlanDefinition;
+  expiresAt: number | null;
+  isExpired: boolean;
+  isVerifiedPremium: boolean;
+  productLimit: number;
+  maxPhotosPerProduct: number;
+  remainingLabel: string;
+}
+
+export function formatRemainingDuration(expiresAt: number | null, nowMs = Date.now()): string {
+  if (!expiresAt || expiresAt <= 0) return 'Active';
+  const diffMs = expiresAt - nowMs;
+  if (diffMs <= 0) return 'Expired';
+  const totalHours = Math.ceil(diffMs / (60 * 60 * 1000));
+  if (totalHours < 24) {
+    return `${totalHours} ${totalHours === 1 ? 'hour' : 'hours'}`;
+  }
+  const days = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
+  return `${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
+export function computeVendorPlanStatus(
+  vendor: VendorAccount | null | undefined,
+  vendorPlan?: VendorPlanSubscription | null,
+  nowMs = Date.now(),
+  plansCatalog?: VendorPlanDefinition[] | null
+): ComputedVendorPlanStatus {
+  const planId: VendorPlanId = vendor?.currentPlan || vendorPlan?.planId || 'starter';
+  const plan = getPlanFromCatalog(plansCatalog, planId);
+  const rawExpires =
+    typeof vendor?.planExpiresAt === 'number' && vendor.planExpiresAt > 0
+      ? vendor.planExpiresAt
+      : typeof vendorPlan?.planExpiresAt === 'number' && vendorPlan.planExpiresAt > 0
+        ? vendorPlan.planExpiresAt
+        : null;
+
+  const isExpired = Boolean(rawExpires && nowMs > rawExpires);
+  const productLimit =
+    typeof vendor?.productLimit === 'number'
+      ? vendor.productLimit
+      : typeof vendorPlan?.productLimit === 'number'
+        ? vendorPlan.productLimit
+        : plan.productLimit;
+
+  const remainingLabel = rawExpires ? formatRemainingDuration(rawExpires, nowMs) : 'Active trial';
+
+  return {
+    plan,
+    expiresAt: rawExpires,
+    isExpired,
+    isVerifiedPremium: !isExpired && (plan.id === 'premium' || Boolean(plan.verifiedBadge) || Boolean(plan.topHomepage)),
+    productLimit,
+    maxPhotosPerProduct: plan.maxPhotosPerProduct,
+    remainingLabel,
+  };
+}
+
+export type VendorExpiryAlertLevel = 'none' | 'three_days' | 'tomorrow' | 'expired';
+
+export interface VendorExpiryBannerState {
+  level: VendorExpiryAlertLevel;
+  daysLeft: number;
+  message: string;
+  ctaLabel: string;
+  alertTitle: string;
+  alertBody: string;
+}
+
+export function getVendorExpiryBannerState(
+  planStatus: ComputedVendorPlanStatus,
+  nowMs = Date.now()
+): VendorExpiryBannerState {
+  if (planStatus.isExpired) {
+    return {
+      level: 'expired',
+      daysLeft: 0,
+      message: 'Your plan has expired - Your stall is Temporarily Closed',
+      ctaLabel: 'Pay to Reopen',
+      alertTitle: `${planStatus.plan.name} Expired — Stall Closed`,
+      alertBody:
+        'Your plan has expired - Your stall is Temporarily Closed. Pay to reopen your stall and add products.',
+    };
+  }
+  if (!planStatus.expiresAt || planStatus.expiresAt <= 0) {
+    return {
+      level: 'none',
+      daysLeft: 0,
+      message: '',
+      ctaLabel: 'Renew Now',
+      alertTitle: '',
+      alertBody: '',
+    };
+  }
+
+  const diffMs = planStatus.expiresAt - nowMs;
+  const dayMs = 24 * 60 * 60 * 1000;
+  const daysLeft = Math.ceil(diffMs / dayMs);
+
+  if (diffMs <= dayMs) {
+    return {
+      level: 'tomorrow',
+      daysLeft: 1,
+      message: 'Your plan expires tomorrow - Renew to avoid stall closure',
+      ctaLabel: 'Renew Now',
+      alertTitle: `${planStatus.plan.name} Expires Tomorrow`,
+      alertBody: 'Your plan expires tomorrow - Renew to avoid stall closure.',
+    };
+  }
+
+  if (diffMs <= 3 * dayMs) {
+    return {
+      level: 'three_days',
+      daysLeft,
+      message: `Your ${planStatus.plan.name} expires in ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'}`,
+      ctaLabel: 'Renew Now',
+      alertTitle: `${planStatus.plan.name} Expires in ${daysLeft} ${daysLeft === 1 ? 'Day' : 'Days'}`,
+      alertBody: `Your ${planStatus.plan.name} expires in ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} - Renew Now to keep selling.`,
+    };
+  }
+
+  return {
+    level: 'none',
+    daysLeft,
+    message: '',
+    ctaLabel: 'Renew Now',
+    alertTitle: '',
+    alertBody: '',
+  };
+}
+
+export function resolvePaymentSettings(raw?: Partial<PaymentSettings> | null): PaymentSettings {
+  return {
+    bankName: (raw?.bankName || '').trim() || DEFAULT_PAYMENT_SETTINGS.bankName,
+    accountName: (raw?.accountName || '').trim() || DEFAULT_PAYMENT_SETTINGS.accountName,
+    accountNumber: (raw?.accountNumber || '').trim() || DEFAULT_PAYMENT_SETTINGS.accountNumber,
+    paystackPublicKey: (raw?.paystackPublicKey || '').trim(),
+  };
+}

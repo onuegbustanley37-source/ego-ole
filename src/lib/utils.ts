@@ -1,0 +1,171 @@
+import { clsx, type ClassValue } from 'clsx';
+import { twMerge } from 'tailwind-merge';
+
+export function cn(...inputs: ClassValue[]) {
+  return twMerge(clsx(inputs));
+}
+
+export function formatNaira(amount: number): string {
+  return new Intl.NumberFormat('en-NG', {
+    style: 'currency',
+    currency: 'NGN',
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+export function formatWhatsAppUrl(phone: string, message: string): string {
+  let digits = phone.replace(/[^0-9]/g, '');
+  if (digits.startsWith('0') && digits.length === 11) {
+    digits = `234${digits.slice(1)}`;
+  }
+  return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+}
+
+export const SUPER_ADMIN_EMAIL = 'onuegbustanley37@gmail.com';
+
+export function makeSafeId(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64) || `id_${Date.now()}`;
+}
+
+export function makeEmailAdminDocId(email: string): string {
+  return email
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '_')
+    .slice(0, 128);
+}
+
+import type { Advert, AdvertComputedStatus, Stall, StallLocationType } from '../types/market';
+
+export function makeStallSlug(name: string, fallbackId?: string): string {
+  const base = name
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 96);
+  if (base.length >= 2) return base;
+  return (fallbackId || `stall-${Date.now()}`)
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 96);
+}
+
+export function getEffectiveStallLocationType(stall: Pick<Stall, 'locationType' | 'isHomeBased' | 'marketId' | 'marketName'>): StallLocationType {
+  if (stall.locationType) return stall.locationType;
+  const nameLower = (stall.marketName || '').toLowerCase();
+  if (stall.marketId === 'mkt_online_only' || nameLower.includes('online only')) {
+    return 'online_only';
+  }
+  if (stall.isHomeBased || stall.marketId === 'mkt_home_shop' || nameLower.includes('home shop')) {
+    return 'home_shop';
+  }
+  return 'in_market';
+}
+
+export function getStallLocationBadgeText(stall: Pick<Stall, 'locationType' | 'isHomeBased' | 'marketId' | 'marketName'>): string {
+  const locType = getEffectiveStallLocationType(stall);
+  if (locType === 'home_shop') return 'Home Shop';
+  if (locType === 'online_only') return 'Online Only';
+  return 'In Market';
+}
+
+export function getLocalYmdDate(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function addDaysToYmd(ymd: string, days: number): string {
+  const match = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec((ymd || '').trim());
+  if (!match) return getLocalYmdDate();
+  const utc = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + days);
+  const d = new Date(utc);
+  const year = d.getUTCFullYear();
+  const month = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function diffYmdDays(fromYmd: string, toYmd: string): number {
+  const a = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec((fromYmd || '').trim());
+  const b = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec((toYmd || '').trim());
+  if (!a || !b) return 0;
+  const fromUtc = Date.UTC(Number(a[1]), Number(a[2]) - 1, Number(a[3]));
+  const toUtc = Date.UTC(Number(b[1]), Number(b[2]) - 1, Number(b[3]));
+  return Math.round((toUtc - fromUtc) / 86400000);
+}
+
+export function getAdvertDaysRemaining(
+  advert: Pick<Advert, 'endDate'>,
+  todayYmd: string = getLocalYmdDate()
+): number {
+  if (!advert.endDate) return 0;
+  return Math.max(0, diffYmdDays(todayYmd, advert.endDate));
+}
+
+export function isAdvertExpired(
+  advert: Pick<Advert, 'endDate'>,
+  todayYmd: string = getLocalYmdDate()
+): boolean {
+  if (!advert.endDate) return false;
+  return todayYmd > advert.endDate;
+}
+
+export function getAdvertComputedStatus(
+  advert: Pick<Advert, 'status' | 'startDate' | 'endDate'>,
+  todayYmd: string = getLocalYmdDate()
+): AdvertComputedStatus {
+  if (advert.status === 'pending') return 'Pending';
+  if (isAdvertExpired(advert, todayYmd)) return 'Expired';
+  if (advert.status === 'paused') return 'Paused';
+  return 'Active';
+}
+
+export function isAdvertCurrentlyActive(
+  advert: Pick<Advert, 'status' | 'startDate' | 'endDate'>,
+  todayYmd: string = getLocalYmdDate()
+): boolean {
+  if (advert.status !== 'active') return false;
+  if (advert.startDate && todayYmd < advert.startDate) return false;
+  if (advert.endDate && todayYmd > advert.endDate) return false;
+  return true;
+}
+
+export function formatAdvertHref(raw?: string): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+
+  // If user entered wa.me/... without protocol
+  if (/^(www\.)?wa\.me\//i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+
+  // Phone / WhatsApp number patterns e.g. 08012345678, +2348012345678, 2348012345678
+  const digits = trimmed.replace(/[^0-9]/g, '');
+  if (/^[+0-9\s()-]{7,24}$/.test(trimmed) && digits.length >= 7) {
+    const waDigits =
+      digits.startsWith('0') && digits.length === 11 ? `234${digits.slice(1)}` : digits;
+    return `https://wa.me/${waDigits}`;
+  }
+
+  // Bare domain like example.com or bit.ly/abc
+  if (/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(trimmed)) {
+    return `https://${trimmed}`;
+  }
+
+  return null;
+}
+
+
+
