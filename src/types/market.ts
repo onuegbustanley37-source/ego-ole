@@ -238,13 +238,15 @@ export interface PaymentSettings {
   accountName: string;
   accountNumber: string;
   paystackPublicKey: string;
+  planLockEnabled?: boolean;
 }
 
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
-  bankName: 'UBA',
+  bankName: 'UBA Bank',
+  accountName: 'Stanley Onuegbu',
   accountNumber: '2087484005',
-  accountName: 'Ego Ole',
   paystackPublicKey: '',
+  planLockEnabled: false,
 };
 
 export interface TrendingHeroConfig {

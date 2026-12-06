@@ -491,5 +491,6 @@ export function resolvePaymentSettings(raw?: Partial<PaymentSettings> | null): P
     accountName: (raw?.accountName || '').trim() || DEFAULT_PAYMENT_SETTINGS.accountName,
     accountNumber: (raw?.accountNumber || '').trim() || DEFAULT_PAYMENT_SETTINGS.accountNumber,
     paystackPublicKey: (raw?.paystackPublicKey || '').trim(),
+    planLockEnabled: Boolean(raw?.planLockEnabled),
   };
 }

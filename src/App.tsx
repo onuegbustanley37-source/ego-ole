@@ -67,9 +67,10 @@ export default function App() {
               <Route path="/vendor/add-product" element={<VendorDashboardPage initialMode="add-product" />} />
               <Route path="/vendor/edit-product" element={<VendorDashboardPage initialMode="edit-product" />} />
               <Route path="/vendor/edit-product/:itemId" element={<VendorDashboardPage initialMode="edit-product" />} />
-              <Route path="/admin" element={<AdminDashboardPage />} />
-              <Route path="/admin/login" element={<AdminDashboardPage />} />
-              <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
+              <Route path="/stanon-owner-0911" element={<AdminDashboardPage />} />
+              <Route path="/admin" element={<Navigate to="/" replace />} />
+              <Route path="/admin/login" element={<Navigate to="/" replace />} />
+              <Route path="/admin/dashboard" element={<Navigate to="/" replace />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Layout>

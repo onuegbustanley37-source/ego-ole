@@ -2741,6 +2741,60 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       )}
 
+      {/* PLAN LOCK CONTROL CARD (Front of Admin Dashboard Home) */}
+      <Card className="p-5 sm:p-6 border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] shadow-xl space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <Lock className="h-6 w-6 text-[#D9A441]" />
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#FFFFFF]">
+                PLAN LOCK CONTROL
+              </h2>
+            </div>
+            <p className="text-xs sm:text-sm text-[#F5F5F5]">
+              OFF = Vendors join free. ON = Vendors must choose plan + pay before stall opens.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-3 bg-[#161616] p-3 rounded-xl border border-[#333333]">
+            <div className="text-right">
+              <span className="text-[10px] font-bold text-[#F5F5F5] uppercase block">
+                Current Status
+              </span>
+              <span className={`text-sm sm:text-base font-extrabold font-mono ${paymentSettings.planLockEnabled ? 'text-[#DC2626]' : 'text-[#16A34A]'}`}>
+                {paymentSettings.planLockEnabled ? 'LOCK MODE (Locked)' : 'FREE MODE (Unlocked)'}
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const nextVal = !paymentSettings.planLockEnabled;
+                  await updatePaymentSettings({
+                    ...paymentSettings,
+                    planLockEnabled: nextVal,
+                  });
+                } catch (err) {
+                  setSettingsError(err instanceof Error ? err.message : 'Unable to toggle plan lock.');
+                }
+              }}
+              className={`relative inline-flex h-10 w-20 shrink-0 cursor-pointer rounded-full border-2 border-[#D9A441] transition-colors duration-200 ease-in-out focus:outline-none ${
+                paymentSettings.planLockEnabled ? 'bg-[#DC2626]' : 'bg-[#16A34A]'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-9 w-9 transform rounded-full bg-[#FFFFFF] shadow-lg ring-0 transition duration-200 ease-in-out flex items-center justify-center text-[10px] font-extrabold text-[#0A0A0A] ${
+                  paymentSettings.planLockEnabled ? 'translate-x-10' : 'translate-x-0'
+                }`}
+              >
+                {paymentSettings.planLockEnabled ? 'ON' : 'OFF'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </Card>
+
       {/* Summary Stats: Total Stalls, Total Products, Pending Vendors */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex items-center justify-between gap-3">

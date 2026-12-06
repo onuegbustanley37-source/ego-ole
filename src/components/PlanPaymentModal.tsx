@@ -7,6 +7,7 @@ import {
   CreditCard,
   Eye,
   Lock,
+  MessageCircle,
   Upload,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
@@ -428,6 +429,18 @@ export const PlanPaymentModal: React.FC = () => {
                   >
                     {busy ? 'Submitting...' : 'Submit For Confirmation'}
                   </Button>
+
+                  <a
+                    href={`https://wa.me/2348161280254?text=${encodeURIComponent(
+                      `Hello, I paid for ${activePlanModalPlan.name} - ₦${activePlanModalPlan.amountNaira.toLocaleString()}. My stall name is ${senderName || currentVendor?.brandName || 'My Stall'}. Here is my receipt.`
+                    )}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="w-full h-12 rounded-xl bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90 font-extrabold text-sm flex items-center justify-center gap-2 transition-colors"
+                  >
+                    <MessageCircle className="h-4 w-4 shrink-0" />
+                    <span>Send Receipt on WhatsApp</span>
+                  </a>
                 </form>
               )}
             </div>

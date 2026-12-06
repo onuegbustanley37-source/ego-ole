@@ -100,7 +100,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     { to: '/prices', label: 'Prices' },
     { to: '/stalls', label: 'Stalls' },
     { to: currentVendor ? '/vendor/dashboard' : '/profile', label: currentVendor ? 'My Stall' : 'Profile' },
-    ...(showAdminAccess ? [{ to: '/admin', label: 'Admin' }] : []),
   ];
 
   const profileOrStallTarget = currentVendor ? '/vendor/dashboard' : '/profile';
@@ -405,9 +404,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </Link>
             <Link to="/vendor/dashboard" className="hover:text-[#D9A441] transition-colors">
               My Stall
-            </Link>
-            <Link to="/admin" className="hover:text-[#D9A441] transition-colors">
-              Admin
             </Link>
           </div>
 

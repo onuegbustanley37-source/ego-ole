@@ -6345,6 +6345,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             accountName: cleanAccName,
             accountNumber: cleanAccNo,
             paystackPublicKey: cleanPaystack,
+            planLockEnabled: Boolean(payload.planLockEnabled),
             updatedBy: actorForWrite,
             updatedAt: serverTimestamp(),
           });
@@ -6354,6 +6355,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             accountName: cleanAccName,
             accountNumber: cleanAccNo,
             paystackPublicKey: cleanPaystack,
+            planLockEnabled: Boolean(payload.planLockEnabled),
             updatedBy: actorForWrite,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
@@ -6368,6 +6370,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         accountName: cleanAccName,
         accountNumber: cleanAccNo,
         paystackPublicKey: cleanPaystack,
+        planLockEnabled: Boolean(payload.planLockEnabled),
       };
       setPaymentSettings(saved);
       return saved;
