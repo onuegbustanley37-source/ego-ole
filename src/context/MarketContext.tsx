@@ -91,7 +91,10 @@ import {
   MarketDayPicturesConfig,
   MarketItem,
   Order,
+  OrderDeliveryStatus,
+  OrderEscrowStatus,
   OrderPaymentType,
+  OrderPriceStatus,
   PaymentSettings,
   PlanPayment,
   PlanPricingOverrides,
@@ -116,7 +119,13 @@ import {
   DEFAULT_USER_NOTIFICATION_PREFERENCES,
   NotificationTargetAudience,
   UserNotificationPreferences,
+  VendorPayoutBankDetails,
 } from '../types/market';
+import {
+  buildBuyerDisputeMessage,
+  createAndSavePriceSnapshot,
+  generateEgoOrderId,
+} from '../lib/orderSnapshot';
 import {
   appendUpdateLineToWhatsAppMessage,
   buildMarketReminderCopy,
@@ -411,7 +420,43 @@ interface MarketContextValue {
     buyerName: string;
     buyerPhone: string;
     deliveryNote?: string;
+    orderCode?: string;
+    variantLabel?: string;
+    priceStatus?: OrderPriceStatus;
+    deliveryOption?: string;
+    paidAtMs?: number;
+    snapshotTimestamp?: number;
   }) => Promise<Order>;
+  recordWhatsAppInquiryOrder: (payload: {
+    orderCode: string;
+    stallId: string;
+    stallName: string;
+    vendorName?: string;
+    vendorPhone: string;
+    vendorOwnerId?: string;
+    stallItemId: string;
+    itemId?: string;
+    itemName: string;
+    sizeLabel: string;
+    unitPrice: number;
+    quantity: number;
+    timestampMs?: number;
+  }) => Promise<Order>;
+  vendorRespondToOrder: (payload: {
+    orderId: string;
+    action: 'confirm' | 'price_changed';
+    deliveryOption?: string;
+  }) => Promise<void>;
+  vendorMarkOrderDelivered: (orderId: string) => Promise<void>;
+  buyerConfirmDelivery: (orderId: string) => Promise<void>;
+  buyerReportOrderIssue: (orderId: string, reason: string) => Promise<void>;
+  adminResolveOrderDispute: (
+    orderId: string,
+    resolution: 'release_to_vendor' | 'keep_on_hold' | 'refund_cancelled'
+  ) => Promise<void>;
+
+  myVendorPayoutBank: VendorPayoutBankDetails | null;
+  saveVendorPayoutBank: (payload: VendorPayoutBankDetails) => Promise<VendorPayoutBankDetails>;
 
   alertsDrawerOpen: boolean;
   setAlertsDrawerOpen: (open: boolean) => void;
@@ -732,9 +777,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [fsCategories, setFsCategories] = useState<CategoryRecord[]>([]);
   const [fsAlerts, setFsAlerts] = useState<PriceAlert[]>([]);
   const [fsOrders, setFsOrders] = useState<Order[]>([]);
+  const [fsVendorOrders, setFsVendorOrders] = useState<Order[]>([]);
   const [fsAdverts, setFsAdverts] = useState<Advert[]>([]);
   const [advertMonthlyPrice, setAdvertMonthlyPrice] = useState<number>(DEFAULT_ADVERT_MONTHLY_PRICE);
-  const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(DEFAULT_PAYMENT_SETTINGS);
+  const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(() => {
+    try {
+      const raw = localStorage.getItem('ego_ole_payment_controls_v1');
+      if (raw) {
+        return resolvePaymentSettings(JSON.parse(raw) as Partial<PaymentSettings>);
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_PAYMENT_SETTINGS;
+  });
+  const [myVendorPayoutBank, setMyVendorPayoutBank] = useState<VendorPayoutBankDetails | null>(null);
   const [trendingHero, setTrendingHero] = useState<TrendingHeroConfig>(DEFAULT_TRENDING_HERO_CONFIG);
   const [marketDayPictures, setMarketDayPictures] = useState<MarketDayPicturesConfig>(
     DEFAULT_MARKET_DAY_PICTURES_CONFIG
@@ -1487,6 +1544,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setFsScopedStalls([]);
       setFsScopedStallItems([]);
       setFsAlerts([]);
+      setFsVendorOrders([]);
       setPlanPayments([]);
       setVendorRequests([]);
       setProfileInitialized(false);
@@ -1522,6 +1580,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let unsubUser = () => {};
     let unsubAlerts = () => {};
     let unsubOrders = () => {};
+    let unsubVendorOrders = () => {};
     let unsubVendorPlansAdmin = () => {};
 
     const unsubVendorPlan = onSnapshot(
@@ -1543,6 +1602,46 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setVendorPlan(null);
       }
     );
+
+    let unsubPayout = () => {};
+    if (/^vnd_[0-9]{10,15}$/.test(activeActorId)) {
+      const payoutStorageKey = `ego_ole_vendor_payout_${activeActorId}`;
+      try {
+        const cached = localStorage.getItem(payoutStorageKey);
+        if (cached) {
+          setMyVendorPayoutBank(JSON.parse(cached) as VendorPayoutBankDetails);
+        } else {
+          setMyVendorPayoutBank(null);
+        }
+      } catch {
+        setMyVendorPayoutBank(null);
+      }
+      unsubPayout = onSnapshot(
+        doc(db, 'vendors', activeActorId, 'private', 'payout'),
+        (snap) => {
+          if (snap.exists()) {
+            const data = snap.data() as Partial<VendorPayoutBankDetails>;
+            const nextBank: VendorPayoutBankDetails = {
+              bankName: data.bankName || '',
+              accountName: data.accountName || '',
+              accountNumber: data.accountNumber || '',
+              updatedAtMs: Date.now(),
+            };
+            setMyVendorPayoutBank(nextBank);
+            try {
+              localStorage.setItem(payoutStorageKey, JSON.stringify(nextBank));
+            } catch {
+              // ignore
+            }
+          }
+        },
+        () => {
+          // ignore if vendor hasn't saved payout bank yet
+        }
+      );
+    } else {
+      setMyVendorPayoutBank(null);
+    }
 
     const unsubPlanPayments = onSnapshot(
       isAdmin
@@ -1660,15 +1759,31 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setProfileInitialized(false);
     }
 
+    if (!hasVerifiedAdminAccess && activeActorId) {
+      unsubVendorOrders = onSnapshot(
+        query(collection(db, 'orders'), where('vendorOwnerId', '==', activeActorId)),
+        (snap) => {
+          setFsVendorOrders(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) })));
+        },
+        () => {
+          setFsVendorOrders([]);
+        }
+      );
+    } else {
+      setFsVendorOrders([]);
+    }
+
     return () => {
       unsubScopedStalls();
       unsubScopedStallItems();
       unsubVendorPlan();
+      unsubPayout();
       unsubPlanPayments();
       unsubVendorRequests();
       unsubUser();
       unsubAlerts();
       unsubOrders();
+      unsubVendorOrders();
       unsubVendorPlansAdmin();
     };
   }, [authReady, activeActorId, user, isAdmin, isAppOwner, myAdminRecord]);
@@ -1810,9 +1925,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const orders = useMemo(() => {
     const map = new Map<string, Order>();
     for (const o of localOrders) map.set(o.id, o);
+    for (const o of fsVendorOrders) map.set(o.id, o);
     for (const o of fsOrders) map.set(o.id, o);
-    return Array.from(map.values());
-  }, [fsOrders, localOrders]);
+    return Array.from(map.values()).sort(
+      (a, b) => (b.snapshotTimestamp || 0) - (a.snapshotTimestamp || 0)
+    );
+  }, [fsOrders, fsVendorOrders, localOrders]);
 
   const ensureUserProfile = useCallback(
     async (overrides?: {
@@ -4471,13 +4589,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const safeVariants = normalizeVariants(payload.priceVariants);
       const pricingMode: ProductPricingMode =
-        payload.pricingMode ||
-        (safeVariants.length > 0
-          ? 'variants'
-          : (Number(payload.minPrice) > 0 && Number(payload.maxPrice) > Number(payload.minPrice)) ||
-              payload.priceVaries
-            ? 'range'
-            : 'single');
+        payload.pricingMode === 'variants' || safeVariants.length > 0 ? 'variants' : 'single';
 
       let safePrice = 0;
       let safeMaxPrice = 0;
@@ -4490,20 +4602,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const vPrices = safeVariants.map((v) => v.price);
         safePrice = Math.max(1, Math.min(100000000, Math.min(...vPrices)));
         safeMaxPrice = Math.max(safePrice, Math.min(100000000, Math.max(...vPrices)));
-        isPriceVaries = true;
-      } else if (pricingMode === 'range') {
-        const minCandidate = Math.round(Number(payload.minPrice ?? payload.price) || 0);
-        const maxCandidate = Math.round(
-          Number(payload.maxPrice ?? payload.minPrice ?? payload.price) || 0
-        );
-        if (!Number.isFinite(minCandidate) || minCandidate <= 0 || maxCandidate < minCandidate) {
-          throw new Error(MISSING_PRICE_ERROR_MSG);
-        }
-        safePrice = Math.max(1, Math.min(100000000, minCandidate));
-        safeMaxPrice = Math.max(safePrice, Math.min(100000000, maxCandidate));
-        isPriceVaries = true;
+        isPriceVaries = safeVariants.length > 1;
       } else {
-        const singleCandidate = Math.round(Number(payload.price) || 0);
+        const singleCandidate = Math.round(Number(payload.price || payload.minPrice) || 0);
         if (!Number.isFinite(singleCandidate) || singleCandidate <= 0) {
           throw new Error(MISSING_PRICE_ERROR_MSG);
         }
@@ -4513,11 +4614,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const safeRangeNote = (
-        payload.priceRangeNote !== undefined
-          ? payload.priceRangeNote
-          : pricingMode === 'range'
-            ? 'Depends on size'
-            : ''
+        payload.priceRangeNote !== undefined ? payload.priceRangeNote : ''
       )
         .trim()
         .slice(0, 80);
@@ -5002,6 +5099,62 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? (existingSnap.data() as Partial<StallItem>)
           : undefined;
         emitProductNotifications(prevDataSnapshot, !existingSnap.exists());
+
+        if (prevDataSnapshot) {
+          const prevPrice = Number(prevDataSnapshot.price || 0);
+          const prevVariantsJson = JSON.stringify(
+            normalizeVariants(prevDataSnapshot.priceVariants)
+          );
+          const nextVariantsJson = JSON.stringify(
+            pricingMode === 'variants' ? safeVariants : []
+          );
+          const priceModified =
+            prevPrice !== safePrice || prevVariantsJson !== nextVariantsJson;
+
+          if (priceModified) {
+            const matchingPendingIds: string[] = [];
+            const invalidateMatching = (list: Order[]) =>
+              list.map((o) => {
+                if (
+                  o.stallItemId === stallItemId &&
+                  o.paymentType !== 'safe_pay' &&
+                  o.status === 'pending' &&
+                  o.priceStatus !== 'price_changed'
+                ) {
+                  matchingPendingIds.push(o.id);
+                  return {
+                    ...o,
+                    status: 'cancelled' as const,
+                    priceStatus: 'price_changed' as const,
+                  };
+                }
+                return o;
+              });
+
+            setLocalOrders((prev) => {
+              const next = invalidateMatching(prev);
+              try {
+                localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(next));
+              } catch {
+                // ignore
+              }
+              return next;
+            });
+            setFsVendorOrders((prev) => invalidateMatching(prev));
+            setFsOrders((prev) => invalidateMatching(prev));
+
+            const uniqueIds = Array.from(new Set(matchingPendingIds));
+            for (const ordId of uniqueIds) {
+              void updateDoc(doc(db, 'orders', ordId), {
+                status: 'cancelled',
+                priceStatus: 'price_changed',
+                updatedAt: serverTimestamp(),
+              }).catch(() => {
+                // ignore local-only inquiries
+              });
+            }
+          }
+        }
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `stall_items/${stallItemId}`);
       }
@@ -5723,6 +5876,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       buyerName: string;
       buyerPhone: string;
       deliveryNote?: string;
+      orderCode?: string;
+      variantLabel?: string;
+      priceStatus?: OrderPriceStatus;
+      deliveryOption?: string;
+      paidAtMs?: number;
+      snapshotTimestamp?: number;
     }): Promise<Order> => {
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         throw new Error('Network weak, try again on WiFi');
@@ -5761,11 +5920,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : 'guest';
 
       const orderId = `ord_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-      const orderCode = `EO-${Date.now().toString(36).toUpperCase().slice(-6)}`;
+      const cleanOrderCode = (payload.orderCode || generateEgoOrderId()).trim().slice(0, 24);
+      const lockedSizeLabel = (payload.variantLabel || payload.item.unit || 'Standard').trim().slice(0, 32) || 'unit';
+      const snapshotTimestamp = payload.snapshotTimestamp || Date.now();
+      const priceStatus: OrderPriceStatus =
+        payload.priceStatus || (payload.paymentType === 'safe_pay' ? 'confirmed' : 'pending');
+      const paidAtMs =
+        typeof payload.paidAtMs === 'number'
+          ? payload.paidAtMs
+          : payload.paymentType === 'safe_pay'
+            ? snapshotTimestamp
+            : undefined;
+      const cleanDeliveryOption = (payload.deliveryOption || '').trim().slice(0, 80);
 
-      const orderRecord: Order = {
-        id: orderId,
-        orderCode,
+      const baseOrderRecord = {
+        orderCode: cleanOrderCode,
         stallId: sanitizeId(payload.stall.id, 'stall'),
         stallName: (payload.stall.stallName || 'EGO OLE Stall').trim().slice(0, 100) || 'EGO OLE Stall',
         vendorName: (payload.stall.vendorName || 'Vendor').trim().slice(0, 80) || 'Vendor',
@@ -5777,7 +5946,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         stallItemId: sanitizeId(payload.item.id, 'stall_item'),
         itemId: sanitizeId(payload.item.itemId || payload.item.id, 'item'),
         itemName: (payload.item.itemName || 'Market Item').trim().slice(0, 80) || 'Market Item',
-        unit: (payload.item.unit || 'unit').trim().slice(0, 32) || 'unit',
+        unit: lockedSizeLabel,
+        variantLabel: lockedSizeLabel,
         quantity: safeQuantity,
         unitPrice,
         productPrice,
@@ -5788,16 +5958,25 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         buyerPhone: trimmedBuyerPhone,
         deliveryNote: safeDeliveryNote,
         buyerOwnerId,
-        status: 'pending',
+        status: 'pending' as const,
+        priceStatus,
+        ...(payload.paymentType === 'safe_pay'
+          ? {
+              deliveryStatus: 'preparing' as OrderDeliveryStatus,
+              escrowStatus: 'held' as OrderEscrowStatus,
+            }
+          : {
+              escrowStatus: 'not_applicable' as OrderEscrowStatus,
+            }),
+        ...(cleanDeliveryOption ? { deliveryOption: cleanDeliveryOption } : {}),
+        ...(typeof paidAtMs === 'number' ? { paidAtMs } : {}),
+        snapshotTimestamp,
       };
-
-      const { id: _id, ...firestoreFields } = orderRecord;
-      void _id;
 
       try {
         await Promise.race([
           setDoc(doc(db, 'orders', orderId), {
-            ...firestoreFields,
+            ...baseOrderRecord,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           }),
@@ -5812,8 +5991,25 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         handleFirestoreError(err, OperationType.CREATE, `orders/${orderId}`);
       }
 
+      const orderRecord: Order = {
+        id: orderId,
+        ...baseOrderRecord,
+      };
+
+      createAndSavePriceSnapshot({
+        orderId: cleanOrderCode,
+        stallId: baseOrderRecord.stallId,
+        stallName: baseOrderRecord.stallName,
+        itemId: baseOrderRecord.stallItemId,
+        itemName: baseOrderRecord.itemName,
+        sizeLabel: lockedSizeLabel,
+        lockedUnitPrice: unitPrice,
+        qty: safeQuantity,
+        timestampMs: snapshotTimestamp,
+      });
+
       setLocalOrders((prev) => {
-        const next = [orderRecord, ...prev.filter((o) => o.id !== orderRecord.id)].slice(0, 20);
+        const next = [orderRecord, ...prev.filter((o) => o.id !== orderRecord.id)].slice(0, 30);
         try {
           localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(next));
         } catch {
@@ -5825,6 +6021,450 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return orderRecord;
     },
     [user, currentVendor]
+  );
+
+  const recordWhatsAppInquiryOrder = useCallback(
+    async (payload: {
+      orderCode: string;
+      stallId: string;
+      stallName: string;
+      vendorName?: string;
+      vendorPhone: string;
+      vendorOwnerId?: string;
+      stallItemId: string;
+      itemId?: string;
+      itemName: string;
+      sizeLabel: string;
+      unitPrice: number;
+      quantity: number;
+      timestampMs?: number;
+    }): Promise<Order> => {
+      const sanitizeId = (val: string, fallback: string) =>
+        (val || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || fallback;
+
+      const safeQuantity = Math.max(1, Math.min(10000, Math.round(payload.quantity || 1)));
+      const unitPrice = Math.max(1, Math.min(100000000, Math.round(payload.unitPrice || 1)));
+      const productPrice = Math.min(1000000000, unitPrice * safeQuantity);
+      const snapshotTimestamp = payload.timestampMs || Date.now();
+      const cleanOrderCode = (payload.orderCode || generateEgoOrderId()).trim().slice(0, 24);
+      const lockedSizeLabel = (payload.sizeLabel || 'Standard').trim().slice(0, 32) || 'Standard';
+
+      const safeBuyerNameRaw = (
+        currentVendor?.brandName ||
+        user?.displayName ||
+        'EGO OLE Buyer'
+      ).trim();
+      const buyerName = (safeBuyerNameRaw.length >= 2 ? safeBuyerNameRaw : 'EGO OLE Buyer').slice(0, 80);
+
+      const rawBuyerPhone = (currentVendor?.phone || '').trim();
+      const buyerPhone = /^[+0-9\-\s()]{7,24}$/.test(rawBuyerPhone)
+        ? rawBuyerPhone.slice(0, 24)
+        : '08000000000';
+
+      const rawVendorPhone = (payload.vendorPhone || '').trim();
+      const vendorPhone = /^[+0-9\-\s()]{7,24}$/.test(rawVendorPhone)
+        ? rawVendorPhone.slice(0, 24)
+        : '09116586105';
+
+      const buyerOwnerId = user?.emailVerified
+        ? sanitizeId(user.uid, 'guest')
+        : currentVendor?.status === 'active' && /^vnd_[0-9]{10,15}$/.test(currentVendor.id)
+          ? currentVendor.id
+          : 'guest';
+
+      const orderId = `ord_wa_${sanitizeId(cleanOrderCode, Date.now().toString(36))}`;
+
+      const orderRecord: Order = {
+        id: orderId,
+        orderCode: cleanOrderCode,
+        stallId: sanitizeId(payload.stallId, 'stall'),
+        stallName: (payload.stallName || 'EGO OLE Stall').trim().slice(0, 100) || 'EGO OLE Stall',
+        vendorName: (payload.vendorName || payload.stallName || 'Vendor').trim().slice(0, 80) || 'Vendor',
+        vendorPhone,
+        vendorOwnerId: sanitizeId(payload.vendorOwnerId || 'seed_vendor', 'seed_vendor'),
+        stallItemId: sanitizeId(payload.stallItemId, 'stall_item'),
+        itemId: sanitizeId(payload.itemId || payload.stallItemId, 'item'),
+        itemName: (payload.itemName || 'Market Item').trim().slice(0, 80) || 'Market Item',
+        unit: lockedSizeLabel,
+        variantLabel: lockedSizeLabel,
+        quantity: safeQuantity,
+        unitPrice,
+        productPrice,
+        safePayFee: 0,
+        totalAmount: productPrice,
+        paymentType: 'direct',
+        buyerName,
+        buyerPhone,
+        deliveryNote: 'WhatsApp I AM INTERESTED inquiry (locked price)',
+        buyerOwnerId,
+        status: 'pending',
+        priceStatus: 'pending',
+        snapshotTimestamp,
+      };
+
+      createAndSavePriceSnapshot({
+        orderId: cleanOrderCode,
+        stallId: orderRecord.stallId,
+        stallName: orderRecord.stallName,
+        itemId: orderRecord.stallItemId,
+        itemName: orderRecord.itemName,
+        sizeLabel: lockedSizeLabel,
+        lockedUnitPrice: unitPrice,
+        qty: safeQuantity,
+        timestampMs: snapshotTimestamp,
+      });
+
+      setLocalOrders((prev) => {
+        const next = [orderRecord, ...prev.filter((o) => o.id !== orderRecord.id)].slice(0, 30);
+        try {
+          localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+
+      try {
+        await setDoc(doc(db, 'orders', orderId), {
+          ...orderRecord,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // local snapshot & localOrders still recorded for immediate UX even offline
+      }
+
+      return orderRecord;
+    },
+    [user, currentVendor]
+  );
+
+  const vendorRespondToOrder = useCallback(
+    async (payload: {
+      orderId: string;
+      action: 'confirm' | 'price_changed';
+      deliveryOption?: string;
+    }): Promise<void> => {
+      if (!activeActorId) {
+        throw new Error('Please sign in to manage stall orders.');
+      }
+
+      const nextStatus: Order['status'] =
+        payload.action === 'confirm' ? 'confirmed' : 'cancelled';
+      const nextPriceStatus: OrderPriceStatus =
+        payload.action === 'confirm' ? 'confirmed' : 'price_changed';
+      const cleanDeliveryOption = (payload.deliveryOption || 'Pickup at Market Stall')
+        .trim()
+        .slice(0, 80);
+
+      const updateFields: Record<string, unknown> = {
+        status: nextStatus,
+        priceStatus: nextPriceStatus,
+        updatedAt: serverTimestamp(),
+      };
+      if (payload.action === 'confirm') {
+        updateFields.deliveryOption = cleanDeliveryOption;
+      }
+
+      setLocalOrders((prev) => {
+        const next = prev.map((o) =>
+          o.id === payload.orderId
+            ? {
+                ...o,
+                status: nextStatus,
+                priceStatus: nextPriceStatus,
+                ...(payload.action === 'confirm' ? { deliveryOption: cleanDeliveryOption } : {}),
+              }
+            : o
+        );
+        try {
+          localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+
+      setFsVendorOrders((prev) =>
+        prev.map((o) =>
+          o.id === payload.orderId
+            ? {
+                ...o,
+                status: nextStatus,
+                priceStatus: nextPriceStatus,
+                ...(payload.action === 'confirm' ? { deliveryOption: cleanDeliveryOption } : {}),
+              }
+            : o
+        )
+      );
+
+      setFsOrders((prev) =>
+        prev.map((o) =>
+          o.id === payload.orderId
+            ? {
+                ...o,
+                status: nextStatus,
+                priceStatus: nextPriceStatus,
+                ...(payload.action === 'confirm' ? { deliveryOption: cleanDeliveryOption } : {}),
+              }
+            : o
+        )
+      );
+
+      try {
+        await updateDoc(doc(db, 'orders', payload.orderId), updateFields);
+      } catch (err) {
+        // Ignore missing doc if order was created purely locally during offline testing
+        const msg = err instanceof Error ? err.message : '';
+        if (msg && !msg.includes('No document to update') && !msg.includes('NOT_FOUND')) {
+          handleFirestoreError(err, OperationType.UPDATE, `orders/${payload.orderId}`);
+        }
+      }
+    },
+    [activeActorId]
+  );
+
+  const patchOrderEverywhere = useCallback(
+    (orderId: string, patch: Partial<Order>) => {
+      setLocalOrders((prev) => {
+        const next = prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o));
+        try {
+          localStorage.setItem(LOCAL_ORDERS_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
+      setFsVendorOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o))
+      );
+      setFsOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, ...patch } : o))
+      );
+    },
+    []
+  );
+
+  const vendorMarkOrderDelivered = useCallback(
+    async (orderId: string): Promise<void> => {
+      if (!activeActorId) {
+        throw new Error('Please sign in as vendor to mark orders delivered.');
+      }
+      const deliveredAtMs = Date.now();
+      const patch: Partial<Order> = {
+        deliveryStatus: 'delivered',
+        deliveredAtMs,
+      };
+      patchOrderEverywhere(orderId, patch);
+
+      try {
+        await updateDoc(doc(db, 'orders', orderId), {
+          deliveryStatus: 'delivered',
+          deliveredAtMs,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg && !msg.includes('No document to update') && !msg.includes('NOT_FOUND')) {
+          handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
+        }
+      }
+    },
+    [activeActorId, patchOrderEverywhere]
+  );
+
+  const buyerConfirmDelivery = useCallback(
+    async (orderId: string): Promise<void> => {
+      const buyerConfirmedAtMs = Date.now();
+      const patch: Partial<Order> = {
+        status: 'completed',
+        deliveryStatus: 'confirmed_by_buyer',
+        escrowStatus: 'released',
+        buyerConfirmedAtMs,
+      };
+      patchOrderEverywhere(orderId, patch);
+
+      try {
+        await updateDoc(doc(db, 'orders', orderId), {
+          status: 'completed',
+          deliveryStatus: 'confirmed_by_buyer',
+          escrowStatus: 'released',
+          buyerConfirmedAtMs,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Guest local orders stay confirmed in localOrders; signed-in buyers also sync to Firestore
+      }
+    },
+    [patchOrderEverywhere]
+  );
+
+  const buyerReportOrderIssue = useCallback(
+    async (orderId: string, reason: string): Promise<void> => {
+      const disputedAtMs = Date.now();
+      const cleanReason =
+        (reason || '').trim().slice(0, 280) || 'Item not delivered / issue reported by buyer';
+      const targetOrder = orders.find((o) => o.id === orderId || o.orderCode === orderId);
+
+      const patch: Partial<Order> = {
+        deliveryStatus: 'disputed',
+        escrowStatus: 'on_hold_dispute',
+        disputeReason: cleanReason,
+        disputedAtMs,
+      };
+      if (targetOrder) {
+        patchOrderEverywhere(targetOrder.id, patch);
+      } else {
+        patchOrderEverywhere(orderId, patch);
+      }
+
+      if (targetOrder) {
+        const alertMsg = buildBuyerDisputeMessage({
+          orderId: targetOrder.orderCode,
+          itemName: targetOrder.itemName,
+          sizeLabel: targetOrder.variantLabel || targetOrder.unit,
+          totalAmount: targetOrder.totalAmount,
+          stallName: targetOrder.stallName,
+          reason: cleanReason,
+        });
+        void dispatchNotification({
+          type: 'admin_broadcast',
+          title: `Safe Pay Dispute: Order ${targetOrder.orderCode}`,
+          message: alertMsg,
+          waLine: alertMsg,
+          vendorId: targetOrder.vendorOwnerId,
+          vendorName: targetOrder.stallName,
+          vendorPhoto: '',
+          vendorPhone: targetOrder.vendorPhone,
+          stallId: targetOrder.stallId,
+          stallSlug: targetOrder.stallId,
+          stallLocation: targetOrder.stallName,
+          marketId: '',
+          marketName: targetOrder.stallName,
+          marketDay: 'Eke',
+          stallItemId: targetOrder.stallItemId,
+          productName: targetOrder.itemName,
+          productPhoto: '',
+          oldPrice: targetOrder.totalAmount,
+          newPrice: targetOrder.totalAmount,
+          targetAudience: 'all',
+          dedupeKey: `dispute_${targetOrder.orderCode}_${disputedAtMs}`,
+        });
+      }
+
+      try {
+        await updateDoc(doc(db, 'orders', targetOrder?.id || orderId), {
+          deliveryStatus: 'disputed',
+          escrowStatus: 'on_hold_dispute',
+          disputeReason: cleanReason,
+          disputedAtMs,
+          updatedAt: serverTimestamp(),
+        });
+      } catch {
+        // Guest local orders still update localOrders & trigger admin dispute state
+      }
+    },
+    [orders, patchOrderEverywhere, dispatchNotification]
+  );
+
+  const adminResolveOrderDispute = useCallback(
+    async (
+      orderId: string,
+      resolution: 'release_to_vendor' | 'keep_on_hold' | 'refund_cancelled'
+    ): Promise<void> => {
+      if (!activeActorId || !isAdmin) {
+        throw new Error('Admin access required to resolve Safe Pay disputes.');
+      }
+
+      const patch: Partial<Order> =
+        resolution === 'release_to_vendor'
+          ? {
+              status: 'completed',
+              deliveryStatus: 'confirmed_by_buyer',
+              escrowStatus: 'released',
+              buyerConfirmedAtMs: Date.now(),
+            }
+          : resolution === 'refund_cancelled'
+            ? {
+                status: 'cancelled',
+                deliveryStatus: 'disputed',
+                escrowStatus: 'on_hold_dispute',
+              }
+            : {
+                deliveryStatus: 'disputed',
+                escrowStatus: 'on_hold_dispute',
+              };
+
+      patchOrderEverywhere(orderId, patch);
+
+      try {
+        await updateDoc(doc(db, 'orders', orderId), {
+          ...patch,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (msg && !msg.includes('No document to update') && !msg.includes('NOT_FOUND')) {
+          handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
+        }
+      }
+    },
+    [activeActorId, isAdmin, patchOrderEverywhere]
+  );
+
+  const saveVendorPayoutBank = useCallback(
+    async (payload: VendorPayoutBankDetails): Promise<VendorPayoutBankDetails> => {
+      if (!activeActorId || !/^vnd_[0-9]{10,15}$/.test(activeActorId)) {
+        throw new Error('Please sign in with your Vendor account to save payout bank details.');
+      }
+      const cleanBank = (payload.bankName || '').trim().slice(0, 100);
+      const cleanAccName = (payload.accountName || '').trim().slice(0, 100);
+      const cleanAccNo = (payload.accountNumber || '').replace(/[^0-9]/g, '').slice(0, 24);
+
+      if (cleanBank.length < 2) throw new Error('Bank Name must be at least 2 characters.');
+      if (cleanAccName.length < 2) throw new Error('Account Name must be at least 2 characters.');
+      if (cleanAccNo.length < 10) throw new Error('Account Number must be at least 10 digits.');
+
+      const payoutRef = doc(db, 'vendors', activeActorId, 'private', 'payout');
+      const nextDetails: VendorPayoutBankDetails = {
+        bankName: cleanBank,
+        accountName: cleanAccName,
+        accountNumber: cleanAccNo,
+        updatedAtMs: Date.now(),
+      };
+
+      try {
+        const snap = await getDoc(payoutRef);
+        if (snap.exists()) {
+          await updateDoc(payoutRef, {
+            bankName: cleanBank,
+            accountName: cleanAccName,
+            accountNumber: cleanAccNo,
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          await setDoc(payoutRef, {
+            bankName: cleanBank,
+            accountName: cleanAccName,
+            accountNumber: cleanAccNo,
+            ownerId: activeActorId,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        console.warn('Private payout cloud save fallback to local vendor session:', err);
+      }
+
+      setMyVendorPayoutBank(nextDetails);
+      try {
+        localStorage.setItem(`ego_ole_vendor_payout_${activeActorId}`, JSON.stringify(nextDetails));
+      } catch {
+        // ignore
+      }
+      return nextDetails;
+    },
+    [activeActorId]
   );
 
   const persistVendorPlanDefinitions = useCallback(
@@ -6324,6 +6964,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const cleanAccName = (payload.accountName || '').trim().slice(0, 100);
       const cleanAccNo = (payload.accountNumber || '').trim().slice(0, 24);
       const cleanPaystack = (payload.paystackPublicKey || '').trim().slice(0, 160);
+      const resolvedControls = resolvePaymentSettings(payload);
 
       if (cleanBank.length < 2) throw new Error('Bank Name must be at least 2 characters.');
       if (cleanAccName.length < 2) throw new Error('Account Name must be at least 2 characters.');
@@ -6337,25 +6978,29 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeActorId;
       const settingsRef = doc(db, 'app_meta', 'payment_settings');
 
+      const nextDocFields = {
+        bankName: cleanBank,
+        accountName: cleanAccName,
+        accountNumber: cleanAccNo,
+        paystackPublicKey: cleanPaystack,
+        planLockEnabled: Boolean(resolvedControls.planLockEnabled),
+        paymentMode: resolvedControls.paymentMode || 'safe_pay_whatsapp',
+        showVendorAccountToBuyer: Boolean(resolvedControls.showVendorAccountToBuyer),
+        allowDirectPay: Boolean(resolvedControls.allowDirectPay),
+        paymentMessagesEnabled: resolvedControls.paymentMessagesEnabled !== false,
+      };
+
       try {
         const snap = await getDoc(settingsRef);
         if (snap.exists()) {
           await updateDoc(settingsRef, {
-            bankName: cleanBank,
-            accountName: cleanAccName,
-            accountNumber: cleanAccNo,
-            paystackPublicKey: cleanPaystack,
-            planLockEnabled: Boolean(payload.planLockEnabled),
+            ...nextDocFields,
             updatedBy: actorForWrite,
             updatedAt: serverTimestamp(),
           });
         } else {
           await setDoc(settingsRef, {
-            bankName: cleanBank,
-            accountName: cleanAccName,
-            accountNumber: cleanAccNo,
-            paystackPublicKey: cleanPaystack,
-            planLockEnabled: Boolean(payload.planLockEnabled),
+            ...nextDocFields,
             updatedBy: actorForWrite,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
@@ -6365,14 +7010,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         handleFirestoreError(err, OperationType.WRITE, 'app_meta/payment_settings');
       }
 
-      const saved: PaymentSettings = {
-        bankName: cleanBank,
-        accountName: cleanAccName,
-        accountNumber: cleanAccNo,
-        paystackPublicKey: cleanPaystack,
-        planLockEnabled: Boolean(payload.planLockEnabled),
-      };
+      const saved: PaymentSettings = nextDocFields;
       setPaymentSettings(saved);
+      try {
+        localStorage.setItem('ego_ole_payment_controls_v1', JSON.stringify(saved));
+      } catch {
+        // ignore
+      }
       return saved;
     },
     [activeActorId, isAdmin, activeAdminAccount, currentVendor, user]
@@ -7138,6 +7782,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       rejectVendorOnboardingRequest,
       orders,
       createOrder,
+      recordWhatsAppInquiryOrder,
+      vendorRespondToOrder,
+      vendorMarkOrderDelivered,
+      buyerConfirmDelivery,
+      buyerReportOrderIssue,
+      adminResolveOrderDispute,
+      myVendorPayoutBank,
+      saveVendorPayoutBank,
       alertsDrawerOpen,
       setAlertsDrawerOpen,
       cart,
@@ -7284,6 +7936,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       rejectVendorOnboardingRequest,
       orders,
       createOrder,
+      recordWhatsAppInquiryOrder,
+      vendorRespondToOrder,
+      vendorMarkOrderDelivered,
+      buyerConfirmDelivery,
+      buyerReportOrderIssue,
+      adminResolveOrderDispute,
+      myVendorPayoutBank,
+      saveVendorPayoutBank,
       alertsDrawerOpen,
       cart,
       cartCount,

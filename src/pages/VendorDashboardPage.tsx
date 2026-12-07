@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, Camera, Check, Clock, ExternalLink, ImagePlus, Lock, LogOut, MessageCircle, Pencil, Phone, PhoneCall, Plus, ShieldCheck, Sparkles, Tag, Trash2, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Banknote, Camera, Check, Clock, Copy, ExternalLink, ImagePlus, Lock, LogOut, MessageCircle, Pencil, Phone, PhoneCall, Plus, ShieldCheck, Sparkles, Tag, Trash2, X, XCircle } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import {
   formatCategoryDisplay,
@@ -23,8 +23,16 @@ import {
   MISSING_PRICE_VENDOR_WARNING,
   normalizeVariants,
 } from '../lib/pricingUtils';
+import {
+  buildAfterSafePayVendorMessage,
+  buildBuyerConfirmedDeliveryMessage,
+  buildBuyerDisputeMessage,
+  buildVendorConfirmMessage,
+  buildVendorMarkedDeliveredMessage,
+  formatSnapshotTimestamp,
+} from '../lib/orderSnapshot';
 import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
-import { formatNaira, getEffectiveStallLocationType } from '../lib/utils';
+import { formatNaira, formatWhatsAppUrl, getEffectiveStallLocationType } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
 import {
   requestAiStallRedesign,
@@ -99,6 +107,12 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     vendorPlanDefinitions,
     userNotificationPrefs,
     updateUserNotificationPrefs,
+    myVendorPayoutBank,
+    saveVendorPayoutBank,
+    orders,
+    vendorRespondToOrder,
+    vendorMarkOrderDelivered,
+    paymentSettings,
   } = useMarket();
 
   const myStall = useMemo(
@@ -221,16 +235,15 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const [itemDescription, setItemDescription] = useState('');
   const [itemUnit, setItemUnit] = useState('unit');
   const [pricingMode, setPricingMode] = useState<ProductPricingMode>('single');
-  const [itemPrice, setItemPrice] = useState('950');
-  const [itemPrevPrice, setItemPrevPrice] = useState('1100');
-  const [rangeMinPrice, setRangeMinPrice] = useState('2500');
-  const [rangeMaxPrice, setRangeMaxPrice] = useState('5000');
-  const [priceRangeNote, setPriceRangeNote] = useState('Depends on size');
+  const [itemPrice, setItemPrice] = useState('');
+  const [itemPrevPrice, setItemPrevPrice] = useState('');
+  const [priceRangeNote, setPriceRangeNote] = useState('');
   const [priceVariantsDraft, setPriceVariantsDraft] = useState<
     Array<{ label: string; priceText: string }>
   >([
-    { label: 'Small Paint', priceText: '2500' },
-    { label: 'Big Paint', priceText: '5000' },
+    { label: 'Small', priceText: '' },
+    { label: 'Medium', priceText: '' },
+    { label: 'Large', priceText: '' },
   ]);
   const [inStock, setInStock] = useState(true);
   const [itemQty, setItemQty] = useState('25');
@@ -261,6 +274,70 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const [authPhone, setAuthPhone] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+
+  // Private Vendor Payout Bank Details (Safe Pay payouts only — hidden from buyers)
+  const [payoutBankName, setPayoutBankName] = useState('');
+  const [payoutAccountNumber, setPayoutAccountNumber] = useState('');
+  const [payoutAccountName, setPayoutAccountName] = useState('');
+  const [payoutSaving, setPayoutSaving] = useState(false);
+  const [payoutMsg, setPayoutMsg] = useState<string | null>(null);
+  const [payoutError, setPayoutError] = useState<string | null>(null);
+
+  // Incoming Orders & Price Confirmations (Locked Message 2)
+  const [orderDeliveryOptions, setOrderDeliveryOptions] = useState<Record<string, string>>({});
+  const [orderActionBusyId, setOrderActionBusyId] = useState<string | null>(null);
+  const [orderActionError, setOrderActionError] = useState<string | null>(null);
+  const [copiedConfirmOrderId, setCopiedConfirmOrderId] = useState<string | null>(null);
+
+  const myStallOrders = useMemo(() => {
+    if (!myStall && !activeActorId) return [];
+    return orders.filter(
+      (o) =>
+        (myStall && o.stallId === myStall.id) ||
+        (activeActorId && o.vendorOwnerId === activeActorId)
+    );
+  }, [orders, myStall, activeActorId]);
+
+  const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
+
+  useEffect(() => {
+    if (myVendorPayoutBank) {
+      setPayoutBankName(myVendorPayoutBank.bankName || '');
+      setPayoutAccountNumber(myVendorPayoutBank.accountNumber || '');
+      setPayoutAccountName(myVendorPayoutBank.accountName || '');
+    }
+  }, [myVendorPayoutBank]);
+
+  const handleSavePayoutBank = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPayoutError(null);
+    setPayoutMsg(null);
+    if (payoutBankName.trim().length < 2) {
+      setPayoutError('Please enter your bank name.');
+      return;
+    }
+    if (cleanDigits(payoutAccountNumber).length < 10) {
+      setPayoutError('Please enter a valid 10-digit account number.');
+      return;
+    }
+    if (payoutAccountName.trim().length < 2) {
+      setPayoutError('Please enter the account name.');
+      return;
+    }
+    setPayoutSaving(true);
+    try {
+      await saveVendorPayoutBank({
+        bankName: payoutBankName.trim(),
+        accountNumber: cleanDigits(payoutAccountNumber).slice(0, 12),
+        accountName: payoutAccountName.trim(),
+      });
+      setPayoutMsg('Payout bank details saved privately for EGO OLE Safe Pay payouts.');
+    } catch (err) {
+      setPayoutError(err instanceof Error ? err.message : 'Unable to save payout details.');
+    } finally {
+      setPayoutSaving(false);
+    }
+  };
 
   // Combined list of categories for Stall multi-select pills
   const stallCategoryChoices = useMemo(() => {
@@ -433,31 +510,15 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           ? existingVariants.map((v) => ({ label: v.label, priceText: String(v.price) }))
           : [{ label: '', priceText: si.price > 0 ? String(si.price) : '' }]
       );
-      setPriceRangeNote(si.priceRangeNote || 'Depends on size');
+      setPriceRangeNote('');
       setItemPrice(si.price > 0 ? String(si.price) : '');
-      setItemPrevPrice(si.previousPrice > 0 ? String(si.previousPrice) : '');
-      setRangeMinPrice(si.minPrice && si.minPrice > 0 ? String(si.minPrice) : '');
-      setRangeMaxPrice(si.maxPrice && si.maxPrice > 0 ? String(si.maxPrice) : '');
-    } else if (
-      si.pricingMode === 'range' ||
-      (si.minPrice && si.maxPrice && si.maxPrice > si.minPrice) ||
-      si.priceVaries
-    ) {
-      setPricingMode('range');
-      const minVal = si.minPrice && si.minPrice > 0 ? si.minPrice : si.price;
-      const maxVal = si.maxPrice && si.maxPrice > 0 ? si.maxPrice : minVal;
-      setRangeMinPrice(minVal > 0 ? String(minVal) : '');
-      setRangeMaxPrice(maxVal > 0 ? String(maxVal) : '');
-      setPriceRangeNote(si.priceRangeNote || 'Depends on size');
-      setItemPrice(minVal > 0 ? String(minVal) : '');
       setItemPrevPrice(si.previousPrice > 0 ? String(si.previousPrice) : '');
     } else {
+      const exactVal = si.price > 0 ? si.price : si.minPrice || 0;
       setPricingMode('single');
-      setItemPrice(si.price > 0 ? String(si.price) : '');
+      setItemPrice(exactVal > 0 ? String(exactVal) : '');
       setItemPrevPrice(si.previousPrice > 0 ? String(si.previousPrice) : '');
-      setRangeMinPrice('2500');
-      setRangeMaxPrice('5000');
-      setPriceRangeNote(si.priceRangeNote || 'Depends on size');
+      setPriceRangeNote('');
     }
     setInStock(si.inStock !== false);
     setItemQty(String(si.qty));
@@ -488,14 +549,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     setTagDraft('');
     setItemDescription('');
     setPricingMode('single');
-    setItemPrice('950');
-    setItemPrevPrice('1100');
-    setRangeMinPrice('2500');
-    setRangeMaxPrice('5000');
-    setPriceRangeNote('Depends on size');
+    setItemPrice('');
+    setItemPrevPrice('');
+    setPriceRangeNote('');
     setPriceVariantsDraft([
-      { label: 'Small Paint', priceText: '2500' },
-      { label: 'Big Paint', priceText: '5000' },
+      { label: 'Small', priceText: '' },
+      { label: 'Medium', priceText: '' },
+      { label: 'Large', priceText: '' },
     ]);
     setInStock(true);
     setItemQty('25');
@@ -859,31 +919,6 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           priceVariants: ProductPriceVariant[];
         }
       | { ok: false; error: string } => {
-      if (pricingMode === 'range') {
-        const minNum = Math.round(Number(rangeMinPrice));
-        const maxNum = Math.round(Number(rangeMaxPrice));
-        if (!Number.isFinite(minNum) || minNum <= 0 || !Number.isFinite(maxNum) || maxNum <= 0) {
-          return { ok: false, error: MISSING_PRICE_ERROR_MSG };
-        }
-        if (maxNum < minNum) {
-          return {
-            ok: false,
-            error: 'Max Price must be greater than or equal to Min Price.',
-          };
-        }
-        return {
-          ok: true,
-          pricingMode: 'range',
-          price: minNum,
-          previousPrice: minNum,
-          priceVaries: true,
-          minPrice: minNum,
-          maxPrice: maxNum,
-          priceRangeNote: priceRangeNote.trim() || 'Depends on size',
-          priceVariants: [],
-        };
-      }
-
       if (pricingMode === 'variants') {
         const hasIncompleteRow = priceVariantsDraft.some(
           (row) =>
@@ -910,7 +945,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           priceVaries: true,
           minPrice: minNum,
           maxPrice: maxNum,
-          priceRangeNote: priceRangeNote.trim() || 'Depends on size',
+          priceRangeNote: '',
           priceVariants: normalized,
         };
       }
@@ -1102,8 +1137,6 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         price: Number(row.priceText) || 0,
       }))
     );
-    const rangeMinVal = Math.round(Number(rangeMinPrice));
-    const rangeMaxVal = Math.round(Number(rangeMaxPrice));
     const fallbackSinglePrice = Math.max(
       1,
       Math.round(suggestion.suggestedFairPrice || Number(itemPrice) || 1000)
@@ -1126,22 +1159,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       acceptMax = Math.max(...pricesOnly);
       acceptPrice = acceptMin;
       acceptPrevPrice = acceptMin;
-      acceptNote = priceRangeNote.trim() || 'Depends on size';
+      acceptNote = '';
       acceptVariants = normalizedDraftVariants;
-      acceptVaries = true;
-    } else if (
-      pricingMode === 'range' &&
-      Number.isFinite(rangeMinVal) &&
-      rangeMinVal > 0 &&
-      Number.isFinite(rangeMaxVal) &&
-      rangeMaxVal >= rangeMinVal
-    ) {
-      acceptMode = 'range';
-      acceptMin = rangeMinVal;
-      acceptMax = rangeMaxVal;
-      acceptPrice = rangeMinVal;
-      acceptPrevPrice = rangeMinVal;
-      acceptNote = priceRangeNote.trim() || 'Depends on size';
       acceptVaries = true;
     }
 
@@ -1568,12 +1587,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left: Create / Edit Stall */}
-        <Card
-          className={`lg:col-span-5 min-w-0 p-4 sm:p-6 space-y-5 ${
+        {/* Left: Create / Edit Stall + Private Payout Bank Details */}
+        <div
+          className={`lg:col-span-5 min-w-0 space-y-6 ${
             initialMode !== 'dashboard' && myStall ? 'order-2 lg:order-1' : ''
           }`}
         >
+        <Card className="p-4 sm:p-6 space-y-5">
           <div className="flex items-center gap-3">
             <BrandLogo sizeClass="h-9 w-9" />
             <div>
@@ -1968,6 +1988,84 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             </Button>
           </form>
         </Card>
+
+        {/* Private Payout Bank Account (Safe Pay Payouts Only — Never visible to buyers) */}
+        <Card className="p-4 sm:p-6 space-y-4 border-2 border-[#D9A441]">
+          <div className="flex items-start gap-3">
+            <div className="h-9 w-9 rounded-xl bg-[#0A0A0A] text-[#D9A441] flex items-center justify-center shrink-0">
+              <Banknote className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Payout Bank Account (Private)
+              </h2>
+              <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                Used only by EGO OLE to release your Safe Pay payouts after delivery.{' '}
+                <strong className="text-[#0A0A0A] dark:text-[#D9A441]">
+                  Never displayed to buyers on your stall page.
+                </strong>
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleSavePayoutBank} className="space-y-3">
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Bank Name
+              </label>
+              <Input
+                required
+                value={payoutBankName}
+                onChange={(e) => setPayoutBankName(e.target.value)}
+                placeholder="e.g. Access Bank, UBA, GTBank, OPay"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Account Number
+                </label>
+                <Input
+                  required
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={payoutAccountNumber}
+                  onChange={(e) => setPayoutAccountNumber(cleanDigits(e.target.value).slice(0, 12))}
+                  placeholder="10-digit account number"
+                  className="font-mono"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Account Name
+                </label>
+                <Input
+                  required
+                  value={payoutAccountName}
+                  onChange={(e) => setPayoutAccountName(e.target.value)}
+                  placeholder="Exact name on bank account"
+                />
+              </div>
+            </div>
+
+            {payoutError && (
+              <p className="text-xs font-bold text-[#DC2626] dark:text-[#F87171]">{payoutError}</p>
+            )}
+            {payoutMsg && (
+              <p className="text-xs font-semibold text-[#D9A441] flex items-center gap-1.5">
+                <Check className="h-4 w-4 shrink-0" />
+                {payoutMsg}
+              </p>
+            )}
+
+            <Button type="submit" disabled={payoutSaving} className="w-full">
+              <Lock className="h-4 w-4" />
+              {payoutSaving ? 'Saving Payout Account...' : 'Save Private Payout Account'}
+            </Button>
+          </form>
+        </Card>
+        </div>
 
         {/* Right: Add / Edit Product & Manage Live Inventory */}
         <div
@@ -2446,7 +2544,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 </div>
               )}
 
-              {/* 3-Option Product Pricing (Required — No "Price Varies" Alone) + Stock Status */}
+              {/* 2-Option Exact Product Pricing (No Price Ranges — Buyer Locks Exact Price) */}
               {(() => {
                 const parsedVariants = normalizeVariants(
                   priceVariantsDraft.map((row) => ({
@@ -2459,24 +2557,18 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                   price:
                     pricingMode === 'single'
                       ? Number(itemPrice) || 0
-                      : pricingMode === 'range'
-                        ? Number(rangeMinPrice) || 0
-                        : parsedVariants[0]?.price || 0,
+                      : parsedVariants[0]?.price || 0,
                   previousPrice: Number(itemPrevPrice) || 0,
-                  priceVaries: pricingMode !== 'single',
+                  priceVaries: pricingMode === 'variants',
                   minPrice:
-                    pricingMode === 'range'
-                      ? Number(rangeMinPrice) || 0
-                      : pricingMode === 'variants' && parsedVariants.length > 0
-                        ? Math.min(...parsedVariants.map((v) => v.price))
-                        : Number(itemPrice) || 0,
+                    pricingMode === 'variants' && parsedVariants.length > 0
+                      ? Math.min(...parsedVariants.map((v) => v.price))
+                      : Number(itemPrice) || 0,
                   maxPrice:
-                    pricingMode === 'range'
-                      ? Number(rangeMaxPrice) || 0
-                      : pricingMode === 'variants' && parsedVariants.length > 0
-                        ? Math.max(...parsedVariants.map((v) => v.price))
-                        : Number(itemPrice) || 0,
-                  priceRangeNote,
+                    pricingMode === 'variants' && parsedVariants.length > 0
+                      ? Math.max(...parsedVariants.map((v) => v.price))
+                      : Number(itemPrice) || 0,
+                  priceRangeNote: '',
                   priceVariants: parsedVariants,
                   unit: itemUnit || 'unit',
                 });
@@ -2486,19 +2578,19 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <label className="text-sm font-extrabold text-[#0A0A0A] block">
-                          Product Price <span className="text-[#DC2626]">* (Required)</span>
+                          Product Price <span className="text-[#DC2626]">* (Exact Price Required)</span>
                         </label>
                         <p className="text-xs text-[#333333]">
-                          Choose 1 of the 3 options below. Products cannot be published without a price.
+                          Set one exact price OR exact price per size/variant (no price ranges). Buyers select size to lock price.
                         </p>
                       </div>
                       <span className="rounded-md bg-[#0A0A0A] text-[#D9A441] px-2.5 py-1 text-[11px] font-extrabold">
-                        No &ldquo;Price Varies&rdquo; alone
+                        Exact Price Only
                       </span>
                     </div>
 
-                    {/* 3 Pricing Mode Buttons */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {/* 2 Exact Pricing Mode Buttons */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <button
                         type="button"
                         disabled={!myStall}
@@ -2512,25 +2604,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                             : 'bg-[#F5F5F5] text-[#0A0A0A] border-transparent hover:border-[#D9A441]'
                         }`}
                       >
-                        <span className="block text-xs font-extrabold">1. Single Price</span>
+                        <span className="block text-xs font-extrabold">1. Single Exact Price</span>
                         <span className="block text-[11px] font-semibold opacity-80">e.g. ₦4,200</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={!myStall}
-                        onClick={() => {
-                          setPricingMode('range');
-                          setFormError(null);
-                        }}
-                        className={`min-h-[48px] px-3 py-2 rounded-xl text-left transition-colors cursor-pointer disabled:opacity-50 border-2 ${
-                          pricingMode === 'range'
-                            ? 'bg-[#D9A441] text-[#0A0A0A] border-[#0A0A0A]'
-                            : 'bg-[#F5F5F5] text-[#0A0A0A] border-transparent hover:border-[#D9A441]'
-                        }`}
-                      >
-                        <span className="block text-xs font-extrabold">2. Price Range</span>
-                        <span className="block text-[11px] font-semibold opacity-80">₦2,500 - ₦5,000</span>
                       </button>
 
                       <button
@@ -2546,17 +2621,17 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                             : 'bg-[#F5F5F5] text-[#0A0A0A] border-transparent hover:border-[#D9A441]'
                         }`}
                       >
-                        <span className="block text-xs font-extrabold">3. Variants / Sizes</span>
-                        <span className="block text-[11px] font-semibold opacity-80">Small, Big, Bag...</span>
+                        <span className="block text-xs font-extrabold">2. Exact Price per Size / Variant</span>
+                        <span className="block text-[11px] font-semibold opacity-80">Exact locked price per size or measure</span>
                       </button>
                     </div>
 
-                    {/* Option 1: Single Price */}
+                    {/* Option 1: Single Exact Price */}
                     {pricingMode === 'single' && (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="space-y-1.5">
                           <label className="text-xs font-bold text-[#0A0A0A]">
-                            Today&apos;s Price (₦) <span className="text-[#DC2626]">*</span>
+                            Today&apos;s Exact Price (₦) <span className="text-[#DC2626]">*</span>
                           </label>
                           <Input
                             type="number"
@@ -2567,7 +2642,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                               setItemPrice(e.target.value);
                               if (formError) setFormError(null);
                             }}
-                            placeholder="e.g. 4200"
+                            placeholder="Enter exact price (₦)"
                           />
                         </div>
 
@@ -2581,69 +2656,18 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                             disabled={!myStall}
                             value={itemPrevPrice}
                             onChange={(e) => setItemPrevPrice(e.target.value)}
-                            placeholder="e.g. 5000"
+                            placeholder="Optional old price (₦)"
                           />
                         </div>
                       </div>
                     )}
 
-                    {/* Option 2: Price Range */}
-                    {pricingMode === 'range' && (
-                      <div className="space-y-3">
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                          <div className="space-y-1.5">
-                            <label className="text-xs font-bold text-[#0A0A0A]">
-                              Min Price (₦) <span className="text-[#DC2626]">*</span>
-                            </label>
-                            <Input
-                              type="number"
-                              min={1}
-                              disabled={!myStall}
-                              value={rangeMinPrice}
-                              onChange={(e) => {
-                                setRangeMinPrice(e.target.value);
-                                if (formError) setFormError(null);
-                              }}
-                              placeholder="e.g. 2500"
-                            />
-                          </div>
-                          <div className="space-y-1.5">
-                            <label className="text-xs font-bold text-[#0A0A0A]">
-                              Max Price (₦) <span className="text-[#DC2626]">*</span>
-                            </label>
-                            <Input
-                              type="number"
-                              min={1}
-                              disabled={!myStall}
-                              value={rangeMaxPrice}
-                              onChange={(e) => {
-                                setRangeMaxPrice(e.target.value);
-                                if (formError) setFormError(null);
-                              }}
-                              placeholder="e.g. 5000"
-                            />
-                          </div>
-                          <div className="space-y-1.5">
-                            <label className="text-xs font-bold text-[#0A0A0A]">
-                              Price Note
-                            </label>
-                            <Input
-                              disabled={!myStall}
-                              value={priceRangeNote}
-                              onChange={(e) => setPriceRangeNote(e.target.value)}
-                              placeholder="Depends on size"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Option 3: Variants / Sizes */}
+                    {/* Option 2: Variants / Sizes */}
                     {pricingMode === 'variants' && (
                       <div className="space-y-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <p className="text-xs font-bold text-[#0A0A0A]">
-                            Add Sizes &amp; Prices (e.g. Small Paint - ₦2,500, Big Paint - ₦5,000, Bag - ₦45,000)
+                            Add Sizes &amp; Exact Prices (e.g. Small, Medium, Large, Paint, Half Bag, Bag)
                           </p>
                           <Button
                             type="button"
@@ -2683,10 +2707,10 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                                   }}
                                   placeholder={
                                     vIdx === 0
-                                      ? 'e.g. Small Paint'
+                                      ? 'e.g. Small / 1 Paint'
                                       : vIdx === 1
-                                        ? 'e.g. Big Paint'
-                                        : 'e.g. Bag'
+                                        ? 'e.g. Medium / Half Bag'
+                                        : 'e.g. Large / Full Bag'
                                   }
                                 />
                               </div>
@@ -2946,6 +2970,423 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             </form>
           </div>
 
+          {/* Incoming Orders & Locked Price Confirmation (Message 2) */}
+          {myStall && (
+            <Card className="p-4 sm:p-6 space-y-4 border-2 border-[#D9A441]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                    <Lock className="h-4 w-4 text-[#D9A441]" />
+                    Incoming Orders &amp; Price Confirmations ({myStallOrders.length})
+                  </h3>
+                  <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/85 mt-0.5">
+                    Click CONFIRM PRICE to send locked Message 2 to the buyer. Never quote a new price in WhatsApp — if price changed, click Cannot Confirm and update inventory first.
+                  </p>
+                </div>
+                <span className="rounded bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                  NO FREE PRICE EDIT
+                </span>
+              </div>
+
+              {orderActionError && (
+                <p className="rounded-lg border border-[#DC2626]/40 bg-[#DC2626]/10 px-3 py-2 text-xs font-bold text-[#DC2626] dark:text-[#FCA5A5]">
+                  {orderActionError}
+                </p>
+              )}
+
+              {myStallOrders.length === 0 ? (
+                <p className="text-xs sm:text-sm text-[#333333] dark:text-[#F5F5F5]/80">
+                  No buyer inquiries or Safe Pay orders yet. When buyers tap I&apos;M INTERESTED or Safe Pay Checkout, their locked Order ID appears here.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {myStallOrders.slice(0, 20).map((ord) => {
+                    const deliveryChoice =
+                      orderDeliveryOptions[ord.id] ||
+                      ord.deliveryOption ||
+                      'Pickup at Market Stall';
+                    const isConfirmed =
+                      ord.priceStatus === 'confirmed' || ord.status === 'confirmed';
+                    const isPriceChanged =
+                      ord.priceStatus === 'price_changed' || ord.status === 'cancelled';
+                    const isSafePay = ord.paymentType === 'safe_pay';
+                    const isBusy = orderActionBusyId === ord.id;
+                    const sizeDisplay = ord.variantLabel || ord.unit;
+                    const confirmMsg = buildVendorConfirmMessage({
+                      stallName: ord.stallName || myStall.stallName,
+                      orderId: ord.orderCode,
+                      itemName: ord.itemName,
+                      sizeLabel: sizeDisplay,
+                      lockedPrice: ord.productPrice,
+                      deliveryOption: deliveryChoice,
+                      timestampMs: ord.snapshotTimestamp,
+                    });
+                    const safePayNotice = buildAfterSafePayVendorMessage({
+                      orderId: ord.orderCode,
+                      itemName: ord.itemName,
+                      sizeLabel: sizeDisplay,
+                      lockedPrice: ord.productPrice,
+                      timestampMs: ord.paidAtMs || ord.snapshotTimestamp,
+                    });
+                    const hasBuyerWhatsAppPhone =
+                      Boolean(ord.buyerPhone) &&
+                      ord.buyerPhone.replace(/[^0-9]/g, '') !== '08000000000';
+                    const matchingItem = myItems.find(
+                      (si) => si.id === ord.stallItemId || si.itemId === ord.itemId
+                    );
+
+                    return (
+                      <div
+                        key={ord.id}
+                        className="rounded-xl border border-[#333333]/25 dark:border-[#333333] bg-[#F5F5F5]/60 dark:bg-[#111111] p-3.5 space-y-3"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono text-xs font-extrabold px-2 py-0.5 rounded bg-[#0A0A0A] text-[#D9A441]">
+                                {ord.orderCode}
+                              </span>
+                              <span
+                                className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded ${
+                                  isPriceChanged
+                                    ? 'bg-[#DC2626] text-[#FFFFFF]'
+                                    : isSafePay
+                                      ? 'bg-[#16A34A] text-[#FFFFFF]'
+                                      : isConfirmed
+                                        ? 'bg-[#D9A441] text-[#0A0A0A]'
+                                        : 'bg-[#333333] text-[#FFFFFF]'
+                                }`}
+                              >
+                                {isPriceChanged
+                                  ? 'Invalidated · Price Changed'
+                                  : isSafePay
+                                    ? 'Safe Pay Escrow'
+                                    : isConfirmed
+                                      ? 'Price Confirmed'
+                                      : 'Awaiting Confirmation'}
+                              </span>
+                            </div>
+                            <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                              {ord.itemName} ({sizeDisplay}) × {ord.quantity}
+                            </p>
+                            <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/85">
+                              Buyer: {ord.buyerName}
+                              {hasBuyerWhatsAppPhone ? ` · ${ord.buyerPhone}` : ''} ·{' '}
+                              {ord.snapshotTimestamp
+                                ? formatSnapshotTimestamp(ord.snapshotTimestamp)
+                                : 'Just now'}
+                            </p>
+                          </div>
+
+                          <div className="text-right shrink-0">
+                            <p className="font-mono text-base font-extrabold text-[#D9A441]">
+                              {formatNaira(ord.productPrice)}
+                            </p>
+                            <p className="text-[10px] font-bold uppercase text-[#333333] dark:text-[#F5F5F5]/75">
+                              Locked Price
+                            </p>
+                          </div>
+                        </div>
+
+                        {isSafePay && !isPriceChanged && (() => {
+                          const deliveredMsg = buildVendorMarkedDeliveredMessage({
+                            orderId: ord.orderCode,
+                            itemName: ord.itemName,
+                            sizeLabel: sizeDisplay,
+                            totalAmount: ord.totalAmount,
+                            stallName: ord.stallName || myStall.stallName,
+                          });
+                          const buyerConfirmedMsg = buildBuyerConfirmedDeliveryMessage({
+                            orderId: ord.orderCode,
+                            totalAmount: ord.totalAmount,
+                          });
+                          const disputedMsg = buildBuyerDisputeMessage({
+                            orderId: ord.orderCode,
+                            itemName: ord.itemName,
+                            sizeLabel: sizeDisplay,
+                            totalAmount: ord.totalAmount,
+                            stallName: ord.stallName || myStall.stallName,
+                            reason: ord.disputeReason,
+                          });
+                          const isMarkedDelivered = ord.deliveryStatus === 'delivered';
+                          const isConfirmedByBuyer =
+                            ord.deliveryStatus === 'confirmed_by_buyer' ||
+                            ord.escrowStatus === 'released';
+                          const isDisputed =
+                            ord.deliveryStatus === 'disputed' ||
+                            ord.escrowStatus === 'on_hold_dispute';
+
+                          return (
+                            <div className="space-y-2.5">
+                              <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3 border border-[#16A34A]/60 text-xs space-y-1">
+                                <p className="font-extrabold text-[#16A34A]">
+                                  Safe Pay Escrow Notice
+                                </p>
+                                <p className="text-[#F5F5F5]/90 leading-relaxed">{safePayNotice}</p>
+                              </div>
+
+                              {!isMarkedDelivered && !isConfirmedByBuyer && !isDisputed && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={isBusy}
+                                  onClick={async () => {
+                                    setOrderActionError(null);
+                                    setOrderActionBusyId(ord.id);
+                                    try {
+                                      await vendorMarkOrderDelivered(ord.id);
+                                    } catch (err) {
+                                      setOrderActionError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Could not mark order delivered right now.'
+                                      );
+                                    } finally {
+                                      setOrderActionBusyId(null);
+                                    }
+                                  }}
+                                  className="bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] font-extrabold text-xs"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                  MARK AS DELIVERED
+                                </Button>
+                              )}
+
+                              {isMarkedDelivered && (
+                                <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3 border border-[#D9A441] space-y-2">
+                                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                                    Marked Delivered — Waiting for Buyer CONFIRM DELIVERY
+                                  </p>
+                                  <p className="text-xs text-[#F5F5F5] leading-relaxed">
+                                    {deliveredMsg}
+                                  </p>
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {paymentMessagesEnabled && (
+                                      <a
+                                        href={formatWhatsAppUrl(
+                                          hasBuyerWhatsAppPhone ? ord.buyerPhone : '',
+                                          deliveredMsg
+                                        )}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-xs font-extrabold"
+                                      >
+                                        <MessageCircle className="h-3.5 w-3.5" />
+                                        Send Delivery Alert to Buyer on WhatsApp
+                                      </a>
+                                    )}
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                                          void navigator.clipboard.writeText(deliveredMsg);
+                                          setCopiedConfirmOrderId(ord.id);
+                                          window.setTimeout(
+                                            () => setCopiedConfirmOrderId(null),
+                                            2000
+                                          );
+                                        }
+                                      }}
+                                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D9A441] text-[#D9A441] text-xs font-bold cursor-pointer hover:bg-[#D9A441]/10"
+                                    >
+                                      <Copy className="h-3.5 w-3.5" />
+                                      {copiedConfirmOrderId === ord.id ? 'Copied!' : 'Copy Alert'}
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+
+                              {isConfirmedByBuyer && (
+                                <div className="rounded-lg border border-[#16A34A] bg-[#16A34A]/10 p-3 space-y-1">
+                                  <p className="text-xs font-extrabold text-[#16A34A]">
+                                    Escrow Released — Buyer Confirmed Delivery
+                                  </p>
+                                  <p className="text-xs text-[#0A0A0A] dark:text-[#F5F5F5]">
+                                    {buyerConfirmedMsg}
+                                  </p>
+                                </div>
+                              )}
+
+                              {isDisputed && (
+                                <div className="rounded-lg border-2 border-[#DC2626] bg-[#DC2626]/10 p-3 space-y-1">
+                                  <p className="text-xs font-extrabold text-[#DC2626] dark:text-[#FCA5A5]">
+                                    DISPUTED — FUNDS ON HOLD (Admin Reviewing)
+                                  </p>
+                                  <p className="text-xs text-[#0A0A0A] dark:text-[#F5F5F5]">
+                                    {disputedMsg}
+                                  </p>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+
+                        {!isPriceChanged && !isSafePay && (
+                          <div className="space-y-2.5">
+                            {!isConfirmed && (
+                              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                                <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] shrink-0">
+                                  Delivery Option:
+                                </label>
+                                <select
+                                  disabled={isBusy}
+                                  value={deliveryChoice}
+                                  onChange={(e) =>
+                                    setOrderDeliveryOptions((prev) => ({
+                                      ...prev,
+                                      [ord.id]: e.target.value,
+                                    }))
+                                  }
+                                  className="h-9 flex-1 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                                >
+                                  <option value="Pickup at Market Stall">
+                                    Pickup at Market Stall
+                                  </option>
+                                  <option value="Same-day Delivery">Same-day Delivery</option>
+                                  <option value="Next-day Delivery">Next-day Delivery</option>
+                                  <option value="Park / Waybill Dispatch">
+                                    Park / Waybill Dispatch
+                                  </option>
+                                </select>
+                              </div>
+                            )}
+
+                            <div className="flex flex-wrap items-center gap-2">
+                              {!isConfirmed && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={isBusy}
+                                  onClick={async () => {
+                                    setOrderActionError(null);
+                                    setOrderActionBusyId(ord.id);
+                                    try {
+                                      await vendorRespondToOrder({
+                                        orderId: ord.id,
+                                        action: 'confirm',
+                                        deliveryOption: deliveryChoice,
+                                      });
+                                    } catch (err) {
+                                      setOrderActionError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Could not confirm price right now.'
+                                      );
+                                    } finally {
+                                      setOrderActionBusyId(null);
+                                    }
+                                  }}
+                                  className="bg-[#16A34A] hover:bg-[#16A34A]/90 text-[#FFFFFF] font-extrabold text-xs"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                  CONFIRM PRICE
+                                </Button>
+                              )}
+
+                              {!isConfirmed && (
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={isBusy}
+                                  onClick={async () => {
+                                    setOrderActionError(null);
+                                    setOrderActionBusyId(ord.id);
+                                    try {
+                                      await vendorRespondToOrder({
+                                        orderId: ord.id,
+                                        action: 'price_changed',
+                                      });
+                                    } catch (err) {
+                                      setOrderActionError(
+                                        err instanceof Error
+                                          ? err.message
+                                          : 'Could not invalidate order right now.'
+                                      );
+                                    } finally {
+                                      setOrderActionBusyId(null);
+                                    }
+                                  }}
+                                  className="border-[#DC2626] text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10 font-extrabold text-xs"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  CANNOT CONFIRM / PRICE CHANGED
+                                </Button>
+                              )}
+                            </div>
+
+                            {isConfirmed && (
+                              <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3 border border-[#D9A441]/50 space-y-2">
+                                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                                  Locked Vendor Confirmation Message (Ready to Send to Buyer)
+                                </p>
+                                <p className="text-xs text-[#F5F5F5] leading-relaxed">
+                                  {confirmMsg}
+                                </p>
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                  {paymentMessagesEnabled ? (
+                                    <a
+                                      href={formatWhatsAppUrl(
+                                        hasBuyerWhatsAppPhone ? ord.buyerPhone : '',
+                                        confirmMsg
+                                      )}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-xs font-extrabold"
+                                    >
+                                      <MessageCircle className="h-3.5 w-3.5" />
+                                      Send Confirmation on WhatsApp
+                                    </a>
+                                  ) : (
+                                    <span className="text-[11px] font-bold text-[#D9A441]">
+                                      Payment Messages are turned OFF by Admin.
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                                        void navigator.clipboard.writeText(confirmMsg);
+                                        setCopiedConfirmOrderId(ord.id);
+                                        window.setTimeout(() => setCopiedConfirmOrderId(null), 2000);
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D9A441] text-[#D9A441] text-xs font-bold cursor-pointer hover:bg-[#D9A441]/10"
+                                  >
+                                    <Copy className="h-3.5 w-3.5" />
+                                    {copiedConfirmOrderId === ord.id ? 'Copied!' : 'Copy Message'}
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {isPriceChanged && (
+                          <div className="rounded-lg border border-[#DC2626]/40 bg-[#DC2626]/10 p-3 flex flex-wrap items-center justify-between gap-2">
+                            <p className="text-xs font-bold text-[#DC2626] dark:text-[#FCA5A5]">
+                              Order {ord.orderCode} is now invalid. You cannot quote a new price in WhatsApp — update the item price in your EGO OLE inventory first so buyers create a fresh Order ID.
+                            </p>
+                            {matchingItem && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => startEditingItem(matchingItem, true)}
+                                className="bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-xs shrink-0"
+                              >
+                                Update Price in Inventory →
+                              </Button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </Card>
+          )}
+
           {/* Listed Items */}
           <Card className="p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2968,7 +3409,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 <div>
                   <p className="font-extrabold">{MISSING_PRICE_VENDOR_WARNING}</p>
                   <p className="text-[11px] font-semibold opacity-85 mt-0.5">
-                    Tap &ldquo;Add Price&rdquo; on any item below to set a Single Price, Price Range, or Variants.
+                    Tap &ldquo;Add Price&rdquo; on any item below to set a Single Exact Price or Size Variants.
                   </p>
                 </div>
               </div>
@@ -3202,12 +3643,12 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         currentCategory={
           itemCategory === OTHER_CATEGORY_SENTINEL ? customItemCategory : itemCategory
         }
-        currentPrice={Number(itemPrice) || Number(rangeMinPrice) || 0}
-        currentPriceVaries={pricingMode !== 'single'}
+        currentPrice={Number(itemPrice) || 0}
+        currentPriceVaries={pricingMode === 'variants'}
         currentPricingMode={pricingMode}
-        currentMinPrice={Number(rangeMinPrice) || Number(itemPrice) || 0}
-        currentMaxPrice={Number(rangeMaxPrice) || Number(itemPrice) || 0}
-        currentPriceRangeNote={priceRangeNote}
+        currentMinPrice={Number(itemPrice) || 0}
+        currentMaxPrice={Number(itemPrice) || 0}
+        currentPriceRangeNote=""
         currentPriceVariants={normalizeVariants(
           priceVariantsDraft.map((row) => ({
             label: row.label,

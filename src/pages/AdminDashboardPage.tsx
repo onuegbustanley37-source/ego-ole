@@ -57,6 +57,10 @@ import {
   MISSING_PRICE_ERROR_MSG,
 } from '../lib/pricingUtils';
 import {
+  buildBuyerDisputeMessage,
+  formatSnapshotTimestamp,
+} from '../lib/orderSnapshot';
+import {
   DEFAULT_MARKET_DAY_PICTURES,
   getDefaultCategoryImage,
   getTrendingItemImage,
@@ -98,6 +102,7 @@ import {
   type Advert,
   type AdvertPosition,
   type AdvertStatus,
+  type CheckoutPaymentMode,
   type Market,
   type MarketDay,
   type PlanPayment,
@@ -129,6 +134,7 @@ type AdminTab =
   | 'markets'
   | 'vendors'
   | 'payments'
+  | 'orders_disputes'
   | 'adverts'
   | 'market_days'
   | 'analytics'
@@ -206,6 +212,8 @@ export const AdminDashboardPage: React.FC = () => {
     vendorRequests,
     approveVendorOnboardingRequest,
     rejectVendorOnboardingRequest,
+    orders,
+    adminResolveOrderDispute,
   } = useMarket();
 
   const [searchParams] = useSearchParams();
@@ -252,9 +260,6 @@ export const AdminDashboardPage: React.FC = () => {
   const [editProductName, setEditProductName] = useState('');
   const [editProductPricingMode, setEditProductPricingMode] = useState<ProductPricingMode>('single');
   const [editProductPrice, setEditProductPrice] = useState('');
-  const [editProductMinPrice, setEditProductMinPrice] = useState('');
-  const [editProductMaxPrice, setEditProductMaxPrice] = useState('');
-  const [editProductPriceNote, setEditProductPriceNote] = useState('Depends on size');
   const [editProductUnit, setEditProductUnit] = useState('');
   const [editProductCategory, setEditProductCategory] = useState('');
   const [editProductInStock, setEditProductInStock] = useState(true);
@@ -303,6 +308,13 @@ export const AdminDashboardPage: React.FC = () => {
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
+  const [paymentControlBusy, setPaymentControlBusy] = useState(false);
+  const [paymentControlMsg, setPaymentControlMsg] = useState<string | null>(null);
+  const [paymentControlError, setPaymentControlError] = useState<string | null>(null);
+  const [orderDisputeFilter, setOrderDisputeFilter] = useState<'all' | 'disputed' | 'held' | 'released'>('all');
+  const [orderDisputeBusyId, setOrderDisputeBusyId] = useState<string | null>(null);
+  const [orderDisputeMsg, setOrderDisputeMsg] = useState<string | null>(null);
+  const [orderDisputeError, setOrderDisputeError] = useState<string | null>(null);
 
   // Admin Manage Price Plans State
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
@@ -1260,18 +1272,12 @@ export const AdminDashboardPage: React.FC = () => {
     setEditProductUnit(item.unit);
     setEditProductCategory(item.category);
     setEditProductInStock(item.inStock !== false);
-    if (bounds.mode === 'range' || (item.maxPrice && item.maxPrice > (item.minPrice || item.price))) {
-      setEditProductPricingMode('range');
-      setEditProductMinPrice(bounds.minPrice > 0 ? String(bounds.minPrice) : '');
-      setEditProductMaxPrice(bounds.maxPrice > 0 ? String(bounds.maxPrice) : '');
-      setEditProductPriceNote(item.priceRangeNote || 'Depends on size');
+    if (bounds.mode === 'variants' && bounds.variants.length > 0) {
+      setEditProductPricingMode('variants');
       setEditProductPrice(bounds.minPrice > 0 ? String(bounds.minPrice) : '');
     } else {
       setEditProductPricingMode('single');
       setEditProductPrice(bounds.minPrice > 0 ? String(bounds.minPrice) : '');
-      setEditProductMinPrice(bounds.minPrice > 0 ? String(bounds.minPrice) : '');
-      setEditProductMaxPrice(bounds.maxPrice > 0 ? String(bounds.maxPrice) : '');
-      setEditProductPriceNote(item.priceRangeNote || 'Depends on size');
     }
     setModError(null);
     setModMsg(null);
@@ -1286,25 +1292,15 @@ export const AdminDashboardPage: React.FC = () => {
 
     let nextPrice = 0;
     let nextMax = 0;
-    let nextMode: ProductPricingMode = editProductPricingMode;
-    let nextNote = '';
+    let nextMode: ProductPricingMode = 'single';
     let nextVaries = false;
+    let nextVariants = item.priceVariants || [];
 
-    if (editProductPricingMode === 'range') {
-      const minVal = Math.round(Number(editProductMinPrice));
-      const maxVal = Math.round(Number(editProductMaxPrice));
-      if (!Number.isFinite(minVal) || minVal <= 0 || !Number.isFinite(maxVal) || maxVal <= 0) {
-        setModError(MISSING_PRICE_ERROR_MSG);
-        return;
-      }
-      if (maxVal < minVal) {
-        setModError('Max Price must be greater than or equal to Min Price.');
-        return;
-      }
-      nextPrice = minVal;
-      nextMax = maxVal;
-      nextMode = 'range';
-      nextNote = editProductPriceNote.trim() || 'Depends on size';
+    if (editProductPricingMode === 'variants' && nextVariants.length > 0) {
+      const bounds = getEffectivePriceBounds(item);
+      nextPrice = bounds.minPrice;
+      nextMax = bounds.maxPrice;
+      nextMode = 'variants';
       nextVaries = true;
     } else {
       const numericPrice = Math.round(Number(editProductPrice));
@@ -1316,6 +1312,7 @@ export const AdminDashboardPage: React.FC = () => {
       nextMax = numericPrice;
       nextMode = 'single';
       nextVaries = false;
+      nextVariants = [];
     }
 
     setModError(null);
@@ -1335,8 +1332,8 @@ export const AdminDashboardPage: React.FC = () => {
         pricingMode: nextMode,
         minPrice: nextPrice,
         maxPrice: nextMax,
-        priceRangeNote: nextNote,
-        priceVariants: item.priceVariants || [],
+        priceRangeNote: '',
+        priceVariants: nextVariants,
         inStock: editProductInStock,
         qty: editProductInStock ? Math.max(1, item.qty || 1) : 0,
         photo: item.photo,
@@ -1586,6 +1583,45 @@ export const AdminDashboardPage: React.FC = () => {
     [planPayments]
   );
 
+  const safePayOrders = useMemo(
+    () => orders.filter((o) => o.paymentType === 'safe_pay'),
+    [orders]
+  );
+
+  const disputedOrders = useMemo(
+    () =>
+      safePayOrders.filter(
+        (o) =>
+          (o.deliveryStatus === 'disputed' || o.escrowStatus === 'on_hold_dispute') &&
+          o.status !== 'cancelled'
+      ),
+    [safePayOrders]
+  );
+
+  const filteredSafePayOrders = useMemo(() => {
+    if (orderDisputeFilter === 'disputed') {
+      return safePayOrders.filter(
+        (o) => o.deliveryStatus === 'disputed' || o.escrowStatus === 'on_hold_dispute'
+      );
+    }
+    if (orderDisputeFilter === 'released') {
+      return safePayOrders.filter(
+        (o) => o.deliveryStatus === 'confirmed_by_buyer' || o.escrowStatus === 'released'
+      );
+    }
+    if (orderDisputeFilter === 'held') {
+      return safePayOrders.filter(
+        (o) =>
+          o.deliveryStatus !== 'disputed' &&
+          o.escrowStatus !== 'on_hold_dispute' &&
+          o.deliveryStatus !== 'confirmed_by_buyer' &&
+          o.escrowStatus !== 'released' &&
+          o.status !== 'cancelled'
+      );
+    }
+    return safePayOrders;
+  }, [safePayOrders, orderDisputeFilter]);
+
   const filteredPlanPayments = useMemo(() => {
     if (paymentFilter === 'all') return planPayments;
     return planPayments.filter((p) => p.status === paymentFilter);
@@ -1662,6 +1698,7 @@ export const AdminDashboardPage: React.FC = () => {
     setSettingsBusy(true);
     try {
       const saved = await updatePaymentSettings({
+        ...paymentSettings,
         bankName: bankNameDraft,
         accountName: accountNameDraft,
         accountNumber: accountNumberDraft,
@@ -2795,6 +2832,286 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       </Card>
 
+      {disputedOrders.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle className="h-5 w-5 text-[#DC2626] shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-extrabold text-[#DC2626] dark:text-[#FCA5A5]">
+                {disputedOrders.length} Safe Pay Dispute{disputedOrders.length > 1 ? 's' : ''} Open — Funds Held in Escrow
+              </p>
+              <p className="text-xs text-[#0A0A0A] dark:text-[#F5F5F5]">
+                Buyers reported delivery issues on Order{disputedOrders.length > 1 ? 's' : ''}:{' '}
+                {disputedOrders.map((d) => d.orderCode).join(', ')}. Payouts remain ON HOLD until you review.
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              setOrderDisputeFilter('disputed');
+              setActiveTab('orders_disputes');
+            }}
+            className="bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] font-extrabold shrink-0"
+          >
+            Review Disputes ({disputedOrders.length})
+          </Button>
+        </div>
+      )}
+
+      {/* ADMIN ONE-BUTTON PAYMENT MODE & PRIVACY CONTROL */}
+      <Card className="p-5 sm:p-6 border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] shadow-xl space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-6 w-6 text-[#D9A441]" />
+              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#FFFFFF]">
+                PAYMENT MODE CONTROL
+              </h2>
+            </div>
+            <p className="text-xs sm:text-sm text-[#F5F5F5]">
+              One-button control for buyer checkout, WhatsApp price lock, and vendor bank privacy.
+            </p>
+          </div>
+          <span className="inline-flex items-center rounded-lg bg-[#D9A441] px-3 py-1.5 text-xs font-extrabold text-[#0A0A0A] self-start sm:self-center">
+            {(paymentSettings.paymentMode || 'safe_pay_whatsapp') === 'safe_pay_only'
+              ? 'Safe Pay Only'
+              : (paymentSettings.paymentMode || 'safe_pay_whatsapp') === 'whatsapp_only'
+                ? 'WhatsApp Only'
+                : 'Safe Pay + WhatsApp'}
+          </span>
+        </div>
+
+        {/* 1-Click Payment Mode Master Switch */}
+        <div className="space-y-2">
+          <label className="text-xs font-extrabold uppercase tracking-wider text-[#D9A441] block">
+            Checkout Payment Mode
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {(
+              [
+                {
+                  id: 'safe_pay_only',
+                  label: 'Safe Pay Only',
+                  sub: 'Escrow checkout only — hides WhatsApp buy buttons',
+                },
+                {
+                  id: 'safe_pay_whatsapp',
+                  label: 'Safe Pay + WhatsApp',
+                  sub: 'Both Safe Pay & locked-price WhatsApp checkout',
+                },
+                {
+                  id: 'whatsapp_only',
+                  label: 'WhatsApp Only',
+                  sub: 'Locked-price WhatsApp order messages only',
+                },
+              ] as Array<{ id: CheckoutPaymentMode; label: string; sub: string }>
+            ).map((opt) => {
+              const active =
+                (paymentSettings.paymentMode || 'safe_pay_whatsapp') === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={paymentControlBusy}
+                  onClick={async () => {
+                    setPaymentControlError(null);
+                    setPaymentControlMsg(null);
+                    setPaymentControlBusy(true);
+                    try {
+                      await updatePaymentSettings({
+                        ...paymentSettings,
+                        paymentMode: opt.id,
+                      });
+                      setPaymentControlMsg(`Payment Mode switched to ${opt.label}.`);
+                    } catch (err) {
+                      setPaymentControlError(
+                        err instanceof Error ? err.message : 'Unable to update Payment Mode.'
+                      );
+                    } finally {
+                      setPaymentControlBusy(false);
+                    }
+                  }}
+                  className={`p-3.5 rounded-xl border-2 text-left transition-colors cursor-pointer disabled:opacity-50 ${
+                    active
+                      ? 'bg-[#D9A441] text-[#0A0A0A] border-[#FFFFFF]'
+                      : 'bg-[#161616] text-[#FFFFFF] border-[#333333] hover:border-[#D9A441]'
+                  }`}
+                >
+                  <span className="block text-sm font-extrabold">{opt.label}</span>
+                  <span
+                    className={`block text-[11px] mt-0.5 ${
+                      active ? 'text-[#0A0A0A]/85 font-semibold' : 'text-[#F5F5F5]/75'
+                    }`}
+                  >
+                    {opt.sub}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Two Master Privacy & Direct Pay Switches */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-[#161616] p-3.5 border border-[#333333]">
+            <div>
+              <p className="text-xs sm:text-sm font-extrabold text-[#FFFFFF]">
+                Show Vendor Account Details to Buyer
+              </p>
+              <p className="text-[11px] text-[#F5F5F5]/80 mt-0.5">
+                Default OFF — keeps vendor payout account hidden so buyers cannot bypass EGO OLE.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={paymentControlBusy}
+              onClick={async () => {
+                setPaymentControlError(null);
+                setPaymentControlMsg(null);
+                setPaymentControlBusy(true);
+                try {
+                  const nextVal = !Boolean(paymentSettings.showVendorAccountToBuyer);
+                  await updatePaymentSettings({
+                    ...paymentSettings,
+                    showVendorAccountToBuyer: nextVal,
+                  });
+                  setPaymentControlMsg(
+                    `Show Vendor Account to Buyer set to ${nextVal ? 'ON' : 'OFF'}.`
+                  );
+                } catch (err) {
+                  setPaymentControlError(
+                    err instanceof Error ? err.message : 'Unable to toggle setting.'
+                  );
+                } finally {
+                  setPaymentControlBusy(false);
+                }
+              }}
+              className={`relative inline-flex h-9 w-16 shrink-0 cursor-pointer rounded-full border-2 border-[#D9A441] transition-colors disabled:opacity-50 ${
+                paymentSettings.showVendorAccountToBuyer ? 'bg-[#16A34A]' : 'bg-[#333333]'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#FFFFFF] text-[10px] font-extrabold text-[#0A0A0A] shadow transition-transform ${
+                  paymentSettings.showVendorAccountToBuyer ? 'translate-x-7' : 'translate-x-0'
+                }`}
+              >
+                {paymentSettings.showVendorAccountToBuyer ? 'ON' : 'OFF'}
+              </span>
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-[#161616] p-3.5 border border-[#333333]">
+            <div>
+              <p className="text-xs sm:text-sm font-extrabold text-[#FFFFFF]">
+                Allow Direct Pay
+              </p>
+              <p className="text-[11px] text-[#F5F5F5]/80 mt-0.5">
+                Default OFF — hides direct payment instructions so Safe Pay is protected.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={paymentControlBusy}
+              onClick={async () => {
+                setPaymentControlError(null);
+                setPaymentControlMsg(null);
+                setPaymentControlBusy(true);
+                try {
+                  const nextVal = !Boolean(paymentSettings.allowDirectPay);
+                  await updatePaymentSettings({
+                    ...paymentSettings,
+                    allowDirectPay: nextVal,
+                  });
+                  setPaymentControlMsg(
+                    `Allow Direct Pay set to ${nextVal ? 'ON' : 'OFF'}.`
+                  );
+                } catch (err) {
+                  setPaymentControlError(
+                    err instanceof Error ? err.message : 'Unable to toggle setting.'
+                  );
+                } finally {
+                  setPaymentControlBusy(false);
+                }
+              }}
+              className={`relative inline-flex h-9 w-16 shrink-0 cursor-pointer rounded-full border-2 border-[#D9A441] transition-colors disabled:opacity-50 ${
+                paymentSettings.allowDirectPay ? 'bg-[#16A34A]' : 'bg-[#333333]'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#FFFFFF] text-[10px] font-extrabold text-[#0A0A0A] shadow transition-transform ${
+                  paymentSettings.allowDirectPay ? 'translate-x-7' : 'translate-x-0'
+                }`}
+              >
+                {paymentSettings.allowDirectPay ? 'ON' : 'OFF'}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Master Switch: Payment Messages ON / OFF */}
+        <div className="flex items-center justify-between gap-3 rounded-xl bg-[#161616] p-4 border-2 border-[#D9A441]/60">
+          <div>
+            <p className="text-xs sm:text-sm font-extrabold text-[#D9A441]">
+              Payment Messages (Locked WhatsApp Messages)
+            </p>
+            <p className="text-[11px] text-[#F5F5F5]/85 mt-0.5">
+              When OFF, all I&apos;M INTERESTED buttons are hidden. When ON, ONLY locked Order ID messages work (no free chat, no vendor account numbers).
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={paymentControlBusy}
+            onClick={async () => {
+              setPaymentControlError(null);
+              setPaymentControlMsg(null);
+              setPaymentControlBusy(true);
+              try {
+                const nextVal = paymentSettings.paymentMessagesEnabled === false;
+                await updatePaymentSettings({
+                  ...paymentSettings,
+                  paymentMessagesEnabled: nextVal,
+                });
+                setPaymentControlMsg(
+                  `Payment Messages set to ${nextVal ? 'ON (3 Locked Messages Active)' : 'OFF (I AM INTERESTED Hidden)'}.`
+                );
+              } catch (err) {
+                setPaymentControlError(
+                  err instanceof Error ? err.message : 'Unable to toggle Payment Messages.'
+                );
+              } finally {
+                setPaymentControlBusy(false);
+              }
+            }}
+            className={`relative inline-flex h-9 w-16 shrink-0 cursor-pointer rounded-full border-2 border-[#D9A441] transition-colors disabled:opacity-50 ${
+              paymentSettings.paymentMessagesEnabled !== false ? 'bg-[#16A34A]' : 'bg-[#333333]'
+            }`}
+          >
+            <span
+              className={`pointer-events-none inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#FFFFFF] text-[10px] font-extrabold text-[#0A0A0A] shadow transition-transform ${
+                paymentSettings.paymentMessagesEnabled !== false ? 'translate-x-7' : 'translate-x-0'
+              }`}
+            >
+              {paymentSettings.paymentMessagesEnabled !== false ? 'ON' : 'OFF'}
+            </span>
+          </button>
+        </div>
+
+        {paymentControlError && (
+          <p className="text-xs font-bold text-[#FCA5A5]">{paymentControlError}</p>
+        )}
+        {paymentControlMsg && (
+          <p className="text-xs font-bold text-[#D9A441] flex items-center gap-1.5">
+            <Check className="h-4 w-4 shrink-0" />
+            {paymentControlMsg}
+          </p>
+        )}
+      </Card>
+
       {/* Summary Stats: Total Stalls, Total Products, Pending Vendors */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex items-center justify-between gap-3">
@@ -2914,6 +3231,20 @@ export const AdminDashboardPage: React.FC = () => {
         >
           <CreditCard className="h-4 w-4" />
           Payments ({pendingPayments.length} Pending)
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('orders_disputes')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'orders_disputes'
+              ? 'bg-[#D9A441] text-[#0A0A0A]'
+              : disputedOrders.length > 0
+                ? 'bg-[#DC2626] text-[#FFFFFF]'
+                : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <ShieldCheck className="h-4 w-4" />
+          Safe Pay &amp; Disputes ({disputedOrders.length > 0 ? `${disputedOrders.length} Alert` : safePayOrders.length})
         </button>
         <button
           type="button"
@@ -3675,72 +4006,23 @@ export const AdminDashboardPage: React.FC = () => {
                                       className="h-9 text-xs"
                                     />
                                   </div>
-                                  <div className="sm:col-span-2 flex items-center gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditProductPricingMode('single')}
-                                      className={`flex-1 h-8 rounded text-xs font-extrabold cursor-pointer ${
-                                        editProductPricingMode === 'single'
-                                          ? 'bg-[#D9A441] text-[#0A0A0A]'
-                                          : 'bg-[#FFFFFF] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5] border border-[#0A0A0A]/15'
-                                      }`}
-                                    >
-                                      Single Price (₦)
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setEditProductPricingMode('range')}
-                                      className={`flex-1 h-8 rounded text-xs font-extrabold cursor-pointer ${
-                                        editProductPricingMode === 'range'
-                                          ? 'bg-[#D9A441] text-[#0A0A0A]'
-                                          : 'bg-[#FFFFFF] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5] border border-[#0A0A0A]/15'
-                                      }`}
-                                    >
-                                      Price Range (₦ - ₦)
-                                    </button>
-                                  </div>
-                                  {editProductPricingMode === 'range' ? (
-                                    <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                      <div className="space-y-1">
-                                        <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                                          Min Price (₦)
-                                        </label>
-                                        <Input
-                                          type="number"
-                                          min="1"
-                                          value={editProductMinPrice}
-                                          onChange={(e) => setEditProductMinPrice(e.target.value)}
-                                          className="h-9 text-xs"
-                                        />
-                                      </div>
-                                      <div className="space-y-1">
-                                        <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                                          Max Price (₦)
-                                        </label>
-                                        <Input
-                                          type="number"
-                                          min="1"
-                                          value={editProductMaxPrice}
-                                          onChange={(e) => setEditProductMaxPrice(e.target.value)}
-                                          className="h-9 text-xs"
-                                        />
-                                      </div>
-                                      <div className="space-y-1">
-                                        <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                                          Price Note
-                                        </label>
-                                        <Input
-                                          value={editProductPriceNote}
-                                          onChange={(e) => setEditProductPriceNote(e.target.value)}
-                                          placeholder="Depends on size"
-                                          className="h-9 text-xs"
-                                        />
-                                      </div>
+                                  {editProductPricingMode === 'variants' ? (
+                                    <div className="sm:col-span-2 rounded-lg border border-[#D9A441]/50 bg-[#D9A441]/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                                      <span className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                        Exact Size Variants active (vendor manages sizes in Vendor Dashboard).
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditProductPricingMode('single')}
+                                        className="text-[11px] font-extrabold text-[#D9A441] underline cursor-pointer"
+                                      >
+                                        Switch to Single Exact Price
+                                      </button>
                                     </div>
                                   ) : (
                                     <div className="space-y-1">
                                       <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                                        Price (₦)
+                                        Exact Price (₦)
                                       </label>
                                       <Input
                                         type="number"
@@ -4058,72 +4340,23 @@ export const AdminDashboardPage: React.FC = () => {
                                 className="h-9 text-xs"
                               />
                             </div>
-                            <div className="sm:col-span-2 flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => setEditProductPricingMode('single')}
-                                className={`flex-1 h-8 rounded text-xs font-extrabold cursor-pointer ${
-                                  editProductPricingMode === 'single'
-                                    ? 'bg-[#D9A441] text-[#0A0A0A]'
-                                    : 'bg-[#FFFFFF] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5] border border-[#0A0A0A]/15'
-                                }`}
-                              >
-                                Single Price (₦)
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditProductPricingMode('range')}
-                                className={`flex-1 h-8 rounded text-xs font-extrabold cursor-pointer ${
-                                  editProductPricingMode === 'range'
-                                    ? 'bg-[#D9A441] text-[#0A0A0A]'
-                                    : 'bg-[#FFFFFF] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5] border border-[#0A0A0A]/15'
-                                }`}
-                              >
-                                Price Range (₦ - ₦)
-                              </button>
-                            </div>
-                            {editProductPricingMode === 'range' ? (
-                              <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                <div className="space-y-1">
-                                  <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                                    Min Price (₦)
-                                  </label>
-                                  <Input
-                                    type="number"
-                                    min="1"
-                                    value={editProductMinPrice}
-                                    onChange={(e) => setEditProductMinPrice(e.target.value)}
-                                    className="h-9 text-xs"
-                                  />
-                                </div>
-                                <div className="space-y-1">
-                                  <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                                    Max Price (₦)
-                                  </label>
-                                  <Input
-                                    type="number"
-                                    min="1"
-                                    value={editProductMaxPrice}
-                                    onChange={(e) => setEditProductMaxPrice(e.target.value)}
-                                    className="h-9 text-xs"
-                                  />
-                                </div>
-                                <div className="space-y-1">
-                                  <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                                    Price Note
-                                  </label>
-                                  <Input
-                                    value={editProductPriceNote}
-                                    onChange={(e) => setEditProductPriceNote(e.target.value)}
-                                    placeholder="Depends on size"
-                                    className="h-9 text-xs"
-                                  />
-                                </div>
+                            {editProductPricingMode === 'variants' ? (
+                              <div className="sm:col-span-2 rounded-lg border border-[#D9A441]/50 bg-[#D9A441]/10 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                                <span className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                  Exact Size Variants active (vendor manages sizes in Vendor Dashboard).
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setEditProductPricingMode('single')}
+                                  className="text-[11px] font-extrabold text-[#D9A441] underline cursor-pointer"
+                                >
+                                  Switch to Single Exact Price
+                                </button>
                               </div>
                             ) : (
                               <div className="space-y-1">
                                 <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                                  Price (₦)
+                                  Exact Price (₦)
                                 </label>
                                 <Input
                                   type="number"
@@ -5366,6 +5599,280 @@ export const AdminDashboardPage: React.FC = () => {
                       )}
                     </div>
                   </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+        </div>
+      )}
+
+      {activeTab === 'orders_disputes' && (
+        <div className="space-y-6">
+          {orderDisputeError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+            >
+              {orderDisputeError}
+            </div>
+          )}
+          {orderDisputeMsg && (
+            <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+              <Check className="h-4 w-4 text-[#D9A441]" />
+              {orderDisputeMsg}
+            </div>
+          )}
+
+          <Card className="p-4 sm:p-6 border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg sm:text-xl font-extrabold flex items-center gap-2">
+                <ShieldCheck className="h-5 w-5 text-[#D9A441]" />
+                Safe Pay Escrow Orders &amp; Buyer Disputes ({safePayOrders.length})
+              </h2>
+              <span className="rounded bg-[#DC2626] px-2.5 py-1 text-xs font-extrabold text-[#FFFFFF]">
+                {disputedOrders.length} Active Dispute{disputedOrders.length === 1 ? '' : 's'}
+              </span>
+            </div>
+            <p className="text-xs text-[#F5F5F5]/85">
+              Monitor Safe Pay funds held in escrow. Disputed orders keep vendor payouts ON HOLD until you release payment, keep held, or refund/cancel.
+            </p>
+          </Card>
+
+          <div className="flex flex-wrap gap-2">
+            {(
+              [
+                { id: 'all', label: `All Safe Pay (${safePayOrders.length})` },
+                { id: 'disputed', label: `Disputed (${disputedOrders.length})` },
+                {
+                  id: 'held',
+                  label: `In Escrow (${
+                    safePayOrders.filter(
+                      (o) =>
+                        o.deliveryStatus !== 'disputed' &&
+                        o.escrowStatus !== 'on_hold_dispute' &&
+                        o.deliveryStatus !== 'confirmed_by_buyer' &&
+                        o.escrowStatus !== 'released' &&
+                        o.status !== 'cancelled'
+                    ).length
+                  })`,
+                },
+                {
+                  id: 'released',
+                  label: `Released (${
+                    safePayOrders.filter(
+                      (o) =>
+                        o.deliveryStatus === 'confirmed_by_buyer' ||
+                        o.escrowStatus === 'released'
+                    ).length
+                  })`,
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setOrderDisputeFilter(opt.id)}
+                className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
+                  orderDisputeFilter === opt.id
+                    ? 'bg-[#D9A441] text-[#0A0A0A]'
+                    : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+
+          <Card className="p-4 sm:p-6 space-y-4">
+            {filteredSafePayOrders.length === 0 ? (
+              <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-6 text-center">
+                No Safe Pay escrow orders in this filter yet.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {filteredSafePayOrders.map((ord) => {
+                  const isBusy = orderDisputeBusyId === ord.id;
+                  const sizeDisplay = ord.variantLabel || ord.unit;
+                  const isDisputed =
+                    ord.deliveryStatus === 'disputed' || ord.escrowStatus === 'on_hold_dispute';
+                  const isReleased =
+                    ord.deliveryStatus === 'confirmed_by_buyer' || ord.escrowStatus === 'released';
+                  const isCancelled = ord.status === 'cancelled';
+
+                  const disputeSummary = isDisputed
+                    ? buildBuyerDisputeMessage({
+                        orderId: ord.orderCode,
+                        itemName: ord.itemName,
+                        sizeLabel: sizeDisplay,
+                        totalAmount: ord.totalAmount,
+                        stallName: ord.stallName,
+                        reason: ord.disputeReason,
+                      })
+                    : '';
+
+                  return (
+                    <div
+                      key={ord.id}
+                      className={`rounded-xl border p-4 space-y-3 ${
+                        isDisputed
+                          ? 'border-2 border-[#DC2626] bg-[#DC2626]/5'
+                          : 'border-[#333333]/20 dark:border-[#333333] bg-[#F5F5F5]/50 dark:bg-[#111111]'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-extrabold px-2 py-0.5 rounded bg-[#0A0A0A] text-[#D9A441]">
+                              {ord.orderCode}
+                            </span>
+                            <span
+                              className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded ${
+                                isCancelled
+                                  ? 'bg-[#333333] text-[#FFFFFF]'
+                                  : isDisputed
+                                    ? 'bg-[#DC2626] text-[#FFFFFF]'
+                                    : isReleased
+                                      ? 'bg-[#16A34A] text-[#FFFFFF]'
+                                      : ord.deliveryStatus === 'delivered'
+                                        ? 'bg-[#D9A441] text-[#0A0A0A]'
+                                        : 'bg-[#0A0A0A] text-[#D9A441]'
+                              }`}
+                            >
+                              {isCancelled
+                                ? 'Cancelled / Refunded'
+                                : isDisputed
+                                  ? 'Disputed · Funds On Hold'
+                                  : isReleased
+                                    ? 'Released to Vendor'
+                                    : ord.deliveryStatus === 'delivered'
+                                      ? 'Vendor Marked Delivered'
+                                      : 'Held in Escrow'}
+                            </span>
+                          </div>
+                          <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            {ord.itemName} ({sizeDisplay}) × {ord.quantity} — {ord.stallName}
+                          </p>
+                          <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/85">
+                            Buyer: {ord.buyerName} ({ord.buyerPhone}) · Vendor Phone: {ord.vendorPhone} ·{' '}
+                            {ord.snapshotTimestamp
+                              ? formatSnapshotTimestamp(ord.snapshotTimestamp)
+                              : 'Recent'}
+                          </p>
+                        </div>
+
+                        <div className="text-right shrink-0">
+                          <p className="font-mono text-base font-extrabold text-[#D9A441]">
+                            {formatNaira(ord.totalAmount)}
+                          </p>
+                          <p className="text-[10px] font-bold uppercase text-[#333333] dark:text-[#F5F5F5]/75">
+                            Total Held
+                          </p>
+                        </div>
+                      </div>
+
+                      {isDisputed && (
+                        <div className="rounded-lg bg-[#DC2626]/10 border border-[#DC2626]/40 p-3 text-xs font-bold text-[#DC2626] dark:text-[#FCA5A5]">
+                          {disputeSummary}
+                        </div>
+                      )}
+
+                      {!isCancelled && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!isReleased && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={async () => {
+                                setOrderDisputeError(null);
+                                setOrderDisputeMsg(null);
+                                setOrderDisputeBusyId(ord.id);
+                                try {
+                                  await adminResolveOrderDispute(ord.id, 'release_to_vendor');
+                                  setOrderDisputeMsg(
+                                    `Order ${ord.orderCode} resolved: payment released to ${ord.stallName}.`
+                                  );
+                                } catch (err) {
+                                  setOrderDisputeError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Unable to release payment.'
+                                  );
+                                } finally {
+                                  setOrderDisputeBusyId(null);
+                                }
+                              }}
+                              className="bg-[#16A34A] hover:bg-[#16A34A]/90 text-[#FFFFFF] font-extrabold text-xs"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              Release Payment to Vendor
+                            </Button>
+                          )}
+
+                          {!isDisputed && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={isBusy}
+                              onClick={async () => {
+                                setOrderDisputeError(null);
+                                setOrderDisputeMsg(null);
+                                setOrderDisputeBusyId(ord.id);
+                                try {
+                                  await adminResolveOrderDispute(ord.id, 'keep_on_hold');
+                                  setOrderDisputeMsg(
+                                    `Order ${ord.orderCode} placed ON HOLD for review.`
+                                  );
+                                } catch (err) {
+                                  setOrderDisputeError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Unable to place order on hold.'
+                                  );
+                                } finally {
+                                  setOrderDisputeBusyId(null);
+                                }
+                              }}
+                              className="border-[#D9A441] text-[#D9A441] hover:bg-[#D9A441]/10 font-extrabold text-xs"
+                            >
+                              Keep On Hold
+                            </Button>
+                          )}
+
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={isBusy}
+                            onClick={async () => {
+                              setOrderDisputeError(null);
+                              setOrderDisputeMsg(null);
+                              setOrderDisputeBusyId(ord.id);
+                              try {
+                                await adminResolveOrderDispute(ord.id, 'refund_cancelled');
+                                setOrderDisputeMsg(
+                                  `Order ${ord.orderCode} marked Cancelled / Refunded to buyer.`
+                                );
+                              } catch (err) {
+                                setOrderDisputeError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Unable to cancel/refund order.'
+                                );
+                              } finally {
+                                setOrderDisputeBusyId(null);
+                              }
+                            }}
+                            className="border-[#DC2626] text-[#DC2626] dark:text-[#FCA5A5] hover:bg-[#DC2626]/10 font-extrabold text-xs"
+                          >
+                            <XCircle className="h-3.5 w-3.5" />
+                            Cancel / Refund Buyer
+                          </Button>
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>

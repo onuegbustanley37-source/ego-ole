@@ -85,7 +85,7 @@ export interface Stall {
   ownerId: string;
 }
 
-export type ProductPricingMode = 'single' | 'range' | 'variants';
+export type ProductPricingMode = 'single' | 'variants';
 
 export interface ProductPriceVariant {
   label: string;
@@ -182,8 +182,18 @@ export interface VendorAccount {
   productLimit?: number;
 }
 
+export interface VendorPayoutBankDetails {
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+  updatedAtMs?: number;
+}
+
 export type OrderPaymentType = 'safe_pay' | 'pay_on_delivery' | 'direct';
 export type OrderStatus = 'pending' | 'confirmed' | 'completed' | 'cancelled';
+export type OrderPriceStatus = 'pending' | 'confirmed' | 'price_changed';
+export type OrderDeliveryStatus = 'preparing' | 'delivered' | 'confirmed_by_buyer' | 'disputed';
+export type OrderEscrowStatus = 'not_applicable' | 'held' | 'released' | 'on_hold_dispute';
 
 export interface Order {
   id: string;
@@ -197,6 +207,7 @@ export interface Order {
   itemId: string;
   itemName: string;
   unit: string;
+  variantLabel?: string;
   quantity: number;
   unitPrice: number;
   productPrice: number;
@@ -208,6 +219,16 @@ export interface Order {
   deliveryNote: string;
   buyerOwnerId: string;
   status: OrderStatus;
+  priceStatus?: OrderPriceStatus;
+  deliveryOption?: string;
+  deliveryStatus?: OrderDeliveryStatus;
+  escrowStatus?: OrderEscrowStatus;
+  deliveredAtMs?: number;
+  buyerConfirmedAtMs?: number;
+  disputedAtMs?: number;
+  disputeReason?: string;
+  paidAtMs?: number;
+  snapshotTimestamp?: number;
 }
 
 export type BuiltInVendorPlanId = 'starter' | 'daily' | 'weekly' | 'pro' | 'premium';
@@ -233,12 +254,18 @@ export interface PlanPricingOverrides {
   premiumPrice?: number;
 }
 
+export type CheckoutPaymentMode = 'safe_pay_only' | 'safe_pay_whatsapp' | 'whatsapp_only';
+
 export interface PaymentSettings {
   bankName: string;
   accountName: string;
   accountNumber: string;
   paystackPublicKey: string;
   planLockEnabled?: boolean;
+  paymentMode?: CheckoutPaymentMode;
+  paymentMessagesEnabled?: boolean;
+  showVendorAccountToBuyer?: boolean;
+  allowDirectPay?: boolean;
 }
 
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
@@ -247,6 +274,10 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   accountNumber: '2087484005',
   paystackPublicKey: '',
   planLockEnabled: false,
+  paymentMode: 'safe_pay_whatsapp',
+  paymentMessagesEnabled: true,
+  showVendorAccountToBuyer: false,
+  allowDirectPay: false,
 };
 
 export interface TrendingHeroConfig {

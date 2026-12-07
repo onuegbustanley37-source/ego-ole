@@ -396,7 +396,7 @@
         },
         "pricingMode": {
           "type": "string",
-          "enum": ["single", "range", "variants"]
+          "enum": ["single", "variants"]
         },
         "minPrice": {
           "type": "number"
@@ -929,6 +929,11 @@
           "minLength": 1,
           "maxLength": 32
         },
+        "variantLabel": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 48
+        },
         "quantity": {
           "type": "number"
         },
@@ -973,6 +978,43 @@
         "status": {
           "type": "string",
           "enum": ["pending", "confirmed", "completed", "cancelled"]
+        },
+        "priceStatus": {
+          "type": "string",
+          "enum": ["pending", "confirmed", "price_changed"]
+        },
+        "deliveryOption": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "deliveryStatus": {
+          "type": "string",
+          "enum": ["preparing", "delivered", "confirmed_by_buyer", "disputed"]
+        },
+        "escrowStatus": {
+          "type": "string",
+          "enum": ["not_applicable", "held", "released", "on_hold_dispute"]
+        },
+        "deliveredAtMs": {
+          "type": "number"
+        },
+        "buyerConfirmedAtMs": {
+          "type": "number"
+        },
+        "disputedAtMs": {
+          "type": "number"
+        },
+        "disputeReason": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "paidAtMs": {
+          "type": "number"
+        },
+        "snapshotTimestamp": {
+          "type": "number"
         },
         "createdAt": {
           "type": "string",

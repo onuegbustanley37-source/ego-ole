@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
+import { BuyerSafePayOrdersSection } from '../components/BuyerSafePayOrdersSection';
 import { CheckoutPanel } from '../components/CheckoutPanel';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
@@ -47,16 +48,19 @@ export const CheckoutPage: React.FC = () => {
 
   if (!selectedItem || !selectedStall) {
     return (
-      <div className="mx-auto max-w-3xl px-4 sm:px-6 py-16 text-center space-y-4">
-        <h1 className="text-2xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-          Checkout
-        </h1>
-        <p className="text-sm text-[#333333] dark:text-[#F5F5F5]">
-          No product selected yet. Browse an online stall to choose an item.
-        </p>
-        <Button asChild>
-          <Link to="/stalls">Browse Online Stalls</Link>
-        </Button>
+      <div className="mx-auto max-w-5xl px-4 sm:px-6 py-12 space-y-8">
+        <div className="text-center space-y-4">
+          <h1 className="text-2xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+            Checkout
+          </h1>
+          <p className="text-sm text-[#333333] dark:text-[#F5F5F5]">
+            No product selected yet. Browse an online stall to choose an item.
+          </p>
+          <Button asChild>
+            <Link to="/stalls">Browse Online Stalls</Link>
+          </Button>
+        </div>
+        <BuyerSafePayOrdersSection />
       </div>
     );
   }
@@ -115,6 +119,8 @@ export const CheckoutPage: React.FC = () => {
         initialQuantity={qtyParam}
         initialVariantLabel={variantParam}
       />
+
+      <BuyerSafePayOrdersSection />
     </div>
   );
 };

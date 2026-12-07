@@ -443,18 +443,14 @@ export const PricesPage: React.FC = () => {
                         </span>
                       )}
 
-                      {priceDisplay.variants.length > 0 ? (
+                      {priceDisplay.variants.length > 0 && (
                         <p className="text-[10px] font-semibold text-[#333333] dark:text-[#F5F5F5]/85 truncate">
                           {priceDisplay.variants
                             .slice(0, 2)
                             .map((v) => `${v.label}: ${formatNaira(v.price)}`)
                             .join(' · ')}
                         </p>
-                      ) : priceDisplay.noteLabel && priceDisplay.mode === 'range' ? (
-                        <p className="text-[10px] font-semibold text-[#333333] dark:text-[#F5F5F5]/80 truncate">
-                          {priceDisplay.noteLabel}
-                        </p>
-                      ) : null}
+                      )}
 
                       <p className="text-[10px] sm:text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] truncate pt-0.5">
                         {row.cheapestMarketName} · {row.offers.length} stall{row.offers.length > 1 ? 's' : ''}

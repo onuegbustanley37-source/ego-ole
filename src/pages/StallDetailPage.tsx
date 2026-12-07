@@ -42,6 +42,11 @@ import {
   PriceBracketFilter,
 } from '../lib/pricingUtils';
 import {
+  buildLockedWhatsAppMessage,
+  createAndSavePriceSnapshot,
+  generateEgoOrderId,
+} from '../lib/orderSnapshot';
+import {
   getDefaultCategoryImage,
   getPriceItemImage,
   resolveProductImage,
@@ -88,19 +93,27 @@ export const StallDetailPage: React.FC = () => {
     toggleFollowVendor,
     toggleNotifyVendor,
     recordProductView,
+    recordWhatsAppInquiryOrder,
+    paymentSettings,
   } = useMarket();
+
+  const paymentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
+  const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
+  const showSafePay = paymentMode !== 'whatsapp_only';
+  const showWhatsApp = paymentMessagesEnabled && paymentMode !== 'safe_pay_only';
 
   const [searchText, setSearchText] = useState('');
   const [priceBracket, setPriceBracket] = useState<PriceBracketFilter>('all');
   const [sortBy, setSortBy] = useState<'default' | 'lowest' | 'highest'>('default');
   const [showAllItems, setShowAllItems] = useState(false);
   const [activePhotoIdx, setActivePhotoIdx] = useState<Record<string, number>>({});
+  const [cardVariantIdx, setCardVariantIdx] = useState<Record<string, number>>({});
   const cardTouchStartXRef = useRef<Record<string, number>>({});
   const detailTouchStartXRef = useRef<number | null>(null);
   const swipeBlockedClickRef = useRef<Record<string, boolean>>({});
   const [detailQty, setDetailQty] = useState(1);
   const [detailPhotoIdx, setDetailPhotoIdx] = useState(0);
-  const [selectedVariantIdx, setSelectedVariantIdx] = useState(0);
+  const [selectedVariantIdx, setSelectedVariantIdx] = useState<number | null>(null);
   const [addedToCartMsg, setAddedToCartMsg] = useState<string | null>(null);
   const [busyItemId, setBusyItemId] = useState<string | null>(null);
   const [deleteTargetProduct, setDeleteTargetProduct] = useState<StallItem | null>(null);
@@ -109,9 +122,6 @@ export const StallDetailPage: React.FC = () => {
   const [editName, setEditName] = useState('');
   const [editPricingMode, setEditPricingMode] = useState<ProductPricingMode>('single');
   const [editPrice, setEditPrice] = useState('');
-  const [editMinPrice, setEditMinPrice] = useState('');
-  const [editMaxPrice, setEditMaxPrice] = useState('');
-  const [editPriceNote, setEditPriceNote] = useState('Depends on size');
   const [editUnit, setEditUnit] = useState('');
   const [editInStock, setEditInStock] = useState(true);
   const [itemFeedback, setItemFeedback] = useState<
@@ -204,14 +214,30 @@ export const StallDetailPage: React.FC = () => {
   useEffect(() => {
     if (selectedProduct) {
       recordProductView(selectedProduct.id);
-      setSelectedVariantIdx(0);
+      const variants = formatProductPriceDisplay(selectedProduct).variants;
+      const prePicked = cardVariantIdx[selectedProduct.id];
+      if (typeof prePicked === 'number' && prePicked >= 0 && prePicked < variants.length) {
+        setSelectedVariantIdx(prePicked);
+      } else if (variants.length === 1) {
+        setSelectedVariantIdx(0);
+      } else {
+        setSelectedVariantIdx(null);
+      }
     }
   }, [selectedProduct?.id, recordProductView]);
 
   const openProductDetail = (item: StallItem) => {
     recordProductView(item.id);
     setDetailQty(1);
-    setSelectedVariantIdx(0);
+    const variants = formatProductPriceDisplay(item).variants;
+    const prePicked = cardVariantIdx[item.id];
+    if (typeof prePicked === 'number' && prePicked >= 0 && prePicked < variants.length) {
+      setSelectedVariantIdx(prePicked);
+    } else if (variants.length === 1) {
+      setSelectedVariantIdx(0);
+    } else {
+      setSelectedVariantIdx(null);
+    }
     setDetailPhotoIdx(activePhotoIdx[item.id] ?? 0);
     setAddedToCartMsg(null);
     setSearchParams((prev) => {
@@ -362,19 +388,8 @@ export const StallDetailPage: React.FC = () => {
     setEditName(item.itemName);
     setEditUnit(item.unit);
     setEditInStock(item.inStock !== false);
-    if (bounds.mode === 'range' || (item.maxPrice && item.maxPrice > (item.minPrice || item.price))) {
-      setEditPricingMode('range');
-      setEditMinPrice(bounds.minPrice > 0 ? String(bounds.minPrice) : '');
-      setEditMaxPrice(bounds.maxPrice > 0 ? String(bounds.maxPrice) : '');
-      setEditPriceNote(item.priceRangeNote || 'Depends on size');
-      setEditPrice(bounds.minPrice > 0 ? String(bounds.minPrice) : '');
-    } else {
-      setEditPricingMode('single');
-      setEditPrice(bounds.minPrice > 0 ? String(bounds.minPrice) : '');
-      setEditMinPrice(bounds.minPrice > 0 ? String(bounds.minPrice) : '');
-      setEditMaxPrice(bounds.maxPrice > 0 ? String(bounds.maxPrice) : '');
-      setEditPriceNote(item.priceRangeNote || 'Depends on size');
-    }
+    setEditPricingMode('single');
+    setEditPrice(bounds.minPrice > 0 ? String(bounds.minPrice) : '');
   };
 
   const handleAdminSaveEdit = async (item: StallItem) => {
@@ -387,47 +402,13 @@ export const StallDetailPage: React.FC = () => {
       return;
     }
 
-    let nextPrice = 0;
-    let nextMax = 0;
-    let nextMode: ProductPricingMode = editPricingMode;
-    let nextNote = '';
-    let nextVaries = false;
-
-    if (editPricingMode === 'range') {
-      const minVal = Math.round(Number(editMinPrice));
-      const maxVal = Math.round(Number(editMaxPrice));
-      if (!Number.isFinite(minVal) || minVal <= 0 || !Number.isFinite(maxVal) || maxVal <= 0) {
-        setItemFeedback((prev) => ({
-          ...prev,
-          [item.id]: { type: 'err', text: MISSING_PRICE_ERROR_MSG },
-        }));
-        return;
-      }
-      if (maxVal < minVal) {
-        setItemFeedback((prev) => ({
-          ...prev,
-          [item.id]: { type: 'err', text: 'Max Price must be >= Min Price.' },
-        }));
-        return;
-      }
-      nextPrice = minVal;
-      nextMax = maxVal;
-      nextMode = 'range';
-      nextNote = editPriceNote.trim() || 'Depends on size';
-      nextVaries = true;
-    } else {
-      const numericPrice = Math.round(Number(editPrice));
-      if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
-        setItemFeedback((prev) => ({
-          ...prev,
-          [item.id]: { type: 'err', text: MISSING_PRICE_ERROR_MSG },
-        }));
-        return;
-      }
-      nextPrice = numericPrice;
-      nextMax = numericPrice;
-      nextMode = 'single';
-      nextVaries = false;
+    const numericPrice = Math.round(Number(editPrice));
+    if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
+      setItemFeedback((prev) => ({
+        ...prev,
+        [item.id]: { type: 'err', text: MISSING_PRICE_ERROR_MSG },
+      }));
+      return;
     }
 
     setBusyItemId(item.id);
@@ -439,14 +420,14 @@ export const StallDetailPage: React.FC = () => {
         itemName: cleanName,
         category: item.category,
         unit: editUnit.trim() || item.unit,
-        price: nextPrice,
-        previousPrice: item.previousPrice > 0 ? item.previousPrice : nextPrice,
-        priceVaries: nextVaries,
-        pricingMode: nextMode,
-        minPrice: nextPrice,
-        maxPrice: nextMax,
-        priceRangeNote: nextNote,
-        priceVariants: item.priceVariants || [],
+        price: numericPrice,
+        previousPrice: item.previousPrice > 0 ? item.previousPrice : numericPrice,
+        priceVaries: false,
+        pricingMode: 'single',
+        minPrice: numericPrice,
+        maxPrice: numericPrice,
+        priceRangeNote: '',
+        priceVariants: [],
         inStock: editInStock,
         qty: editInStock ? Math.max(1, item.qty || 1) : 0,
         photo: item.photo,
@@ -659,29 +640,84 @@ export const StallDetailPage: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-3 pt-4 border-t border-[#FFFFFF]/15">
-                <a
-                  href={formatWhatsAppUrl(
-                    stall.phone,
-                    `Hello ${stall.vendorName}, I saw ${stall.stallName} on EGO OLE?. I'm interested in buying from your stall today.`
-                  )}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={() => {
-                    recordAnalyticsEvent({
-                      type: 'whatsapp_click',
-                      title: stall.stallName,
-                      marketName: stall.marketName,
-                      marketDay: stall.marketDay,
-                      ownerName: stall.vendorName || stall.stallName,
-                      status: stall.approvalStatus || 'approved',
-                    });
-                  }}
-                  className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-sm font-extrabold transition-colors"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  I'M INTERESTED
-                </a>
-                {firstCheckoutItem && (
+                {showWhatsApp && firstCheckoutItem && (() => {
+                  const firstDisp = formatProductPriceDisplay(firstCheckoutItem);
+                  const firstHasMultiVariants = firstDisp.variants.length > 1;
+                  if (firstHasMultiVariants) {
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => openProductDetail(firstCheckoutItem)}
+                        className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-sm font-extrabold transition-colors cursor-pointer"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        I&apos;M INTERESTED (Pick Size)
+                      </button>
+                    );
+                  }
+                  const firstLockedOrder = generateEgoOrderId();
+                  const firstLockedUnit = firstDisp.variants[0]?.label || firstCheckoutItem.unit;
+                  const firstLockedPrice = firstDisp.variants[0]?.price || firstDisp.minPrice;
+                  const firstTimestampMs = Date.now();
+                  const headerWaMsg = buildLockedWhatsAppMessage({
+                    itemName: firstCheckoutItem.itemName,
+                    sizeLabel: firstLockedUnit,
+                    stallName: stall.stallName,
+                    unitPrice: firstLockedPrice,
+                    lockedTotalPrice: firstLockedPrice,
+                    qty: 1,
+                    orderId: firstLockedOrder,
+                    timestampMs: firstTimestampMs,
+                  });
+                  return (
+                    <a
+                      href={formatWhatsAppUrl(stall.phone, headerWaMsg)}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() => {
+                        createAndSavePriceSnapshot({
+                          orderId: firstLockedOrder,
+                          stallId: stall.id,
+                          stallName: stall.stallName,
+                          itemId: firstCheckoutItem.id,
+                          itemName: firstCheckoutItem.itemName,
+                          sizeLabel: firstLockedUnit,
+                          lockedUnitPrice: firstLockedPrice,
+                          qty: 1,
+                          timestampMs: firstTimestampMs,
+                        });
+                        void recordWhatsAppInquiryOrder({
+                          orderCode: firstLockedOrder,
+                          stallId: stall.id,
+                          stallName: stall.stallName,
+                          vendorName: stall.vendorName,
+                          vendorPhone: stall.phone,
+                          vendorOwnerId: stall.ownerId || stall.vendorId,
+                          stallItemId: firstCheckoutItem.id,
+                          itemId: firstCheckoutItem.itemId || firstCheckoutItem.id,
+                          itemName: firstCheckoutItem.itemName,
+                          sizeLabel: firstLockedUnit,
+                          unitPrice: firstLockedPrice,
+                          quantity: 1,
+                          timestampMs: firstTimestampMs,
+                        });
+                        recordAnalyticsEvent({
+                          type: 'whatsapp_click',
+                          title: stall.stallName,
+                          marketName: stall.marketName,
+                          marketDay: stall.marketDay,
+                          ownerName: stall.vendorName || stall.stallName,
+                          status: stall.approvalStatus || 'approved',
+                        });
+                      }}
+                      className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-sm font-extrabold transition-colors"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      I&apos;M INTERESTED
+                    </a>
+                  );
+                })()}
+                {showSafePay && firstCheckoutItem && (
                   <Link
                     to={`/checkout?stallId=${stall.id}&itemId=${firstCheckoutItem.id}`}
                     className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#FFFFFF] hover:bg-[#F5F5F5] text-[#0A0A0A] text-sm font-bold transition-colors"
@@ -831,10 +867,32 @@ export const StallDetailPage: React.FC = () => {
                   rank.cheapestStallId === stall.id;
                 const displayCat = resolveCategory(item.category) || item.category;
                 const isInStock = item.inStock !== false;
-                const priceLabel = priceDisplay.hasValidPrice
-                  ? `${priceDisplay.fullText} / ${item.unit}`
-                  : item.unit;
-                const whatsappMessage = `Hello ${stall.vendorName}, I'm interested in "${item.itemName}" (${priceLabel}) from ${stall.stallName} on EGO OLE?.`;
+                const cardVarIdx = cardVariantIdx[item.id];
+                const cardSelectedVariant =
+                  priceDisplay.variants.length === 1
+                    ? priceDisplay.variants[0]
+                    : typeof cardVarIdx === 'number' &&
+                        cardVarIdx >= 0 &&
+                        cardVarIdx < priceDisplay.variants.length
+                      ? priceDisplay.variants[cardVarIdx]
+                      : undefined;
+                const cardRequiresPick = priceDisplay.variants.length > 1 && !cardSelectedVariant;
+                const cardLockedPrice = cardSelectedVariant
+                  ? cardSelectedVariant.price
+                  : priceDisplay.minPrice;
+                const cardLockedUnit = cardSelectedVariant ? cardSelectedVariant.label : item.unit;
+                const cardOrderCode = generateEgoOrderId();
+                const cardTimestampMs = Date.now();
+                const whatsappMessage = buildLockedWhatsAppMessage({
+                  itemName: item.itemName,
+                  sizeLabel: cardLockedUnit,
+                  stallName: stall.stallName,
+                  unitPrice: cardLockedPrice,
+                  lockedTotalPrice: cardLockedPrice,
+                  qty: 1,
+                  orderId: cardOrderCode,
+                  timestampMs: cardTimestampMs,
+                });
 
                 const galleryPhotos = [
                   item.photo,
@@ -1025,11 +1083,18 @@ export const StallDetailPage: React.FC = () => {
                                 priceDisplay.hasValidPrice ? 'text-[#0A0A0A]' : 'text-[#DC2626]'
                               }`}
                             >
-                              {priceDisplay.headline}
+                              {cardSelectedVariant
+                                ? formatNaira(cardSelectedVariant.price)
+                                : priceDisplay.headline}
                             </span>
-                            {priceDisplay.tagLabel && (
+                            {priceDisplay.tagLabel && !cardSelectedVariant && (
                               <span className="rounded bg-[#0A0A0A] px-1.5 py-0.5 text-[9px] font-bold text-[#D9A441]">
                                 {priceDisplay.tagLabel}
+                              </span>
+                            )}
+                            {cardSelectedVariant && (
+                              <span className="rounded bg-[#0A0A0A] px-1.5 py-0.5 text-[9px] font-bold text-[#D9A441]">
+                                {cardSelectedVariant.label} Locked
                               </span>
                             )}
                             {priceDisplay.mode === 'single' &&
@@ -1040,27 +1105,46 @@ export const StallDetailPage: React.FC = () => {
                                 </span>
                               )}
                           </div>
-                          {priceDisplay.variants.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {priceDisplay.variants.slice(0, 2).map((v) => (
-                                <span
-                                  key={`${item.id}-pv-${v.label}`}
-                                  className="rounded border border-[#0A0A0A]/15 bg-[#F5F5F5] px-1 py-0.5 text-[9px] sm:text-[10px] font-bold text-[#0A0A0A]"
+                          {priceDisplay.variants.length > 0 && (
+                            <div
+                              className="flex flex-wrap gap-1"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              {priceDisplay.variants.slice(0, 3).map((v, vIdx) => {
+                                const isActiveVar =
+                                  cardSelectedVariant?.label === v.label;
+                                return (
+                                  <button
+                                    key={`${item.id}-pv-${v.label}`}
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      setCardVariantIdx((prev) => ({ ...prev, [item.id]: vIdx }));
+                                    }}
+                                    className={`rounded border px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold cursor-pointer transition-colors ${
+                                      isActiveVar
+                                        ? 'bg-[#D9A441] text-[#0A0A0A] border-[#0A0A0A]'
+                                        : 'border-[#0A0A0A]/20 bg-[#F5F5F5] text-[#0A0A0A] hover:border-[#D9A441]'
+                                    }`}
+                                  >
+                                    {v.label}: {formatNaira(v.price)}
+                                  </button>
+                                );
+                              })}
+                              {priceDisplay.variants.length > 3 && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    openProductDetail(item);
+                                  }}
+                                  className="text-[9px] sm:text-[10px] font-bold text-[#D9A441] cursor-pointer"
                                 >
-                                  {v.label}: {formatNaira(v.price)}
-                                </span>
-                              ))}
-                              {priceDisplay.variants.length > 2 && (
-                                <span className="text-[9px] sm:text-[10px] font-bold text-[#D9A441]">
-                                  +{priceDisplay.variants.length - 2} more
-                                </span>
+                                  +{priceDisplay.variants.length - 3} more
+                                </button>
                               )}
                             </div>
-                          ) : priceDisplay.mode === 'range' && priceDisplay.noteLabel ? (
-                            <p className="text-[10px] sm:text-[11px] font-semibold text-[#333333] truncate">
-                              {priceDisplay.noteLabel}
-                            </p>
-                          ) : null}
+                          )}
                         </div>
 
                         <div className="hidden sm:flex items-center justify-between gap-2">
@@ -1137,73 +1221,22 @@ export const StallDetailPage: React.FC = () => {
                                   placeholder="Product name"
                                   className="h-8 text-xs bg-[#FFFFFF] text-[#0A0A0A]"
                                 />
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditPricingMode('single')}
-                                    className={`flex-1 h-7 rounded text-[11px] font-extrabold cursor-pointer ${
-                                      editPricingMode === 'single'
-                                        ? 'bg-[#D9A441] text-[#0A0A0A]'
-                                        : 'bg-[#FFFFFF] text-[#333333] border border-[#0A0A0A]/15'
-                                    }`}
-                                  >
-                                    Single Price
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditPricingMode('range')}
-                                    className={`flex-1 h-7 rounded text-[11px] font-extrabold cursor-pointer ${
-                                      editPricingMode === 'range'
-                                        ? 'bg-[#D9A441] text-[#0A0A0A]'
-                                        : 'bg-[#FFFFFF] text-[#333333] border border-[#0A0A0A]/15'
-                                    }`}
-                                  >
-                                    Price Range
-                                  </button>
+                                <div className="grid grid-cols-2 gap-2">
+                                  <Input
+                                    type="number"
+                                    min="1"
+                                    value={editPrice}
+                                    onChange={(e) => setEditPrice(e.target.value)}
+                                    placeholder="Exact Price (₦)"
+                                    className="h-8 text-xs bg-[#FFFFFF] text-[#0A0A0A]"
+                                  />
+                                  <Input
+                                    value={editUnit}
+                                    onChange={(e) => setEditUnit(e.target.value)}
+                                    placeholder="Unit"
+                                    className="h-8 text-xs bg-[#FFFFFF] text-[#0A0A0A]"
+                                  />
                                 </div>
-                                {editPricingMode === 'range' ? (
-                                  <div className="grid grid-cols-3 gap-1.5">
-                                    <Input
-                                      type="number"
-                                      min="1"
-                                      value={editMinPrice}
-                                      onChange={(e) => setEditMinPrice(e.target.value)}
-                                      placeholder="Min ₦"
-                                      className="h-8 text-xs bg-[#FFFFFF] text-[#0A0A0A]"
-                                    />
-                                    <Input
-                                      type="number"
-                                      min="1"
-                                      value={editMaxPrice}
-                                      onChange={(e) => setEditMaxPrice(e.target.value)}
-                                      placeholder="Max ₦"
-                                      className="h-8 text-xs bg-[#FFFFFF] text-[#0A0A0A]"
-                                    />
-                                    <Input
-                                      value={editPriceNote}
-                                      onChange={(e) => setEditPriceNote(e.target.value)}
-                                      placeholder="Depends on size"
-                                      className="h-8 text-xs bg-[#FFFFFF] text-[#0A0A0A]"
-                                    />
-                                  </div>
-                                ) : (
-                                  <div className="grid grid-cols-2 gap-2">
-                                    <Input
-                                      type="number"
-                                      min="1"
-                                      value={editPrice}
-                                      onChange={(e) => setEditPrice(e.target.value)}
-                                      placeholder="Price (₦)"
-                                      className="h-8 text-xs bg-[#FFFFFF] text-[#0A0A0A]"
-                                    />
-                                    <Input
-                                      value={editUnit}
-                                      onChange={(e) => setEditUnit(e.target.value)}
-                                      placeholder="Unit"
-                                      className="h-8 text-xs bg-[#FFFFFF] text-[#0A0A0A]"
-                                    />
-                                  </div>
-                                )}
                               </div>
 
                               <div className="flex flex-wrap items-center gap-3 text-xs text-[#0A0A0A]">
@@ -1273,24 +1306,93 @@ export const StallDetailPage: React.FC = () => {
                         </div>
                       )}
 
-                      <a
-                        href={formatWhatsAppUrl(stall.phone, whatsappMessage)}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={(e) => e.stopPropagation()}
-                        className="w-full inline-flex items-center justify-center gap-1.5 h-8 sm:h-10 px-2.5 sm:px-4 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-[11px] sm:text-sm font-extrabold transition-colors"
-                      >
-                        <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
-                        <span className="truncate">I&apos;M INTERESTED</span>
-                      </a>
-                      {isInStock && priceDisplay.hasValidPrice && (
-                        <Link
-                          to={`/checkout?stallId=${stall.id}&itemId=${item.id}`}
-                          onClick={(e) => e.stopPropagation()}
-                          className="w-full inline-flex items-center justify-center h-7 sm:h-9 px-2 sm:px-3 rounded-lg bg-[#0A0A0A] hover:bg-[#0A0A0A]/90 text-[#FFFFFF] text-[10px] sm:text-xs font-bold transition-colors"
-                        >
-                          Safe Pay Checkout
-                        </Link>
+                      {showWhatsApp && priceDisplay.hasValidPrice && (
+                        cardRequiresPick ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openProductDetail(item);
+                            }}
+                            className="w-full inline-flex items-center justify-center gap-1.5 h-8 sm:h-10 px-2.5 sm:px-4 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-[11px] sm:text-sm font-extrabold transition-colors cursor-pointer"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                            <span className="truncate">Pick Size to Buy</span>
+                          </button>
+                        ) : (
+                          <a
+                            href={formatWhatsAppUrl(stall.phone, whatsappMessage)}
+                            target="_blank"
+                            rel="noreferrer"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              createAndSavePriceSnapshot({
+                                orderId: cardOrderCode,
+                                stallId: stall.id,
+                                stallName: stall.stallName,
+                                itemId: item.id,
+                                itemName: item.itemName,
+                                sizeLabel: cardLockedUnit,
+                                lockedUnitPrice: cardLockedPrice,
+                                qty: 1,
+                                timestampMs: cardTimestampMs,
+                              });
+                              void recordWhatsAppInquiryOrder({
+                                orderCode: cardOrderCode,
+                                stallId: stall.id,
+                                stallName: stall.stallName,
+                                vendorName: stall.vendorName,
+                                vendorPhone: stall.phone,
+                                vendorOwnerId: stall.ownerId || stall.vendorId,
+                                stallItemId: item.id,
+                                itemId: item.itemId || item.id,
+                                itemName: item.itemName,
+                                sizeLabel: cardLockedUnit,
+                                unitPrice: cardLockedPrice,
+                                quantity: 1,
+                                timestampMs: cardTimestampMs,
+                              });
+                              recordAnalyticsEvent({
+                                type: 'whatsapp_click',
+                                title: item.itemName,
+                                marketName: stall.marketName,
+                                marketDay: stall.marketDay,
+                                price: cardLockedPrice,
+                                ownerName: stall.vendorName || stall.stallName,
+                              });
+                            }}
+                            className="w-full inline-flex items-center justify-center gap-1.5 h-8 sm:h-10 px-2.5 sm:px-4 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-[11px] sm:text-sm font-extrabold transition-colors"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                            <span className="truncate">I&apos;M INTERESTED</span>
+                          </a>
+                        )
+                      )}
+                      {showSafePay && isInStock && priceDisplay.hasValidPrice && (
+                        cardRequiresPick ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openProductDetail(item);
+                            }}
+                            className="w-full inline-flex items-center justify-center h-7 sm:h-9 px-2 sm:px-3 rounded-lg bg-[#0A0A0A] hover:bg-[#0A0A0A]/90 text-[#FFFFFF] text-[10px] sm:text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            Safe Pay Checkout
+                          </button>
+                        ) : (
+                          <Link
+                            to={`/checkout?stallId=${stall.id}&itemId=${item.id}${
+                              cardSelectedVariant
+                                ? `&variant=${encodeURIComponent(cardSelectedVariant.label)}`
+                                : ''
+                            }`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full inline-flex items-center justify-center h-7 sm:h-9 px-2 sm:px-3 rounded-lg bg-[#0A0A0A] hover:bg-[#0A0A0A]/90 text-[#FFFFFF] text-[10px] sm:text-xs font-bold transition-colors"
+                          >
+                            Safe Pay Checkout
+                          </Link>
+                        )
                       )}
                     </div>
                   </div>
@@ -1337,24 +1439,40 @@ export const StallDetailPage: React.FC = () => {
             const detailPriceDisplay = formatProductPriceDisplay(selectedProduct);
             const detailVariants = detailPriceDisplay.variants;
             const activeVariant =
-              detailVariants.length > 0
-                ? detailVariants[Math.min(selectedVariantIdx, detailVariants.length - 1)]
-                : undefined;
+              detailVariants.length === 1
+                ? detailVariants[0]
+                : typeof selectedVariantIdx === 'number' &&
+                    selectedVariantIdx >= 0 &&
+                    selectedVariantIdx < detailVariants.length
+                  ? detailVariants[selectedVariantIdx]
+                  : undefined;
+            const detailRequiresVariantPick = detailVariants.length > 1 && !activeVariant;
+            const detailIsPriceLocked = detailPriceDisplay.hasValidPrice && !detailRequiresVariantPick;
             const activeUnitPrice = activeVariant
               ? activeVariant.price
-              : detailPriceDisplay.minPrice;
+              : detailVariants.length === 0
+                ? detailPriceDisplay.minPrice
+                : 0;
+            const detailLockedUnit = activeVariant ? activeVariant.label : selectedProduct.unit;
+            const detailTotalPrice = activeUnitPrice * detailQty;
             const detailRank = cheapestMap.get(selectedProduct.itemId);
             const isDetailCheapest =
               detailPriceDisplay.hasValidPrice &&
               isDetailInStock &&
               detailRank &&
               detailRank.cheapestStallId === stall.id;
-            const detailPriceLabel = activeVariant
-              ? `${activeVariant.label} (${formatNaira(activeVariant.price)})`
-              : detailPriceDisplay.hasValidPrice
-                ? `${detailPriceDisplay.fullText} / ${selectedProduct.unit}`
-                : selectedProduct.unit;
-            const detailWaMessage = `Hello ${stall.vendorName}, I'm interested in ${detailQty}x "${selectedProduct.itemName}" (${detailPriceLabel}) from ${stall.stallName} on EGO OLE?.`;
+            const detailOrderCode = generateEgoOrderId();
+            const detailTimestampMs = Date.now();
+            const detailWaMessage = buildLockedWhatsAppMessage({
+              itemName: selectedProduct.itemName,
+              sizeLabel: detailLockedUnit,
+              stallName: stall.stallName,
+              unitPrice: activeUnitPrice,
+              lockedTotalPrice: detailTotalPrice > 0 ? detailTotalPrice : activeUnitPrice,
+              qty: detailQty,
+              orderId: detailOrderCode,
+              timestampMs: detailTimestampMs,
+            });
 
             return (
               <>
@@ -1495,16 +1613,23 @@ export const StallDetailPage: React.FC = () => {
                           <span className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A]">
                             {activeVariant
                               ? formatNaira(activeVariant.price)
-                              : detailPriceDisplay.headline}
+                              : detailRequiresVariantPick
+                                ? detailPriceDisplay.headline
+                                : detailPriceDisplay.headline}
                           </span>
                           <span className="text-xs font-semibold text-[#333333]">
                             / {activeVariant ? activeVariant.label : selectedProduct.unit}
                           </span>
-                          {detailPriceDisplay.tagLabel && (
-                            <span className="rounded bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-bold text-[#D9A441]">
+                          {detailIsPriceLocked ? (
+                            <span className="inline-flex items-center gap-1 rounded bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-bold text-[#D9A441]">
+                              <Lock className="h-3 w-3" />
+                              Price Locked
+                            </span>
+                          ) : detailPriceDisplay.tagLabel ? (
+                            <span className="rounded bg-[#DC2626] px-2 py-0.5 text-[10px] font-bold text-[#FFFFFF]">
                               {detailPriceDisplay.tagLabel}
                             </span>
-                          )}
+                          ) : null}
                           {detailPriceDisplay.mode === 'single' &&
                             detailPriceDisplay.hasValidPrice &&
                             selectedProduct.previousPrice > detailPriceDisplay.minPrice && (
@@ -1513,27 +1638,27 @@ export const StallDetailPage: React.FC = () => {
                               </span>
                             )}
                         </div>
-                        {detailPriceDisplay.mode === 'range' && detailPriceDisplay.noteLabel && (
-                          <p className="text-xs font-semibold text-[#333333]">
-                            {detailPriceDisplay.noteLabel}
-                          </p>
-                        )}
                       </div>
 
                       {detailVariants.length > 0 && (
                         <div className="space-y-1.5">
                           <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#0A0A0A]">
-                            Select Size / Variant
+                            Select Size / Variant (Required to Lock Price)
                           </p>
                           <div className="flex flex-wrap gap-1.5">
                             {detailVariants.map((variant, vIdx) => {
-                              const active =
-                                vIdx === Math.min(selectedVariantIdx, detailVariants.length - 1);
+                              const active = selectedVariantIdx === vIdx;
                               return (
                                 <button
                                   key={`${selectedProduct.id}-detail-var-${vIdx}`}
                                   type="button"
-                                  onClick={() => setSelectedVariantIdx(vIdx)}
+                                  onClick={() => {
+                                    setSelectedVariantIdx(vIdx);
+                                    setCardVariantIdx((prev) => ({
+                                      ...prev,
+                                      [selectedProduct.id]: vIdx,
+                                    }));
+                                  }}
                                   className={`px-3 py-1.5 rounded-lg text-xs font-extrabold border-2 cursor-pointer transition-colors ${
                                     active
                                       ? 'bg-[#D9A441] text-[#0A0A0A] border-[#0A0A0A]'
@@ -1632,7 +1757,7 @@ export const StallDetailPage: React.FC = () => {
                   <div className="flex flex-col sm:flex-row gap-2.5 pt-2 border-t border-[#0A0A0A]/10">
                     <button
                       type="button"
-                      disabled={!isDetailInStock}
+                      disabled={!isDetailInStock || !detailIsPriceLocked}
                       onClick={() => {
                         addToCart(stall, selectedProduct, detailQty, activeVariant);
                         setAddedToCartMsg(
@@ -1644,14 +1769,16 @@ export const StallDetailPage: React.FC = () => {
                       className="flex-1 inline-flex items-center justify-center gap-2 h-12 px-5 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-sm font-extrabold cursor-pointer disabled:opacity-50 transition-colors"
                     >
                       <ShoppingCart className="h-4 w-4" />
-                      {isDetailInStock
-                        ? activeUnitPrice > 0
-                          ? `Add to Cart · ${formatNaira(activeUnitPrice * detailQty)}`
-                          : 'Add to Cart'
-                        : 'Out of Stock'}
+                      {!isDetailInStock
+                        ? 'Out of Stock'
+                        : detailRequiresVariantPick
+                          ? 'Pick Size First'
+                          : activeUnitPrice > 0
+                            ? `Add to Cart · ${formatNaira(activeUnitPrice * detailQty)}`
+                            : 'Add to Cart'}
                     </button>
 
-                    {isDetailInStock && detailPriceDisplay.hasValidPrice && (
+                    {showSafePay && isDetailInStock && detailIsPriceLocked && (
                       <Link
                         to={`/checkout?stallId=${stall.id}&itemId=${selectedProduct.id}&qty=${detailQty}${
                           activeVariant
@@ -1664,15 +1791,53 @@ export const StallDetailPage: React.FC = () => {
                       </Link>
                     )}
 
-                    <a
-                      href={formatWhatsAppUrl(stall.phone, detailWaMessage)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center justify-center gap-2 h-12 px-4 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-sm font-extrabold transition-colors"
-                    >
-                      <MessageCircle className="h-4 w-4" />
-                      WhatsApp
-                    </a>
+                    {showWhatsApp && detailIsPriceLocked && (
+                      <a
+                        href={formatWhatsAppUrl(stall.phone, detailWaMessage)}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={() => {
+                          createAndSavePriceSnapshot({
+                            orderId: detailOrderCode,
+                            stallId: stall.id,
+                            stallName: stall.stallName,
+                            itemId: selectedProduct.id,
+                            itemName: selectedProduct.itemName,
+                            sizeLabel: detailLockedUnit,
+                            lockedUnitPrice: activeUnitPrice,
+                            qty: detailQty,
+                            timestampMs: detailTimestampMs,
+                          });
+                          void recordWhatsAppInquiryOrder({
+                            orderCode: detailOrderCode,
+                            stallId: stall.id,
+                            stallName: stall.stallName,
+                            vendorName: stall.vendorName,
+                            vendorPhone: stall.phone,
+                            vendorOwnerId: stall.ownerId || stall.vendorId,
+                            stallItemId: selectedProduct.id,
+                            itemId: selectedProduct.itemId || selectedProduct.id,
+                            itemName: selectedProduct.itemName,
+                            sizeLabel: detailLockedUnit,
+                            unitPrice: activeUnitPrice,
+                            quantity: detailQty,
+                            timestampMs: detailTimestampMs,
+                          });
+                          recordAnalyticsEvent({
+                            type: 'whatsapp_click',
+                            title: selectedProduct.itemName,
+                            marketName: stall.marketName,
+                            marketDay: stall.marketDay,
+                            price: detailTotalPrice,
+                            ownerName: stall.vendorName || stall.stallName,
+                          });
+                        }}
+                        className="inline-flex items-center justify-center gap-2 h-12 px-4 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-sm font-extrabold transition-colors"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        I&apos;m Interested
+                      </a>
+                    )}
                   </div>
                 </div>
               </>

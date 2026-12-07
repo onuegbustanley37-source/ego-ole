@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeCheck, Heart, MessageCircle, Search, SlidersHorizontal, Store } from 'lucide-react';
+import { BadgeCheck, Heart, Search, SlidersHorizontal, Store } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { normalizeCategoryKey } from '../lib/categoryUtils';
 import { MARKET_DAYS } from '../lib/igboCalendar';
@@ -13,7 +13,6 @@ import {
 import { getDefaultCategoryImage, isVendorUploadedPhoto } from '../lib/trendingMedia';
 import {
   formatNaira,
-  formatWhatsAppUrl,
   getEffectiveStallLocationType,
   getStallLocationBadgeText,
 } from '../lib/utils';
@@ -423,7 +422,7 @@ export const StallsPage: React.FC = () => {
                             From {formatNaira(lowest)}
                             {hasVaryingItems && (
                               <span className="ml-1 font-sans text-[9px] font-semibold text-[#333333] dark:text-[#F5F5F5]/75">
-                                • Price Varies by Size
+                                • Exact Price per Size
                               </span>
                             )}
                           </p>
@@ -448,20 +447,8 @@ export const StallsPage: React.FC = () => {
                       >
                         <Heart className={`h-3.5 w-3.5 ${following ? 'fill-current' : ''}`} />
                       </button>
-                      <a
-                        href={formatWhatsAppUrl(
-                          stall.phone,
-                          `Hello ${stall.vendorName}, I found ${stall.stallName} on EGO OLE? and I want to order.`
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label={`Order from ${stall.stallName} on WhatsApp`}
-                        className="inline-flex items-center justify-center h-7 w-7 rounded-md bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90 shrink-0"
-                      >
-                        <MessageCircle className="h-3.5 w-3.5" />
-                      </a>
                       <Button asChild size="sm" className="h-7 flex-1 text-[11px] font-bold px-2">
-                        <Link to={`/stall/${stall.slug || stall.id}`}>Visit</Link>
+                        <Link to={`/stall/${stall.slug || stall.id}`}>Visit Stall</Link>
                       </Button>
                     </div>
                   </div>

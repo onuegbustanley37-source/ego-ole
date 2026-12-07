@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { MessageCircle, Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { buildLockedWhatsAppMessage, createAndSavePriceSnapshot, generateEgoOrderId } from '../lib/orderSnapshot';
 import { formatProductPriceDisplay } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
 import { formatNaira, formatWhatsAppUrl } from '../lib/utils';
@@ -19,13 +20,20 @@ export const CartDialog: React.FC = () => {
     removeFromCart,
     clearCart,
     stallItems,
+    stalls,
+    paymentSettings,
+    recordWhatsAppInquiryOrder,
   } = useMarket();
+
+  const paymentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
+  const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
+  const showSafePay = paymentMode !== 'whatsapp_only';
+  const showWhatsApp = paymentMessagesEnabled && paymentMode !== 'safe_pay_only';
 
   const pricedTotal = cart.reduce(
     (sum, item) => sum + (item.price > 0 ? item.price * item.quantity : 0),
     0
   );
-  const hasRangeItems = cart.some((item) => item.pricingMode === 'range');
 
   return (
     <Dialog open={cartDrawerOpen} onOpenChange={setCartDrawerOpen}>
@@ -37,7 +45,7 @@ export const CartDialog: React.FC = () => {
               My Market Cart ({cartCount})
             </DialogTitle>
             <DialogDescription className="text-xs text-[#FFFFFF]/80">
-              Review items you added and check out with Safe Pay or WhatsApp.
+              Review locked item prices and check out securely.
             </DialogDescription>
           </DialogHeader>
         </div>
@@ -52,7 +60,7 @@ export const CartDialog: React.FC = () => {
                 Your cart is empty
               </p>
               <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                Tap any product card in a stall to open product details and tap Add to Cart.
+                Tap any product card in a stall to pick size &amp; tap Add to Cart.
               </p>
               <Button asChild size="sm" onClick={() => setCartDrawerOpen(false)}>
                 <Link to="/stalls">Browse Stalls</Link>
@@ -65,18 +73,25 @@ export const CartDialog: React.FC = () => {
                   const lineTotal = ci.price > 0 ? ci.price * ci.quantity : 0;
                   const priceDisp = formatProductPriceDisplay({
                     price: ci.price,
-                    priceVaries: ci.priceVaries,
-                    pricingMode: ci.variantLabel ? 'single' : ci.pricingMode,
-                    minPrice: ci.minPrice,
-                    maxPrice: ci.maxPrice,
-                    priceRangeNote: ci.priceRangeNote,
+                    priceVaries: false,
+                    pricingMode: 'single',
                     unit: ci.unit,
                   });
                   const unitLabel = ci.variantLabel || ci.unit;
-                  const waMessage = `Hello ${ci.vendorName}, I added ${ci.quantity}x ${ci.itemName} (${
-                    priceDisp.hasValidPrice ? `${priceDisp.fullText} / ${unitLabel}` : unitLabel
-                  }) from ${ci.stallName} to my cart on EGO OLE?.`;
+                  const lockedOrderId = generateEgoOrderId();
+                  const lockedTimeMs = Date.now();
+                  const waMessage = buildLockedWhatsAppMessage({
+                    itemName: ci.itemName,
+                    sizeLabel: unitLabel,
+                    stallName: ci.stallName,
+                    unitPrice: ci.price,
+                    lockedTotalPrice: lineTotal > 0 ? lineTotal : ci.price,
+                    qty: ci.quantity,
+                    orderId: lockedOrderId,
+                    timestampMs: lockedTimeMs,
+                  });
                   const liveItem = stallItems.find((si) => si.id === ci.stallItemId);
+                  const liveStall = stalls.find((st) => st.id === ci.stallId);
                   const livePhoto = resolveProductImage({
                     itemName: liveItem?.itemName || ci.itemName,
                     category: liveItem?.category || '',
@@ -110,7 +125,7 @@ export const CartDialog: React.FC = () => {
                           </p>
                           <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
                             {priceDisp.hasValidPrice
-                              ? `${priceDisp.fullText} / ${unitLabel}`
+                              ? `${formatNaira(ci.price)} / ${unitLabel} (Locked)`
                               : `Price not added yet (${unitLabel})`}
                           </p>
                         </div>
@@ -154,22 +169,52 @@ export const CartDialog: React.FC = () => {
                         </div>
 
                         <div className="flex items-center gap-2">
-                          <a
-                            href={formatWhatsAppUrl(ci.vendorPhone, waMessage)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-bold hover:bg-[#25D366]/90"
-                          >
-                            <MessageCircle className="h-3.5 w-3.5" />
-                            WhatsApp
-                          </a>
-                          {ci.price > 0 && (
+                          {showWhatsApp && ci.price > 0 && (
+                            <a
+                              href={formatWhatsAppUrl(ci.vendorPhone, waMessage)}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={() => {
+                                createAndSavePriceSnapshot({
+                                  orderId: lockedOrderId,
+                                  stallId: ci.stallId,
+                                  stallName: ci.stallName,
+                                  itemId: ci.stallItemId,
+                                  itemName: ci.itemName,
+                                  sizeLabel: unitLabel,
+                                  lockedUnitPrice: ci.price,
+                                  qty: ci.quantity,
+                                  timestampMs: lockedTimeMs,
+                                });
+                                void recordWhatsAppInquiryOrder({
+                                  orderCode: lockedOrderId,
+                                  stallId: ci.stallId,
+                                  stallName: ci.stallName,
+                                  vendorName: liveStall?.vendorName || ci.stallName,
+                                  vendorPhone: ci.vendorPhone,
+                                  vendorOwnerId: liveStall?.ownerId || liveStall?.vendorId,
+                                  stallItemId: ci.stallItemId,
+                                  itemId: liveItem?.itemId || ci.stallItemId,
+                                  itemName: ci.itemName,
+                                  sizeLabel: unitLabel,
+                                  unitPrice: ci.price,
+                                  quantity: ci.quantity,
+                                  timestampMs: lockedTimeMs,
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-bold hover:bg-[#25D366]/90"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              WhatsApp
+                            </a>
+                          )}
+                          {showSafePay && ci.price > 0 && (
                             <Link
                               to={`/checkout?stallId=${ci.stallId}&itemId=${ci.stallItemId}&qty=${ci.quantity}${variantQuery}`}
                               onClick={() => setCartDrawerOpen(false)}
                               className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#0A0A0A] dark:bg-[#D9A441] text-[#FFFFFF] dark:text-[#0A0A0A] text-xs font-extrabold hover:opacity-90"
                             >
-                              Checkout
+                              Safe Pay Checkout
                             </Link>
                           )}
                         </div>
@@ -182,12 +227,10 @@ export const CartDialog: React.FC = () => {
               <div className="pt-3 border-t border-[#F5F5F5] dark:border-[#333333] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                    {hasRangeItems ? 'Estimated Starting Total' : 'Cart Total'}
+                    Cart Total (Exact Locked Prices)
                   </p>
                   <p className="font-mono text-xl font-extrabold text-[#D9A441]">
-                    {pricedTotal > 0
-                      ? `${hasRangeItems ? 'From ' : ''}${formatNaira(pricedTotal)}`
-                      : 'Price not added yet'}
+                    {pricedTotal > 0 ? formatNaira(pricedTotal) : 'Price not added yet'}
                   </p>
                 </div>
 

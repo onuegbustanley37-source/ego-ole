@@ -1,12 +1,12 @@
 {
-  "projectId": "civil-yarn-w61jg",
-  "appId": "1:910516326593:web:89e21b5b19ca3b9a7c8440",
-  "apiKey": "AIzaSyAa7KHKz_xJWohl4Z5KH5qmbz9PtGgzjRI",
-  "authDomain": "civil-yarn-w61jg.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-6b25f988-6db1-41ad-9bca-68ec4f3a16c8",
-  "storageBucket": "civil-yarn-w61jg.firebasestorage.app",
-  "messagingSenderId": "910516326593",
+  "projectId": "",
+  "appId": "",
+  "apiKey": "",
+  "authDomain": "",
+  "firestoreDatabaseId": "",
+  "storageBucket": "",
+  "messagingSenderId": "",
   "measurementId": "",
-  "oAuthClientId": "910516326593-6ml589f4nhub98gulvornsfvmgjm8atj.apps.googleusercontent.com",
+  "oAuthClientId": "",
   "recaptchaSiteKey": ""
 }

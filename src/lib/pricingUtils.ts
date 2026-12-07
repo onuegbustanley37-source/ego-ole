@@ -35,7 +35,7 @@ export interface ProductPriceLike {
   price: number;
   previousPrice?: number;
   priceVaries?: boolean;
-  pricingMode?: ProductPricingMode;
+  pricingMode?: ProductPricingMode | string;
   minPrice?: number;
   maxPrice?: number;
   priceRangeNote?: string;
@@ -79,7 +79,6 @@ export function getEffectivePriceBounds(item: ProductPriceLike): {
   const variants = normalizeVariants(item.priceVariants);
   const rawPrice = Number(item.price) || 0;
   const rawMin = Number(item.minPrice) || 0;
-  const rawMax = Number(item.maxPrice) || 0;
 
   if (item.pricingMode === 'variants' || variants.length > 0) {
     if (variants.length > 0) {
@@ -94,46 +93,21 @@ export function getEffectivePriceBounds(item: ProductPriceLike): {
         hasValidPrice: min > 0,
       };
     }
-    if (rawPrice > 0) {
-      return {
-        mode: 'variants',
-        minPrice: rawPrice,
-        maxPrice: rawMax >= rawPrice ? rawMax : rawPrice,
-        variants: [],
-        hasValidPrice: true,
-      };
-    }
   }
 
-  if (
-    item.pricingMode === 'range' ||
-    (rawMin > 0 && rawMax > rawMin)
-  ) {
-    const min = rawMin > 0 ? Math.round(rawMin) : Math.round(rawPrice);
-    const max = rawMax >= min ? Math.round(rawMax) : min;
-    if (min > 0) {
-      return {
-        mode: 'range',
-        minPrice: min,
-        maxPrice: max,
-        variants: [],
-        hasValidPrice: true,
-      };
-    }
-  }
-
-  if (rawPrice > 0) {
+  const exactPrice = rawPrice > 0 ? Math.round(rawPrice) : rawMin > 0 ? Math.round(rawMin) : 0;
+  if (exactPrice > 0) {
     return {
-      mode: item.pricingMode === 'range' ? 'range' : 'single',
-      minPrice: Math.round(rawPrice),
-      maxPrice: Math.round(rawMax >= rawPrice ? rawMax : rawPrice),
+      mode: 'single',
+      minPrice: exactPrice,
+      maxPrice: exactPrice,
       variants: [],
       hasValidPrice: true,
     };
   }
 
   return {
-    mode: item.pricingMode || (item.priceVaries ? 'range' : 'single'),
+    mode: variants.length > 0 ? 'variants' : 'single',
     minPrice: 0,
     maxPrice: 0,
     variants: [],
@@ -163,20 +137,19 @@ export function formatProductPriceDisplay(
     };
   }
 
-  if (mode === 'variants') {
+  if (mode === 'variants' && variants.length > 0) {
     const headline =
-      variants.length > 1 && maxPrice > minPrice
-        ? `From ${formatNairaShort(minPrice)}`
-        : maxPrice > minPrice
-          ? `${formatNairaShort(minPrice)} - ${formatNairaShort(maxPrice)}`
-          : `From ${formatNairaShort(minPrice)}`;
-    const tagLabel = 'Price Varies by Size';
+      variants.length === 1
+        ? formatNairaShort(variants[0].price)
+        : `From ${formatNairaShort(minPrice)}`;
+    const tagLabel =
+      variants.length > 1 ? 'Pick Size to Lock Price' : null;
     return {
       mode: 'variants',
       headline,
       tagLabel,
-      noteLabel: cleanNote || `${variants.length} size${variants.length === 1 ? '' : 's'}`,
-      fullText: `${headline} • ${tagLabel}`,
+      noteLabel: cleanNote || `${variants.length} exact size${variants.length === 1 ? '' : 's'}`,
+      fullText: tagLabel ? `${headline} • ${variants.length} sizes` : headline,
       minPrice,
       maxPrice,
       hasValidPrice: true,
@@ -185,35 +158,13 @@ export function formatProductPriceDisplay(
     };
   }
 
-  if (mode === 'range' || (item.priceVaries && maxPrice > minPrice)) {
-    const headline =
-      maxPrice > minPrice
-        ? `${formatNairaShort(minPrice)} - ${formatNairaShort(maxPrice)}`
-        : formatNairaShort(minPrice);
-    const tagLabel = 'Price Varies by Size';
-    const noteLabel = cleanNote || 'Depends on size';
-    return {
-      mode: 'range',
-      headline,
-      tagLabel,
-      noteLabel,
-      fullText: `${headline} • ${tagLabel}`,
-      minPrice,
-      maxPrice,
-      hasValidPrice: true,
-      hasLegacyMissingPrice: false,
-      variants: [],
-    };
-  }
-
   const headline = formatNairaShort(minPrice);
-  const tagLabel = item.priceVaries ? 'Price Varies by Size' : null;
   return {
     mode: 'single',
     headline,
-    tagLabel,
+    tagLabel: null,
     noteLabel: cleanNote || null,
-    fullText: tagLabel ? `${headline} • ${tagLabel}` : headline,
+    fullText: headline,
     minPrice,
     maxPrice: minPrice,
     hasValidPrice: true,

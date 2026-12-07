@@ -486,11 +486,20 @@ export function getVendorExpiryBannerState(
 }
 
 export function resolvePaymentSettings(raw?: Partial<PaymentSettings> | null): PaymentSettings {
+  const mode = raw?.paymentMode;
+  const paymentMode =
+    mode === 'safe_pay_only' || mode === 'whatsapp_only' || mode === 'safe_pay_whatsapp'
+      ? mode
+      : DEFAULT_PAYMENT_SETTINGS.paymentMode;
   return {
     bankName: (raw?.bankName || '').trim() || DEFAULT_PAYMENT_SETTINGS.bankName,
     accountName: (raw?.accountName || '').trim() || DEFAULT_PAYMENT_SETTINGS.accountName,
     accountNumber: (raw?.accountNumber || '').trim() || DEFAULT_PAYMENT_SETTINGS.accountNumber,
     paystackPublicKey: (raw?.paystackPublicKey || '').trim(),
     planLockEnabled: Boolean(raw?.planLockEnabled),
+    paymentMode,
+    paymentMessagesEnabled: raw?.paymentMessagesEnabled !== false,
+    showVendorAccountToBuyer: Boolean(raw?.showVendorAccountToBuyer),
+    allowDirectPay: Boolean(raw?.allowDirectPay),
   };
 }

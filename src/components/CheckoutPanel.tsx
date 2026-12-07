@@ -1,6 +1,29 @@
-import React, { useEffect, useState } from 'react';
-import { AlertCircle, Check, CheckCircle2, Loader2, MessageCircle, Minus, Plus, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Clock,
+  Copy,
+  Loader2,
+  Lock,
+  MessageCircle,
+  Minus,
+  Plus,
+  ShieldCheck,
+} from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import {
+  buildAfterSafePayVendorMessage,
+  buildBuyerConfirmedDeliveryMessage,
+  buildBuyerDisputeMessage,
+  buildLockedWhatsAppMessage,
+  buildVendorMarkedDeliveredMessage,
+  createAndSavePriceSnapshot,
+  formatSnapshotTimestamp,
+  generateEgoOrderId,
+} from '../lib/orderSnapshot';
 import { formatProductPriceDisplay } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
 import { formatNaira, formatWhatsAppUrl } from '../lib/utils';
@@ -26,10 +49,32 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   initialQuantity = 1,
   initialVariantLabel,
 }) => {
-  const { createOrder, currentVendor, user } = useMarket();
+  const {
+    createOrder,
+    recordWhatsAppInquiryOrder,
+    orders,
+    currentVendor,
+    user,
+    paymentSettings,
+    buyerConfirmDelivery,
+    buyerReportOrderIssue,
+  } = useMarket();
+
+  const paymentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
+  const allowDirectPay = Boolean(paymentSettings.allowDirectPay);
+  const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
+
+  const showSafePayOption = paymentMode !== 'whatsapp_only';
+  const showWhatsAppOption = paymentMessagesEnabled && paymentMode !== 'safe_pay_only';
+  const showDirectPayCard = paymentMessagesEnabled && paymentMode !== 'safe_pay_only' && allowDirectPay;
+  const showPayOnDeliveryCard = paymentMode !== 'safe_pay_only' && allowDirectPay;
 
   const [quantity, setQuantity] = useState(() => Math.max(1, Math.round(initialQuantity || 1)));
-  const [selectedType, setSelectedType] = useState<TransactionType | null>(null);
+  const [selectedType, setSelectedType] = useState<TransactionType | null>(() => {
+    if (paymentMode === 'safe_pay_only') return 'safe_pay';
+    if (paymentMode === 'whatsapp_only') return 'direct';
+    return 'safe_pay';
+  });
   const [buyerName, setBuyerName] = useState('');
   const [buyerPhone, setBuyerPhone] = useState('');
   const [deliveryNote, setDeliveryNote] = useState('');
@@ -37,14 +82,25 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   const [orderError, setOrderError] = useState('');
   const [savedOrder, setSavedOrder] = useState<Order | null>(null);
   const [orderSubmitted, setOrderSubmitted] = useState(false);
+  const [snapshotCode, setSnapshotCode] = useState<string>(() => generateEgoOrderId());
+  const [snapshotTimeMs, setSnapshotTimeMs] = useState<number>(() => Date.now());
+  const [deliveryActionBusy, setDeliveryActionBusy] = useState(false);
+  const [disputeOpen, setDisputeOpen] = useState(false);
+  const [disputeReasonText, setDisputeReasonText] = useState('');
+  const [copiedMsg4b, setCopiedMsg4b] = useState(false);
 
   const priceDisplay = formatProductPriceDisplay(item);
   const variants = priceDisplay.variants;
+  const requiresVariantPick = variants.length > 1;
+
   const [selectedVariantLabel, setSelectedVariantLabel] = useState<string>(() => {
     if (initialVariantLabel && variants.some((v) => v.label === initialVariantLabel)) {
       return initialVariantLabel;
     }
-    return variants[0]?.label || '';
+    if (variants.length === 1) {
+      return variants[0].label;
+    }
+    return '';
   });
 
   useEffect(() => {
@@ -53,30 +109,63 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   }, [currentVendor, user]);
 
   useEffect(() => {
+    if (paymentMode === 'safe_pay_only') {
+      setSelectedType('safe_pay');
+    } else if (paymentMode === 'whatsapp_only') {
+      setSelectedType('direct');
+    } else if (!allowDirectPay && (selectedType === 'direct' || selectedType === 'pay_on_delivery')) {
+      setSelectedType('safe_pay');
+    }
+  }, [paymentMode, allowDirectPay, selectedType]);
+
+  useEffect(() => {
     setQuantity(Math.max(1, Math.round(initialQuantity || 1)));
     const nextVariants = formatProductPriceDisplay(item).variants;
     if (initialVariantLabel && nextVariants.some((v) => v.label === initialVariantLabel)) {
       setSelectedVariantLabel(initialVariantLabel);
+    } else if (nextVariants.length === 1) {
+      setSelectedVariantLabel(nextVariants[0].label);
     } else {
-      setSelectedVariantLabel(nextVariants[0]?.label || '');
+      setSelectedVariantLabel('');
     }
     setOrderSubmitted(false);
     setSavedOrder(null);
     setOrderError('');
+    setSnapshotCode(generateEgoOrderId());
+    setSnapshotTimeMs(Date.now());
   }, [item.id, stall.id, initialQuantity, initialVariantLabel]);
 
-  const activeVariant =
-    variants.find((v) => v.label === selectedVariantLabel) || variants[0];
+  const activeVariant = variants.find((v) => v.label === selectedVariantLabel);
+  const isPriceLocked = variants.length > 0 ? Boolean(activeVariant) : priceDisplay.hasValidPrice;
+
   const effectiveUnitPrice = activeVariant
     ? activeVariant.price
-    : priceDisplay.minPrice > 0
+    : variants.length === 0 && priceDisplay.minPrice > 0
       ? priceDisplay.minPrice
-      : item.price;
+      : 0;
   const effectiveUnitLabel = activeVariant ? activeVariant.label : item.unit;
 
-  const productPrice = effectiveUnitPrice * quantity;
-  const safePayFee = Math.round(productPrice * 0.03);
+  const productPrice = isPriceLocked ? effectiveUnitPrice * quantity : 0;
+  const safePayFee = selectedType === 'safe_pay' ? Math.round(productPrice * 0.03) : 0;
   const finalTotal = selectedType === 'safe_pay' ? productPrice + safePayFee : productPrice;
+
+  const liveSavedOrder = useMemo(
+    () => (savedOrder ? orders.find((o) => o.id === savedOrder.id) || savedOrder : null),
+    [orders, savedOrder]
+  );
+
+  const displayOrderCode = liveSavedOrder?.orderCode || snapshotCode;
+
+  const hasInvalidatedOldOrder = useMemo(
+    () =>
+      orders.some(
+        (o) =>
+          o.stallId === stall.id &&
+          o.stallItemId === item.id &&
+          o.priceStatus === 'price_changed'
+      ),
+    [orders, stall.id, item.id]
+  );
 
   const handleSelectType = (type: TransactionType) => {
     setSelectedType(type);
@@ -90,10 +179,15 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     setOrderSubmitted(false);
     setSavedOrder(null);
     setOrderError('');
+    setSnapshotTimeMs(Date.now());
   };
 
   const handlePay = async () => {
     if (!selectedType || savingOrder) return;
+    if (!isPriceLocked || effectiveUnitPrice <= 0) {
+      setOrderError('Please select a size/variant first to lock the exact price.');
+      return;
+    }
     setOrderError('');
     setSavingOrder(true);
     try {
@@ -108,6 +202,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         buyerName,
         buyerPhone,
         deliveryNote,
+        orderCode: snapshotCode,
+        variantLabel: effectiveUnitLabel,
       });
       setSavedOrder(created);
       setOrderSubmitted(true);
@@ -124,40 +220,95 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     }
   };
 
-  const orderRefText = savedOrder ? `Order Ref: #${savedOrder.orderCode}. ` : '';
-  const buyerDetailsText = savedOrder
-    ? ` Buyer: ${savedOrder.buyerName} (${savedOrder.buyerPhone})${
-        savedOrder.deliveryNote ? `, Note: ${savedOrder.deliveryNote}` : ''
-      }.`
-    : '';
+  const lockedWhatsAppText = useMemo(
+    () =>
+      buildLockedWhatsAppMessage({
+        itemName: item.itemName,
+        sizeLabel: activeVariant ? activeVariant.label : item.unit,
+        stallName: stall.stallName,
+        unitPrice: effectiveUnitPrice,
+        lockedTotalPrice: productPrice,
+        qty: quantity,
+        orderId: displayOrderCode,
+        timestampMs: snapshotTimeMs,
+      }),
+    [
+      item.itemName,
+      item.unit,
+      activeVariant,
+      stall.stallName,
+      effectiveUnitPrice,
+      productPrice,
+      quantity,
+      displayOrderCode,
+      snapshotTimeMs,
+    ]
+  );
 
-  const whatsappConfirmUrl =
-    selectedType === 'direct'
-      ? formatWhatsAppUrl(
-          stall.phone,
-          `Hello ${stall.vendorName}, ${orderRefText}I want to pay direct for ${quantity}x ${item.itemName} (${formatNaira(
-            productPrice
-          )}) from ${stall.stallName} on EGO OLE.${buyerDetailsText}`
-        )
-      : selectedType === 'pay_on_delivery'
-        ? formatWhatsAppUrl(
-            stall.phone,
-            `Hello ${stall.vendorName}, ${orderRefText}I booked Pay On Delivery + Weigh for ${quantity}x ${item.itemName} (${formatNaira(
-              productPrice
-            )}) from ${stall.stallName} on EGO OLE.${buyerDetailsText}`
-          )
-        : `https://wa.me/${EGO_OLE_SUPPORT_WA}?text=${encodeURIComponent(
-            `Hello EGO OLE, ${orderRefText}I selected SAFE PAY for ${quantity}x ${item.itemName} from ${stall.stallName} (${stall.marketName}). Product Price: ${formatNaira(
-              productPrice
-            )}, 3% Safe Pay Fee: ${formatNaira(safePayFee)}, Total: ${formatNaira(finalTotal)}.${buyerDetailsText}`
-          )}`;
+  const whatsappVendorInterestedUrl = formatWhatsAppUrl(stall.phone, lockedWhatsAppText);
+
+  const afterSafePayVendorMsg = useMemo(
+    () =>
+      buildAfterSafePayVendorMessage({
+        orderId: displayOrderCode,
+        itemName: item.itemName,
+        sizeLabel: effectiveUnitLabel,
+        lockedPrice: productPrice,
+        timestampMs: savedOrder?.paidAtMs || savedOrder?.snapshotTimestamp || snapshotTimeMs,
+      }),
+    [displayOrderCode, item.itemName, effectiveUnitLabel, productPrice, savedOrder, snapshotTimeMs]
+  );
+
+  const afterSafePayVendorWhatsAppUrl = formatWhatsAppUrl(stall.phone, afterSafePayVendorMsg);
+
+  const safePayWhatsAppUrl = `https://wa.me/${EGO_OLE_SUPPORT_WA}?text=${encodeURIComponent(
+    `Hello EGO OLE Safe Pay, Order ID: ${displayOrderCode}. Item: ${item.itemName}${
+      activeVariant ? ` (${activeVariant.label})` : ` (${item.unit})`
+    }, Stall: ${stall.stallName} (${stall.marketName}), Locked Item Price: ${formatNaira(
+      productPrice
+    )}, 3% Safe Pay Fee: ${formatNaira(safePayFee)}, Total Held in Escrow: ${formatNaira(
+      finalTotal
+    )}, Qty: ${quantity}.${
+      savedOrder ? ` Buyer: ${savedOrder.buyerName} (${savedOrder.buyerPhone}).` : ''
+    }`
+  )}`;
+
+  const handleWhatsAppInterestedClick = () => {
+    if (!isPriceLocked || effectiveUnitPrice <= 0) return;
+    createAndSavePriceSnapshot({
+      orderId: displayOrderCode,
+      stallId: stall.id,
+      stallName: stall.stallName,
+      itemId: item.id,
+      itemName: item.itemName,
+      sizeLabel: effectiveUnitLabel,
+      lockedUnitPrice: effectiveUnitPrice,
+      qty: quantity,
+      timestampMs: snapshotTimeMs,
+    });
+    void recordWhatsAppInquiryOrder({
+      orderCode: displayOrderCode,
+      stallId: stall.id,
+      stallName: stall.stallName,
+      vendorName: stall.vendorName,
+      vendorPhone: stall.phone,
+      vendorOwnerId: stall.ownerId || stall.vendorId,
+      stallItemId: item.id,
+      itemId: item.itemId || item.id,
+      itemName: item.itemName,
+      sizeLabel: effectiveUnitLabel,
+      unitPrice: effectiveUnitPrice,
+      quantity,
+      timestampMs: snapshotTimeMs,
+    });
+  };
 
   return (
-    <div className="space-y-8">
-      {/* Order Item Summary */}
-      <Card className="p-5 sm:p-6">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center gap-4 min-w-0">
+    <div className="space-y-6">
+      {/* Order Item & Size Lock Card */}
+      <Card className="p-5 sm:p-6 border-2 border-[#D9A441]/50">
+        <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+          <div className="flex items-start gap-4 min-w-0">
             <div className="h-20 w-20 rounded-xl overflow-hidden bg-[#0A0A0A] shrink-0">
               <MarketImage
                 src={resolveProductImage({
@@ -171,42 +322,55 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 className="w-full h-full"
               />
             </div>
-            <div className="min-w-0 space-y-1">
+            <div className="min-w-0 space-y-1.5">
               <p className="text-xs font-mono font-bold text-[#D9A441]">
                 {stall.stallName} · {stall.marketName}
               </p>
               <h2 className="text-lg sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
                 {item.itemName}
               </h2>
-              <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                {activeVariant
-                  ? `${activeVariant.label} · ${formatNaira(activeVariant.price)}`
-                  : `${priceDisplay.fullText} per ${item.unit}`}{' '}
-                · {item.category}
-              </p>
+
+              {isPriceLocked ? (
+                <p className="inline-flex items-center gap-1.5 rounded-md bg-[#0A0A0A] px-2.5 py-1 text-xs font-extrabold text-[#D9A441]">
+                  <Lock className="h-3.5 w-3.5 shrink-0" />
+                  Price Locked: {formatNaira(effectiveUnitPrice)} / {effectiveUnitLabel}
+                </p>
+              ) : (
+                <p className="inline-flex items-center gap-1.5 rounded-md bg-[#DC2626]/10 border border-[#DC2626]/40 px-2.5 py-1 text-xs font-extrabold text-[#DC2626] dark:text-[#F87171]">
+                  Select a size below to lock exact price
+                </p>
+              )}
+
               {variants.length > 0 && (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {variants.map((v) => {
-                    const active = activeVariant?.label === v.label;
-                    return (
-                      <button
-                        key={`checkout-var-${v.label}`}
-                        type="button"
-                        onClick={() => {
-                          setSelectedVariantLabel(v.label);
-                          setOrderSubmitted(false);
-                          setSavedOrder(null);
-                        }}
-                        className={`px-2.5 py-1 rounded-md text-xs font-extrabold border cursor-pointer transition-colors ${
-                          active
-                            ? 'bg-[#D9A441] text-[#0A0A0A] border-[#0A0A0A]'
-                            : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF] border-transparent hover:border-[#D9A441]'
-                        }`}
-                      >
-                        {v.label} · {formatNaira(v.price)}
-                      </button>
-                    );
-                  })}
+                <div className="space-y-1.5 pt-1">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    {requiresVariantPick ? '1. Pick Size / Variant (Required to Lock Price)' : 'Size / Variant'}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {variants.map((v) => {
+                      const active = activeVariant?.label === v.label;
+                      return (
+                        <button
+                          key={`checkout-var-${v.label}`}
+                          type="button"
+                          onClick={() => {
+                            setSelectedVariantLabel(v.label);
+                            setOrderSubmitted(false);
+                            setSavedOrder(null);
+                            setOrderError('');
+                            setSnapshotTimeMs(Date.now());
+                          }}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-extrabold border-2 cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#D9A441] text-[#0A0A0A] border-[#0A0A0A]'
+                              : 'bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#0A0A0A] dark:text-[#FFFFFF] border-transparent hover:border-[#D9A441]'
+                          }`}
+                        >
+                          {v.label} · {formatNaira(v.price)}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </div>
@@ -237,335 +401,679 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
 
             <div className="text-right">
               <p className="text-[11px] uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
-                Product Price
+                Locked Price
               </p>
               <p className="font-mono text-xl font-extrabold text-[#D9A441]">
-                {formatNaira(productPrice)}
+                {isPriceLocked ? formatNaira(productPrice) : 'Pick Size'}
               </p>
             </div>
           </div>
         </div>
       </Card>
 
-      {/* Transaction Type Selector before Pay button */}
+      {/* Immutable Price Snapshot Summary */}
+      {isPriceLocked && (
+        <Card className="p-4 sm:p-5 bg-[#0A0A0A] text-[#FFFFFF] border-2 border-[#D9A441] space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#FFFFFF]/15 pb-2.5">
+            <div className="flex items-center gap-2">
+              <Lock className="h-4 w-4 text-[#D9A441]" />
+              <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#D9A441]">
+                EGO OLE Locked Price Snapshot
+              </span>
+            </div>
+            <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded bg-[#D9A441] text-[#0A0A0A]">
+              Order ID: {displayOrderCode}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+            <div>
+              <span className="text-[#F5F5F5]/65 block">Item &amp; Size</span>
+              <span className="font-bold text-[#FFFFFF]">
+                {item.itemName} ({effectiveUnitLabel})
+              </span>
+            </div>
+            <div>
+              <span className="text-[#F5F5F5]/65 block">Stall</span>
+              <span className="font-bold text-[#FFFFFF]">{stall.stallName}</span>
+            </div>
+            <div>
+              <span className="text-[#F5F5F5]/65 block">Exact Price × Qty</span>
+              <span className="font-mono font-extrabold text-[#D9A441]">
+                {formatNaira(effectiveUnitPrice)} × {quantity} = {formatNaira(productPrice)}
+              </span>
+            </div>
+            <div>
+              <span className="text-[#F5F5F5]/65 block flex items-center gap-1">
+                <Clock className="h-3 w-3" /> Timestamp
+              </span>
+              <span className="font-semibold text-[#FFFFFF]">
+                {formatSnapshotTimestamp(savedOrder?.snapshotTimestamp || snapshotTimeMs)}
+              </span>
+            </div>
+          </div>
+          <p className="text-[11px] text-[#F5F5F5]/80">
+            This price is locked at checkout and cannot be changed by vendor in chat.
+          </p>
+          {hasInvalidatedOldOrder && (
+            <p className="rounded-lg bg-[#D9A441]/15 border border-[#D9A441] px-3 py-2 text-[11px] font-bold text-[#D9A441]">
+              Previous Order ID for this item was invalidated after a price update — this new Order ID carries the latest locked price.
+            </p>
+          )}
+        </Card>
+      )}
+
+      {!paymentMessagesEnabled && paymentMode === 'whatsapp_only' && (
+        <Card className="p-4 border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF]">
+          <p className="text-xs sm:text-sm font-extrabold text-[#D9A441]">
+            Payment Messages are currently turned OFF by Admin.
+          </p>
+          <p className="text-xs text-[#F5F5F5]/80 mt-1">
+            I&apos;M INTERESTED WhatsApp messages are hidden right now. Please check back or ask Admin to enable Payment Messages.
+          </p>
+        </Card>
+      )}
+
+      {/* Payment Option Selector */}
       <section className="space-y-4">
         <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
-          How Do You Want To Pay?
+          {paymentMode === 'safe_pay_only'
+            ? 'Safe Pay Checkout (Escrow Protected)'
+            : paymentMode === 'whatsapp_only'
+              ? 'Confirm Locked Price on WhatsApp'
+              : 'Choose Checkout Option (Same Locked Price)'}
         </h2>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-5 items-stretch">
-          {/* 1. SAFE PAY - Recommended ✅ [Gold border] */}
-          <Card
-            onClick={() => handleSelectType('safe_pay')}
-            className={`p-5 flex flex-col justify-between gap-5 cursor-pointer transition-all border-2 border-[#D9A441] ${
-              selectedType === 'safe_pay'
-                ? 'ring-2 ring-[#D9A441] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
-                : ''
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  SAFE PAY - Recommended ✅
-                </h3>
-                {selectedType === 'safe_pay' && (
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D9A441] text-[#0A0A0A] shrink-0">
-                    <Check className="h-3.5 w-3.5" />
-                  </span>
-                )}
-              </div>
-
-              <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
-                Pay to EGO OLE. We hold your money. Vendor delivers, you confirm, we pay vendor.
-              </p>
-
-              <p className="text-xs font-semibold text-[#D9A441]">
-                EGO OLE Fee: 3% - Only on completed orders
-              </p>
-            </div>
-
-            <Button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleSelectType('safe_pay');
-              }}
-              className="w-full"
+        <div
+          className={`grid grid-cols-1 ${
+            showSafePayOption && (showWhatsAppOption || showDirectPayCard || showPayOnDeliveryCard)
+              ? showDirectPayCard || showPayOnDeliveryCard
+                ? 'md:grid-cols-3'
+                : 'md:grid-cols-2'
+              : 'max-w-xl'
+          } gap-5 items-stretch`}
+        >
+          {/* 1. SAFE PAY CHECKOUT */}
+          {showSafePayOption && (
+            <Card
+              onClick={() => handleSelectType('safe_pay')}
+              className={`p-5 flex flex-col justify-between gap-5 cursor-pointer transition-all border-2 border-[#D9A441] ${
+                selectedType === 'safe_pay'
+                  ? 'ring-2 ring-[#D9A441] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
+                  : ''
+              }`}
             >
-              Pay with Safe Pay
-            </Button>
-          </Card>
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Safe Pay Checkout ✅
+                  </h3>
+                  {selectedType === 'safe_pay' && (
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D9A441] text-[#0A0A0A] shrink-0">
+                      <Check className="h-3.5 w-3.5" />
+                    </span>
+                  )}
+                </div>
 
-          {/* 2. PAY ON DELIVERY + WEIGH */}
-          <Card
-            onClick={() => handleSelectType('pay_on_delivery')}
-            className={`p-5 flex flex-col justify-between gap-5 cursor-pointer transition-all ${
-              selectedType === 'pay_on_delivery'
-                ? 'border-2 border-[#D9A441] ring-2 ring-[#D9A441] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
-                : 'border border-[#F5F5F5] dark:border-[#333333] hover:border-[#D9A441]'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  PAY ON DELIVERY + WEIGH
-                </h3>
-                {selectedType === 'pay_on_delivery' && (
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D9A441] text-[#0A0A0A] shrink-0">
-                    <Check className="h-3.5 w-3.5" />
-                  </span>
-                )}
+                <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
+                  Pay to EGO OLE. We hold your money safely until vendor delivers and you confirm.
+                </p>
+
+                <p className="text-xs font-semibold text-[#D9A441]">
+                  3% Safe Pay Protection Fee · Funds held until delivery confirmed
+                </p>
               </div>
 
-              <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
-                Pay cash / transfer when goods arrive. We weigh together, you confirm before you pay.
-              </p>
+              <Button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSelectType('safe_pay');
+                }}
+                className="w-full"
+              >
+                Use Safe Pay Checkout
+              </Button>
+            </Card>
+          )}
 
-              <p className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]">
-                No EGO OLE fee. You pay vendor direct on delivery.
-              </p>
-            </div>
-
-            <Button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleSelectType('pay_on_delivery');
-              }}
-              className="w-full"
-            >
-              Choose Pay On Delivery
-            </Button>
-          </Card>
-
-          {/* 3. PAY VENDOR DIRECT */}
-          <Card
-            onClick={() => handleSelectType('direct')}
-            className={`p-5 flex flex-col justify-between gap-5 cursor-pointer transition-all ${
-              selectedType === 'direct'
-                ? 'border-2 border-[#D9A441] ring-2 ring-[#D9A441] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
-                : 'border border-[#F5F5F5] dark:border-[#333333] hover:border-[#D9A441]'
-            }`}
-          >
-            <div className="space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  PAY VENDOR DIRECT
-                </h3>
-                {selectedType === 'direct' && (
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D9A441] text-[#0A0A0A] shrink-0">
-                    <Check className="h-3.5 w-3.5" />
-                  </span>
-                )}
-              </div>
-
-              <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
-                Pay vendor direct on WhatsApp. Fast, but EGO OLE cannot protect you.
-              </p>
-
-              <p className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]">
-                Warning: No protection
-              </p>
-            </div>
-
-            <Button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleSelectType('direct');
-              }}
-              className="w-full"
-            >
-              Pay Vendor Direct
-            </Button>
-          </Card>
-        </div>
-
-        <p className="text-center text-xs text-[#333333] dark:text-[#F5F5F5] pt-1">
-          Know Before You Buy. WhatsApp Support: 0911 658 6105
-        </p>
-      </section>
-
-      {/* Total Breakdown, Buyer Details & Pay Button */}
-      <Card className="p-5 sm:p-6 space-y-5 border-2 border-[#F5F5F5] dark:border-[#333333]">
-        {!selectedType ? (
-          <p className="text-sm font-semibold text-[#333333] dark:text-[#F5F5F5]">
-            Please pick 1 payment option above to enter your details, see your total, and save your order.
-          </p>
-        ) : (
-          <div className="space-y-5">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-sm text-[#333333] dark:text-[#F5F5F5]">
-                <span>Product Price ({quantity} {effectiveUnitLabel}{quantity > 1 && !activeVariant ? 's' : ''})</span>
-                <span className="font-mono font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  {formatNaira(productPrice)}
-                </span>
-              </div>
-
-              {selectedType === 'safe_pay' ? (
-                <div className="flex items-center justify-between text-sm text-[#333333] dark:text-[#F5F5F5]">
-                  <span>3% Safe Pay Fee</span>
-                  <span className="font-mono font-semibold text-[#D9A441]">
-                    {formatNaira(safePayFee)}
+          {/* 2. I'M INTERESTED (WHATSAPP LOCKED PRICE) */}
+          {showWhatsAppOption && !allowDirectPay && (
+            <Card className="p-5 flex flex-col justify-between gap-5 border-2 border-[#25D366]/60 bg-[#FFFFFF] dark:bg-[#111111]">
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    I&apos;m Interested (WhatsApp)
+                  </h3>
+                  <span className="px-2 py-0.5 rounded bg-[#0A0A0A] text-[#D9A441] text-[10px] font-extrabold">
+                    LOCKED PRICE
                   </span>
                 </div>
+
+                <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
+                  Opens vendor WhatsApp with your exact locked price, size, and Order ID ({displayOrderCode}) pre-filled.
+                </p>
+
+                <p className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]">
+                  Price locked at {isPriceLocked ? formatNaira(productPrice) : 'selected size'} — no account number bypass.
+                </p>
+              </div>
+
+              {isPriceLocked ? (
+                <a
+                  href={whatsappVendorInterestedUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={handleWhatsAppInterestedClick}
+                  className="inline-flex w-full items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-sm font-extrabold transition-colors"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  I&apos;m Interested (WhatsApp)
+                </a>
               ) : (
+                <Button type="button" disabled className="w-full opacity-50">
+                  Pick Size First
+                </Button>
+              )}
+            </Card>
+          )}
+
+          {/* Optional Direct / POD Cards ONLY when Admin explicitly turns Allow Direct Pay ON */}
+          {showPayOnDeliveryCard && (
+            <Card
+              onClick={() => handleSelectType('pay_on_delivery')}
+              className={`p-5 flex flex-col justify-between gap-5 cursor-pointer transition-all ${
+                selectedType === 'pay_on_delivery'
+                  ? 'border-2 border-[#D9A441] ring-2 ring-[#D9A441] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
+                  : 'border border-[#F5F5F5] dark:border-[#333333] hover:border-[#D9A441]'
+              }`}
+            >
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    PAY ON DELIVERY + WEIGH
+                  </h3>
+                  {selectedType === 'pay_on_delivery' && (
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D9A441] text-[#0A0A0A] shrink-0">
+                      <Check className="h-3.5 w-3.5" />
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
+                  Pay when goods arrive and are weighed together using the exact locked price.
+                </p>
+              </div>
+              <Button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSelectType('pay_on_delivery');
+                }}
+                className="w-full"
+              >
+                Choose Pay On Delivery
+              </Button>
+            </Card>
+          )}
+
+          {showDirectPayCard && (
+            <Card
+              onClick={() => handleSelectType('direct')}
+              className={`p-5 flex flex-col justify-between gap-5 cursor-pointer transition-all ${
+                selectedType === 'direct'
+                  ? 'border-2 border-[#D9A441] ring-2 ring-[#D9A441] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
+                  : 'border border-[#F5F5F5] dark:border-[#333333] hover:border-[#D9A441]'
+              }`}
+            >
+              <div className="space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    I&apos;m Interested (WhatsApp)
+                  </h3>
+                  {selectedType === 'direct' && (
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D9A441] text-[#0A0A0A] shrink-0">
+                      <Check className="h-3.5 w-3.5" />
+                    </span>
+                  )}
+                </div>
+                <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
+                  Confirm locked price on WhatsApp with vendor using Order ID {displayOrderCode}.
+                </p>
+              </div>
+              <Button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleSelectType('direct');
+                }}
+                className="w-full"
+              >
+                Continue with WhatsApp
+              </Button>
+            </Card>
+          )}
+        </div>
+      </section>
+
+      {/* Order Summary, Buyer Details & Confirm Button (when Safe Pay or selected type active) */}
+      {(showSafePayOption || allowDirectPay || paymentMode === 'whatsapp_only') && (
+        <Card className="p-5 sm:p-6 space-y-5 border-2 border-[#F5F5F5] dark:border-[#333333]">
+          {!isPriceLocked ? (
+            <p className="text-sm font-bold text-[#DC2626] dark:text-[#F87171]">
+              Please select a size/variant above to lock your exact price before checkout.
+            </p>
+          ) : !selectedType ? (
+            <p className="text-sm font-semibold text-[#333333] dark:text-[#F5F5F5]">
+              Please pick a checkout option above to review your total and place your order.
+            </p>
+          ) : (
+            <div className="space-y-5">
+              <div className="space-y-3">
                 <div className="flex items-center justify-between text-sm text-[#333333] dark:text-[#F5F5F5]">
-                  <span>EGO OLE Fee</span>
-                  <span className="font-mono font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    ₦0
+                  <span>
+                    {item.itemName} ({effectiveUnitLabel}) × {quantity}
                   </span>
+                  <span className="font-mono font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    {formatNaira(productPrice)}
+                  </span>
+                </div>
+
+                {selectedType === 'safe_pay' ? (
+                  <div className="flex items-center justify-between text-sm text-[#333333] dark:text-[#F5F5F5]">
+                    <span>3% Safe Pay Escrow Fee</span>
+                    <span className="font-mono font-semibold text-[#D9A441]">
+                      {formatNaira(safePayFee)}
+                    </span>
+                  </div>
+                ) : (
+                  <div className="flex items-center justify-between text-sm text-[#333333] dark:text-[#F5F5F5]">
+                    <span>EGO OLE Fee</span>
+                    <span className="font-mono font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      ₦0
+                    </span>
+                  </div>
+                )}
+
+                <div className="pt-3 border-t border-[#F5F5F5] dark:border-[#333333] flex items-center justify-between gap-4">
+                  <div>
+                    <p className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      {selectedType === 'safe_pay'
+                        ? 'Safe Pay Total (Held in Escrow)'
+                        : 'Locked Order Total'}
+                    </p>
+                    <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                      {selectedType === 'safe_pay'
+                        ? 'EGO OLE holds your funds safely until delivery is confirmed.'
+                        : 'Locked price recorded with Order ID ' + displayOrderCode}
+                    </p>
+                  </div>
+                  <span className="font-mono text-2xl font-extrabold text-[#D9A441] shrink-0">
+                    {formatNaira(finalTotal)}
+                  </span>
+                </div>
+              </div>
+
+              {/* Safe Pay EGO OLE Escrow Info (NEVER Vendor Bank Details) */}
+              {selectedType === 'safe_pay' && (
+                <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 border border-[#D9A441]/60 space-y-1.5">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                    EGO OLE Safe Pay Escrow Account
+                  </p>
+                  <p className="text-sm font-extrabold">
+                    {paymentSettings.bankName} ·{' '}
+                    <span className="font-mono text-[#D9A441]">{paymentSettings.accountNumber}</span> ·{' '}
+                    {paymentSettings.accountName}
+                  </p>
+                  <p className="text-[11px] text-[#F5F5F5]/80">
+                    Paid to EGO OLE — never directly to vendor. Vendor is paid only after you confirm delivery.
+                  </p>
                 </div>
               )}
 
-              <div className="pt-3 border-t border-[#F5F5F5] dark:border-[#333333] flex items-center justify-between gap-4">
-                <div>
-                  <p className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    {selectedType === 'safe_pay'
-                      ? 'Total = Product Price + 3% Fee'
-                      : 'Total = Product Price only'}
-                  </p>
-                  <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                    {selectedType === 'safe_pay'
-                      ? 'Held safely by EGO OLE until you confirm delivery.'
-                      : selectedType === 'pay_on_delivery'
-                        ? 'Pay vendor direct when goods arrive and are weighed together.'
-                        : 'Pay vendor direct via WhatsApp.'}
-                  </p>
+              {/* Buyer Contact Details */}
+              <div className="pt-4 border-t border-[#F5F5F5] dark:border-[#333333] space-y-3">
+                <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Your Delivery &amp; Contact Details
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="checkout-buyer-name"
+                      className="block text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                    >
+                      Your Full Name *
+                    </label>
+                    <input
+                      id="checkout-buyer-name"
+                      type="text"
+                      value={buyerName}
+                      onChange={(e) => {
+                        setBuyerName(e.target.value);
+                        setOrderError('');
+                      }}
+                      placeholder="e.g. Mama Chisom"
+                      className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="checkout-buyer-phone"
+                      className="block text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                    >
+                      Your WhatsApp / Phone Number *
+                    </label>
+                    <input
+                      id="checkout-buyer-phone"
+                      type="tel"
+                      value={buyerPhone}
+                      onChange={(e) => {
+                        setBuyerPhone(e.target.value);
+                        setOrderError('');
+                      }}
+                      placeholder="e.g. 0803 123 4567"
+                      className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                    />
+                  </div>
                 </div>
-                <span className="font-mono text-2xl font-extrabold text-[#D9A441] shrink-0">
-                  {formatNaira(finalTotal)}
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="checkout-delivery-note"
+                    className="block text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                  >
+                    Delivery Address or Note (Optional)
+                  </label>
+                  <input
+                    id="checkout-delivery-note"
+                    type="text"
+                    value={deliveryNote}
+                    onChange={(e) => setDeliveryNote(e.target.value)}
+                    placeholder="e.g. Drop at UNIZIK Temp Site gate before 4pm"
+                    className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {orderError && (
+            <div className="rounded-lg border border-red-600/40 bg-red-600/10 px-4 py-3 flex items-start gap-2.5 text-sm font-semibold text-red-700 dark:text-red-400">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{orderError}</span>
+            </div>
+          )}
+
+          <Button
+            type="button"
+            size="lg"
+            disabled={!selectedType || !isPriceLocked || savingOrder}
+            onClick={handlePay}
+            className="w-full"
+          >
+            {savingOrder ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <ShieldCheck className="h-4 w-4" />
+            )}
+            {savingOrder
+              ? 'Locking Price & Saving Order...'
+              : !isPriceLocked
+                ? 'Select Size Above First'
+                : !selectedType
+                  ? 'Select Checkout Option Above'
+                  : selectedType === 'safe_pay'
+                    ? `Confirm & Pay ${formatNaira(finalTotal)} with Safe Pay`
+                    : `Lock Price & Save Order (${formatNaira(finalTotal)})`}
+          </Button>
+
+          {orderSubmitted && liveSavedOrder && selectedType && (
+            <div className="rounded-xl border-2 border-[#D9A441] bg-[#F5F5F5] dark:bg-[#1A1A1A] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="inline-flex items-center gap-2 text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  <CheckCircle2 className="h-5 w-5 text-[#D9A441]" />
+                  <span>Price Snapshot &amp; Order Saved! Order ID: {liveSavedOrder.orderCode}</span>
+                </div>
+                <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-[#0A0A0A] text-[#D9A441]">
+                  PRICE LOCKED
                 </span>
               </div>
-            </div>
-
-            {/* Buyer Contact Details saved to order before WhatsApp */}
-            <div className="pt-4 border-t border-[#F5F5F5] dark:border-[#333333] space-y-3">
-              <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                Your Order Details (Saved before WhatsApp)
+              <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                {selectedType === 'safe_pay'
+                  ? `Safe Pay Order Ready — Total ${formatNaira(finalTotal)} (held by EGO OLE until delivery confirmed)`
+                  : `Order Ready — Locked Total ${formatNaira(finalTotal)}`}
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="checkout-buyer-name"
-                    className="block text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+
+              {selectedType === 'safe_pay' ? (
+                <div className="space-y-3">
+                  {paymentMessagesEnabled && (
+                    <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3.5 border border-[#D9A441]/50 space-y-2.5">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                        Auto Safe Pay Notice to Vendor (Locked Message)
+                      </p>
+                      <p className="text-xs text-[#F5F5F5] leading-relaxed whitespace-pre-line">
+                        {afterSafePayVendorMsg}
+                      </p>
+                      <a
+                        href={afterSafePayVendorWhatsAppUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#25D366] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#FFFFFF] hover:bg-[#25D366]/90 transition-colors"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                        Send Safe Pay Notice to {stall.stallName} on WhatsApp
+                      </a>
+                    </div>
+                  )}
+
+                  <a
+                    href={safePayWhatsAppUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#0A0A0A] dark:bg-[#D9A441] px-5 py-3 text-sm font-bold text-[#FFFFFF] dark:text-[#0A0A0A] hover:opacity-90 transition-opacity"
                   >
-                    Your Full Name *
-                  </label>
-                  <input
-                    id="checkout-buyer-name"
-                    type="text"
-                    value={buyerName}
-                    onChange={(e) => {
-                      setBuyerName(e.target.value);
-                      setOrderError('');
-                    }}
-                    placeholder="e.g. Mama Chisom"
-                    className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
-                  />
+                    <ShieldCheck className="h-4 w-4" />
+                    Send Safe Pay Receipt to EGO OLE (0911 658 6105)
+                  </a>
+
+                  {/* Message 4 Delivery Confirmation & Dispute Release Controls */}
+                  {liveSavedOrder.deliveryStatus === 'delivered' && (
+                    <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3.5 border border-[#D9A441] space-y-1">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                        Delivery Alert from {stall.stallName}
+                      </p>
+                      <p className="text-xs text-[#F5F5F5] leading-relaxed">
+                        {buildVendorMarkedDeliveredMessage({
+                          orderId: liveSavedOrder.orderCode,
+                          itemName: liveSavedOrder.itemName,
+                          sizeLabel: liveSavedOrder.variantLabel || effectiveUnitLabel,
+                          totalAmount: liveSavedOrder.totalAmount,
+                          stallName: liveSavedOrder.stallName,
+                        })}
+                      </p>
+                    </div>
+                  )}
+
+                  {liveSavedOrder.deliveryStatus !== 'confirmed_by_buyer' &&
+                    liveSavedOrder.deliveryStatus !== 'disputed' &&
+                    liveSavedOrder.status !== 'cancelled' && (
+                      <div className="rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3.5 space-y-2.5">
+                        <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Once you receive your item, confirm delivery to release funds to {stall.stallName}:
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={deliveryActionBusy}
+                            onClick={async () => {
+                              setOrderError('');
+                              setDeliveryActionBusy(true);
+                              try {
+                                await buyerConfirmDelivery(liveSavedOrder.id);
+                                setDisputeOpen(false);
+                              } catch (err) {
+                                setOrderError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Unable to confirm delivery right now.'
+                                );
+                              } finally {
+                                setDeliveryActionBusy(false);
+                              }
+                            }}
+                            className="bg-[#16A34A] hover:bg-[#16A34A]/90 text-[#FFFFFF] font-extrabold text-xs"
+                          >
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                            CONFIRM DELIVERY
+                          </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={deliveryActionBusy}
+                            onClick={() => {
+                              setOrderError('');
+                              setDisputeOpen((prev) => !prev);
+                            }}
+                            className="border-[#DC2626] text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10 font-extrabold text-xs"
+                          >
+                            <AlertTriangle className="h-3.5 w-3.5" />
+                            NOT DELIVERED / ISSUE
+                          </Button>
+                        </div>
+
+                        {disputeOpen && (
+                          <div className="space-y-2 pt-1">
+                            <input
+                              type="text"
+                              value={disputeReasonText}
+                              onChange={(e) => setDisputeReasonText(e.target.value)}
+                              placeholder="Describe issue (e.g. Not delivered / wrong item)"
+                              className="w-full h-10 rounded-lg border border-[#DC2626]/40 bg-[#F5F5F5] dark:bg-[#111111] px-3 text-xs font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                            />
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={deliveryActionBusy}
+                              onClick={async () => {
+                                if (!disputeReasonText.trim()) {
+                                  setOrderError('Please enter the delivery issue reason first.');
+                                  return;
+                                }
+                                setOrderError('');
+                                setDeliveryActionBusy(true);
+                                try {
+                                  await buyerReportOrderIssue(
+                                    liveSavedOrder.id,
+                                    disputeReasonText.trim()
+                                  );
+                                  setDisputeOpen(false);
+                                  setDisputeReasonText('');
+                                } catch (err) {
+                                  setOrderError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Unable to open dispute right now.'
+                                  );
+                                } finally {
+                                  setDeliveryActionBusy(false);
+                                }
+                              }}
+                              className="bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] font-extrabold text-xs"
+                            >
+                              Submit Issue &amp; Keep Funds On Hold
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                  {liveSavedOrder.deliveryStatus === 'confirmed_by_buyer' && (() => {
+                    const releaseMsg = buildBuyerConfirmedDeliveryMessage({
+                      orderId: liveSavedOrder.orderCode,
+                      totalAmount: liveSavedOrder.totalAmount,
+                    });
+                    return (
+                      <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3.5 border border-[#16A34A] space-y-2">
+                        <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#25D366]">
+                          Delivery Confirmed — EGO OLE Will Release Payment
+                        </p>
+                        <p className="text-xs text-[#F5F5F5] leading-relaxed">{releaseMsg}</p>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {paymentMessagesEnabled && (
+                            <a
+                              href={formatWhatsAppUrl(stall.phone, releaseMsg)}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-xs font-extrabold"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              Send Release Notice to Vendor
+                            </a>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                                void navigator.clipboard.writeText(releaseMsg);
+                                setCopiedMsg4b(true);
+                                window.setTimeout(() => setCopiedMsg4b(false), 2000);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D9A441] text-[#D9A441] text-xs font-bold cursor-pointer"
+                          >
+                            <Copy className="h-3.5 w-3.5" />
+                            {copiedMsg4b ? 'Copied!' : 'Copy'}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {liveSavedOrder.deliveryStatus === 'disputed' && (() => {
+                    const disputeAlert = buildBuyerDisputeMessage({
+                      orderId: liveSavedOrder.orderCode,
+                      itemName: liveSavedOrder.itemName,
+                      sizeLabel: liveSavedOrder.variantLabel || effectiveUnitLabel,
+                      totalAmount: liveSavedOrder.totalAmount,
+                      stallName: liveSavedOrder.stallName,
+                      reason: liveSavedOrder.disputeReason,
+                    });
+                    return (
+                      <div className="rounded-lg border-2 border-[#DC2626] bg-[#DC2626]/10 p-3.5 space-y-2">
+                        <p className="text-xs font-extrabold text-[#DC2626] dark:text-[#FCA5A5]">
+                          Dispute Opened — Funds Stay ON HOLD (Admin Alerted)
+                        </p>
+                        <p className="text-xs text-[#0A0A0A] dark:text-[#F5F5F5]">{disputeAlert}</p>
+                        <a
+                          href={`https://wa.me/${EGO_OLE_SUPPORT_WA}?text=${encodeURIComponent(disputeAlert)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0A0A0A] dark:bg-[#D9A441] text-[#FFFFFF] dark:text-[#0A0A0A] text-xs font-extrabold"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          Alert EGO OLE Admin on WhatsApp
+                        </a>
+                      </div>
+                    );
+                  })()}
                 </div>
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="checkout-buyer-phone"
-                    className="block text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+              ) : (
+                paymentMessagesEnabled && (
+                  <a
+                    href={whatsappVendorInterestedUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={handleWhatsAppInterestedClick}
+                    className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#25D366] px-5 py-3 text-sm font-bold text-[#FFFFFF] hover:bg-[#25D366]/90 transition-colors"
                   >
-                    Your WhatsApp / Phone Number *
-                  </label>
-                  <input
-                    id="checkout-buyer-phone"
-                    type="tel"
-                    value={buyerPhone}
-                    onChange={(e) => {
-                      setBuyerPhone(e.target.value);
-                      setOrderError('');
-                    }}
-                    placeholder="e.g. 0803 123 4567"
-                    className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
-                  />
-                </div>
-              </div>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="checkout-delivery-note"
-                  className="block text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
-                >
-                  Delivery Address or Note (Optional)
-                </label>
-                <input
-                  id="checkout-delivery-note"
-                  type="text"
-                  value={deliveryNote}
-                  onChange={(e) => setDeliveryNote(e.target.value)}
-                  placeholder="e.g. Drop at UNIZIK Temp Site gate before 4pm"
-                  className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
-                />
-              </div>
+                    <MessageCircle className="h-4 w-4" />
+                    Send Locked Order to {stall.vendorName} on WhatsApp
+                  </a>
+                )
+              )}
             </div>
-          </div>
-        )}
-
-        {orderError && (
-          <div className="rounded-lg border border-red-600/40 bg-red-600/10 px-4 py-3 flex items-start gap-2.5 text-sm font-semibold text-red-700 dark:text-red-400">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <span>{orderError}</span>
-          </div>
-        )}
-
-        <Button
-          type="button"
-          size="lg"
-          disabled={!selectedType || savingOrder}
-          onClick={handlePay}
-          className="w-full"
-        >
-          {savingOrder ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
-          ) : (
-            <ShieldCheck className="h-4 w-4" />
           )}
-          {savingOrder
-            ? 'Saving Order...'
-            : !selectedType
-              ? 'Select Payment Type Above'
-              : selectedType === 'safe_pay'
-                ? `Save & Pay ${formatNaira(finalTotal)} with Safe Pay`
-                : selectedType === 'pay_on_delivery'
-                  ? `Save & Confirm Pay On Delivery (${formatNaira(finalTotal)})`
-                  : `Save & Pay Vendor Direct (${formatNaira(finalTotal)})`}
-        </Button>
-
-        {orderSubmitted && savedOrder && selectedType && (
-          <div className="rounded-xl border-2 border-[#D9A441] bg-[#F5F5F5] dark:bg-[#333333]/50 p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="inline-flex items-center gap-2 text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                <CheckCircle2 className="h-5 w-5 text-[#D9A441]" />
-                <span>Order Saved! Ref: #{savedOrder.orderCode}</span>
-              </div>
-              <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-[#0A0A0A] text-[#D9A441]">
-                SAVED TO EGO OLE
-              </span>
-            </div>
-            <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-              {selectedType === 'safe_pay'
-                ? `Safe Pay Order Ready — Total ${formatNaira(finalTotal)} (includes ${formatNaira(safePayFee)} Safe Pay fee)`
-                : selectedType === 'pay_on_delivery'
-                  ? `Pay On Delivery + Weigh Saved — Total ${formatNaira(finalTotal)} due on delivery`
-                  : `Direct Vendor Order Saved — Total ${formatNaira(finalTotal)}`}
-            </p>
-            <a
-              href={whatsappConfirmUrl}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#25D366] px-5 py-3 text-sm font-bold text-[#FFFFFF] hover:bg-[#25D366]/90 transition-colors"
-            >
-              <MessageCircle className="h-4 w-4" />
-              {selectedType === 'safe_pay'
-                ? 'Continue to Safe Pay on WhatsApp (0911 658 6105)'
-                : `Continue to Message ${stall.vendorName} on WhatsApp`}
-            </a>
-          </div>
-        )}
-      </Card>
+        </Card>
+      )}
     </div>
   );
 };

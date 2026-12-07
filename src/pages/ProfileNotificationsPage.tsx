@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   User,
 } from 'lucide-react';
+import { BuyerSafePayOrdersSection } from '../components/BuyerSafePayOrdersSection';
 import { Button } from '../components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card';
 import { Input } from '../components/ui/input';
@@ -189,6 +190,9 @@ export const ProfileNotificationsPage: React.FC = () => {
           </Button>
         )}
       </div>
+
+      {/* Buyer Safe Pay Orders & Delivery Confirmation */}
+      <BuyerSafePayOrdersSection />
 
       {/* WhatsApp & Profile Card */}
       <Card className="border-2 border-[#0A0A0A] dark:border-[#333333]">

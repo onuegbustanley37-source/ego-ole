@@ -432,10 +432,12 @@ service cloud.firestore {
       ])
         && data.keys().hasOnly([
           'orderCode', 'stallId', 'stallName', 'vendorName', 'vendorPhone', 'vendorOwnerId',
-          'stallItemId', 'itemId', 'itemName', 'unit', 'quantity', 'unitPrice',
+          'stallItemId', 'itemId', 'itemName', 'unit', 'variantLabel', 'quantity', 'unitPrice',
           'productPrice', 'safePayFee', 'totalAmount', 'paymentType',
           'buyerName', 'buyerPhone', 'deliveryNote', 'buyerOwnerId', 'status',
-          'createdAt', 'updatedAt'
+          'priceStatus', 'deliveryOption', 'deliveryStatus', 'escrowStatus',
+          'deliveredAtMs', 'buyerConfirmedAtMs', 'disputedAtMs', 'disputeReason',
+          'paidAtMs', 'snapshotTimestamp', 'createdAt', 'updatedAt'
         ])
         && data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 24
         && isValidId(data.stallId)
@@ -447,6 +449,7 @@ service cloud.firestore {
         && isValidId(data.itemId)
         && data.itemName is string && data.itemName.size() >= 2 && data.itemName.size() <= 80
         && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 32
+        && (!('variantLabel' in data) || (data.variantLabel is string && data.variantLabel.size() <= 48))
         && (data.quantity is int || data.quantity is float) && data.quantity >= 1 && data.quantity <= 10000
         && isPositivePrice(data.unitPrice)
         && (data.productPrice is int || data.productPrice is float) && data.productPrice > 0 && data.productPrice <= 1000000000
@@ -458,6 +461,16 @@ service cloud.firestore {
         && data.deliveryNote is string && data.deliveryNote.size() <= 300
         && isValidId(data.buyerOwnerId)
         && data.status in ['pending', 'confirmed', 'completed', 'cancelled']
+        && (!('priceStatus' in data) || data.priceStatus in ['pending', 'confirmed', 'price_changed'])
+        && (!('deliveryOption' in data) || (data.deliveryOption is string && data.deliveryOption.size() <= 80))
+        && (!('deliveryStatus' in data) || data.deliveryStatus in ['preparing', 'delivered', 'confirmed_by_buyer', 'disputed'])
+        && (!('escrowStatus' in data) || data.escrowStatus in ['not_applicable', 'held', 'released', 'on_hold_dispute'])
+        && (!('deliveredAtMs' in data) || ((data.deliveredAtMs is int || data.deliveredAtMs is float) && data.deliveredAtMs >= 0))
+        && (!('buyerConfirmedAtMs' in data) || ((data.buyerConfirmedAtMs is int || data.buyerConfirmedAtMs is float) && data.buyerConfirmedAtMs >= 0))
+        && (!('disputedAtMs' in data) || ((data.disputedAtMs is int || data.disputedAtMs is float) && data.disputedAtMs >= 0))
+        && (!('disputeReason' in data) || (data.disputeReason is string && data.disputeReason.size() <= 300))
+        && (!('paidAtMs' in data) || ((data.paidAtMs is int || data.paidAtMs is float) && data.paidAtMs >= 0))
+        && (!('snapshotTimestamp' in data) || ((data.snapshotTimestamp is int || data.snapshotTimestamp is float) && data.snapshotTimestamp >= 0))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -518,12 +531,32 @@ service cloud.firestore {
 
     function isValidPaymentSettings(data) {
       return data.keys().hasAll(['bankName', 'accountName', 'accountNumber', 'paystackPublicKey', 'updatedBy', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['bankName', 'accountName', 'accountNumber', 'paystackPublicKey', 'updatedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'bankName', 'accountName', 'accountNumber', 'paystackPublicKey',
+          'planLockEnabled', 'paymentMode', 'paymentMessagesEnabled', 'showVendorAccountToBuyer', 'allowDirectPay',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ])
         && data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 100
         && data.accountName is string && data.accountName.size() >= 2 && data.accountName.size() <= 100
         && data.accountNumber is string && data.accountNumber.size() >= 6 && data.accountNumber.size() <= 24 && data.accountNumber.matches('^[0-9\\-\\s]+$')
         && data.paystackPublicKey is string && data.paystackPublicKey.size() <= 160
+        && (!('planLockEnabled' in data) || data.planLockEnabled is bool)
+        && (!('paymentMode' in data) || data.paymentMode in ['safe_pay_only', 'safe_pay_whatsapp', 'whatsapp_only'])
+        && (!('paymentMessagesEnabled' in data) || data.paymentMessagesEnabled is bool)
+        && (!('showVendorAccountToBuyer' in data) || data.showVendorAccountToBuyer is bool)
+        && (!('allowDirectPay' in data) || data.allowDirectPay is bool)
         && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVendorPayoutBank(data) {
+      return data.keys().hasAll(['bankName', 'accountName', 'accountNumber', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['bankName', 'accountName', 'accountNumber', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.bankName is string && data.bankName.size() >= 2 && data.bankName.size() <= 100
+        && data.accountName is string && data.accountName.size() >= 2 && data.accountName.size() <= 100
+        && data.accountNumber is string && data.accountNumber.size() >= 6 && data.accountNumber.size() <= 24 && data.accountNumber.matches('^[0-9\\-\\s]+$')
+        && isValidId(data.ownerId)
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -812,7 +845,11 @@ service cloud.firestore {
         && (isAdmin() || isAnyAdminId(incoming().updatedBy))
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['bankName', 'accountName', 'accountNumber', 'paystackPublicKey', 'updatedBy', 'updatedAt'])
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'bankName', 'accountName', 'accountNumber', 'paystackPublicKey',
+          'planLockEnabled', 'paymentMode', 'paymentMessagesEnabled', 'showVendorAccountToBuyer', 'allowDirectPay',
+          'updatedBy', 'updatedAt'
+        ])
       ) || (
         metaId == 'admin_email_info'
         && isValidAdminEmailInfo(incoming())
@@ -888,6 +925,27 @@ service cloud.firestore {
           'currentPlan', 'planExpiresAt', 'productLimit', 'updatedAt'
         ]);
       allow delete: if false;
+
+      match /private/{docId} {
+        allow get: if isValidVendorId(vendorId) && docId == 'payout' && (isActor(vendorId) || isAdmin());
+        allow list: if false;
+        allow create: if isValidVendorId(vendorId)
+          && docId == 'payout'
+          && isValidVendorPayoutBank(incoming())
+          && incoming().ownerId == vendorId
+          && (isActor(vendorId) || isAdmin())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidVendorId(vendorId)
+          && docId == 'payout'
+          && isValidVendorPayoutBank(incoming())
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && (isActor(vendorId) || isAdmin())
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['bankName', 'accountName', 'accountNumber', 'updatedAt']);
+        allow delete: if false;
+      }
     }
 
     match /vendor_auth/{vendorId} {
@@ -1195,11 +1253,12 @@ service cloud.firestore {
     match /orders/{orderId} {
       allow get: if isValidId(orderId) && (
         isAdmin() ||
-        (isVerifiedUser() && (existing().buyerOwnerId == request.auth.uid || existing().vendorOwnerId == request.auth.uid))
+        isActor(existing().buyerOwnerId) ||
+        isActor(existing().vendorOwnerId)
       );
-      allow list: if isAdmin() || (
-        isVerifiedUser() && (existing().buyerOwnerId == request.auth.uid || existing().vendorOwnerId == request.auth.uid)
-      );
+      allow list: if isAdmin() ||
+        isActor(existing().buyerOwnerId) ||
+        isActor(existing().vendorOwnerId);
       allow create: if isValidId(orderId)
         && isValidOrder(incoming())
         && incoming().status == 'pending'
@@ -1224,9 +1283,32 @@ service cloud.firestore {
           isAdmin() ||
           (
             existing().status in ['pending', 'confirmed']
-            && isVerifiedUser()
-            && existing().vendorOwnerId == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && isActor(existing().vendorOwnerId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'priceStatus', 'deliveryOption', 'updatedAt'])
+          ) ||
+          (
+            existing().paymentType == 'safe_pay'
+            && existing().status in ['pending', 'confirmed']
+            && isActor(existing().vendorOwnerId)
+            && incoming().deliveryStatus == 'delivered'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['deliveryStatus', 'deliveredAtMs', 'updatedAt'])
+          ) ||
+          (
+            existing().paymentType == 'safe_pay'
+            && existing().status in ['pending', 'confirmed']
+            && isActor(existing().buyerOwnerId)
+            && incoming().status == 'completed'
+            && incoming().deliveryStatus == 'confirmed_by_buyer'
+            && incoming().escrowStatus == 'released'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'deliveryStatus', 'escrowStatus', 'buyerConfirmedAtMs', 'updatedAt'])
+          ) ||
+          (
+            existing().paymentType == 'safe_pay'
+            && existing().status in ['pending', 'confirmed']
+            && isActor(existing().buyerOwnerId)
+            && incoming().deliveryStatus == 'disputed'
+            && incoming().escrowStatus == 'on_hold_dispute'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['deliveryStatus', 'escrowStatus', 'disputeReason', 'disputedAtMs', 'updatedAt'])
           )
         );
       allow delete: if isAdmin() && isValidId(orderId);
