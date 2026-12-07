@@ -98,7 +98,19 @@ export const HomePage: React.FC = () => {
   );
   const hasActiveAdverts = activeHeroAdverts.length > 0;
   const safeAdIndex = hasActiveAdverts ? activeAdIndex % activeHeroAdverts.length : 0;
-  const currentAdvert = hasActiveAdverts ? activeHeroAdverts[safeAdIndex] : null;
+  const currentAdvert = hasActiveAdverts
+    ? activeHeroAdverts[safeAdIndex]
+    : {
+        id: 'default_advert_slot',
+        advertiserName: 'Advertise Your Business on EGO OLE',
+        imageUrl: DEFAULT_TRENDING_MARKET_IMAGE,
+        linkOrWhatsapp: VENDOR_WHATSAPP_ONBOARDING_URL,
+        position: 'hero_background' as const,
+        startDate: todayYmd,
+        endDate: todayYmd,
+        status: 'active' as const,
+        ownerId: 'system',
+      };
   const currentAdvertHref = currentAdvert
     ? formatAdvertHref(currentAdvert.linkOrWhatsapp)
     : null;
@@ -569,8 +581,8 @@ export const HomePage: React.FC = () => {
       <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-5">
         <div
           data-testid="hero-banner-card"
-          className="ego-banner-card relative w-[calc(100%-32px)] mx-auto rounded-[24px] overflow-hidden border border-[#0A0A0A]/20 dark:border-[#333333] bg-[#111111] text-[#FFFFFF] shadow-lg"
-          style={{ aspectRatio: '16 / 9', margin: '0 16px 20px 16px' }}
+          className="ego-banner-card relative w-[calc(100%-32px)] max-w-4xl mx-auto mb-5 rounded-[24px] overflow-hidden border border-[#0A0A0A]/20 dark:border-[#333333] bg-[#111111] text-[#FFFFFF] shadow-lg"
+          style={{ aspectRatio: '16 / 9' }}
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
           onTouchStart={handleTouchStart}
@@ -710,7 +722,7 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* Part 3: ADVERT COLUMN - 4:3 + Curvy + Space */}
-      {hasActiveAdverts && currentAdvert && (
+      {currentAdvert && (
         <section
           data-testid="home-advert-section"
           className="mx-auto max-w-7xl px-3 sm:px-6 mt-[16px]"
@@ -720,8 +732,8 @@ export const HomePage: React.FC = () => {
           onTouchEnd={handleAdTouchEnd}
         >
           <div
-            className="ego-ad-card relative w-[calc(100%-32px)] mx-auto rounded-[24px] overflow-hidden border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#111111] flex flex-col shadow-lg"
-            style={{ aspectRatio: '4 / 3', margin: '0 16px 20px 16px' }}
+            className="ego-ad-card relative w-[calc(100%-32px)] max-w-3xl mx-auto mb-5 rounded-[24px] overflow-hidden border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#111111] flex flex-col shadow-lg"
+            style={{ aspectRatio: '4 / 3' }}
           >
             {/* Smart-Fit Blurred Background Fill */}
             <div className="absolute inset-0 overflow-hidden pointer-events-none">
@@ -733,7 +745,7 @@ export const HomePage: React.FC = () => {
             </div>
 
             {/* Flyer Image (top) */}
-            <div className="relative flex-1 w-full h-full overflow-hidden flex items-center justify-center p-2 z-10">
+            <div className="relative flex-1 min-h-0 w-full h-full overflow-hidden flex items-center justify-center p-2 z-10">
               {currentAdvertHref ? (
                 <a
                   href={currentAdvertHref}
@@ -747,7 +759,7 @@ export const HomePage: React.FC = () => {
                     }
                   }}
                   aria-label={`Sponsored advert by ${currentAdvert.advertiserName}`}
-                  className="block w-full h-full cursor-pointer flex items-center justify-center"
+                  className="w-full h-full min-h-0 cursor-pointer flex items-center justify-center"
                 >
                   <img
                     src={currentAdvert.imageUrl}
@@ -765,7 +777,7 @@ export const HomePage: React.FC = () => {
             </div>
 
             {/* Text & CTA Footer (bottom inside card) */}
-            <div className="ego-ad-footer relative z-20 bg-[#0A0A0A]/95 backdrop-blur-md px-4 py-3 flex items-center justify-between gap-3 border-t border-[#333333]">
+            <div className="ego-ad-footer relative z-20 shrink-0 bg-[#0A0A0A]/95 backdrop-blur-md px-4 py-3 flex items-center justify-between gap-3 border-t border-[#333333]">
               <div className="space-y-0.5 min-w-0 flex-1">
                 <span
                   data-testid="advert-sponsored-badge"
@@ -785,7 +797,7 @@ export const HomePage: React.FC = () => {
                   rel="noreferrer"
                   className="ego-ad-cta shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#D9A441] px-3.5 py-2 text-xs font-extrabold text-[#0A0A0A] hover:bg-[#D9A441]/90 transition-colors shadow"
                 >
-                  <span>I'm Interested</span>
+                  <span>{hasActiveAdverts ? "I'm Interested" : 'Advertise Here'}</span>
                   <ExternalLink className="h-3.5 w-3.5 shrink-0" />
                 </a>
               ) : null}
@@ -793,7 +805,7 @@ export const HomePage: React.FC = () => {
           </div>
 
           {activeHeroAdverts.length > 1 && (
-            <div className="flex items-center justify-end gap-1.5 mt-2">
+            <div className="flex items-center justify-end gap-1.5 mt-2 max-w-3xl mx-auto px-4">
               <button
                 type="button"
                 aria-label="Previous advert slide"

@@ -1,34 +1,113 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
+import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
 
-const apiKey = import.meta.env.VITE_FIREBASE_API_KEY;
-const authDomain = import.meta.env.VITE_FIREBASE_AUTH_DOMAIN;
-const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
-const storageBucket = import.meta.env.VITE_FIREBASE_STORAGE_BUCKET;
-const messagingSenderId = import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID;
-const appId = import.meta.env.VITE_FIREBASE_APP_ID;
-const vapidKey = import.meta.env.VITE_FIREBASE_VAPID_KEY;
-const databaseId = (import.meta.env.VITE_FIREBASE_DATABASE_ID || '').trim();
-
-if (!apiKey || !projectId || !authDomain) {
-  throw new Error('Please configure all required VITE_FIREBASE_* environment variables in Settings > Secrets.');
+function cleanEnv(value: string | undefined): string {
+  return typeof value === 'string' ? value.trim() : '';
 }
 
-const firebaseConfig = {
+function normalizeFirebaseProjectId(raw: string): string {
+  let clean = cleanEnv(raw);
+  if (!clean) return '';
+  clean = clean.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+  clean = clean.replace(
+    /\.(firebasestorage\.app|firebaseapp\.com|appspot\.com|web\.app|firebaseio\.com)$/i,
+    ''
+  );
+  if (clean.includes('/')) {
+    clean = clean.split('/')[0];
+  }
+  return clean.trim();
+}
+
+function parseFirebaseDatabaseEnv(raw: string): {
+  databaseURL?: string;
+  firestoreDatabaseId?: string;
+} {
+  const clean = cleanEnv(raw);
+  if (!clean) return {};
+  if (/^https?:\/\//i.test(clean) || clean.includes('.') || clean.includes('/')) {
+    const normalizedUrl = /^https?:\/\//i.test(clean) ? clean : `https://${clean}`;
+    return {
+      databaseURL: normalizedUrl.replace(/\/+$/, ''),
+      firestoreDatabaseId: undefined,
+    };
+  }
+  if (clean === '(default)') {
+    return {};
+  }
+  if (/^[a-z0-9()-]+$/i.test(clean)) {
+    return { firestoreDatabaseId: clean };
+  }
+  return {};
+}
+
+const apiKey = cleanEnv(import.meta.env.VITE_FIREBASE_API_KEY);
+const authDomain = cleanEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN);
+const projectId = normalizeFirebaseProjectId(import.meta.env.VITE_FIREBASE_PROJECT_ID || '');
+const storageBucket = cleanEnv(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET);
+const messagingSenderId = cleanEnv(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID);
+const appId = cleanEnv(import.meta.env.VITE_FIREBASE_APP_ID);
+const vapidKey = cleanEnv(import.meta.env.VITE_FIREBASE_VAPID_KEY);
+const { databaseURL, firestoreDatabaseId } = parseFirebaseDatabaseEnv(
+  import.meta.env.VITE_FIREBASE_DATABASE_ID || ''
+);
+
+const missingVars: string[] = [];
+if (!apiKey) missingVars.push('VITE_FIREBASE_API_KEY');
+if (!authDomain) missingVars.push('VITE_FIREBASE_AUTH_DOMAIN');
+if (!projectId) missingVars.push('VITE_FIREBASE_PROJECT_ID');
+
+const firebaseConfig: {
+  apiKey: string;
+  authDomain: string;
+  projectId: string;
+  storageBucket?: string;
+  messagingSenderId?: string;
+  appId?: string;
+  databaseURL?: string;
+} = {
   apiKey,
   authDomain,
   projectId,
-  storageBucket,
-  messagingSenderId,
-  appId,
+  ...(storageBucket ? { storageBucket } : {}),
+  ...(messagingSenderId ? { messagingSenderId } : {}),
+  ...(appId ? { appId } : {}),
+  ...(databaseURL ? { databaseURL } : {}),
 };
 
 export const firebaseVapidKey = vapidKey;
 
-const app = initializeApp(firebaseConfig);
-export const db = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
-export const auth = getAuth(app);
+let initializedApp: FirebaseApp | null = null;
+let initializedDb: Firestore | null = null;
+let initializedAuth: Auth | null = null;
+let initError: string | null =
+  missingVars.length > 0
+    ? `Please configure required environment variables (${missingVars.join(', ')}) in Settings > Secrets or Vercel Environment Variables.`
+    : null;
+
+if (!initError) {
+  try {
+    initializedApp = initializeApp(firebaseConfig);
+    initializedDb = firestoreDatabaseId
+      ? getFirestore(initializedApp, firestoreDatabaseId)
+      : getFirestore(initializedApp);
+    initializedAuth = getAuth(initializedApp);
+  } catch (err) {
+    initError =
+      err instanceof Error
+        ? err.message
+        : 'Unable to initialize Firebase with current VITE_FIREBASE_* environment variables.';
+    initializedApp = null;
+    initializedDb = null;
+    initializedAuth = null;
+  }
+}
+
+export const firebaseConfigError: string | null = initError;
+export const firebaseInitialized = Boolean(initializedApp && initializedDb && initializedAuth && !initError);
+export const db: Firestore = initializedDb as Firestore;
+export const auth: Auth = initializedAuth as Auth;
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -58,21 +137,22 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export function handleFirestoreError(
+function buildErrorInfo(
   error: unknown,
   operationType: OperationType,
   path: string | null
-): never {
-  const errInfo: FirestoreErrorInfo = {
+): FirestoreErrorInfo {
+  const currentUser = initializedAuth?.currentUser;
+  return {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
+      userId: currentUser?.uid,
+      email: currentUser?.email,
+      emailVerified: currentUser?.emailVerified,
+      isAnonymous: currentUser?.isAnonymous,
+      tenantId: currentUser?.tenantId,
       providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
+        currentUser?.providerData?.map((provider) => ({
           providerId: provider.providerId,
           email: provider.email,
         })) || [],
@@ -80,13 +160,31 @@ export function handleFirestoreError(
     operationType,
     path,
   };
+}
+
+export function logFirestoreListenerError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): void {
+  const errInfo = buildErrorInfo(error, operationType, path);
+  console.warn(`Firestore Listener Warning (${path || operationType}):`, errInfo.error);
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo = buildErrorInfo(error, operationType, path);
   console.error('Firestore Error: ', JSON.stringify(errInfo));
   throw new Error(JSON.stringify(errInfo));
 }
 
 export async function testConnection(): Promise<boolean> {
+  if (!initializedDb) return false;
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
+    await getDocFromServer(doc(initializedDb, 'test', 'connection'));
     return true;
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
@@ -94,7 +192,6 @@ export async function testConnection(): Promise<boolean> {
       console.warn('Firestore offline or temporarily unreachable:', msg);
       return false;
     }
-    // Any server response (not-found, permission-denied, etc.) proves server reachability & valid config
     return true;
   }
 }

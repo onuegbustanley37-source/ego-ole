@@ -1,5 +1,3 @@
-import heic2any from 'heic2any';
-
 export const MAX_RAW_IMAGE_BYTES = 15 * 1024 * 1024; // 15MB raw phone camera tolerance prior to fast compression
 export const MAX_COMPRESSED_BYTES = 500 * 1024; // 500KB
 export const MAX_IMAGE_DIMENSION = 1000; // 1000px
@@ -103,6 +101,7 @@ export async function processStallImageFile(
   if (isHeicFile(file)) {
     onProgress?.(25, 'Converting phone HEIC photo...');
     try {
+      const { default: heic2any } = await import('heic2any');
       const converted = await heic2any({
         blob: file,
         toType: 'image/jpeg',

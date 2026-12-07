@@ -7,7 +7,9 @@ import { useEffect, useRef } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
+import { Button } from './components/ui/button';
 import { MarketProvider, useMarket } from './context/MarketContext';
+import { firebaseConfigError } from './lib/firebase';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { HomePage } from './pages/HomePage';
@@ -45,7 +47,44 @@ function VendorAutoRedirect() {
   return null;
 }
 
+function FirebaseConfigErrorScreen({ message }: { message: string }) {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0A0A0A] dark:text-[#FFFFFF] p-6">
+      <div className="max-w-lg w-full rounded-2xl border-2 border-[#D9A441] bg-[#FFFFFF] dark:bg-[#111111] p-6 sm:p-8 space-y-4 shadow-lg">
+        <div className="flex items-center gap-3">
+          <img src="/logo.png" alt="EGO OLE?" className="h-12 w-12 rounded-full border border-[#D9A441] object-contain bg-[#FFFFFF]" />
+          <div>
+            <p className="text-xs font-mono font-extrabold uppercase tracking-wider text-[#D9A441]">
+              EGO OLE? Configuration Notice
+            </p>
+            <h1 className="text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+              Please check your Firebase configuration.
+            </h1>
+          </div>
+        </div>
+        <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed break-words">
+          {message}
+        </p>
+        <p className="text-xs text-[#333333]/80 dark:text-[#F5F5F5]/75">
+          Required variables: VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, VITE_FIREBASE_PROJECT_ID (plus optional VITE_FIREBASE_STORAGE_BUCKET, VITE_FIREBASE_MESSAGING_SENDER_ID, VITE_FIREBASE_APP_ID).
+        </p>
+        <Button onClick={() => window.location.reload()} className="w-full">
+          Retry Connection
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export default function App() {
+  if (firebaseConfigError) {
+    return (
+      <ErrorBoundary>
+        <FirebaseConfigErrorScreen message={firebaseConfigError} />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
       <MarketProvider>

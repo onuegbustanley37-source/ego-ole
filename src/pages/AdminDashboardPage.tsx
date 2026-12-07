@@ -6235,21 +6235,36 @@ export const AdminDashboardPage: React.FC = () => {
                 </div>
 
                 {advertImageUrl && (
-                  <div className="relative h-40 sm:h-48 w-full max-w-xl rounded-xl overflow-hidden border border-[#D9A441] bg-[#0A0A0A]">
-                    <MarketImage
-                      src={advertImageUrl}
-                      alt={advertName || 'Advert banner preview'}
-                      className="w-full h-full"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-b from-[#0A0A0A]/65 via-[#0A0A0A]/45 to-[#0A0A0A]/80" />
-                    <span className="absolute top-2.5 right-2.5 rounded-md bg-[#0A0A0A]/85 border border-[#D9A441]/60 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#D9A441]">
-                      Sponsored
-                    </span>
-                    <div className="absolute bottom-2.5 left-3 right-3 text-xs text-[#FFFFFF]">
-                      <p className="font-extrabold truncate">{advertName || 'Advertiser Preview'}</p>
-                      <p className="text-[11px] text-[#F5F5F5]/80 truncate">
-                        Hero background overlay preview (white text stays readable)
-                      </p>
+                  <div
+                    className="relative w-full max-w-md rounded-[20px] overflow-hidden border border-[#D9A441] bg-[#111111] flex flex-col shadow"
+                    style={{ aspectRatio: '4 / 3' }}
+                  >
+                    <div className="absolute inset-0 overflow-hidden pointer-events-none">
+                      <img
+                        src={advertImageUrl}
+                        alt=""
+                        className="w-full h-full object-cover filter blur-[24px] scale-125 opacity-60"
+                      />
+                    </div>
+                    <div className="relative flex-1 min-h-0 w-full flex items-center justify-center p-2 z-10">
+                      <img
+                        src={advertImageUrl}
+                        alt={advertName || 'Advert banner preview'}
+                        className="max-w-full max-h-full object-contain rounded-xl shadow"
+                      />
+                    </div>
+                    <div className="relative z-20 shrink-0 bg-[#0A0A0A]/95 px-3.5 py-2.5 flex items-center justify-between gap-2 border-t border-[#333333]">
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <span className="inline-block rounded bg-[#0A0A0A] border border-[#D9A441] px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                          Sponsored
+                        </span>
+                        <p className="text-xs font-bold text-[#FFFFFF] truncate">
+                          {advertName || 'Advertiser Preview'}
+                        </p>
+                      </div>
+                      <span className="shrink-0 inline-flex items-center rounded-lg bg-[#D9A441] px-2.5 py-1.5 text-[10px] font-extrabold text-[#0A0A0A]">
+                        I&apos;m Interested
+                      </span>
                     </div>
                   </div>
                 )}

@@ -33,8 +33,10 @@ import { rankCheapestItems, RankedItemOffer } from '../lib/cheapestEngine';
 import {
   auth,
   db,
+  firebaseInitialized,
   googleProvider,
   handleFirestoreError,
+  logFirestoreListenerError,
   OperationType,
   testConnection,
 } from '../lib/firebase';
@@ -1004,7 +1006,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Boot connection check & auth listener
   useEffect(() => {
-    testConnection();
+    if (!firebaseInitialized || !auth || !db) {
+      setAuthReady(true);
+      return;
+    }
+    void testConnection();
     const unsub = onAuthStateChanged(auth, (u) => {
       setUser(u);
       setAuthReady(true);
@@ -1014,14 +1020,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Public catalog listeners (markets, items, stalls, stall_items, prices, categories) attach once authReady
   useEffect(() => {
-    if (!authReady) return;
+    if (!authReady || !firebaseInitialized || !db) return;
 
     const unsubMarkets = onSnapshot(
       query(collection(db, 'markets'), where('status', '==', 'active')),
       (snap) => {
         setFsMarkets(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Market, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'markets')
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'markets')
     );
 
     const unsubPendingMarkets = onSnapshot(
@@ -1031,7 +1037,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Market, 'id'>) }))
         );
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'markets')
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'markets')
     );
 
     const unsubItems = onSnapshot(
@@ -1039,7 +1045,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       (snap) => {
         setFsItems(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<MarketItem, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'items')
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'items')
     );
 
     const unsubStalls = onSnapshot(
@@ -1047,7 +1053,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       (snap) => {
         setFsStalls(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Stall, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'stalls')
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'stalls')
     );
 
     const unsubStallItems = onSnapshot(
@@ -1055,7 +1061,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       (snap) => {
         setFsStallItems(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StallItem, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'stall_items')
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'stall_items')
     );
 
     const unsubPrices = onSnapshot(
@@ -1063,7 +1069,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       (snap) => {
         setFsPrices(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PriceEntry, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'prices')
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'prices')
     );
 
     const unsubCategories = onSnapshot(
@@ -1071,7 +1077,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       (snap) => {
         setFsCategories(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<CategoryRecord, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'categories')
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'categories')
     );
 
     const unsubVendors = onSnapshot(
@@ -1079,7 +1085,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       (snap) => {
         setVendors(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VendorAccount, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'vendors')
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'vendors')
     );
 
     const unsubAdverts = onSnapshot(
@@ -1087,7 +1093,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       (snap) => {
         setFsAdverts(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Advert, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'adverts')
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'adverts')
     );
 
     const unsubAdvertSettings = onSnapshot(
@@ -1389,7 +1395,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Re-verify persisted Email/Password Admin session against Firestore once authReady
   useEffect(() => {
-    if (!authReady || !activeAdminAccount) return;
+    if (!authReady || !firebaseInitialized || !db || !activeAdminAccount) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -1432,7 +1438,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Re-verify persisted vendor / phone-admin session against Firestore once authReady
   useEffect(() => {
-    if (!authReady || !currentVendor) return;
+    if (!authReady || !firebaseInitialized || !db || !currentVendor) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -1510,7 +1516,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Legacy verified Firebase Admin listener (kept silent for existing Firebase sessions)
   useEffect(() => {
-    if (!authReady || !user || !user.email || !user.emailVerified) {
+    if (!authReady || !firebaseInitialized || !db || !user || !user.email || !user.emailVerified) {
       setMyAdminRecord(null);
       return;
     }
@@ -1540,7 +1546,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Authenticated private & scoped listeners (stalls & stall_items by activeActorId; user profile/alerts if Firebase User)
   useEffect(() => {
-    if (!authReady || !activeActorId) {
+    if (!authReady || !firebaseInitialized || !db || !activeActorId) {
       setFsScopedStalls([]);
       setFsScopedStallItems([]);
       setFsAlerts([]);
@@ -1562,7 +1568,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       (snap) => {
         setFsScopedStalls(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Stall, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'stalls')
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'stalls')
     );
 
     const unsubScopedStallItems = onSnapshot(
@@ -1574,7 +1580,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       (snap) => {
         setFsScopedStallItems(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<StallItem, 'id'>) })));
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'stall_items')
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'stall_items')
     );
 
     let unsubUser = () => {};
@@ -1663,7 +1669,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           });
         setPlanPayments(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'plan_payments')
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'plan_payments')
     );
 
     const unsubVendorRequests = onSnapshot(
@@ -1695,7 +1701,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           });
         setVendorRequests(list);
       },
-      (err) => handleFirestoreError(err, OperationType.LIST, 'vendor_requests')
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'vendor_requests')
     );
 
     if (user?.emailVerified) {
@@ -1715,7 +1721,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             setProfileInitialized(false);
           }
         },
-        (err) => handleFirestoreError(err, OperationType.GET, `users/${user.uid}`)
+        (err) => logFirestoreListenerError(err, OperationType.GET, `users/${user.uid}`)
       );
 
       unsubAlerts = onSnapshot(
@@ -1725,7 +1731,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PriceAlert, 'id'>) }))
           );
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, `users/${user.uid}/alerts`)
+        (err) => logFirestoreListenerError(err, OperationType.LIST, `users/${user.uid}/alerts`)
       );
 
       const hasVerifiedAdminAccess = Boolean(isAppOwner || myAdminRecord?.status === 'active');
@@ -1736,7 +1742,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (snap) => {
           setFsOrders(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Order, 'id'>) })));
         },
-        (err) => handleFirestoreError(err, OperationType.LIST, 'orders')
+        (err) => logFirestoreListenerError(err, OperationType.LIST, 'orders')
       );
 
       if (hasVerifiedAdminAccess) {
@@ -1747,7 +1753,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<VendorPlanSubscription, 'id'>) }))
             );
           },
-          (err) => handleFirestoreError(err, OperationType.LIST, 'vendor_plans')
+          (err) => logFirestoreListenerError(err, OperationType.LIST, 'vendor_plans')
         );
       } else {
         setVendorPlans([]);
