@@ -142,6 +142,10 @@ import {
   generateEgoOrderId,
 } from '../lib/orderSnapshot';
 import {
+  DEFAULT_PUSH_SETTINGS_CONFIG,
+  PushSettingsConfig,
+} from '../types/market';
+import {
   appendUpdateLineToWhatsAppMessage,
   buildMarketReminderCopy,
   buildSeedNotifications,
@@ -158,6 +162,14 @@ import {
   sanitizeNotificationPhotoUrl,
   shouldShowNotificationInApp,
 } from '../lib/notifications';
+import {
+  ensurePushServiceWorker,
+  fetchPublicPushConfig,
+  saveAdminPushConfigToServer,
+  sendServerPushNotification,
+  subscribeToWebPushAndSave,
+  togglePushSubscriptionEnabled,
+} from '../lib/pushNotifications';
 import {
   computeVendorPlanStatus,
   EGO_OLE_PLANS,
@@ -263,8 +275,15 @@ interface MarketContextValue {
   removeAlert: (alertId: string) => Promise<void>;
 
   notificationPermission: NotificationPermission | 'unsupported';
+  isPushEnabledForUser: boolean;
+  pushSettings: PushSettingsConfig;
+  updatePushSettings: (
+    payload: PushSettingsConfig & { onesignalRestApiKey?: string; clearOneSignalRestApiKey?: boolean }
+  ) => Promise<PushSettingsConfig>;
   requestBrowserNotifications: () => Promise<boolean>;
-  sendTestNotification: () => void;
+  enablePushNotifications: () => Promise<boolean>;
+  disablePushNotifications: () => Promise<void>;
+  sendTestPushNotification: () => Promise<void>;
 
   enterVendorWithPhone: (phone: string) => Promise<{ vendor: VendorAccount; isNew: boolean }>;
   signUpWithPhonePin: (payload: {
@@ -583,6 +602,7 @@ interface MarketContextValue {
     title: string;
     message: string;
     sendApp: boolean;
+    sendPush?: boolean;
     sendWhatsapp: boolean;
   }) => Promise<AppNotification>;
 }
@@ -603,6 +623,7 @@ const LOCAL_VENDOR_PLANS_CONFIG_KEY = 'ego_ole_vendor_plan_definitions_v1';
 const LOCAL_NOTIFICATIONS_KEY = 'ego_ole_notifications_v1';
 const LOCAL_USER_NOTIF_PREFS_KEY = 'ego_ole_user_notif_prefs_v1';
 const LOCAL_ADMIN_NOTIF_SETTINGS_KEY = 'ego_ole_admin_notif_settings_v1';
+const LOCAL_PUSH_SETTINGS_KEY = 'ego_ole_push_settings_v1';
 const LOCAL_GUEST_SUBSCRIBER_ID_KEY = 'ego_ole_guest_subscriber_id_v1';
 const LOCAL_NOTIF_PHOTOS_KEY = 'ego_ole_notif_photos_v1';
 const LOCAL_LAST_REMINDER_KEY = 'ego_ole_last_market_reminder_v1';
@@ -615,6 +636,9 @@ const ALL_NOTIFICATION_TYPES: AppNotificationType[] = [
   'location_change',
   'market_day_change',
   'market_reminder',
+  'new_vendor',
+  'order_placed',
+  'order_confirmed',
   'admin_broadcast',
 ];
 
@@ -1010,6 +1034,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       return DEFAULT_ADMIN_NOTIFICATION_SETTINGS;
     });
+  const [pushSettings, setPushSettings] = useState<PushSettingsConfig>(() => {
+    try {
+      const raw = localStorage.getItem(LOCAL_PUSH_SETTINGS_KEY);
+      if (raw) {
+        return {
+          ...DEFAULT_PUSH_SETTINGS_CONFIG,
+          ...(JSON.parse(raw) as Partial<PushSettingsConfig>),
+        };
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_PUSH_SETTINGS_CONFIG;
+  });
   const [userNotificationPrefs, setUserNotificationPrefs] =
     useState<UserNotificationPreferences>(() => {
       try {
@@ -1331,6 +1369,36 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     );
 
+    const unsubPushSettings = onSnapshot(
+      doc(db, 'app_meta', 'push_settings'),
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data() as Partial<PushSettingsConfig>;
+          const merged: PushSettingsConfig = {
+            pushEnabled: data.pushEnabled !== false,
+            pushProvider:
+              data.pushProvider === 'webpush' ||
+              data.pushProvider === 'onesignal' ||
+              data.pushProvider === 'fcm'
+                ? data.pushProvider
+                : 'auto',
+            onesignalAppId: typeof data.onesignalAppId === 'string' ? data.onesignalAppId : '',
+            fcmVapidKey: typeof data.fcmVapidKey === 'string' ? data.fcmVapidKey : '',
+            updatedBy: data.updatedBy,
+          };
+          setPushSettings(merged);
+          try {
+            localStorage.setItem(LOCAL_PUSH_SETTINGS_KEY, JSON.stringify(merged));
+          } catch {
+            // ignore
+          }
+        }
+      },
+      () => {
+        // Keep local cache
+      }
+    );
+
     const unsubAdminNotifSettings = onSnapshot(
       doc(db, 'app_meta', 'notification_settings'),
       (snap) => {
@@ -1357,6 +1425,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // Keep local cache if unreadable
       }
     );
+    void unsubPushSettings;
 
     const unsubSubscribers = onSnapshot(
       query(
@@ -3204,18 +3273,128 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return perm === 'granted';
   }, []);
 
-  const sendTestNotification = useCallback(() => {
-    if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (Notification.permission !== 'granted') return;
+  const isPushEnabledForUser = Boolean(userNotificationPrefs.pushOptIn && userNotificationPrefs.pushToken);
+
+  const enablePushNotifications = useCallback(async (): Promise<boolean> => {
+    try {
+      const res = await subscribeToWebPushAndSave({
+        subscriberId,
+        ownerId: activeActorId || subscriberId,
+        role: isAdmin ? 'admin' : currentVendor ? 'vendor' : 'buyer',
+        vendorId: currentVendor?.id,
+        overrideOneSignalAppId: pushSettings.onesignalAppId,
+        overrideFcmVapidKey: pushSettings.fcmVapidKey,
+      });
+      if (res.granted) {
+        await updateUserNotificationPrefs({
+          pushOptIn: true,
+          pushToken: res.token,
+          pushProvider: res.provider,
+        });
+        setNotificationPermission('granted');
+        return true;
+      }
+    } catch {
+      // ignore
+    }
+    return false;
+  }, [subscriberId, activeActorId, isAdmin, currentVendor, pushSettings, updateUserNotificationPrefs]);
+
+  const disablePushNotifications = useCallback(async (): Promise<void> => {
+    try {
+      if (userNotificationPrefs.pushToken) {
+        await togglePushSubscriptionEnabled({
+          subscriberId,
+          ownerId: activeActorId || subscriberId,
+          provider: userNotificationPrefs.pushProvider || 'webpush',
+          token: userNotificationPrefs.pushToken,
+          role: isAdmin ? 'admin' : currentVendor ? 'vendor' : 'buyer',
+          vendorId: currentVendor?.id,
+          enabled: false,
+        });
+      }
+      await updateUserNotificationPrefs({
+        pushOptIn: false,
+        pushToken: '',
+      });
+    } catch {
+      // ignore
+    }
+  }, [subscriberId, activeActorId, isAdmin, currentVendor, userNotificationPrefs, updateUserNotificationPrefs]);
+
+  const updatePushSettings = useCallback(
+    async (payload: PushSettingsConfig & { onesignalRestApiKey?: string; clearOneSignalRestApiKey?: boolean }): Promise<PushSettingsConfig> => {
+      if (!activeActorId || !isAdmin) {
+        throw new Error('Admin access required to update push notification settings.');
+      }
+      const actorForWrite =
+        activeAdminAccount?.id ||
+        (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
+        activeActorId;
+
+      const updatedCfg = await saveAdminPushConfigToServer({
+        adminActorId: actorForWrite,
+        pushEnabled: payload.pushEnabled,
+        pushProvider: payload.pushProvider,
+        onesignalAppId: payload.onesignalAppId,
+        onesignalRestApiKey: payload.onesignalRestApiKey,
+        clearOneSignalRestApiKey: payload.clearOneSignalRestApiKey,
+        fcmVapidKey: payload.fcmVapidKey,
+      });
+
+      const nextSettings: PushSettingsConfig = {
+        pushEnabled: payload.pushEnabled,
+        pushProvider: payload.pushProvider,
+        onesignalAppId: payload.onesignalAppId.trim(),
+        fcmVapidKey: payload.fcmVapidKey.trim(),
+        updatedBy: actorForWrite,
+      };
+
+      setPushSettings(nextSettings);
+      try {
+        localStorage.setItem(LOCAL_PUSH_SETTINGS_KEY, JSON.stringify(nextSettings));
+      } catch {
+        // ignore
+      }
+
+      if (updatedCfg) {
+        try {
+          await setDoc(
+            doc(db, 'app_meta', 'push_settings'),
+            {
+              ...nextSettings,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+        } catch {
+          // ignore
+        }
+      }
+
+      return nextSettings;
+    },
+    [activeActorId, isAdmin, activeAdminAccount, currentVendor, user]
+  );
+
+  const sendTestPushNotification = useCallback(async (): Promise<void> => {
     const topDeal = rankedItems[0];
     const body = topDeal
-      ? `Today is ${todayMarketDay}. ${topDeal.itemName} is cheapest at ${topDeal.cheapestMarketName} (₦${topDeal.cheapestPrice.toLocaleString()}).`
-      : `Today is ${todayMarketDay} Market Day across Southeast Nigeria.`;
-    new Notification('EGO OLE? Market Alert', {
+      ? `🔥 ${topDeal.itemName} price drop for ${topDeal.cheapestMarketName}! ₦5,000 → ₦${topDeal.cheapestPrice.toLocaleString()}. Check now!`
+      : `Today na ${todayMarketDay} Day! Eke Awka Market don open. Check prices.`;
+    
+    await sendServerPushNotification({
+      title: 'EGO OLE? Price Alert',
       body,
-      icon: '/logo.png',
+      url: '/prices',
+      tag: 'ego_ole_test_push',
+      recipientSubscriberId: subscriberId,
+      recipientRole: isAdmin ? 'admin' : currentVendor ? 'vendor' : 'buyer',
+      fallbackLocalPreview: true,
     });
-  }, [rankedItems, todayMarketDay]);
+  }, [rankedItems, todayMarketDay, subscriberId, isAdmin, currentVendor]);
+
 
   const enterVendorWithPhone = useCallback(
     async (rawPhone: string): Promise<{ vendor: VendorAccount; isNew: boolean }> => {
@@ -8754,7 +8933,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       removeAlert,
       notificationPermission,
       requestBrowserNotifications,
-      sendTestNotification,
+      sendTestNotification: sendTestPushNotification,
+      sendTestPushNotification,
+      isPushEnabledForUser,
+      pushSettings,
+      updatePushSettings,
+      enablePushNotifications,
+      disablePushNotifications,
       enterVendorWithPhone,
       signUpWithPhonePin,
       signInWithPhonePin,
@@ -8917,8 +9102,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       toggleAlert,
       removeAlert,
       notificationPermission,
+      isPushEnabledForUser,
+      pushSettings,
+      updatePushSettings,
       requestBrowserNotifications,
-      sendTestNotification,
+      enablePushNotifications,
+      disablePushNotifications,
+      sendTestPushNotification,
+
+
       enterVendorWithPhone,
       signUpWithPhonePin,
       signInWithPhonePin,
@@ -9031,6 +9223,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       clearAllNotifications,
       getNotificationPhotos,
       sendAdminNotificationBroadcast,
+      isPushEnabledForUser,
+      pushSettings,
+      updatePushSettings,
+      enablePushNotifications,
+      disablePushNotifications,
+      sendTestPushNotification,
     ]
   );
 

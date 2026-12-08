@@ -121,6 +121,7 @@ import {
 import { BrandLogo } from '../components/BrandLogo';
 import { AdminMarketsManager } from '../components/AdminMarketsManager';
 import { AdminNotificationsTab } from '../components/AdminNotificationsTab';
+import { AdminPushSettingsCard } from '../components/AdminPushSettingsCard';
 import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { PhoneNamePinResetForm } from '../components/PhoneNamePinResetForm';
 import { Button } from '../components/ui/button';
@@ -7386,6 +7387,8 @@ export const AdminDashboardPage: React.FC = () => {
               {settingsMsg}
             </div>
           )}
+
+          <AdminPushSettingsCard />
 
           <Card className="p-4 sm:p-6 space-y-5 border-2 border-[#D9A441]">
             <div className="pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">

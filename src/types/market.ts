@@ -459,6 +459,9 @@ export type AppNotificationType =
   | 'location_change'
   | 'market_day_change'
   | 'market_reminder'
+  | 'new_vendor'
+  | 'order_placed'
+  | 'order_confirmed'
   | 'admin_broadcast';
 
 export type NotificationTargetAudience =
@@ -525,10 +528,30 @@ export interface NotificationChannelPrefs {
   marketDayReminders: boolean;
 }
 
+export type PushProviderMode = 'auto' | 'webpush' | 'onesignal' | 'fcm';
+
+export interface PushSettingsConfig {
+  pushEnabled: boolean;
+  pushProvider: PushProviderMode;
+  onesignalAppId: string;
+  fcmVapidKey: string;
+  updatedBy?: string;
+}
+
+export const DEFAULT_PUSH_SETTINGS_CONFIG: PushSettingsConfig = {
+  pushEnabled: true,
+  pushProvider: 'auto',
+  onesignalAppId: '',
+  fcmVapidKey: '',
+};
+
 export interface UserNotificationPreferences {
   displayName: string;
   whatsappNumber: string;
   whatsappOptIn: boolean;
+  pushOptIn: boolean;
+  pushToken: string;
+  pushProvider: 'webpush' | 'fcm' | 'onesignal';
   whatsappFrequency: 'smart_limit' | 'all'; // smart_limit = max 3/day + 1hr vendor grouping
   scope: 'followed_only' | 'all_markets';
   app: NotificationChannelPrefs;
@@ -550,6 +573,9 @@ export const DEFAULT_USER_NOTIFICATION_PREFERENCES: UserNotificationPreferences 
   displayName: 'Market Shopper',
   whatsappNumber: '',
   whatsappOptIn: false,
+  pushOptIn: false,
+  pushToken: '',
+  pushProvider: 'webpush',
   whatsappFrequency: 'smart_limit',
   scope: 'all_markets',
   app: {

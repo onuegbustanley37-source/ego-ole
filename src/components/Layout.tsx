@@ -26,8 +26,10 @@ import { AlertsDialog } from './AlertsDialog';
 import { AuthDialog } from './AuthDialog';
 import { BrandLogo } from './BrandLogo';
 import { CartDialog } from './CartDialog';
+import { ensurePushServiceWorker } from '../lib/pushNotifications';
 import { OfflineIndicator } from './OfflineIndicator';
 import { PlanPaymentModal } from './PlanPaymentModal';
+import { PushPermissionModal } from './PushPermissionModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import { Button } from './ui/button';
 
@@ -70,6 +72,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       setHeaderQuery(params.get('q') || '');
     }
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    void ensurePushServiceWorker();
+  }, []);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -481,6 +487,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       )}
 
       <AuthDialog />
+      <PushPermissionModal />
       <PlanPaymentModal />
       <AlertsDialog />
       <CartDialog />

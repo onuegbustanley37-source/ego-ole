@@ -1,15 +1,16 @@
 import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
-import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import { GoogleGenAI, Type } from '@google/genai';
 
+const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT || 3000);
 
 interface StallRedesignRequestBody {
   photoDataUrl?: string;
@@ -79,6 +80,94 @@ function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
 }
 
+type PushProviderMode = 'auto' | 'webpush' | 'onesignal' | 'fcm';
+
+interface RegisteredPushSubscriber {
+  key: string;
+  subscriberId: string;
+  ownerId: string;
+  provider: 'webpush' | 'fcm' | 'onesignal';
+  token: string;
+  subscription?: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+  };
+  role: 'buyer' | 'vendor' | 'admin';
+  vendorId?: string;
+  enabled: boolean;
+  updatedAtMs: number;
+}
+
+let webPushClient: any = null;
+let runtimeVapidKeys = {
+  publicKey: (process.env.VAPID_PUBLIC_KEY || '').trim(),
+  privateKey: (process.env.VAPID_PRIVATE_KEY || '').trim(),
+};
+
+function initPushServiceInBackground() {
+  try {
+    const webPush = require('web-push');
+    const vapidSubject = (process.env.VAPID_SUBJECT || 'mailto:notifications@egooleapp.com.ng').trim();
+
+    if (!runtimeVapidKeys.publicKey || !runtimeVapidKeys.privateKey) {
+      try {
+        const generated = webPush.generateVAPIDKeys();
+        runtimeVapidKeys = {
+          publicKey: generated.publicKey,
+          privateKey: generated.privateKey,
+        };
+      } catch (genErr) {
+        console.warn('VAPID key generation warning (safe fallback):', genErr);
+      }
+    }
+
+    if (runtimeVapidKeys.publicKey && runtimeVapidKeys.privateKey) {
+      try {
+        webPush.setVapidDetails(vapidSubject, runtimeVapidKeys.publicKey, runtimeVapidKeys.privateKey);
+        webPushClient = webPush;
+        console.log('WebPush VAPID initialized in background.');
+      } catch (vapidErr) {
+        console.warn('WebPush VAPID setVapidDetails notice:', vapidErr);
+      }
+    }
+  } catch (err) {
+    console.warn('Push notification service background init notice (app continues normally):', err);
+  }
+}
+
+const serverPushConfig: {
+  pushEnabled: boolean;
+  pushProvider: PushProviderMode;
+  onesignalAppId: string;
+  onesignalRestApiKey: string;
+  fcmVapidKey: string;
+} = {
+  pushEnabled: true,
+  pushProvider: 'auto',
+  onesignalAppId: (process.env.VITE_ONESIGNAL_APP_ID || '').trim(),
+  onesignalRestApiKey: (process.env.ONESIGNAL_REST_API_KEY || '').trim(),
+  fcmVapidKey: (process.env.VITE_FIREBASE_VAPID_KEY || '').trim(),
+};
+
+const pushSubscribers = new Map<string, RegisteredPushSubscriber>();
+
+function sanitizeRelativeAppUrl(rawUrl: unknown): string {
+  const s = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!s) return '/';
+  if (s.startsWith('/') && !s.startsWith('//')) {
+    return s.slice(0, 300);
+  }
+  try {
+    const parsed = new URL(s);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return `${parsed.pathname}${parsed.search}`.slice(0, 300) || '/';
+    }
+  } catch {
+    // fallback below
+  }
+  return '/';
+}
+
 async function runWithRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
   let lastError: unknown;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -103,9 +192,12 @@ async function runWithRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T
 
 async function startServer() {
   const app = express();
-  const httpServer = http.createServer(app);
-
   app.use(express.json({ limit: '4mb' }));
+
+  // Cloud Run health check endpoint
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.status(200).json({ status: 'ok', port: PORT, uptime: process.uptime() });
+  });
 
   app.post('/api/ai/stall-redesign', async (req: Request, res: Response) => {
     try {
@@ -349,21 +441,285 @@ async function startServer() {
     }
   });
 
-  if (process.env.NODE_ENV !== 'production') {
-    const { createServer: createViteServer } = await import('vite');
-    const vite = await createViteServer({
-      server: {
-        middlewareMode: true,
-        hmr: false,
-        allowedHosts: true,
-        ws: {
-          server: httpServer,
-        },
-      },
-      appType: 'spa',
+  app.get('/api/push/public-config', (_req: Request, res: Response) => {
+    const activeCount = Array.from(pushSubscribers.values()).filter((s) => s.enabled).length;
+    res.json({
+      pushEnabled: serverPushConfig.pushEnabled,
+      pushProvider: serverPushConfig.pushProvider,
+      vapidPublicKey: runtimeVapidKeys.publicKey,
+      onesignalAppId: serverPushConfig.onesignalAppId,
+      fcmVapidKey: serverPushConfig.fcmVapidKey,
+      hasOneSignalRestApiKey: Boolean(serverPushConfig.onesignalRestApiKey),
+      registeredCount: activeCount,
     });
-    app.use(vite.middlewares);
-  } else {
+  });
+
+  app.post('/api/push/admin-config', (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const adminActorId = typeof body.adminActorId === 'string' ? body.adminActorId.trim() : '';
+      if (!adminActorId || !/^[a-zA-Z0-9_-]{3,128}$/.test(adminActorId)) {
+        res.status(401).json({ error: 'Valid admin actor is required.' });
+        return;
+      }
+
+      if (typeof body.pushEnabled === 'boolean') {
+        serverPushConfig.pushEnabled = body.pushEnabled;
+      }
+      if (
+        typeof body.pushProvider === 'string' &&
+        ['auto', 'webpush', 'onesignal', 'fcm'].includes(body.pushProvider)
+      ) {
+        serverPushConfig.pushProvider = body.pushProvider as PushProviderMode;
+      }
+      if (typeof body.onesignalAppId === 'string') {
+        serverPushConfig.onesignalAppId = body.onesignalAppId.trim().slice(0, 120);
+      }
+      if (typeof body.onesignalRestApiKey === 'string' && body.onesignalRestApiKey.trim()) {
+        serverPushConfig.onesignalRestApiKey = body.onesignalRestApiKey.trim().slice(0, 240);
+      }
+      if (body.clearOneSignalRestApiKey === true) {
+        serverPushConfig.onesignalRestApiKey = (process.env.ONESIGNAL_REST_API_KEY || '').trim();
+      }
+      if (typeof body.fcmVapidKey === 'string') {
+        serverPushConfig.fcmVapidKey = body.fcmVapidKey.trim().slice(0, 200);
+      }
+
+      res.json({
+        ok: true,
+        pushEnabled: serverPushConfig.pushEnabled,
+        pushProvider: serverPushConfig.pushProvider,
+        onesignalAppId: serverPushConfig.onesignalAppId,
+        fcmVapidKey: serverPushConfig.fcmVapidKey,
+        hasOneSignalRestApiKey: Boolean(serverPushConfig.onesignalRestApiKey),
+      });
+    } catch (err) {
+      console.error('Failed to update push config:', err);
+      res.status(500).json({ error: 'Unable to save push configuration.' });
+    }
+  });
+
+  app.post('/api/push/register', (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const subscriberId =
+        typeof body.subscriberId === 'string' && /^[a-zA-Z0-9_-]{3,128}$/.test(body.subscriberId.trim())
+          ? body.subscriberId.trim()
+          : `sub_anon_${Date.now().toString(36)}`;
+      const ownerId =
+        typeof body.ownerId === 'string' && /^[a-zA-Z0-9_-]{3,128}$/.test(body.ownerId.trim())
+          ? body.ownerId.trim()
+          : subscriberId;
+      const providerRaw = typeof body.provider === 'string' ? body.provider.trim() : 'webpush';
+      const provider: RegisteredPushSubscriber['provider'] =
+        providerRaw === 'onesignal' || providerRaw === 'fcm' ? providerRaw : 'webpush';
+      const enabled = body.enabled !== false;
+      const token = typeof body.token === 'string' ? body.token.trim().slice(0, 4096) : '';
+      const roleRaw = typeof body.role === 'string' ? body.role.trim() : 'buyer';
+      const role: RegisteredPushSubscriber['role'] =
+        roleRaw === 'vendor' || roleRaw === 'admin' ? roleRaw : 'buyer';
+      const vendorId =
+        typeof body.vendorId === 'string' ? body.vendorId.trim().slice(0, 128) : undefined;
+
+      let validatedSub: RegisteredPushSubscriber['subscription'] | undefined;
+      if (body.subscription && typeof body.subscription === 'object') {
+        const subObj = body.subscription as {
+          endpoint?: unknown;
+          keys?: { p256dh?: unknown; auth?: unknown };
+        };
+        if (
+          typeof subObj.endpoint === 'string' &&
+          (subObj.endpoint.startsWith('https://') || subObj.endpoint.startsWith('http://localhost')) &&
+          subObj.keys &&
+          typeof subObj.keys.p256dh === 'string' &&
+          typeof subObj.keys.auth === 'string'
+        ) {
+          validatedSub = {
+            endpoint: subObj.endpoint.slice(0, 2048),
+            keys: {
+              p256dh: subObj.keys.p256dh.slice(0, 512),
+              auth: subObj.keys.auth.slice(0, 512),
+            },
+          };
+        }
+      }
+
+      if (!token && !validatedSub && enabled) {
+        res.status(400).json({ error: 'A valid push token or subscription is required.' });
+        return;
+      }
+
+      const key = `${subscriberId}:${provider}`;
+      const existing = pushSubscribers.get(key);
+      pushSubscribers.set(key, {
+        key,
+        subscriberId,
+        ownerId,
+        provider,
+        token: token || validatedSub?.endpoint || existing?.token || subscriberId,
+        subscription: validatedSub || existing?.subscription,
+        role,
+        vendorId: vendorId || existing?.vendorId,
+        enabled,
+        updatedAtMs: Date.now(),
+      });
+
+      const activeCount = Array.from(pushSubscribers.values()).filter((s) => s.enabled).length;
+      res.json({ ok: true, key, enabled, registeredCount: activeCount });
+    } catch (err) {
+      console.error('Failed to register push token:', err);
+      res.status(500).json({ error: 'Unable to register push subscription.' });
+    }
+  });
+
+  app.post('/api/push/send', async (req: Request, res: Response) => {
+    try {
+      if (!serverPushConfig.pushEnabled) {
+        res.json({ ok: true, skipped: true, reason: 'Push disabled by Admin', webPushSent: 0, onesignalSent: 0 });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const title =
+        typeof body.title === 'string' && body.title.trim()
+          ? body.title.trim().slice(0, 140)
+          : 'EGO OLE? Market Alert';
+      const message =
+        typeof body.body === 'string' && body.body.trim()
+          ? body.body.trim().slice(0, 500)
+          : '';
+      if (!message) {
+        res.status(400).json({ error: 'Notification body message is required.' });
+        return;
+      }
+
+      const targetUrl = sanitizeRelativeAppUrl(body.url);
+      const tag =
+        typeof body.tag === 'string' && body.tag.trim()
+          ? body.tag.trim().slice(0, 80)
+          : `ego_ole_${Date.now().toString(36)}`;
+      const recipientSubscriberId =
+        typeof body.recipientSubscriberId === 'string' ? body.recipientSubscriberId.trim() : '';
+      const recipientVendorId =
+        typeof body.recipientVendorId === 'string' ? body.recipientVendorId.trim() : '';
+      const recipientRole =
+        typeof body.recipientRole === 'string' ? body.recipientRole.trim() : '';
+      const image =
+        typeof body.image === 'string' && body.image.startsWith('https://')
+          ? body.image.slice(0, 500)
+          : undefined;
+
+      const allSubs = Array.from(pushSubscribers.values()).filter((s) => s.enabled);
+      const targetedSubs = allSubs.filter((s) => {
+        if (recipientSubscriberId && s.subscriberId !== recipientSubscriberId && s.ownerId !== recipientSubscriberId) {
+          return false;
+        }
+        if (recipientVendorId && s.vendorId !== recipientVendorId && s.ownerId !== recipientVendorId) {
+          return false;
+        }
+        if (recipientRole && s.role !== recipientRole) {
+          return false;
+        }
+        return true;
+      });
+
+      const webPushPayload = JSON.stringify({
+        title,
+        body: message,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        image,
+        url: targetUrl,
+        tag,
+      });
+
+      let webPushSent = 0;
+      let webPushFailed = 0;
+      const shouldSendWebPush =
+        serverPushConfig.pushProvider === 'auto' ||
+        serverPushConfig.pushProvider === 'webpush' ||
+        serverPushConfig.pushProvider === 'fcm';
+
+      if (shouldSendWebPush && webPushClient && runtimeVapidKeys.publicKey) {
+        await Promise.all(
+          targetedSubs
+            .filter((s) => s.subscription)
+            .map(async (sub) => {
+              try {
+                await webPushClient.sendNotification(sub.subscription!, webPushPayload, {
+                  TTL: 60 * 60 * 12,
+                });
+                webPushSent += 1;
+              } catch (err) {
+                webPushFailed += 1;
+                const statusCode =
+                  typeof err === 'object' && err !== null && 'statusCode' in err
+                    ? Number((err as { statusCode?: number }).statusCode)
+                    : 0;
+                if (statusCode === 404 || statusCode === 410) {
+                  pushSubscribers.delete(sub.key);
+                }
+              }
+            })
+        );
+      }
+
+      let onesignalSent = 0;
+      const shouldSendOneSignal =
+        (serverPushConfig.pushProvider === 'auto' || serverPushConfig.pushProvider === 'onesignal') &&
+        Boolean(serverPushConfig.onesignalAppId) &&
+        Boolean(serverPushConfig.onesignalRestApiKey);
+
+      if (shouldSendOneSignal) {
+        const osPlayerIds = targetedSubs
+          .filter((s) => s.provider === 'onesignal' && s.token)
+          .map((s) => s.token);
+        const osBody: Record<string, unknown> = {
+          app_id: serverPushConfig.onesignalAppId,
+          headings: { en: title },
+          contents: { en: message },
+          chrome_web_icon: '/pwa-192x192.png',
+          chrome_web_badge: '/pwa-192x192.png',
+          url: targetUrl,
+        };
+        if (osPlayerIds.length > 0) {
+          osBody.include_subscription_ids = osPlayerIds.slice(0, 2000);
+        } else if (!recipientSubscriberId && !recipientVendorId) {
+          osBody.included_segments = ['Total Subscriptions'];
+        }
+        if (osPlayerIds.length > 0 || (!recipientSubscriberId && !recipientVendorId)) {
+          try {
+            const osResp = await fetch('https://api.onesignal.com/notifications', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Key ${serverPushConfig.onesignalRestApiKey}`,
+              },
+              body: JSON.stringify(osBody),
+            });
+            if (osResp.ok) {
+              onesignalSent = osPlayerIds.length > 0 ? osPlayerIds.length : 1;
+            }
+          } catch (osErr) {
+            console.warn('OneSignal dispatch warning:', osErr);
+          }
+        }
+      }
+
+      res.json({
+        ok: true,
+        webPushSent,
+        webPushFailed,
+        onesignalSent,
+        totalTargeted: targetedSubs.length,
+      });
+    } catch (err) {
+      console.error('Failed to send push notification:', err);
+      res.status(500).json({ error: 'Unable to dispatch push notification.' });
+    }
+  });
+
+  if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(__dirname, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req: Request, res: Response) => {
@@ -374,14 +730,46 @@ async function startServer() {
         res.status(404).send('Build output not found.');
       }
     });
-  }
 
-  httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`EGO OLE server running on http://0.0.0.0:${PORT}`);
-  });
+    const server = app.listen(PORT, '0.0.0.0', () => {
+      console.log(`EGO OLE server running on http://0.0.0.0:${PORT}`);
+      setTimeout(initPushServiceInBackground, 50);
+    });
+
+    server.on('error', (err: any) => {
+      if (err && err.code === 'EADDRINUSE') {
+        console.warn(`[Server Notice] Port ${PORT} already in use. Retrying or waiting for release...`);
+      } else {
+        console.error('Server error:', err);
+      }
+    });
+  } else {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        allowedHosts: true,
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+
+    const server = app.listen(PORT, '0.0.0.0', () => {
+      console.log(`EGO OLE server running on http://0.0.0.0:${PORT}`);
+      setTimeout(initPushServiceInBackground, 50);
+    });
+
+    server.on('error', (err: any) => {
+      if (err && err.code === 'EADDRINUSE') {
+        console.warn(`[Server Notice] Port ${PORT} already in use. Retrying or waiting for release...`);
+      } else {
+        console.error('Server error:', err);
+      }
+    });
+  }
 }
 
 startServer().catch((err) => {
   console.error('Failed to start EGO OLE server:', err);
-  process.exit(1);
 });

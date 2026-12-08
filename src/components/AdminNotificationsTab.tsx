@@ -70,6 +70,7 @@ export const AdminNotificationsTab: React.FC = () => {
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [sendApp, setSendApp] = useState(true);
+  const [sendPush, setSendPush] = useState(true);
   const [sendWhatsapp, setSendWhatsapp] = useState(true);
   const [sending, setSending] = useState(false);
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
@@ -139,8 +140,8 @@ export const AdminNotificationsTab: React.FC = () => {
       setFeedback({ type: 'err', text: 'Please enter a notification title and message.' });
       return;
     }
-    if (!sendApp && !sendWhatsapp) {
-      setFeedback({ type: 'err', text: 'Select at least one channel (In-App or WhatsApp).' });
+    if (!sendApp && !sendPush && !sendWhatsapp) {
+      setFeedback({ type: 'err', text: 'Select at least one channel (In-App, Push Notification Bar, or WhatsApp).' });
       return;
     }
     setSending(true);
@@ -152,13 +153,14 @@ export const AdminNotificationsTab: React.FC = () => {
         title: title.trim(),
         message: message.trim(),
         sendApp,
+        sendPush,
         sendWhatsapp,
       });
       setTitle('');
       setMessage('');
       setFeedback({
         type: 'ok',
-        text: `Broadcast sent! App Sent: ${created.appSentCount} · WhatsApp Sent: ${created.whatsappSentCount}`,
+        text: `Broadcast sent! App/Push Sent: ${created.appSentCount} · WhatsApp Sent: ${created.whatsappSentCount}`,
       });
     } catch (err) {
       setFeedback({
@@ -388,6 +390,15 @@ export const AdminNotificationsTab: React.FC = () => {
               <label className="inline-flex items-center gap-2 text-sm font-bold cursor-pointer">
                 <input
                   type="checkbox"
+                  checked={sendPush}
+                  onChange={(e) => setSendPush(e.target.checked)}
+                  className="h-4 w-4 accent-[#D9A441]"
+                />
+                <span>Send Outside-App Push (Phone Bar)</span>
+              </label>
+              <label className="inline-flex items-center gap-2 text-sm font-bold cursor-pointer">
+                <input
+                  type="checkbox"
                   checked={sendWhatsapp}
                   onChange={(e) => setSendWhatsapp(e.target.checked)}
                   className="h-4 w-4 accent-[#25D366]"
@@ -395,6 +406,9 @@ export const AdminNotificationsTab: React.FC = () => {
                 <span>Send on WhatsApp</span>
               </label>
             </div>
+            <p className="text-[11px] text-[#555555] dark:text-[#CCCCCC]">
+              Configure OneSignal App ID, REST API Key &amp; FCM Web Push keys under <strong>Settings &gt; Notifications</strong>.
+            </p>
 
             {feedback && (
               <div

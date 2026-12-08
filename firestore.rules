@@ -732,7 +732,8 @@ service cloud.firestore {
         ])
         && data.type in [
           'price_drop', 'price_change', 'new_item', 'out_of_stock', 'back_in_stock',
-          'location_change', 'market_day_change', 'market_reminder', 'admin_broadcast'
+          'location_change', 'market_day_change', 'market_reminder',
+          'new_vendor', 'order_placed', 'order_confirmed', 'admin_broadcast'
         ]
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
@@ -821,6 +822,42 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPushSettings(data) {
+      return data.keys().hasAll([
+        'pushEnabled', 'pushProvider', 'onesignalAppId', 'fcmVapidKey',
+        'updatedBy', 'createdAt', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'pushEnabled', 'pushProvider', 'onesignalAppId', 'fcmVapidKey',
+          'updatedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.pushEnabled is bool
+        && data.pushProvider in ['auto', 'webpush', 'onesignal', 'fcm']
+        && data.onesignalAppId is string && data.onesignalAppId.size() <= 120
+        && data.fcmVapidKey is string && data.fcmVapidKey.size() <= 200
+        && isValidId(data.updatedBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPushToken(data) {
+      return data.keys().hasAll([
+        'subscriberId', 'ownerId', 'provider', 'token', 'role', 'enabled', 'createdAt', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'subscriberId', 'ownerId', 'provider', 'token', 'subscriptionJson', 'role', 'enabled', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.subscriberId)
+        && isValidId(data.ownerId)
+        && data.provider in ['webpush', 'fcm', 'onesignal']
+        && data.token is string && data.token.size() >= 1 && data.token.size() <= 4000
+        && (!('subscriptionJson' in data) || (data.subscriptionJson is string && data.subscriptionJson.size() <= 4000))
+        && data.role in ['buyer', 'vendor', 'admin']
+        && data.enabled is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // 4. Collection Rules
     match /app_meta/{metaId} {
       allow get: if isValidId(metaId);
@@ -876,6 +913,12 @@ service cloud.firestore {
       ) || (
         metaId == 'notification_settings'
         && isValidNotificationSettings(incoming())
+        && (isAdmin() || isAnyAdminId(incoming().updatedBy))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+      ) || (
+        metaId == 'push_settings'
+        && isValidPushSettings(incoming())
         && (isAdmin() || isAnyAdminId(incoming().updatedBy))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
@@ -935,6 +978,16 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'whatsappPriceDrops', 'whatsappNewItems', 'whatsappStockUpdates',
           'whatsappLocationChanges', 'whatsappMarketReminders', 'whatsappBroadcasts',
+          'updatedBy', 'updatedAt'
+        ])
+      ) || (
+        metaId == 'push_settings'
+        && isValidPushSettings(incoming())
+        && (isAdmin() || isAnyAdminId(incoming().updatedBy))
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'pushEnabled', 'pushProvider', 'onesignalAppId', 'fcmVapidKey',
           'updatedBy', 'updatedAt'
         ])
       );
@@ -1507,7 +1560,8 @@ service cloud.firestore {
       allow get: if isValidId(notifId);
       allow list: if existing().type in [
         'price_drop', 'price_change', 'new_item', 'out_of_stock', 'back_in_stock',
-        'location_change', 'market_day_change', 'market_reminder', 'admin_broadcast'
+        'location_change', 'market_day_change', 'market_reminder',
+        'new_vendor', 'order_placed', 'order_confirmed', 'admin_broadcast'
       ];
       allow create: if isValidId(notifId)
         && isValidAppNotification(incoming())
@@ -1573,6 +1627,24 @@ service cloud.firestore {
           ]);
         allow delete: if isAdmin() && isValidId(subscriberId) && isValidId(docId);
       }
+    }
+
+    match /push_tokens/{tokenId} {
+      allow get: if isValidId(tokenId);
+      allow list: if existing().enabled in [true, false];
+      allow create: if isValidId(tokenId)
+        && isValidPushToken(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(tokenId)
+        && isValidPushToken(incoming())
+        && incoming().subscriberId == existing().subscriberId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'ownerId', 'provider', 'token', 'subscriptionJson', 'role', 'enabled', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(tokenId);
     }
   }
 }

@@ -130,6 +130,7 @@ export function getChannelKeyForType(
     case 'price_change':
       return 'priceDrops';
     case 'new_item':
+    case 'new_vendor':
       return 'newItems';
     case 'out_of_stock':
     case 'back_in_stock':
@@ -139,6 +140,8 @@ export function getChannelKeyForType(
       return 'locationChanges';
     case 'market_reminder':
       return 'marketDayReminders';
+    case 'order_placed':
+    case 'order_confirmed':
     case 'admin_broadcast':
     default:
       return null;
@@ -154,6 +157,7 @@ export function isAdminWhatsappAllowedForType(
     case 'price_change':
       return settings.whatsappPriceDrops;
     case 'new_item':
+    case 'new_vendor':
       return settings.whatsappNewItems;
     case 'out_of_stock':
     case 'back_in_stock':
@@ -163,6 +167,9 @@ export function isAdminWhatsappAllowedForType(
       return settings.whatsappLocationChanges;
     case 'market_reminder':
       return settings.whatsappMarketReminders;
+    case 'order_placed':
+    case 'order_confirmed':
+      return true;
     case 'admin_broadcast':
       return settings.whatsappBroadcasts;
     default:
@@ -178,6 +185,8 @@ export function getNotificationTypeLabel(type: AppNotificationType): string {
       return 'Price Update';
     case 'new_item':
       return 'New Item';
+    case 'new_vendor':
+      return 'New Vendor';
     case 'out_of_stock':
       return 'Out of Stock';
     case 'back_in_stock':
@@ -188,6 +197,10 @@ export function getNotificationTypeLabel(type: AppNotificationType): string {
       return 'Market Day Change';
     case 'market_reminder':
       return '6AM Market Reminder';
+    case 'order_placed':
+      return 'New Order';
+    case 'order_confirmed':
+      return 'Order Confirmed';
     case 'admin_broadcast':
       return 'EGO OLE Broadcast';
     default:
@@ -324,6 +337,12 @@ export function parseUserNotificationPrefsJson(raw?: string | null): UserNotific
     return {
       ...DEFAULT_USER_NOTIFICATION_PREFERENCES,
       ...parsed,
+      pushOptIn: Boolean(parsed.pushOptIn),
+      pushToken: typeof parsed.pushToken === 'string' ? parsed.pushToken : '',
+      pushProvider:
+        parsed.pushProvider === 'fcm' || parsed.pushProvider === 'onesignal'
+          ? parsed.pushProvider
+          : 'webpush',
       app: {
         ...DEFAULT_USER_NOTIFICATION_PREFERENCES.app,
         ...(parsed.app || {}),
@@ -355,21 +374,20 @@ export function buildMarketReminderCopy(
   vendorCount: number
 ): { title: string; message: string; whatsappMessage: string } {
   const primaryMarket = marketsForDay[0];
-  const marketLabel = primaryMarket ? primaryMarket.name : `${marketDay} Markets`;
+  const marketLabel = primaryMarket ? primaryMarket.name : `${marketDay} Market`;
   const effectiveVendors = Math.max(1, vendorCount);
-  const title = `Today is ${marketDay.toUpperCase()} Market Day!`;
-  const message = `Today is ${marketDay.toUpperCase()} Market Day! ${effectiveVendors} ${
-    effectiveVendors === 1 ? 'vendor' : 'vendors'
-  } don drop new prices for ${marketLabel}. Tap to see.`;
+  const title = `Today na ${marketDay} Day!`;
+  const message = `Today na ${marketDay} Day! ${marketLabel} don open. Check prices.`;
   const storeUrl =
     typeof window !== 'undefined' && window.location?.origin
-      ? `${window.location.origin}/prices`
-      : 'https://egoole.app/prices';
+      ? `${window.location.origin}/markets?day=${marketDay}`
+      : `https://egoole.app/markets?day=${marketDay}`;
   const whatsappMessage = [
     'EGO OLE MARKET DAY 🛒',
-    `Today is ${marketDay.toUpperCase()} Market Day!`,
-    `${effectiveVendors} ${effectiveVendors === 1 ? 'vendor' : 'vendors'} don drop new prices for ${marketLabel}.`,
-    `Tap to view: ${storeUrl}`,
+    `Today na ${marketDay} Day! ${marketLabel} don open (${effectiveVendors} active ${
+      effectiveVendors === 1 ? 'vendor' : 'vendors'
+    }).`,
+    `Check prices: ${storeUrl}`,
   ].join('\n');
 
   return { title, message, whatsappMessage };

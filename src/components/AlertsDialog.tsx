@@ -32,8 +32,10 @@ export const AlertsDialog: React.FC = () => {
     toggleAlert,
     removeAlert,
     notificationPermission,
-    requestBrowserNotifications,
-    sendTestNotification,
+    enablePushNotifications,
+    disablePushNotifications,
+    sendTestPushNotification,
+    isPushEnabledForUser,
   } = useMarket();
 
   const [alertType, setAlertType] = useState<'price_drop' | 'market_day'>('price_drop');
@@ -94,25 +96,32 @@ export const AlertsDialog: React.FC = () => {
           <div className="rounded-xl border border-[#F5F5F5] dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#0A0A0A] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <p className="text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                Browser Push Notifications
+                Phone &amp; Browser Push Notifications ({isPushEnabledForUser ? 'ON' : 'OFF'})
               </p>
               <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                {notificationPermission === 'granted'
-                  ? 'Enabled — alerts appear even when browsing other tabs.'
+                {isPushEnabledForUser
+                  ? 'Enabled — price drops, market day alerts, and orders appear even when app is closed.'
                   : notificationPermission === 'denied'
                     ? 'Blocked in browser settings — in-app alerts remain active.'
-                    : 'Allow notifications for 6:00 AM market day reminders.'}
+                    : 'Allow notifications for 6:00 AM market day reminders and instant price drops.'}
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              {notificationPermission !== 'granted' && notificationPermission !== 'unsupported' && (
-                <Button size="sm" onClick={requestBrowserNotifications}>
-                  Enable Push
+              {notificationPermission !== 'unsupported' && (
+                <Button
+                  size="sm"
+                  onClick={() =>
+                    void (isPushEnabledForUser
+                      ? disablePushNotifications()
+                      : enablePushNotifications())
+                  }
+                >
+                  {isPushEnabledForUser ? 'Turn OFF' : 'Enable Push'}
                 </Button>
               )}
-              {notificationPermission === 'granted' && (
-                <Button size="sm" onClick={sendTestNotification}>
-                  Send Test Alert
+              {isPushEnabledForUser && (
+                <Button size="sm" variant="outline" onClick={() => void sendTestPushNotification()}>
+                  Send Test Push
                 </Button>
               )}
             </div>

@@ -1579,6 +1579,9 @@
             "location_change",
             "market_day_change",
             "market_reminder",
+            "new_vendor",
+            "order_placed",
+            "order_confirmed",
             "admin_broadcast"
           ]
         },
@@ -1753,6 +1756,38 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["token", "email", "name", "invitedBy", "status", "expiresAtMs", "createdAtMs", "createdAt", "updatedAt"]
+    },
+    "PushSettings": {
+      "title": "PushSettings",
+      "description": "Public push provider settings (Web Push / OneSignal App ID / FCM Web Push VAPID public certificate) — secrets stay server-side.",
+      "type": "object",
+      "properties": {
+        "pushEnabled": { "type": "boolean" },
+        "pushProvider": { "type": "string", "enum": ["auto", "webpush", "onesignal", "fcm"] },
+        "onesignalAppId": { "type": "string", "minLength": 0, "maxLength": 120 },
+        "fcmVapidKey": { "type": "string", "minLength": 0, "maxLength": 200 },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["pushEnabled", "pushProvider", "onesignalAppId", "fcmVapidKey", "updatedBy", "createdAt", "updatedAt"]
+    },
+    "PushToken": {
+      "title": "PushToken",
+      "description": "Saved Web Push subscription / FCM / OneSignal token for outside-app PWA push notifications.",
+      "type": "object",
+      "properties": {
+        "subscriberId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "provider": { "type": "string", "enum": ["webpush", "fcm", "onesignal"] },
+        "token": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "subscriptionJson": { "type": "string", "minLength": 0, "maxLength": 4000 },
+        "role": { "type": "string", "enum": ["buyer", "vendor", "admin"] },
+        "enabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["subscriberId", "ownerId", "provider", "token", "role", "enabled", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1847,6 +1882,10 @@
     "/notification_subscribers/{subscriberId}/private/{docId}": {
       "schema": { "$ref": "#/entities/NotificationSubscriberContact" },
       "description": "Private WhatsApp opt-in phone contact isolated per subscriber."
+    },
+    "/push_tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/PushToken" },
+      "description": "User browser PWA Web Push / FCM / OneSignal subscription tokens."
     }
   }
 }

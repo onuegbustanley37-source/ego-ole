@@ -4,6 +4,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Bell,
+  BellRing,
   Check,
   Clock,
   ExternalLink,
@@ -11,6 +12,7 @@ import {
   MapPin,
   MessageCircle,
   Save,
+  Send,
   ShieldCheck,
   Store,
   User,
@@ -72,6 +74,10 @@ export const ProfileNotificationsPage: React.FC = () => {
     toggleFollowVendor,
     notificationPermission,
     requestBrowserNotifications,
+    enablePushNotifications,
+    disablePushNotifications,
+    sendTestPushNotification,
+    isPushEnabledForUser,
   } = useMarket();
 
   const myStall = activeActorId
@@ -97,8 +103,30 @@ export const ProfileNotificationsPage: React.FC = () => {
   const [scope, setScope] = useState<'followed_only' | 'all_markets'>(userNotificationPrefs.scope);
   const [marketSearch, setMarketSearch] = useState('');
   const [saving, setSaving] = useState(false);
+  const [pushToggleBusy, setPushToggleBusy] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleTogglePushSwitch = async () => {
+    setPushToggleBusy(true);
+    setPushFeedback(null);
+    try {
+      if (isPushEnabledForUser) {
+        await disablePushNotifications();
+        setPushFeedback('Outside-app Push Notifications turned OFF.');
+      } else {
+        const granted = await enablePushNotifications();
+        setPushFeedback(
+          granted
+            ? 'Push Notifications turned ON! Alerts will now arrive in your phone notification bar.'
+            : 'Browser blocked notifications. Enable notifications in your browser site settings.'
+        );
+      }
+    } finally {
+      setPushToggleBusy(false);
+    }
+  };
 
   useEffect(() => {
     setDisplayName(userNotificationPrefs.displayName || currentVendor?.brandName || 'Market Shopper');
@@ -207,6 +235,77 @@ export const ProfileNotificationsPage: React.FC = () => {
           </Button>
         )}
       </div>
+
+      {/* Outside-App Push Notifications (Settings > Notifications ON/OFF Toggle) */}
+      <Card
+        data-testid="profile-push-notifications-card"
+        className="border-2 border-[#D9A441] bg-[#FFFFFF] dark:bg-[#111111]"
+      >
+        <CardContent className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1 min-w-0">
+            <div className="flex items-center gap-2">
+              <BellRing className="h-5 w-5 text-[#D9A441] shrink-0" />
+              <h2 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Settings &gt; Notifications (Phone Notification Bar)
+              </h2>
+              <span
+                className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                  isPushEnabledForUser
+                    ? 'bg-[#25D366] text-[#FFFFFF]'
+                    : 'bg-[#E5E5E5] dark:bg-[#262626] text-[#555555] dark:text-[#CCCCCC]'
+                }`}
+              >
+                {isPushEnabledForUser ? 'ON' : 'OFF'}
+              </span>
+            </div>
+            <p className="text-xs text-[#555555] dark:text-[#CCCCCC]">
+              {isPushEnabledForUser
+                ? 'Active — Price drops, Market Day reminders, New Vendors, and Order updates appear in your phone notification bar even when app is closed.'
+                : notificationPermission === 'denied'
+                  ? 'Blocked by your browser settings. Allow notifications in browser site settings to turn ON phone alerts.'
+                  : 'Turn ON to get live price drop alerts and market reminders on your phone when the app is closed.'}
+            </p>
+            {pushFeedback && (
+              <p className="text-xs font-bold text-[#8A6213] dark:text-[#D9A441] pt-0.5">
+                {pushFeedback}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isPushEnabledForUser}
+              aria-label="Toggle Outside-App Push Notifications"
+              disabled={pushToggleBusy || notificationPermission === 'unsupported'}
+              onClick={() => void handleTogglePushSwitch()}
+              className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
+                isPushEnabledForUser
+                  ? 'bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90'
+                  : 'bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] hover:bg-[#1A1A1A]'
+              }`}
+            >
+              {pushToggleBusy
+                ? 'Updating...'
+                : isPushEnabledForUser
+                  ? 'Push ON (Turn OFF)'
+                  : 'Push OFF (Turn ON)'}
+            </button>
+            {isPushEnabledForUser && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => void sendTestPushNotification()}
+                className="min-h-[42px] text-xs font-bold"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>Test Push</span>
+              </Button>
+            )}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* My Stall Section in Profile */}
       <Card
