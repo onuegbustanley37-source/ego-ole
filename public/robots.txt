@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /stanon-owner-0911
+Disallow: /admin/
+Disallow: /invite-admin/
+Disallow: /api/
+
+Sitemap: https://www.egooleapp.com.ng/sitemap.xml

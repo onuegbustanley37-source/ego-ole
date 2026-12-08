@@ -17,6 +17,7 @@ import { HomePage } from './pages/HomePage';
 import { MarketsPage } from './pages/MarketsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PricesPage } from './pages/PricesPage';
+import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
 import { ProfileNotificationsPage } from './pages/ProfileNotificationsPage';
 import { StallDetailPage } from './pages/StallDetailPage';
 import { StallsPage } from './pages/StallsPage';
@@ -99,6 +100,8 @@ export default function App() {
               <Route path="/markets" element={<MarketsPage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/profile" element={<ProfileNotificationsPage />} />
+              <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+              <Route path="/privacy" element={<Navigate to="/privacy-policy" replace />} />
               <Route path="/stall/:id" element={<StallDetailPage />} />
               <Route path="/checkout" element={<CheckoutPage />} />
               <Route path="/vendor" element={<VendorDashboardPage initialMode="dashboard" />} />

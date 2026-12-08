@@ -3,24 +3,89 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>EGO OLE? - Live Market Prices & Online Stalls</title>
-    <meta name="description" content="Live Igbo market prices, 4-day market calendar (Eke, Orie, Afor, Nkwo), cheapest-today rankings, and online vendor stalls across Southeast Nigeria." />
-    <meta property="og:title" content="EGO OLE? - Live Market Prices & Online Stalls" />
-    <meta property="og:description" content="Live Igbo market prices, 4-day market calendar (Eke, Orie, Afor, Nkwo), cheapest-today rankings, and online vendor stalls across Southeast Nigeria." />
+    <title>EGO OLE - Know Before You Buy | Live Market Prices Nigeria</title>
+    <meta
+      name="description"
+      content="Check live prices for yam, tomatoes, garri, onions in Awka, Onitsha, Enugu, Owerri, Aba. Compare prices and sell on EGO OLE."
+    />
+    <meta name="robots" content="index, follow" />
+    <link rel="canonical" href="https://www.egooleapp.com.ng/" />
+
+    <!-- OpenGraph Social Cards -->
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="EGO OLE" />
+    <meta property="og:url" content="https://www.egooleapp.com.ng/" />
+    <meta
+      property="og:title"
+      content="EGO OLE - Know Before You Buy | Live Market Prices Nigeria"
+    />
+    <meta
+      property="og:description"
+      content="Check live prices for yam, tomatoes, garri, onions in Awka, Onitsha, Enugu, Owerri, Aba. Compare prices and sell on EGO OLE."
+    />
+    <meta property="og:image" content="https://www.egooleapp.com.ng/pwa-512x512.png" />
+
+    <!-- Twitter / X Cards -->
     <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="EGO OLE - Know Before You Buy | Live Market Prices Nigeria"
+    />
+    <meta
+      name="twitter:description"
+      content="Check live prices for yam, tomatoes, garri, onions in Awka, Onitsha, Enugu, Owerri, Aba. Compare prices and sell on EGO OLE."
+    />
+    <meta name="twitter:image" content="https://www.egooleapp.com.ng/pwa-512x512.png" />
+
+    <!-- PWA & Mobile Meta -->
+    <link rel="manifest" href="/manifest.json" />
     <meta name="theme-color" content="#0A0A0A" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="EGO OLE?" />
-    <link rel="apple-touch-icon" href="/logo.png" />
+    <meta name="apple-mobile-web-app-title" content="EGO OLE" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="icon" type="image/png" href="/logo.png" />
+
+    <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Schema.org Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "EGO OLE",
+        "url": "https://www.egooleapp.com.ng",
+        "applicationCategory": "ShoppingApplication",
+        "operatingSystem": "All",
+        "description": "Check live prices for yam, tomatoes, garri, onions in Awka, Onitsha, Enugu, Owerri, Aba. Compare prices and sell on EGO OLE.",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "NGN"
+        }
+      }
+    </script>
+
+    <!-- Early capture of browser PWA install prompt -->
+    <script>
+      window.__egoOleDeferredPrompt = null;
+      window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
+        window.__egoOleDeferredPrompt = e;
+      });
+    </script>
   </head>
-  <body class="bg-[#FFFFFF] text-[#0A0A0A] dark:bg-[#0A0A0A] dark:text-[#FFFFFF] antialiased selection:bg-[#D9A441]/30 selection:text-[#0A0A0A]">
+  <body
+    class="bg-[#FFFFFF] text-[#0A0A0A] dark:bg-[#0A0A0A] dark:text-[#FFFFFF] antialiased selection:bg-[#D9A441]/30 selection:text-[#0A0A0A]"
+  >
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

@@ -405,6 +405,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <Link to="/vendor/dashboard" className="hover:text-[#D9A441] transition-colors">
               My Stall
             </Link>
+            <Link to="/privacy-policy" className="hover:text-[#D9A441] transition-colors">
+              Privacy Policy
+            </Link>
           </div>
 
           <div className="flex flex-col items-center gap-1.5">
