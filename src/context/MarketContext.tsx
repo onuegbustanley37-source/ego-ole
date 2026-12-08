@@ -19,6 +19,7 @@ import {
   ITEM_CATEGORIES,
   resolveMarketCity,
   SE_CITY_FILTERS,
+  SE_CITY_STATE_MAP,
   SEED_ITEMS,
   SEED_MARKETS,
   SEED_PRICES,
@@ -106,6 +107,7 @@ import {
   PriceEntry,
   ProductPriceVariant,
   ProductPricingMode,
+  SECity,
   SECityFilter,
   SEState,
   Stall,
@@ -178,6 +180,29 @@ export interface TriggeredAlertNotification {
   body: string;
   kind: 'price_drop' | 'market_day' | 'plan_expiry';
   level?: VendorExpiryAlertLevel;
+}
+
+export interface SubmitVendorOnboardingPayload {
+  name: string;
+  phone: string;
+  pin?: string;
+  city?: SECity;
+  marketId?: string;
+  marketName?: string;
+  unlistedMarketName?: string;
+  stallName?: string;
+  marketOrStall?: string;
+  whatTheySell: string;
+  categories?: ItemCategory[];
+  stallImage?: string;
+}
+
+export interface SubmitVendorOnboardingResult {
+  request: VendorOnboardingRequest;
+  vendor: VendorAccount;
+  stall: Stall;
+  pinUsed: string;
+  autoCreatedAccount: boolean;
 }
 
 interface MarketContextValue {
@@ -448,12 +473,9 @@ interface MarketContextValue {
   adminDeleteStall: (stallId: string) => Promise<void>;
 
   vendorRequests: VendorOnboardingRequest[];
-  submitVendorOnboardingRequest: (payload: {
-    name: string;
-    phone: string;
-    marketOrStall: string;
-    whatTheySell: string;
-  }) => Promise<VendorOnboardingRequest>;
+  submitVendorOnboardingRequest: (
+    payload: SubmitVendorOnboardingPayload
+  ) => Promise<SubmitVendorOnboardingResult>;
   approveVendorOnboardingRequest: (requestId: string) => Promise<void>;
   rejectVendorOnboardingRequest: (requestId: string) => Promise<void>;
 
@@ -6166,20 +6188,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const submitVendorOnboardingRequest = useCallback(
-    async (payload: {
-      name: string;
-      phone: string;
-      marketOrStall: string;
-      whatTheySell: string;
-    }): Promise<VendorOnboardingRequest> => {
+    async (
+      payload: SubmitVendorOnboardingPayload
+    ): Promise<SubmitVendorOnboardingResult> => {
       const cleanName = (payload.name || '').trim().slice(0, 80);
       const rawPhone = (payload.phone || '').trim().slice(0, 20);
       const digitsOnly = rawPhone.replace(/\D/g, '');
-      const cleanMarketOrStall = (payload.marketOrStall || '').trim().slice(0, 120);
+      const cleanPinInput = (payload.pin || '').trim();
+      const cleanStallName = (payload.stallName || payload.marketOrStall || '').trim().slice(0, 100);
       const cleanWhatTheySell = (payload.whatTheySell || '').trim().slice(0, 240);
+      const safeStallImage = (payload.stallImage || '').trim();
 
       if (cleanName.length < 2) {
-        throw new Error('Please enter your Name (at least 2 characters).');
+        throw new Error('Please enter your Full Name (at least 2 characters).');
       }
       if (digitsOnly.length < 10) {
         throw new Error('Phone number must be at least 10 digits.');
@@ -6187,21 +6208,334 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!/^[+0-9\-\s()]{10,20}$/.test(rawPhone)) {
         throw new Error('Please enter a valid phone / WhatsApp number.');
       }
-      if (cleanMarketOrStall.length < 2) {
-        throw new Error('Please enter your Market or Stall name.');
+      if (cleanPinInput && !isValidPin(cleanPinInput)) {
+        throw new Error('Stall PIN must be 4 digits (or leave blank to use last 4 digits of phone).');
+      }
+      if (cleanStallName.length < 2) {
+        throw new Error('Please enter your Stall Name (at least 2 characters).');
       }
       if (cleanWhatTheySell.length < 2) {
         throw new Error('Please enter what you sell.');
+      }
+      if (safeStallImage.length > 480000) {
+        throw new Error('Picture too big, please choose a smaller picture.');
       }
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         throw new Error('Network weak, try again on WiFi');
       }
 
       const cleanPhone = normalizeVendorPhone(rawPhone);
+      if (cleanPhone.length < 10 || cleanPhone.length > 15) {
+        throw new Error('Phone number must be 10 to 15 digits.');
+      }
+
+      const pinToUse = cleanPinInput || cleanPhone.slice(-4);
       const vendorId = makeVendorDocId(cleanPhone);
       const reqId = `vr_${cleanPhone}_${Date.now().toString(36)}`;
 
-      const docData = {
+      const allKnownMarkets = [...markets, ...pendingMarkets];
+      const requestedMarket =
+        payload.marketId && payload.marketId !== '__unlisted__'
+          ? allKnownMarkets.find((m) => m.id === payload.marketId)
+          : undefined;
+
+      const resolvedCity: SECity = requestedMarket
+        ? resolveMarketCity(requestedMarket)
+        : payload.city || 'Awka';
+      const cityMeta = SE_CITY_STATE_MAP[resolvedCity] || SE_CITY_STATE_MAP.Awka;
+
+      let resolvedMarketId = '';
+      let resolvedMarketName = '';
+      let resolvedState: SEState = cityMeta.state;
+      let resolvedLga = cityMeta.defaultLga;
+      let resolvedMarketDay: MarketDay = 'Eke';
+      let resolvedMarketDays: MarketDay[] = ['Eke'];
+      let resolvedIsDaily = false;
+      let resolvedMarketLocation = `${cityMeta.defaultLga}, ${cityMeta.state}`;
+      let resolvedMarketStatus: Market['status'] = 'active';
+
+      if (requestedMarket) {
+        resolvedMarketId = requestedMarket.id;
+        resolvedMarketName = requestedMarket.name.slice(0, 100);
+        resolvedState = requestedMarket.state;
+        resolvedLga = requestedMarket.lga.slice(0, 80);
+        resolvedMarketDay = requestedMarket.marketDay;
+        resolvedMarketDays =
+          requestedMarket.marketDays && requestedMarket.marketDays.length > 0
+            ? requestedMarket.marketDays
+            : [requestedMarket.marketDay];
+        resolvedIsDaily = Boolean(requestedMarket.isDaily);
+        resolvedMarketLocation = (requestedMarket.location || resolvedMarketLocation).slice(0, 140);
+        resolvedMarketStatus = requestedMarket.status === 'pending' ? 'pending' : 'active';
+      } else if (payload.unlistedMarketName && payload.unlistedMarketName.trim().length >= 2) {
+        const cleanUnlisted = payload.unlistedMarketName.trim().slice(0, 100);
+        const existingMatch = allKnownMarkets.find(
+          (m) =>
+            m.name.trim().toLowerCase() === cleanUnlisted.toLowerCase() &&
+            m.state === cityMeta.state
+        );
+        if (existingMatch) {
+          resolvedMarketId = existingMatch.id;
+          resolvedMarketName = existingMatch.name.slice(0, 100);
+          resolvedState = existingMatch.state;
+          resolvedLga = existingMatch.lga.slice(0, 80);
+          resolvedMarketDay = existingMatch.marketDay;
+          resolvedMarketDays =
+            existingMatch.marketDays && existingMatch.marketDays.length > 0
+              ? existingMatch.marketDays
+              : [existingMatch.marketDay];
+          resolvedIsDaily = Boolean(existingMatch.isDaily);
+          resolvedMarketLocation = (existingMatch.location || resolvedMarketLocation).slice(0, 140);
+          resolvedMarketStatus = existingMatch.status === 'pending' ? 'pending' : 'active';
+        } else {
+          resolvedMarketId = `mkt_req_${makeSafeId(cleanUnlisted).slice(0, 32)}_${Date.now().toString(36)}`;
+          resolvedMarketName = cleanUnlisted;
+          resolvedMarketStatus = 'pending';
+        }
+      } else {
+        const cityDefaultMarket =
+          allKnownMarkets.find(
+            (m) => m.status === 'active' && resolveMarketCity(m) === resolvedCity
+          ) || SEED_MARKETS[0];
+        resolvedMarketId = cityDefaultMarket.id;
+        resolvedMarketName = (payload.marketName || cityDefaultMarket.name).trim().slice(0, 100);
+        resolvedState = cityDefaultMarket.state;
+        resolvedLga = cityDefaultMarket.lga.slice(0, 80);
+        resolvedMarketDay = cityDefaultMarket.marketDay;
+        resolvedMarketDays =
+          cityDefaultMarket.marketDays && cityDefaultMarket.marketDays.length > 0
+            ? cityDefaultMarket.marketDays
+            : [cityDefaultMarket.marketDay];
+        resolvedIsDaily = Boolean(cityDefaultMarket.isDaily);
+        resolvedMarketLocation = (cityDefaultMarket.location || resolvedMarketLocation).slice(0, 140);
+        resolvedMarketStatus = cityDefaultMarket.status === 'pending' ? 'pending' : 'active';
+      }
+
+      const cleanMarketOrStall = (
+        payload.marketOrStall || `${cleanStallName} (${resolvedMarketName}, ${resolvedCity})`
+      )
+        .trim()
+        .slice(0, 120);
+
+      const vendorRef = doc(db, 'vendors', vendorId);
+      const authRef = doc(db, 'vendor_auth', vendorId);
+      const marketRef = doc(db, 'markets', resolvedMarketId);
+
+      const [vendorSnap, authSnap, marketSnap, existingStallSnap] = await Promise.all([
+        getDoc(vendorRef),
+        getDoc(authRef),
+        getDoc(marketRef),
+        getDocs(query(collection(db, 'stalls'), where('ownerId', '==', vendorId), limit(1))),
+      ]);
+
+      if (vendorSnap.exists() && vendorSnap.data()?.status === 'suspended') {
+        throw new Error('This account is suspended. Please contact Admin on 0911 658 6105.');
+      }
+
+      const trialExpiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+      const batch = writeBatch(db);
+      let autoCreatedAccount = false;
+      let resolvedVendorAccount: VendorAccount;
+
+      if (!vendorSnap.exists()) {
+        autoCreatedAccount = true;
+        batch.set(vendorRef, {
+          brandName: cleanStallName,
+          phone: cleanPhone,
+          role: 'vendor',
+          status: 'active',
+          pinResetCount: 0,
+          currentPlan: 'starter',
+          planExpiresAt: trialExpiresAt,
+          productLimit: 3,
+          ownerId: vendorId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        resolvedVendorAccount = {
+          id: vendorId,
+          brandName: cleanStallName,
+          phone: cleanPhone,
+          role: 'vendor',
+          status: 'active',
+          ownerId: vendorId,
+          pinResetCount: 0,
+          currentPlan: 'starter',
+          planExpiresAt: trialExpiresAt,
+          productLimit: 3,
+        };
+      } else {
+        const vData = vendorSnap.data() as Omit<VendorAccount, 'id'>;
+        resolvedVendorAccount = {
+          id: vendorSnap.id,
+          brandName: vData.brandName || cleanStallName,
+          phone: vData.phone || cleanPhone,
+          role: vData.role === 'admin' ? 'admin' : 'vendor',
+          status: vData.status || 'active',
+          ownerId: vData.ownerId || vendorSnap.id,
+          pinResetCount: vData.pinResetCount || 0,
+          currentPlan: vData.currentPlan,
+          planExpiresAt: vData.planExpiresAt,
+          productLimit: vData.productLimit,
+        };
+      }
+
+      if (!authSnap.exists()) {
+        const salt = generatePinSalt();
+        const pinHash = await hashPinWithSalt(pinToUse, salt);
+        batch.set(authRef, {
+          phone: cleanPhone,
+          pinSalt: salt,
+          pinHash,
+          role: resolvedVendorAccount.role === 'admin' ? 'admin' : 'vendor',
+          ownerId: vendorId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (!marketSnap.exists()) {
+        batch.set(marketRef, {
+          name: resolvedMarketName,
+          state: resolvedState,
+          lga: resolvedLga,
+          marketDay: resolvedMarketDay,
+          marketDays: resolvedMarketDays,
+          isDaily: resolvedIsDaily,
+          location:
+            resolvedMarketLocation.length >= 2
+              ? resolvedMarketLocation
+              : `${resolvedLga}, ${resolvedState}`,
+          status: resolvedMarketStatus,
+          ownerId: vendorId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      const rawCats =
+        payload.categories && payload.categories.length > 0
+          ? payload.categories
+          : ['Foodstuff'];
+      const cleanedCats = rawCats
+        .map((c) => categoryDirectory.resolveEffectiveCategory(c) || formatCategoryDisplay(c))
+        .filter((c) => c.length >= 2)
+        .map((c) => c.slice(0, 60));
+      const safeCategories = (cleanedCats.length > 0 ? cleanedCats : ['Foodstuff']).slice(0, 12);
+      const stallDescription = (
+        cleanWhatTheySell.length >= 4 ? cleanWhatTheySell : `Sells ${cleanWhatTheySell}`
+      ).slice(0, 500);
+
+      let resultStall: Stall;
+      const existingStallDoc = existingStallSnap.empty ? null : existingStallSnap.docs[0];
+
+      if (!existingStallDoc) {
+        const stallId = `stall_${makeSafeId(vendorId.slice(0, 16))}_${Date.now().toString(36)}`;
+        const stallSlug = makeStallSlug(cleanStallName, stallId);
+        batch.set(doc(db, 'stalls', stallId), {
+          slug: stallSlug,
+          vendorId,
+          vendorName: cleanName,
+          stallName: cleanStallName,
+          phone: cleanPhone,
+          marketId: resolvedMarketId,
+          marketName: resolvedMarketName,
+          state: resolvedState,
+          lga: resolvedLga,
+          marketDay: resolvedMarketDay,
+          image: safeStallImage,
+          profileImage: '',
+          areaName: resolvedCity,
+          landmark: '',
+          showExactLocation: true,
+          isHomeBased: false,
+          locationType: 'in_market',
+          description: stallDescription,
+          categories: safeCategories,
+          approvalStatus: 'pending',
+          pictureHidden: false,
+          status: 'active',
+          ownerId: vendorId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        resultStall = {
+          id: stallId,
+          slug: stallSlug,
+          vendorId,
+          vendorName: cleanName,
+          stallName: cleanStallName,
+          phone: cleanPhone,
+          marketId: resolvedMarketId,
+          marketName: resolvedMarketName,
+          state: resolvedState,
+          lga: resolvedLga,
+          marketDay: resolvedMarketDay,
+          image: safeStallImage,
+          profileImage: '',
+          areaName: resolvedCity,
+          landmark: '',
+          showExactLocation: true,
+          isHomeBased: false,
+          locationType: 'in_market',
+          description: stallDescription,
+          categories: safeCategories,
+          approvalStatus: 'pending',
+          pictureHidden: false,
+          status: 'active',
+          ownerId: vendorId,
+        };
+      } else {
+        const ex = existingStallDoc.data() as Omit<Stall, 'id'>;
+        const nextSlug = ex.slug || makeStallSlug(cleanStallName, existingStallDoc.id);
+        const nextImage = safeStallImage || ex.image || '';
+        const stallUpdatePayload: Record<string, unknown> = {
+          slug: nextSlug,
+          vendorName: cleanName,
+          stallName: cleanStallName,
+          marketId: resolvedMarketId,
+          marketName: resolvedMarketName,
+          state: resolvedState,
+          lga: resolvedLga,
+          marketDay: resolvedMarketDay,
+          areaName: resolvedCity,
+          description: stallDescription,
+          categories: safeCategories,
+          updatedAt: serverTimestamp(),
+        };
+        if (safeStallImage) {
+          stallUpdatePayload.image = safeStallImage;
+        }
+        batch.update(doc(db, 'stalls', existingStallDoc.id), stallUpdatePayload);
+        resultStall = {
+          id: existingStallDoc.id,
+          slug: nextSlug,
+          vendorId: ex.vendorId || vendorId,
+          vendorName: cleanName,
+          stallName: cleanStallName,
+          phone: ex.phone || cleanPhone,
+          marketId: resolvedMarketId,
+          marketName: resolvedMarketName,
+          state: resolvedState,
+          lga: resolvedLga,
+          marketDay: resolvedMarketDay,
+          image: nextImage,
+          profileImage: ex.profileImage || '',
+          areaName: resolvedCity,
+          landmark: ex.landmark || '',
+          showExactLocation: ex.showExactLocation !== false,
+          isHomeBased: Boolean(ex.isHomeBased),
+          locationType: ex.locationType || 'in_market',
+          description: stallDescription,
+          categories: safeCategories,
+          approvalStatus: ex.approvalStatus || 'pending',
+          pictureHidden: Boolean(ex.pictureHidden),
+          status: ex.status || 'active',
+          ownerId: ex.ownerId || vendorId,
+        };
+      }
+
+      const reqDocData = {
         name: cleanName,
         phone: cleanPhone,
         marketOrStall: cleanMarketOrStall,
@@ -6212,14 +6546,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
+      batch.set(doc(db, 'vendor_requests', reqId), reqDocData);
 
       try {
-        await setDoc(doc(db, 'vendor_requests', reqId), docData);
+        await batch.commit();
       } catch (err) {
         handleFirestoreError(err, OperationType.CREATE, `vendor_requests/${reqId}`);
       }
 
-      const created: VendorOnboardingRequest = {
+      const createdRequest: VendorOnboardingRequest = {
         id: reqId,
         name: cleanName,
         phone: cleanPhone,
@@ -6229,10 +6564,32 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         vendorId,
         ownerId: vendorId,
       };
-      setVendorRequests((prev) => [created, ...prev.filter((r) => r.id !== reqId)]);
-      return created;
+      setVendorRequests((prev) => [createdRequest, ...prev.filter((r) => r.id !== reqId)]);
+      setFsStalls((prev) => {
+        const exists = prev.some((s) => s.id === resultStall.id);
+        return exists
+          ? prev.map((s) => (s.id === resultStall.id ? resultStall : s))
+          : [...prev, resultStall];
+      });
+
+      if (!isAdmin && resolvedVendorAccount.role === 'vendor') {
+        setCurrentVendor(resolvedVendorAccount);
+        try {
+          localStorage.setItem(VENDOR_SESSION_KEY, JSON.stringify(resolvedVendorAccount));
+        } catch {
+          // ignore
+        }
+      }
+
+      return {
+        request: createdRequest,
+        vendor: resolvedVendorAccount,
+        stall: resultStall,
+        pinUsed: pinToUse,
+        autoCreatedAccount,
+      };
     },
-    []
+    [markets, pendingMarkets, categoryDirectory, isAdmin]
   );
 
   const approveVendorOnboardingRequest = useCallback(

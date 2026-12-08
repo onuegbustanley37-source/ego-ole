@@ -1582,24 +1582,27 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           role="status"
           className="rounded-xl border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
-          <div className="space-y-0.5">
+          <div className="space-y-1">
             <p className="text-sm font-extrabold text-[#D9A441] flex items-center gap-1.5">
               <Clock className="h-4 w-4 shrink-0" />
-              Vendor Onboarding Pending Admin Approval
+              Application Sent ✅ We go review in 24hrs
             </p>
             <p className="text-xs text-[#F5F5F5]/90">
-              Request Sent - Admin will contact you on WhatsApp {VENDOR_WHATSAPP_NUMBER_DISPLAY}. Adding new products unlocks as soon as Admin approves your account.
+              Your Vendor Account &amp; Stall are set up. Adding products unlocks as soon as Admin approves your application (within 24 hours).
             </p>
           </div>
-          <a
-            href={VENDOR_WHATSAPP_ONBOARDING_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90 text-xs font-extrabold transition-colors shrink-0"
-          >
-            <MessageCircle className="h-4 w-4 shrink-0" />
-            WhatsApp {VENDOR_WHATSAPP_NUMBER_DISPLAY}
-          </a>
+          <p className="text-xs text-[#9CA3AF] shrink-0">
+            Need help?{' '}
+            <a
+              href={VENDOR_WHATSAPP_ONBOARDING_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1 text-[#9CA3AF] hover:text-[#25D366] underline underline-offset-2"
+            >
+              <MessageCircle className="h-3.5 w-3.5 text-[#25D366] shrink-0" />
+              Chat with us on WhatsApp
+            </a>
+          </p>
         </div>
       )}
 
@@ -2215,9 +2218,9 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     </p>
                     <p className="text-xs text-[#F5F5F5]/85">
                       {onboardingPending
-                        ? `Request Sent - Admin will contact you on WhatsApp ${VENDOR_WHATSAPP_NUMBER_DISPLAY}. Once approved, you can add products with price, photo, and quantity.`
+                        ? 'Application Sent ✅ We go review in 24hrs. Once approved, you can add products with price, photo, and quantity.'
                         : onboardingRejected
-                          ? `Your vendor onboarding request was rejected. Contact Admin on WhatsApp ${VENDOR_WHATSAPP_NUMBER_DISPLAY}.`
+                          ? `Your vendor onboarding request was rejected. Need help? Chat with us on WhatsApp (${VENDOR_WHATSAPP_NUMBER_DISPLAY}).`
                           : planExpired
                             ? 'Your subscription expired. Renew any paid plan to unlock adding products and reopen your stall.'
                             : `You have reached the ${planStatus.productLimit}-product limit on ${planStatus.plan.name}. Upgrade to ${paidUpgradePlansSummary} for more products.`}
@@ -2228,10 +2231,10 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       href={VENDOR_WHATSAPP_ONBOARDING_URL}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 rounded-xl bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90 text-xs font-extrabold transition-colors shrink-0"
+                      className="inline-flex items-center gap-1 text-xs text-[#9CA3AF] hover:text-[#25D366] underline underline-offset-2 shrink-0"
                     >
-                      <MessageCircle className="h-4 w-4 shrink-0" />
-                      WhatsApp {VENDOR_WHATSAPP_NUMBER_DISPLAY}
+                      <MessageCircle className="h-3.5 w-3.5 text-[#25D366] shrink-0" />
+                      Need help? Chat on WhatsApp
                     </a>
                   ) : (
                     <Button

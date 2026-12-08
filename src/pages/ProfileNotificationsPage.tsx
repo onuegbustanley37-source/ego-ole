@@ -2,13 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
+  ArrowRight,
   Bell,
   Check,
+  Clock,
+  ExternalLink,
   Heart,
   MapPin,
   MessageCircle,
   Save,
   ShieldCheck,
+  Store,
   User,
 } from 'lucide-react';
 import { BuyerSafePayOrdersSection } from '../components/BuyerSafePayOrdersSection';
@@ -18,7 +22,7 @@ import { Input } from '../components/ui/input';
 import { useMarket } from '../context/MarketContext';
 import { MARKET_DAYS } from '../lib/igboCalendar';
 import { SMART_WA_DAILY_LIMIT, getTodayIsoDate } from '../lib/notifications';
-import { NotificationChannelPrefs } from '../types/market';
+import { NotificationChannelPrefs, VENDOR_WHATSAPP_ONBOARDING_URL } from '../types/market';
 
 const CHANNEL_ROWS: Array<{
   key: keyof NotificationChannelPrefs;
@@ -54,11 +58,14 @@ const CHANNEL_ROWS: Array<{
 
 export const ProfileNotificationsPage: React.FC = () => {
   const {
+    activeActorId,
     currentVendor,
     userNotificationPrefs,
     updateUserNotificationPrefs,
     markets,
     stalls,
+    stallItems,
+    vendorRequests,
     subscribedMarketDays,
     toggleMarketDaySubscription,
     toggleMarketReminder,
@@ -66,6 +73,16 @@ export const ProfileNotificationsPage: React.FC = () => {
     notificationPermission,
     requestBrowserNotifications,
   } = useMarket();
+
+  const myStall = activeActorId
+    ? stalls.find((s) => s.ownerId === activeActorId || s.vendorId === activeActorId)
+    : undefined;
+  const myRequest = activeActorId
+    ? vendorRequests.find((vr) => vr.vendorId === activeActorId || vr.ownerId === activeActorId)
+    : undefined;
+  const myStallProductCount = myStall
+    ? stallItems.filter((si) => si.stallId === myStall.id && si.status === 'active').length
+    : 0;
 
   const [displayName, setDisplayName] = useState(
     userNotificationPrefs.displayName || currentVendor?.brandName || 'Market Shopper'
@@ -190,6 +207,124 @@ export const ProfileNotificationsPage: React.FC = () => {
           </Button>
         )}
       </div>
+
+      {/* My Stall Section in Profile */}
+      <Card
+        data-testid="profile-my-stall-card"
+        className="border-2 border-[#D9A441] bg-[#FFFFFF] dark:bg-[#111111] overflow-hidden"
+      >
+        <CardHeader className="bg-[#0A0A0A] text-[#FFFFFF] py-4 px-5 flex flex-row items-center justify-between gap-3">
+          <CardTitle className="flex items-center gap-2 text-base sm:text-lg font-extrabold">
+            <Store className="h-5 w-5 text-[#D9A441]" />
+            <span>My Stall</span>
+          </CardTitle>
+          {myStall && (
+            <span
+              className={`rounded-md px-2.5 py-0.5 text-[11px] font-extrabold uppercase ${
+                myStall.approvalStatus === 'pending' || myRequest?.status === 'pending'
+                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  : myStall.approvalStatus === 'rejected' || myRequest?.status === 'rejected'
+                    ? 'bg-[#DC2626] text-[#FFFFFF]'
+                    : 'bg-[#16A34A] text-[#FFFFFF]'
+              }`}
+            >
+              {myStall.approvalStatus === 'pending' || myRequest?.status === 'pending'
+                ? 'Review in 24hrs'
+                : myStall.approvalStatus === 'rejected' || myRequest?.status === 'rejected'
+                  ? 'Needs Attention'
+                  : 'Live'}
+            </span>
+          )}
+        </CardHeader>
+        <CardContent className="p-4 sm:p-5">
+          {myStall || currentVendor ? (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="h-16 w-20 rounded-xl border border-[#D9A441]/50 bg-[#0A0A0A] overflow-hidden flex items-center justify-center shrink-0">
+                  {myStall?.image ? (
+                    <img
+                      src={myStall.image}
+                      alt={myStall.stallName}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <Store className="h-7 w-7 text-[#D9A441]" />
+                  )}
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <p className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                    {myStall?.stallName || currentVendor?.brandName || 'My Stall'}
+                  </p>
+                  <p className="text-xs text-[#555555] dark:text-[#CCCCCC] truncate">
+                    {myStall
+                      ? `${myStall.marketName} (${myStall.state}) · ${myStallProductCount} product${
+                          myStallProductCount === 1 ? '' : 's'
+                        }`
+                      : `Vendor Account: ${currentVendor?.phone || ''}`}
+                  </p>
+                  {(myStall?.approvalStatus === 'pending' || myRequest?.status === 'pending') && (
+                    <p className="text-xs font-bold text-[#B45309] dark:text-[#D9A441] flex items-center gap-1">
+                      <Clock className="h-3.5 w-3.5 shrink-0" />
+                      <span>Application Sent ✅ We go review in 24hrs</span>
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  asChild
+                  className="min-h-[42px] bg-gradient-to-r from-[#EA580C] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold px-5"
+                >
+                  <Link to="/vendor/dashboard">
+                    <span>Open My Stall</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Link>
+                </Button>
+                {myStall && myStall.approvalStatus !== 'rejected' && (
+                  <Button asChild variant="outline" className="min-h-[42px] font-bold px-3.5">
+                    <Link to={`/stall/${myStall.slug || myStall.id}`}>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Public View</span>
+                    </Link>
+                  </Button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Sell on EGO OLE? Open your stall in 2 minutes
+                </p>
+                <p className="text-xs text-[#555555] dark:text-[#CCCCCC]">
+                  Apply directly inside the app — your Vendor Account and My Stall page are created automatically.
+                </p>
+                <p className="text-xs text-[#777777] dark:text-[#9CA3AF] pt-0.5">
+                  Need help to apply?{' '}
+                  <a
+                    href={VENDOR_WHATSAPP_ONBOARDING_URL}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 underline underline-offset-2 hover:text-[#25D366]"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5 text-[#25D366] shrink-0" />
+                    <span>Chat with us on WhatsApp</span>
+                  </a>
+                </p>
+              </div>
+              <Button
+                asChild
+                className="min-h-[44px] bg-gradient-to-r from-[#EA580C] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold px-5 shrink-0"
+              >
+                <Link to="/#become-a-vendor">
+                  <span>APPLY NOW - Open My Stall →</span>
+                </Link>
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Buyer Safe Pay Orders & Delivery Confirmation */}
       <BuyerSafePayOrdersSection />

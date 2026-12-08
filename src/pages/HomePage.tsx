@@ -835,13 +835,11 @@ export const HomePage: React.FC = () => {
             My Stall
           </Link>
           <a
-            href={VENDOR_WHATSAPP_ONBOARDING_URL}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-extrabold whitespace-nowrap shrink-0"
+            href="#become-a-vendor"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-gradient-to-r from-[#EA580C] to-[#16A34A] text-[#FFFFFF] text-xs font-extrabold whitespace-nowrap shrink-0"
           >
-            <MessageCircle className="h-3.5 w-3.5" />
-            Sell on WhatsApp
+            <Store className="h-3.5 w-3.5" />
+            Open Stall
           </a>
         </div>
       </section>

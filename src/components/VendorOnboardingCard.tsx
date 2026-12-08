@@ -1,24 +1,33 @@
-import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import {
+  ArrowLeft,
   ArrowRight,
+  Camera,
+  Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
+  ImagePlus,
+  Lock,
   MapPin,
   MessageCircle,
   Package,
   Phone,
+  RefreshCw,
   Store,
+  Trash2,
   User,
 } from 'lucide-react';
-import { useMarket } from '../context/MarketContext';
-import { cleanDigits } from '../lib/phoneAuth';
+import { ITEM_CATEGORIES, resolveMarketCity, SE_CITIES } from '../data/igboMarkets';
+import { SubmitVendorOnboardingResult, useMarket } from '../context/MarketContext';
+import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
+import { cleanDigits, isValidPin } from '../lib/phoneAuth';
 import {
-  VENDOR_WHATSAPP_NUMBER_DISPLAY,
+  ItemCategory,
+  SECity,
   VENDOR_WHATSAPP_ONBOARDING_URL,
 } from '../types/market';
 import { BrandLogo } from './BrandLogo';
+import { ImageCropModal } from './ImageCropModal';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
 
@@ -26,57 +35,238 @@ interface VendorOnboardingCardProps {
   compact?: boolean;
 }
 
+type FormStep = 1 | 2 | 3 | 4;
+
+const STEP_LABELS: Array<{ step: FormStep; shortLabel: string }> = [
+  { step: 1, shortLabel: 'Name & Phone' },
+  { step: 2, shortLabel: 'City & Market' },
+  { step: 3, shortLabel: 'Stall & Items' },
+  { step: 4, shortLabel: 'Stall Photo' },
+];
+
+const QUICK_CATEGORY_CHIPS: ItemCategory[] = ITEM_CATEGORIES.slice(0, 10);
+
 export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   compact = false,
 }) => {
-  const { currentVendor, submitVendorOnboardingRequest } = useMarket();
+  const {
+    currentVendor,
+    markets,
+    selectedCity,
+    submitVendorOnboardingRequest,
+  } = useMarket();
 
+  const initialCity: SECity =
+    selectedCity !== 'All SE' && SE_CITIES.includes(selectedCity as SECity)
+      ? (selectedCity as SECity)
+      : 'Awka';
+
+  const location = useLocation();
   const [formOpen, setFormOpen] = useState(false);
-  const [name, setName] = useState(currentVendor?.brandName || '');
+
+  useEffect(() => {
+    if (location.hash === '#become-a-vendor') {
+      setFormOpen(true);
+      const timer = window.setTimeout(() => {
+        document.getElementById('become-a-vendor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 100);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [location.hash]);
+  const [step, setStep] = useState<FormStep>(1);
+
+  // Step 1: Full Name + Phone (+ optional PIN)
+  const [name, setName] = useState(
+    currentVendor?.brandName && !currentVendor.brandName.startsWith('Vendor ')
+      ? currentVendor.brandName
+      : ''
+  );
   const [phone, setPhone] = useState(currentVendor?.phone || '');
-  const [marketOrStall, setMarketOrStall] = useState('');
+  const [pin, setPin] = useState('');
+
+  // Step 2: City + Market
+  const [city, setCity] = useState<SECity>(initialCity);
+  const [marketId, setMarketId] = useState<string>('');
+  const [unlistedMarketName, setUnlistedMarketName] = useState('');
+
+  // Step 3: Stall Name + What You Sell
+  const [stallName, setStallName] = useState('');
   const [whatTheySell, setWhatTheySell] = useState('');
+  const [selectedCategories, setSelectedCategories] = useState<ItemCategory[]>(['Foodstuff']);
+
+  // Step 4: Upload Stall Picture
+  const [stallImage, setStallImage] = useState('');
+  const [pendingCropFile, setPendingCropFile] = useState<File | null>(null);
+  const [cropModalOpen, setCropModalOpen] = useState(false);
+  const [processingImg, setProcessingImg] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [submitted, setSubmitted] = useState(false);
+  const [submittedResult, setSubmittedResult] = useState<SubmitVendorOnboardingResult | null>(null);
 
-  const isExpanded = formOpen || submitted;
+  const cityMarkets = useMemo(
+    () =>
+      markets
+        .filter((m) => m.status === 'active' && resolveMarketCity(m) === city)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [markets, city]
+  );
+
+  // Keep a valid default market selected when city changes
+  useEffect(() => {
+    if (marketId === '__unlisted__') return;
+    if (cityMarkets.length > 0 && !cityMarkets.some((m) => m.id === marketId)) {
+      setMarketId(cityMarkets[0].id);
+    } else if (cityMarkets.length === 0) {
+      setMarketId('__unlisted__');
+    }
+  }, [cityMarkets, marketId]);
+
+  const selectedMarketObj = useMemo(
+    () => cityMarkets.find((m) => m.id === marketId),
+    [cityMarkets, marketId]
+  );
+
+  const isExpanded = formOpen || Boolean(submittedResult);
+
+  const handleOpenForm = () => {
+    setError(null);
+    if (submittedResult) {
+      setSubmittedResult(null);
+      setStep(1);
+      setFormOpen(true);
+      return;
+    }
+    setFormOpen((prev) => !prev);
+  };
+
+  const validateStep = (targetStep: FormStep): boolean => {
+    setError(null);
+    if (targetStep === 1) {
+      if (name.trim().length < 2) {
+        setError('Please enter your Full Name (at least 2 characters).');
+        return false;
+      }
+      if (cleanDigits(phone).length < 10) {
+        setError('Please enter a valid 10+ digit Phone Number.');
+        return false;
+      }
+      if (pin.trim() && !isValidPin(pin)) {
+        setError('Stall PIN must be 4 digits (or leave blank to use last 4 digits of phone).');
+        return false;
+      }
+    } else if (targetStep === 2) {
+      if (!city) {
+        setError('Please select your City.');
+        return false;
+      }
+      if (marketId === '__unlisted__') {
+        if (unlistedMarketName.trim().length < 2) {
+          setError('Please enter your Market name.');
+          return false;
+        }
+      } else if (!marketId && cityMarkets.length === 0) {
+        setError('Please select your Market.');
+        return false;
+      }
+    } else if (targetStep === 3) {
+      if (stallName.trim().length < 2) {
+        setError('Please enter your Stall Name (at least 2 characters).');
+        return false;
+      }
+      if (whatTheySell.trim().length < 2) {
+        setError('Please tell us what you sell (e.g. Yam, Tomatoes, Garri).');
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const handleNextStep = () => {
+    if (!validateStep(step)) return;
+    setStep((prev) => (prev < 4 ? ((prev + 1) as FormStep) : prev));
+  };
+
+  const handlePrevStep = () => {
+    setError(null);
+    setStep((prev) => (prev > 1 ? ((prev - 1) as FormStep) : prev));
+  };
+
+  const toggleCategory = (cat: ItemCategory) => {
+    setSelectedCategories((prev) => {
+      if (prev.includes(cat)) {
+        return prev.length > 1 ? prev.filter((c) => c !== cat) : prev;
+      }
+      return [...prev, cat].slice(0, 6);
+    });
+  };
+
+  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    setPendingCropFile(file);
+    setCropModalOpen(true);
+  };
+
+  const handleCropComplete = async (croppedFile: File) => {
+    setCropModalOpen(false);
+    setPendingCropFile(null);
+    setProcessingImg(true);
+    setError(null);
+    try {
+      const processed = await processStallImageFile(croppedFile, 'cover');
+      setStallImage(processed);
+    } catch (err) {
+      setError(formatUploadErrorMessage(err));
+    } finally {
+      setProcessingImg(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
-    const digits = cleanDigits(phone);
-    if (name.trim().length < 2) {
-      setError('Please enter your Name (at least 2 characters).');
+    if (!validateStep(1)) {
+      setStep(1);
       return;
     }
-    if (digits.length < 10) {
-      setError('Phone number must be at least 10 digits.');
+    if (!validateStep(2)) {
+      setStep(2);
       return;
     }
-    if (marketOrStall.trim().length < 2) {
-      setError('Please enter your Market / Stall name.');
-      return;
-    }
-    if (whatTheySell.trim().length < 2) {
-      setError('Please enter what you sell.');
+    if (!validateStep(3)) {
+      setStep(3);
       return;
     }
 
     setSubmitting(true);
+    setError(null);
     try {
-      await submitVendorOnboardingRequest({
+      const result = await submitVendorOnboardingRequest({
         name: name.trim(),
-        phone: digits,
-        marketOrStall: marketOrStall.trim(),
+        phone: cleanDigits(phone),
+        pin: pin.trim() || undefined,
+        city,
+        marketId: marketId !== '__unlisted__' ? selectedMarketObj?.id || marketId : '__unlisted__',
+        marketName:
+          marketId === '__unlisted__'
+            ? unlistedMarketName.trim()
+            : selectedMarketObj?.name || '',
+        unlistedMarketName: marketId === '__unlisted__' ? unlistedMarketName.trim() : undefined,
+        stallName: stallName.trim(),
         whatTheySell: whatTheySell.trim(),
+        categories: selectedCategories,
+        stallImage: stallImage || undefined,
       });
-      setSubmitted(true);
+      setSubmittedResult(result);
     } catch (err) {
       setError(
         err instanceof Error
           ? err.message
-          : 'Unable to send vendor request. Please try again.'
+          : 'Unable to submit vendor application. Please try again.'
       );
     } finally {
       setSubmitting(false);
@@ -88,8 +278,29 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
       id="become-a-vendor"
       className={compact ? 'mx-auto max-w-lg px-4 sm:px-6' : 'mx-auto max-w-7xl px-4 sm:px-6'}
     >
+      {/* Hidden Gallery / Camera file input */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*,.heic,.heif"
+        className="sr-only"
+        onChange={handleFileChange}
+      />
+
+      <ImageCropModal
+        isOpen={cropModalOpen}
+        file={pendingCropFile}
+        title="Crop Your Stall Picture"
+        initialAspect="4:3"
+        onCancel={() => {
+          setCropModalOpen(false);
+          setPendingCropFile(null);
+        }}
+        onCropped={(file) => void handleCropComplete(file)}
+      />
+
       <div className="rounded-2xl border-2 border-[#D9A441] bg-[#FFFFFF] text-[#0A0A0A] overflow-hidden shadow-md">
-        {/* Compact Black #0A0A0A Header: Title + WhatsApp CTA (always visible) + Apply Inside App CTA */}
+        {/* Compact Black #0A0A0A Header: ONLY ONE Main Apply Button + Small Grey Help Link Below */}
         <div
           className={`bg-[#0A0A0A] text-[#FFFFFF] ${isExpanded ? 'border-b-2 border-[#D9A441]' : ''} ${
             compact
@@ -107,163 +318,209 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
               <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#FFFFFF]">
                 Become a Vendor on EGO OLE?
               </h2>
+              <p className="text-xs sm:text-sm text-[#CCCCCC]">
+                Open your market stall inside the app in under 2 minutes across South East Nigeria.
+              </p>
             </div>
           </div>
 
           <div
             className={
               compact
-                ? 'flex flex-col gap-2.5'
-                : 'flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 shrink-0'
+                ? 'flex flex-col items-stretch gap-2'
+                : 'flex flex-col items-stretch sm:items-end gap-2 shrink-0'
             }
           >
-            <a
-              href={VENDOR_WHATSAPP_ONBOARDING_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90 text-sm font-extrabold transition-colors shadow-sm"
-            >
-              <MessageCircle className="h-5 w-5 shrink-0" />
-              <span>Become a Vendor on WhatsApp</span>
-            </a>
-
+            {/* SINGLE PRIMARY APPLY CTA BUTTON */}
             <button
               type="button"
               aria-expanded={isExpanded}
-              onClick={() => {
-                if (submitted) {
-                  setSubmitted(false);
-                  setFormOpen(true);
-                } else {
-                  setFormOpen((prev) => !prev);
-                }
-              }}
-              className={`inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-extrabold transition-colors cursor-pointer ${
-                isExpanded
-                  ? 'bg-[#D9A441] text-[#0A0A0A] border-2 border-[#D9A441]'
-                  : 'bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#D9A441] hover:bg-[#D9A441]'
-              }`}
+              onClick={handleOpenForm}
+              data-testid="vendor-apply-main-btn"
+              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-6 py-3 rounded-xl bg-gradient-to-r from-[#EA580C] to-[#16A34A] hover:brightness-110 active:scale-[0.99] text-[#FFFFFF] text-sm sm:text-base font-extrabold transition-all shadow-lg cursor-pointer"
             >
-              <span>Apply Inside App</span>
-              {isExpanded ? (
-                <ChevronUp className="h-4 w-4 shrink-0" />
-              ) : (
-                <ChevronDown className="h-4 w-4 shrink-0" />
-              )}
+              <span>APPLY NOW - Open My Stall →</span>
             </button>
+
+            {/* Small Grey Help Text Link Below (NOT a button) */}
+            <p className="text-xs text-[#9CA3AF] text-center sm:text-right flex items-center justify-center sm:justify-end gap-1.5">
+              <span>Need help to apply?</span>
+              <a
+                href={VENDOR_WHATSAPP_ONBOARDING_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 text-[#9CA3AF] hover:text-[#25D366] underline underline-offset-2 transition-colors"
+              >
+                <MessageCircle className="h-3.5 w-3.5 text-[#25D366] shrink-0" />
+                <span>Chat with us on WhatsApp</span>
+              </a>
+            </p>
           </div>
         </div>
 
-        {/* Expandable / Slide-open White #FFFFFF Form Area */}
+        {/* Expandable Inside-App Multi-Step Form */}
         <div
           className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
-            isExpanded ? 'grid-rows-[1fr] opacity-100 visible' : 'grid-rows-[0fr] opacity-0 invisible pointer-events-none'
+            isExpanded
+              ? 'grid-rows-[1fr] opacity-100 visible'
+              : 'grid-rows-[0fr] opacity-0 invisible pointer-events-none'
           }`}
           aria-hidden={!isExpanded}
         >
           <div className="min-h-0 overflow-hidden">
-            <div
-              className={
-                compact
-                  ? 'p-5 bg-[#FFFFFF] text-[#0A0A0A]'
-                  : 'p-5 sm:p-7 bg-[#FFFFFF] text-[#0A0A0A]'
-              }
-            >
-                {submitted ? (
-                  <div
-                    data-testid="vendor-request-confirmation"
-                    className="rounded-xl border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] p-5 sm:p-6 space-y-4"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-3">
-                        <span className="h-10 w-10 rounded-full bg-[#25D366] text-[#FFFFFF] flex items-center justify-center shrink-0">
-                          <CheckCircle2 className="h-6 w-6" />
-                        </span>
-                        <div className="space-y-1">
-                          <p className="text-base sm:text-lg font-extrabold text-[#D9A441]">
-                            Request Sent - Admin will contact you on WhatsApp 0911 658 6105
-                          </p>
-                          <p className="text-xs sm:text-sm text-[#F5F5F5]/90">
-                            Once Admin approves your request, log in with your phone number to add products with price, photo, and quantity.
-                          </p>
-                        </div>
+            <div className={compact ? 'p-5 bg-[#FFFFFF] text-[#0A0A0A]' : 'p-5 sm:p-7 bg-[#FFFFFF] text-[#0A0A0A]'}>
+              {submittedResult ? (
+                <div
+                  data-testid="vendor-request-confirmation"
+                  className="rounded-xl border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] p-5 sm:p-6 space-y-4"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-3">
+                      <span className="h-10 w-10 rounded-full bg-[#16A34A] text-[#FFFFFF] flex items-center justify-center shrink-0">
+                        <CheckCircle2 className="h-6 w-6" />
+                      </span>
+                      <div className="space-y-1">
+                        <p className="text-base sm:text-xl font-extrabold text-[#D9A441]">
+                          Application Sent ✅ We go review in 24hrs
+                        </p>
+                        <p className="text-xs sm:text-sm text-[#F5F5F5]/90">
+                          Your Vendor Account and Stall{' '}
+                          <span className="font-bold text-[#FFFFFF]">
+                            ({submittedResult.stall.stallName} — {submittedResult.stall.marketName})
+                          </span>{' '}
+                          have been created and added under{' '}
+                          <span className="font-bold text-[#D9A441]">My Stall</span> in your Profile.
+                        </p>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSubmitted(false);
-                          setFormOpen(false);
-                        }}
-                        className="text-xs font-bold text-[#F5F5F5]/80 hover:text-[#D9A441] underline underline-offset-2 shrink-0 cursor-pointer"
-                      >
-                        Close / Hide form
-                      </button>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-3 pt-1">
-                      <a
-                        href={VENDOR_WHATSAPP_ONBOARDING_URL}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90 text-sm font-extrabold transition-colors"
-                      >
-                        <MessageCircle className="h-4 w-4 shrink-0" />
-                        Chat on WhatsApp ({VENDOR_WHATSAPP_NUMBER_DISPLAY})
-                      </a>
-                      <Button
-                        asChild
-                        className="min-h-[44px] bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold px-5"
-                      >
-                        <Link to="/vendor/login">
-                          Enter My Stall
-                          <ArrowRight className="h-4 w-4" />
-                        </Link>
-                      </Button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSubmitted(false);
-                          setMarketOrStall('');
-                          setWhatTheySell('');
-                          setFormOpen(true);
-                        }}
-                        className="min-h-[44px] px-4 rounded-xl border border-[#FFFFFF]/25 text-xs font-bold text-[#F5F5F5] hover:border-[#D9A441] hover:text-[#D9A441] transition-colors cursor-pointer"
-                      >
-                        Send Another Request
-                      </button>
                     </div>
                   </div>
-                ) : (
-                  <form onSubmit={handleSubmit} className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-base font-extrabold text-[#0A0A0A]">
-                          Apply Inside App
-                        </h3>
-                        <span className="text-xs font-semibold text-[#333333]">
-                          · Quick approval · No email or OTP required
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => setFormOpen(false)}
-                        className="text-xs font-bold text-[#333333] hover:text-[#0A0A0A] underline underline-offset-2 cursor-pointer"
-                      >
-                        Close / Hide form
-                      </button>
-                    </div>
 
-                    <div
-                      className={
-                        compact
-                          ? 'grid grid-cols-1 gap-3.5'
-                          : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5'
-                      }
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl border border-[#333333] bg-[#141414] p-3.5 text-xs">
+                    <div>
+                      <span className="text-[#9CA3AF] block">Stall Name</span>
+                      <span className="font-extrabold text-[#FFFFFF]">{submittedResult.stall.stallName}</span>
+                    </div>
+                    <div>
+                      <span className="text-[#9CA3AF] block">Market &amp; State</span>
+                      <span className="font-extrabold text-[#FFFFFF]">
+                        {submittedResult.stall.marketName} ({submittedResult.stall.state})
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#9CA3AF] block">Vendor Login Phone &amp; PIN</span>
+                      <span className="font-mono font-extrabold text-[#D9A441]">
+                        {submittedResult.vendor.phone} · PIN: {submittedResult.pinUsed}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <Button
+                      asChild
+                      className="min-h-[46px] bg-gradient-to-r from-[#EA580C] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold px-6"
                     >
+                      <Link to="/vendor/dashboard">
+                        <Store className="h-4 w-4" />
+                        Go to My Stall
+                        <ArrowRight className="h-4 w-4" />
+                      </Link>
+                    </Button>
+                    <Button
+                      asChild
+                      variant="outline"
+                      className="min-h-[46px] border-[#D9A441] text-[#D9A441] hover:bg-[#D9A441] hover:text-[#0A0A0A] font-extrabold px-5"
+                    >
+                      <Link to="/profile">
+                        View My Stall in Profile
+                      </Link>
+                    </Button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubmittedResult(null);
+                        setFormOpen(false);
+                      }}
+                      className="text-xs font-bold text-[#9CA3AF] hover:text-[#FFFFFF] underline underline-offset-2 ml-auto cursor-pointer"
+                    >
+                      Close
+                    </button>
+                  </div>
+
+                  <p className="text-xs text-[#9CA3AF] flex items-center gap-1.5 pt-1">
+                    <span>Need help?</span>
+                    <a
+                      href={VENDOR_WHATSAPP_ONBOARDING_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-[#9CA3AF] hover:text-[#25D366] underline underline-offset-2"
+                    >
+                      <MessageCircle className="h-3.5 w-3.5 text-[#25D366] shrink-0" />
+                      <span>Chat with us on WhatsApp</span>
+                    </a>
+                  </p>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmit} className="space-y-5">
+                  {/* Top Bar & 4-Step Progress */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-base sm:text-lg font-extrabold text-[#0A0A0A]">
+                        Open Your Stall on EGO OLE? — Step {step} of 4
+                      </h3>
+                      <p className="text-xs text-[#555555]">
+                        Complete inside the app. Your Vendor Account is created immediately on submit.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setFormOpen(false)}
+                      className="text-xs font-bold text-[#555555] hover:text-[#0A0A0A] underline underline-offset-2 cursor-pointer"
+                    >
+                      Hide form
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {STEP_LABELS.map((item) => {
+                      const active = step === item.step;
+                      const done = step > item.step;
+                      return (
+                        <button
+                          key={item.step}
+                          type="button"
+                          onClick={() => {
+                            if (done) {
+                              setError(null);
+                              setStep(item.step);
+                            }
+                          }}
+                          className={`rounded-lg border px-2.5 py-2 text-left text-xs font-bold transition-colors ${
+                            active
+                              ? 'border-[#EA580C] bg-[#EA580C]/10 text-[#0A0A0A]'
+                              : done
+                                ? 'border-[#16A34A] bg-[#16A34A]/10 text-[#14532D] cursor-pointer'
+                                : 'border-[#E5E5E5] bg-[#F8F8F8] text-[#777777] cursor-default'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-mono text-[11px] font-extrabold">
+                              STEP {item.step}
+                            </span>
+                            {done && <Check className="h-3.5 w-3.5 text-[#16A34A]" />}
+                          </div>
+                          <span className="block truncate">{item.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* STEP 1: Full Name + Phone (+ optional PIN) */}
+                  {step === 1 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div className="space-y-1.5">
                         <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
                           <User className="h-3.5 w-3.5 text-[#D9A441]" />
-                          Name *
+                          1. Full Name *
                         </label>
                         <Input
                           required
@@ -280,7 +537,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                       <div className="space-y-1.5">
                         <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
                           <Phone className="h-3.5 w-3.5 text-[#D9A441]" />
-                          Phone (WhatsApp) *
+                          Phone Number *
                         </label>
                         <Input
                           required
@@ -299,68 +556,306 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
 
                       <div className="space-y-1.5">
                         <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5 text-[#D9A441]" />
-                          Market / Stall *
+                          <Lock className="h-3.5 w-3.5 text-[#D9A441]" />
+                          4-Digit Stall PIN (Optional)
                         </label>
                         <Input
-                          required
-                          value={marketOrStall}
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={pin}
                           onChange={(e) => {
-                            setMarketOrStall(e.target.value);
+                            setPin(cleanDigits(e.target.value).slice(0, 4));
                             if (error) setError(null);
                           }}
-                          placeholder="e.g. Onitsha Main / Ogbete Enugu / Eke Awka"
-                          className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                          placeholder="Blank = last 4 phone digits"
+                          className="h-11 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
                         />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* STEP 2: Choose City + Market */}
+                  {step === 2 && (
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 text-[#D9A441]" />
+                          2. Choose Your City (South East Nigeria) *
+                        </label>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {SE_CITIES.map((c) => {
+                            const active = city === c;
+                            return (
+                              <button
+                                key={c}
+                                type="button"
+                                onClick={() => {
+                                  setCity(c);
+                                  setError(null);
+                                }}
+                                className={`h-10 rounded-lg border-2 text-xs font-extrabold transition-colors cursor-pointer ${
+                                  active
+                                    ? 'border-[#0A0A0A] bg-[#D9A441] text-[#0A0A0A]'
+                                    : 'border-[#E5E5E5] bg-[#FFFFFF] text-[#0A0A0A] hover:border-[#D9A441]'
+                                }`}
+                              >
+                                {c}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
 
                       <div className="space-y-1.5">
                         <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                          <Package className="h-3.5 w-3.5 text-[#D9A441]" />
-                          What they sell *
+                          <Store className="h-3.5 w-3.5 text-[#D9A441]" />
+                          Choose Market in {city} *
                         </label>
-                        <Input
-                          required
-                          value={whatTheySell}
+                        <select
+                          value={marketId}
                           onChange={(e) => {
-                            setWhatTheySell(e.target.value);
+                            setMarketId(e.target.value);
                             if (error) setError(null);
                           }}
-                          placeholder="e.g. Rice, Garri, Palm Oil, Cakes"
-                          className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
-                        />
+                          className="h-11 w-full rounded-lg border-2 border-[#333333]/25 bg-[#FFFFFF] px-3 text-sm font-bold text-[#0A0A0A] focus:border-[#D9A441] focus:outline-none"
+                        >
+                          {cityMarkets.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {m.name} ({m.isDaily ? 'EVERYDAY' : m.marketDay})
+                            </option>
+                          ))}
+                          <option value="__unlisted__">My Market is Not Listed (Type Below)</option>
+                        </select>
+                      </div>
+
+                      {marketId === '__unlisted__' && (
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-extrabold text-[#0A0A0A]">
+                            Type Your Market Name in {city} *
+                          </label>
+                          <Input
+                            value={unlistedMarketName}
+                            onChange={(e) => {
+                              setUnlistedMarketName(e.target.value);
+                              if (error) setError(null);
+                            }}
+                            placeholder={`e.g. New Artisan Market, ${city}`}
+                            className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* STEP 3: Stall Name + What You Sell */}
+                  {step === 3 && (
+                    <div className="space-y-4">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                            <Store className="h-3.5 w-3.5 text-[#D9A441]" />
+                            3. Stall Name *
+                          </label>
+                          <Input
+                            required
+                            value={stallName}
+                            onChange={(e) => {
+                              setStallName(e.target.value);
+                              if (error) setError(null);
+                            }}
+                            placeholder="e.g. Mama Chinedu Fresh Foodstuff"
+                            className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                          />
+                        </div>
+
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                            <Package className="h-3.5 w-3.5 text-[#D9A441]" />
+                            What You Sell *
+                          </label>
+                          <Input
+                            required
+                            value={whatTheySell}
+                            onChange={(e) => {
+                              setWhatTheySell(e.target.value);
+                              if (error) setError(null);
+                            }}
+                            placeholder="e.g. Yam, Garri, Tomatoes, Onions, Palm Oil"
+                            className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <p className="text-xs font-extrabold text-[#0A0A0A]">
+                          Select Main Categories (Optional):
+                        </p>
+                        <div className="flex flex-wrap gap-1.5">
+                          {QUICK_CATEGORY_CHIPS.map((cat) => {
+                            const selected = selectedCategories.includes(cat);
+                            return (
+                              <button
+                                key={cat}
+                                type="button"
+                                onClick={() => toggleCategory(cat)}
+                                className={`h-8 px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                                  selected
+                                    ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#D9A441]'
+                                    : 'border-[#E5E5E5] bg-[#F5F5F5] text-[#333333] hover:border-[#D9A441]'
+                                }`}
+                              >
+                                {cat}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
+                  )}
 
-                    {error && (
-                      <div
-                        role="alert"
-                        className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-[#DC2626]"
-                      >
-                        {error}
+                  {/* STEP 4: Upload Stall Picture + Submit */}
+                  {step === 4 && (
+                    <div className="space-y-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                            <Camera className="h-4 w-4 text-[#D9A441]" />
+                            4. Upload Stall Picture (Gallery or Camera)
+                          </p>
+                          <p className="text-xs text-[#555555]">
+                            Show buyers your stall or goods. You can also change this anytime inside My Stall.
+                          </p>
+                        </div>
                       </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                        <div className="sm:col-span-5">
+                          <div className="aspect-[4/3] w-full rounded-xl border-2 border-dashed border-[#D9A441] bg-[#F5F5F5] overflow-hidden flex items-center justify-center">
+                            {stallImage ? (
+                              <img
+                                src={stallImage}
+                                alt={stallName || 'Stall preview'}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="text-center p-4 space-y-1.5">
+                                <Store className="h-8 w-8 mx-auto text-[#D9A441]" />
+                                <p className="text-xs font-bold text-[#333333]">
+                                  No Stall Picture Selected Yet
+                                </p>
+                                <p className="text-[11px] text-[#666666]">
+                                  Optional — tap button to pick &amp; crop photo
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="sm:col-span-7 space-y-3">
+                          <div className="rounded-xl border border-[#E5E5E5] bg-[#FAFAFA] p-3.5 text-xs space-y-1">
+                            <p className="font-extrabold text-[#0A0A0A]">{stallName || 'Your Stall'}</p>
+                            <p className="text-[#444444]">
+                              Owner: <span className="font-bold">{name}</span> ({phone})
+                            </p>
+                            <p className="text-[#444444]">
+                              Location:{' '}
+                              <span className="font-bold">
+                                {marketId === '__unlisted__'
+                                  ? unlistedMarketName
+                                  : selectedMarketObj?.name || ''}{' '}
+                                · {city}
+                              </span>
+                            </p>
+                            <p className="text-[#444444]">
+                              Items: <span className="font-bold">{whatTheySell}</span>
+                            </p>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={processingImg || submitting}
+                              onClick={() => fileInputRef.current?.click()}
+                              className="h-11 px-4 border-2 border-[#0A0A0A] text-[#0A0A0A] font-extrabold"
+                            >
+                              {stallImage ? (
+                                <>
+                                  <RefreshCw className="h-4 w-4" />
+                                  <span>{processingImg ? 'Processing...' : 'Change Stall Picture'}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <ImagePlus className="h-4 w-4" />
+                                  <span>{processingImg ? 'Processing...' : 'Upload Stall Picture'}</span>
+                                </>
+                              )}
+                            </Button>
+                            {stallImage && (
+                              <button
+                                type="button"
+                                onClick={() => setStallImage('')}
+                                className="inline-flex items-center gap-1 h-11 px-3 rounded-lg border border-[#DC2626] text-xs font-bold text-[#DC2626] hover:bg-[#DC2626]/10 cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {error && (
+                    <div
+                      role="alert"
+                      className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-[#DC2626]"
+                    >
+                      {error}
+                    </div>
+                  )}
+
+                  {/* Step Navigation & Submit */}
+                  <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E5E5E5]">
+                    {step > 1 ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={handlePrevStep}
+                        disabled={submitting}
+                        className="min-h-[44px] px-4 font-bold"
+                      >
+                        <ArrowLeft className="h-4 w-4" />
+                        Back
+                      </Button>
+                    ) : (
+                      <span className="text-xs text-[#666666]">Step 1 of 4</span>
                     )}
 
-                    <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                    {step < 4 ? (
                       <Button
-                        type="submit"
-                        disabled={submitting}
-                        className="min-h-[44px] px-6 bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-sm rounded-xl"
+                        type="button"
+                        onClick={handleNextStep}
+                        className="min-h-[46px] px-6 bg-[#0A0A0A] text-[#D9A441] hover:bg-[#0A0A0A]/90 font-extrabold text-sm rounded-xl ml-auto"
                       >
-                        {submitting ? 'Sending Request...' : 'Submit Vendor Request'}
+                        Next Step
                         <ArrowRight className="h-4 w-4" />
                       </Button>
-
-                      <button
-                        type="button"
-                        onClick={() => setFormOpen(false)}
-                        className="text-xs font-bold text-[#333333] hover:text-[#0A0A0A] underline underline-offset-2 cursor-pointer"
+                    ) : (
+                      <Button
+                        type="submit"
+                        disabled={submitting || processingImg}
+                        className="min-h-[48px] px-7 bg-gradient-to-r from-[#EA580C] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold text-sm sm:text-base rounded-xl ml-auto"
                       >
-                        Close / Hide form
-                      </button>
-                    </div>
-                  </form>
-                )}
+                        {submitting ? 'Creating Your Stall...' : 'Submit Application'}
+                        <ArrowRight className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
+                </form>
+              )}
             </div>
           </div>
         </div>
