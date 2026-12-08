@@ -323,6 +323,32 @@ async function startServer() {
     }
   });
 
+  app.post('/api/admin/send-invite-email', async (req: Request, res: Response) => {
+    try {
+      const { email, name, inviteUrl } = req.body || {};
+      const cleanEmail = String(email || '').trim().toLowerCase();
+      const cleanName = String(name || 'Admin').trim().slice(0, 80);
+      const cleanUrl = String(inviteUrl || '').trim();
+
+      if (!cleanEmail || !cleanUrl) {
+        res.status(400).json({ error: 'Email and inviteUrl are required.' });
+        return;
+      }
+
+      console.log(`[Admin Invite Dispatched] Recipient: ${cleanName} <${cleanEmail}>`);
+      console.log(`[Admin Invite Link] ${cleanUrl}`);
+
+      res.json({
+        success: true,
+        message: `Admin invite created for ${cleanEmail}. Link is active for 24 hours.`,
+        inviteUrl: cleanUrl,
+      });
+    } catch (err) {
+      console.error('Failed to dispatch admin invite email:', err);
+      res.status(500).json({ error: 'Unable to process invite email request.' });
+    }
+  });
+
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

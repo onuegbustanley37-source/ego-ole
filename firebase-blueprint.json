@@ -1713,6 +1713,25 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["displayName", "whatsappNumber", "ownerId", "createdAt", "updatedAt"]
+    },
+    "AdminInvite": {
+      "title": "AdminInvite",
+      "description": "A single-use 24-hour invitation token for an administrator.",
+      "type": "object",
+      "properties": {
+        "token": { "type": "string", "minLength": 16, "maxLength": 128 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "invitedBy": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "expired", "revoked"] },
+        "expiresAtMs": { "type": "integer" },
+        "createdAtMs": { "type": "integer" },
+        "acceptedAtMs": { "type": "integer" },
+        "revokedAtMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["token", "email", "name", "invitedBy", "status", "expiresAtMs", "createdAtMs", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -1747,6 +1766,10 @@
     "/admin_accounts/{accountId}": {
       "schema": { "$ref": "#/entities/AdminCredentialAccount" },
       "description": "Salted PBKDF2 admin email and password credentials."
+    },
+    "/admin_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/AdminInvite" },
+      "description": "Single-use 24-hour invitation tokens for new administrators."
     },
     "/app_meta/{metaId}": {
       "schema": { "$ref": "#/entities/AdvertSettings" },

@@ -126,6 +126,26 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAdminInvite(data) {
+      return data.keys().hasAll([
+        'token', 'email', 'name', 'invitedBy', 'status', 'expiresAtMs', 'createdAtMs', 'createdAt', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'token', 'email', 'name', 'invitedBy', 'status', 'expiresAtMs', 'createdAtMs', 'acceptedAtMs', 'revokedAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.token is string && data.token.size() >= 16 && data.token.size() <= 128
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 120
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.invitedBy is string && data.invitedBy.size() >= 5 && data.invitedBy.size() <= 120
+        && data.status in ['pending', 'accepted', 'expired', 'revoked']
+        && data.expiresAtMs is int
+        && data.createdAtMs is int
+        && (!('acceptedAtMs' in data) || data.acceptedAtMs is int)
+        && (!('revokedAtMs' in data) || data.revokedAtMs is int)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     function isValidAdminAccountDoc(data) {
       return data.keys().hasAll([
         'email', 'displayName', 'passwordSalt', 'passwordHash', 'role', 'status', 'ownerId', 'createdAt', 'updatedAt'
@@ -891,6 +911,24 @@ service cloud.firestore {
         ])
       );
       allow delete: if false;
+    }
+
+    match /admin_invites/{inviteId} {
+      allow get: if isValidId(inviteId);
+      allow list: if existing().status in ['pending', 'accepted', 'expired', 'revoked'] || isAdmin();
+      allow create: if isValidId(inviteId)
+        && isValidAdminInvite(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(inviteId)
+        && isValidAdminInvite(incoming())
+        && incoming().token == existing().token
+        && incoming().email == existing().email
+        && incoming().invitedBy == existing().invitedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedAtMs', 'revokedAtMs', 'updatedAt']);
+      allow delete: if isAdmin() || isAppOwner();
     }
 
     match /vendors/{vendorId} {

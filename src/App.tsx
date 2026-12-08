@@ -11,6 +11,7 @@ import { Button } from './components/ui/button';
 import { MarketProvider, useMarket } from './context/MarketContext';
 import { firebaseConfigError } from './lib/firebase';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { AdminInviteAcceptPage } from './pages/AdminInviteAcceptPage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { HomePage } from './pages/HomePage';
 import { MarketsPage } from './pages/MarketsPage';
@@ -107,6 +108,8 @@ export default function App() {
               <Route path="/vendor/edit-product" element={<VendorDashboardPage initialMode="edit-product" />} />
               <Route path="/vendor/edit-product/:itemId" element={<VendorDashboardPage initialMode="edit-product" />} />
               <Route path="/stanon-owner-0911" element={<AdminDashboardPage />} />
+              <Route path="/admin/invite/:token" element={<AdminInviteAcceptPage />} />
+              <Route path="/invite-admin/:token" element={<AdminInviteAcceptPage />} />
               <Route path="/admin" element={<Navigate to="/" replace />} />
               <Route path="/admin/login" element={<Navigate to="/" replace />} />
               <Route path="/admin/dashboard" element={<Navigate to="/" replace />} />

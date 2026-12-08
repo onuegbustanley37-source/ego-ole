@@ -86,7 +86,12 @@ import {
   getAdvertComputedStatus,
   getAdvertDaysRemaining,
   getLocalYmdDate,
+  SUPER_ADMIN_EMAIL,
 } from '../lib/utils';
+import {
+  buildAdminInviteWhatsAppUrl,
+  getInviteUrl,
+} from '../lib/adminInvites';
 import {
   formatDurationLabelFromHours,
   formatNairaPriceDisplay,
@@ -111,6 +116,7 @@ import {
   type Stall,
   type StallItem,
   type VendorOnboardingRequest,
+  type ManagedAdminItem,
 } from '../types/market';
 import { BrandLogo } from '../components/BrandLogo';
 import { AdminNotificationsTab } from '../components/AdminNotificationsTab';
@@ -153,8 +159,14 @@ export const AdminDashboardPage: React.FC = () => {
     activeActorId,
     vendors,
     authReady,
+    isAppOwner,
     isAdmin,
     adminPhoneClaimed,
+    managedAdmins,
+    adminInvites,
+    createAdminInvite,
+    revokeAdminInvite,
+    removeAdmin,
     signInWithPhonePin,
     setupFirstAdminPhonePin,
     signInWithAdminEmailPassword,
@@ -252,6 +264,26 @@ export const AdminDashboardPage: React.FC = () => {
   const [adminAcctBusy, setAdminAcctBusy] = useState(false);
   const [adminAcctMsg, setAdminAcctMsg] = useState<string | null>(null);
   const [adminAcctError, setAdminAcctError] = useState<string | null>(null);
+
+  // Manage Admins State
+  const [showInviteModal, setShowInviteModal] = useState(false);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteBusy, setInviteBusy] = useState(false);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteSuccessData, setInviteSuccessData] = useState<{
+    token: string;
+    inviteUrl: string;
+    emailSent: boolean;
+    name: string;
+    email: string;
+  } | null>(null);
+  const [copiedInviteToken, setCopiedInviteToken] = useState<string | null>(null);
+
+  // Admin Removal State
+  const [adminToRemove, setAdminToRemove] = useState<ManagedAdminItem | null>(null);
+  const [removeBusy, setRemoveBusy] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
 
   // Stall viewer & moderation state
   const [queryText, setQueryText] = useState('');
@@ -1053,6 +1085,87 @@ export const AdminDashboardPage: React.FC = () => {
       setAdminAcctError(err instanceof Error ? err.message : 'Unable to save Admin account.');
     } finally {
       setAdminAcctBusy(false);
+    }
+  };
+
+  const handleSendInvite = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInviteError(null);
+    if (!isAppOwner) {
+      setInviteError('Only the App Owner (Stanley Onuegbu) can invite administrators.');
+      return;
+    }
+    const cleanEmail = inviteEmail.trim().toLowerCase();
+    const cleanName = inviteName.trim();
+    if (!isValidAdminEmail(cleanEmail)) {
+      setInviteError('Please enter a valid Admin email address.');
+      return;
+    }
+    if (!cleanName || cleanName.length < 2) {
+      setInviteError('Please enter the Admin full name (at least 2 characters).');
+      return;
+    }
+
+    setInviteBusy(true);
+    try {
+      const res = await createAdminInvite({
+        email: cleanEmail,
+        name: cleanName,
+      });
+      setInviteSuccessData({
+        token: res.token,
+        inviteUrl: res.inviteUrl,
+        emailSent: res.emailSent,
+        name: cleanName,
+        email: cleanEmail,
+      });
+      setInviteName('');
+      setInviteEmail('');
+      setAdminAcctMsg(`Invite link created for ${cleanEmail} (valid for 24 hours).`);
+    } catch (err) {
+      setInviteError(err instanceof Error ? err.message : 'Unable to generate admin invite.');
+    } finally {
+      setInviteBusy(false);
+    }
+  };
+
+  const handleCopyInviteLink = async (token: string) => {
+    const url = getInviteUrl(token);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInviteToken(token);
+      setTimeout(() => setCopiedInviteToken(null), 3000);
+    } catch {
+      // fallback
+    }
+  };
+
+  const handleExecuteRemoveAdmin = async () => {
+    if (!adminToRemove) return;
+    if (!isAppOwner) {
+      setRemoveError('Only the App Owner can remove administrators.');
+      return;
+    }
+    if (adminToRemove.isOwner || adminToRemove.email.toLowerCase() === SUPER_ADMIN_EMAIL) {
+      setRemoveError('The Owner account (Stanley Onuegbu) cannot be removed.');
+      return;
+    }
+
+    setRemoveBusy(true);
+    setRemoveError(null);
+    try {
+      if (adminToRemove.inviteToken) {
+        await revokeAdminInvite(adminToRemove.inviteToken);
+        setAdminAcctMsg(`Invite for ${adminToRemove.displayName} (${adminToRemove.email}) has been revoked.`);
+      } else {
+        await removeAdmin(adminToRemove.email);
+        setAdminAcctMsg(`Admin account for ${adminToRemove.displayName} (${adminToRemove.email}) has been removed.`);
+      }
+      setAdminToRemove(null);
+    } catch (err) {
+      setRemoveError(err instanceof Error ? err.message : 'Unable to remove administrator.');
+    } finally {
+      setRemoveBusy(false);
     }
   };
 
@@ -7508,6 +7621,188 @@ export const AdminDashboardPage: React.FC = () => {
             </form>
           </Card>
 
+          {/* Manage Admins Section */}
+          <Card className="p-4 sm:p-6 space-y-6 border-2 border-[#D9A441]">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-4 border-b border-[#F5F5F5] dark:border-[#333333]">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                  <Users className="h-5 w-5 text-[#D9A441]" />
+                  Manage Admins
+                </h2>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                  View all active administrators and pending 24-hour invitations. Only the Owner (Stanley Onuegbu) can invite or remove administrators.
+                </p>
+              </div>
+
+              {isAppOwner ? (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setInviteSuccessData(null);
+                    setInviteError(null);
+                    setShowInviteModal(true);
+                  }}
+                  className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 h-10 px-4 shrink-0"
+                >
+                  <UserPlus className="h-4 w-4 mr-1.5" />
+                  Invite Admin
+                </Button>
+              ) : (
+                <div className="rounded-lg bg-[#333333]/10 dark:bg-[#333333]/30 px-3 py-1.5 text-xs font-semibold text-[#666666] dark:text-[#AAAAAA] flex items-center gap-1.5">
+                  <Shield className="h-3.5 w-3.5 text-[#D9A441]" />
+                  <span>Only Owner can invite/remove admins</span>
+                </div>
+              )}
+            </div>
+
+            {/* List of Admins & Invites */}
+            <div className="space-y-3">
+              <div className="hidden sm:grid sm:grid-cols-12 gap-3 px-4 py-2 text-[11px] font-extrabold uppercase tracking-wider text-[#666666] dark:text-[#AAAAAA] bg-[#F5F5F5] dark:bg-[#1C1C1C] rounded-lg">
+                <div className="sm:col-span-4">Administrator / Email</div>
+                <div className="sm:col-span-3">Date Added / Sent</div>
+                <div className="sm:col-span-2">Status</div>
+                <div className="sm:col-span-3 text-right">Actions</div>
+              </div>
+
+              <div className="divide-y divide-[#E5E5E5] dark:divide-[#262626]">
+                {managedAdmins.map((admin) => {
+                  const isOwnerAccount = admin.isOwner || admin.email.toLowerCase() === SUPER_ADMIN_EMAIL;
+                  const isPending = admin.status === 'pending';
+                  const isExpired = admin.status === 'expired';
+
+                  return (
+                    <div
+                      key={admin.id}
+                      className="py-3 px-3 sm:px-4 rounded-xl flex flex-col sm:grid sm:grid-cols-12 gap-3 items-start sm:items-center hover:bg-[#F9F9F9] dark:hover:bg-[#161616] transition-colors"
+                    >
+                      {/* Name & Email */}
+                      <div className="sm:col-span-4 min-w-0 w-full">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                            {admin.displayName}
+                          </p>
+                          {isOwnerAccount && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#D9A441] text-[#0A0A0A] shrink-0">
+                              Owner
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#666666] dark:text-[#AAAAAA] font-mono truncate">
+                          {admin.email}
+                        </p>
+                      </div>
+
+                      {/* Date */}
+                      <div className="sm:col-span-3 text-xs text-[#333333] dark:text-[#F5F5F5]/80 flex items-center gap-1.5">
+                        <Clock className="h-3.5 w-3.5 text-[#D9A441] shrink-0" />
+                        <span>{admin.dateAdded}</span>
+                      </div>
+
+                      {/* Status */}
+                      <div className="sm:col-span-2">
+                        {admin.status === 'active' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#25D366]/15 text-[#25D366] border border-[#25D366]/30">
+                            <Check className="h-3 w-3" /> Active
+                          </span>
+                        )}
+                        {admin.status === 'pending' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#D9A441]/15 text-[#D9A441] border border-[#D9A441]/30">
+                            <Clock className="h-3 w-3" /> Pending
+                          </span>
+                        )}
+                        {admin.status === 'expired' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#DC2626]/15 text-[#DC2626] border border-[#DC2626]/30">
+                            Expired
+                          </span>
+                        )}
+                        {admin.status === 'revoked' && (
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#666666]/15 text-[#666666] border border-[#666666]/30">
+                            Revoked
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Actions */}
+                      <div className="sm:col-span-3 w-full flex items-center justify-start sm:justify-end gap-2 flex-wrap">
+                        {isOwnerAccount ? (
+                          <span className="text-xs font-semibold text-[#888888] italic">
+                            Owner Account
+                          </span>
+                        ) : isPending || isExpired ? (
+                          <>
+                            {admin.inviteToken && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopyInviteLink(admin.inviteToken!)}
+                                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#D9A441] bg-[#D9A441]/10 text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D9A441]/20 cursor-pointer"
+                                  title="Copy 24h Invite Link"
+                                >
+                                  {copiedInviteToken === admin.inviteToken ? (
+                                    <>
+                                      <Check className="h-3.5 w-3.5 text-[#25D366]" />
+                                      <span className="text-[#25D366]">Copied</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Copy className="h-3.5 w-3.5 text-[#D9A441]" />
+                                      <span>Copy Link</span>
+                                    </>
+                                  )}
+                                </button>
+
+                                <a
+                                  href={buildAdminInviteWhatsAppUrl({
+                                    name: admin.displayName,
+                                    email: admin.email,
+                                    token: admin.inviteToken,
+                                  })}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-extrabold hover:bg-[#25D366]/90"
+                                  title="Share Invite via WhatsApp"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  <span>WhatsApp</span>
+                                </a>
+                              </>
+                            )}
+
+                            {isAppOwner && (
+                              <button
+                                type="button"
+                                onClick={() => setAdminToRemove(admin)}
+                                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold cursor-pointer"
+                                title="Revoke Invite"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Revoke</span>
+                              </button>
+                            )}
+                          </>
+                        ) : (
+                          isAppOwner ? (
+                            <Button
+                              type="button"
+                              onClick={() => setAdminToRemove(admin)}
+                              variant="outline"
+                              className="border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold h-8 px-3"
+                            >
+                              <Trash2 className="h-3.5 w-3.5 mr-1" />
+                              Remove
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-[#888888]">Protected</span>
+                          )
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </Card>
+
           <Card className="p-4 sm:p-6 space-y-5 border-2 border-[#0A0A0A] dark:border-[#D9A441]">
             <div className="pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
               <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
@@ -7853,6 +8148,229 @@ export const AdminDashboardPage: React.FC = () => {
                 <Trash2 className="h-4 w-4" />
                 {deletePlanBusy ? 'Deleting...' : 'Yes, Delete Plan'}
               </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Invite Admin Dialog */}
+      <Dialog
+        open={showInviteModal}
+        onOpenChange={(open) => {
+          if (!open) {
+            setShowInviteModal(false);
+            setInviteSuccessData(null);
+            setInviteError(null);
+          }
+        }}
+      >
+        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#D9A441] max-w-lg">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#D9A441]">
+            <DialogHeader>
+              <DialogTitle className="text-base font-extrabold text-[#FFFFFF] flex items-center gap-2">
+                <UserPlus className="h-5 w-5 text-[#D9A441]" />
+                Invite New Administrator
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#F5F5F5]/80">
+                Generate a single-use 24-hour invitation link for an administrator.
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+
+          <div className="p-6 space-y-4">
+            {inviteError && (
+              <div
+                role="alert"
+                className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-xs font-bold text-[#DC2626]"
+              >
+                {inviteError}
+              </div>
+            )}
+
+            {inviteSuccessData ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-[#25D366] bg-[#25D366]/10 p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-[#25D366] font-extrabold text-sm">
+                    <Check className="h-4 w-4" />
+                    <span>Invite Link Created Successfully!</span>
+                  </div>
+                  <p className="text-xs text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Invited: <strong>{inviteSuccessData.name}</strong> ({inviteSuccessData.email})
+                  </p>
+                  <p className="text-[11px] text-[#666666] dark:text-[#AAAAAA]">
+                    Valid for 24 hours (one-time use). Once the admin sets their password, they can log in via the secret admin URL anytime.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    Invite Link
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      readOnly
+                      value={inviteSuccessData.inviteUrl}
+                      className="font-mono text-xs bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#0A0A0A] dark:text-[#FFFFFF]"
+                    />
+                    <Button
+                      type="button"
+                      onClick={() => handleCopyInviteLink(inviteSuccessData.token)}
+                      className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 shrink-0 h-10 px-4"
+                    >
+                      {copiedInviteToken === inviteSuccessData.token ? (
+                        <>
+                          <Check className="h-4 w-4 mr-1 text-[#0A0A0A]" />
+                          Copied!
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-4 w-4 mr-1" />
+                          Copy Link
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </div>
+
+                <div className="pt-2 flex flex-col sm:flex-row items-center gap-2">
+                  <a
+                    href={buildAdminInviteWhatsAppUrl({
+                      name: inviteSuccessData.name,
+                      email: inviteSuccessData.email,
+                      token: inviteSuccessData.token,
+                    })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-extrabold hover:bg-[#25D366]/90 transition-colors"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    Send on WhatsApp
+                  </a>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setShowInviteModal(false);
+                      setInviteSuccessData(null);
+                    }}
+                    className="w-full sm:w-auto font-bold h-11"
+                  >
+                    Done
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleSendInvite} className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    Admin Full Name
+                  </label>
+                  <Input
+                    required
+                    type="text"
+                    maxLength={80}
+                    value={inviteName}
+                    onChange={(e) => setInviteName(e.target.value)}
+                    placeholder="e.g. Chinedu Eze"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    Admin Email Address
+                  </label>
+                  <Input
+                    required
+                    type="email"
+                    value={inviteEmail}
+                    onChange={(e) => setInviteEmail(e.target.value)}
+                    placeholder="e.g. chinedu@example.com"
+                  />
+                </div>
+
+                <div className="pt-2 flex items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowInviteModal(false)}
+                    className="font-bold"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={inviteBusy}
+                    className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90"
+                  >
+                    {inviteBusy ? 'Generating Invite...' : 'Generate & Send Invite'}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Remove Admin Confirmation Dialog */}
+      <Dialog
+        open={Boolean(adminToRemove)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setAdminToRemove(null);
+            setRemoveError(null);
+          }
+        }}
+      >
+        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#DC2626] max-w-md">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#DC2626]">
+            <DialogHeader>
+              <DialogTitle className="text-base font-extrabold text-[#FFFFFF] flex items-center gap-2">
+                <Trash2 className="h-5 w-5 text-[#DC2626]" />
+                {adminToRemove?.inviteToken ? 'Revoke Admin Invite' : 'Remove Administrator'}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#F5F5F5]/80">
+                Confirm removal of administrative privileges.
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+
+          <div className="p-6 space-y-4">
+            {removeError && (
+              <div
+                role="alert"
+                className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-xs font-bold text-[#DC2626]"
+              >
+                {removeError}
+              </div>
+            )}
+
+            <p className="text-sm text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
+              Are you sure you want to remove <strong>{adminToRemove?.displayName}</strong> ({adminToRemove?.email})?
+            </p>
+            <p className="text-xs text-[#DC2626] font-semibold leading-relaxed">
+              {adminToRemove?.inviteToken
+                ? 'This 24-hour invitation link will be immediately invalidated and cannot be used.'
+                : 'Their administrator account will be immediately revoked. They will no longer be able to log in to the admin dashboard.'}
+            </p>
+
+            <div className="pt-2 flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={removeBusy}
+                onClick={() => setAdminToRemove(null)}
+                className="font-bold"
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={removeBusy}
+                onClick={handleExecuteRemoveAdmin}
+                className="bg-[#DC2626] text-[#FFFFFF] font-extrabold hover:bg-[#DC2626]/90"
+              >
+                {removeBusy ? 'Removing...' : 'Yes, Remove Admin'}
+              </Button>
             </div>
           </div>
         </DialogContent>

@@ -169,6 +169,35 @@ export interface AdminEmailInfo {
   hasPasswordAdmin: boolean;
 }
 
+export type AdminInviteStatus = 'pending' | 'accepted' | 'expired' | 'revoked';
+
+export interface AdminInvite {
+  id: string;
+  token: string;
+  email: string;
+  name: string;
+  invitedBy: string;
+  status: AdminInviteStatus;
+  expiresAtMs: number;
+  createdAtMs: number;
+  acceptedAtMs?: number;
+  revokedAtMs?: number;
+}
+
+export interface ManagedAdminItem {
+  id: string;
+  email: string;
+  displayName: string;
+  role: 'owner' | 'admin';
+  status: 'active' | 'pending' | 'expired' | 'revoked';
+  dateAdded: string;
+  createdAtMs: number;
+  isOwner: boolean;
+  inviteToken?: string;
+  expiresAtMs?: number;
+}
+
+
 export interface VendorAccount {
   id: string;
   brandName: string;

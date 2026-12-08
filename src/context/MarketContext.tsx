@@ -122,7 +122,15 @@ import {
   NotificationTargetAudience,
   UserNotificationPreferences,
   VendorPayoutBankDetails,
+  AdminInvite,
+  ManagedAdminItem,
 } from '../types/market';
+import {
+  ADMIN_INVITE_DURATION_MS,
+  formatAdminDate,
+  generateInviteToken,
+  sendAdminInviteEmail,
+} from '../lib/adminInvites';
 import {
   buildBuyerDisputeMessage,
   createAndSavePriceSnapshot,
@@ -257,6 +265,20 @@ interface MarketContextValue {
   }) => Promise<AdminCredentialSession>;
   activateAdminSession: (session: AdminCredentialSession) => void;
   signInWithGoogleAdmin: () => Promise<void>;
+  adminInvites: AdminInvite[];
+  managedAdmins: ManagedAdminItem[];
+  createAdminInvite: (payload: {
+    email: string;
+    name: string;
+  }) => Promise<{ token: string; inviteUrl: string; emailSent: boolean }>;
+  revokeAdminInvite: (tokenOrId: string) => Promise<void>;
+  removeAdmin: (email: string) => Promise<void>;
+  acceptAdminInvite: (payload: {
+    token: string;
+    password: string;
+    displayName?: string;
+  }) => Promise<AdminCredentialSession>;
+  getAdminInviteByToken: (token: string) => Promise<AdminInvite | null>;
   adminResetVendorPin: (vendorId: string, newPin: string) => Promise<void>;
   adminBulkResetVendorPins: (vendorIds: string[]) => Promise<{ count: number }>;
   resetPinWithNameCode: (payload: {
@@ -653,6 +675,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     adminEmails: [SUPER_ADMIN_EMAIL],
     hasPasswordAdmin: false,
   });
+  const [adminInvites, setAdminInvites] = useState<AdminInvite[]>([]);
+  const [adminProfiles, setAdminProfiles] = useState<
+    Record<string, { displayName: string; status: 'active' | 'revoked'; createdAtMs: number }>
+  >({});
   const [vendors, setVendors] = useState<VendorAccount[]>([]);
   const [adminLockClaimed, setAdminLockClaimed] = useState(false);
   const [adminViewMode, setAdminViewMode] = useState<'admin' | 'buyer' | 'vendor'>('admin');
@@ -1317,6 +1343,31 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     );
 
+    const unsubAdminInvites = onSnapshot(
+      collection(db, 'admin_invites'),
+      (snap) => {
+        const list: AdminInvite[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            token: data.token || d.id,
+            email: data.email || '',
+            name: data.name || '',
+            invitedBy: data.invitedBy || SUPER_ADMIN_EMAIL,
+            status: data.status || 'pending',
+            expiresAtMs: Number(data.expiresAtMs) || 0,
+            createdAtMs: Number(data.createdAtMs) || 0,
+            acceptedAtMs: data.acceptedAtMs ? Number(data.acceptedAtMs) : undefined,
+            revokedAtMs: data.revokedAtMs ? Number(data.revokedAtMs) : undefined,
+          };
+        });
+        setAdminInvites(list);
+      },
+      () => {
+        // Fallback gracefully if rules or collection not initialized
+      }
+    );
+
     void (async () => {
       try {
         const lockSnap = await getDoc(doc(db, 'app_meta', 'admin_lock'));
@@ -1341,6 +1392,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubTrendingHero();
       unsubMarketDayPictures.forEach((unsub) => unsub());
       unsubAdminEmailInfo();
+      unsubAdminInvites();
       unsubVendorPlansConfig();
       unsubNotifications();
       unsubAdminNotifSettings();
@@ -1351,7 +1403,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const activeActorId = activeAdminAccount?.id || currentVendor?.id || user?.uid || null;
   const subscriberId = activeActorId || guestSubscriberId;
   const isEmailOwner = Boolean(
-    user?.email && user.email.toLowerCase() === SUPER_ADMIN_EMAIL && user?.emailVerified
+    (user?.email && user.email.toLowerCase() === SUPER_ADMIN_EMAIL && user?.emailVerified) ||
+    (activeAdminAccount?.email && activeAdminAccount.email.toLowerCase() === SUPER_ADMIN_EMAIL && activeAdminAccount.status === 'active')
   );
   const isAppOwner = isEmailOwner;
   const isPhoneAdmin = Boolean(
@@ -3596,6 +3649,402 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const signInWithGoogleAdmin = useCallback(async () => {
     await signInWithPopup(auth, googleProvider);
   }, []);
+
+  useEffect(() => {
+    if (!firebaseInitialized || !db) return;
+    let cancelled = false;
+    void (async () => {
+      const emailList = adminEmailInfo.adminEmails;
+      const updates: Record<string, { displayName: string; status: 'active' | 'revoked'; createdAtMs: number }> = {};
+      await Promise.all(
+        emailList.map(async (em) => {
+          const clean = normalizeAdminEmail(em);
+          if (clean === SUPER_ADMIN_EMAIL) {
+            updates[clean] = {
+              displayName: 'Stanley Onuegbu (Owner)',
+              status: 'active',
+              createdAtMs: 0,
+            };
+            return;
+          }
+          try {
+            const snap = await getDoc(doc(db, 'admin_accounts', makeAdminAccountDocId(clean)));
+            if (snap.exists()) {
+              const d = snap.data();
+              const createdTs = d.createdAt?.toMillis ? d.createdAt.toMillis() : Date.now();
+              updates[clean] = {
+                displayName: d.displayName || 'Admin',
+                status: d.status || 'active',
+                createdAtMs: createdTs,
+              };
+            } else {
+              updates[clean] = {
+                displayName: 'Admin',
+                status: 'active',
+                createdAtMs: Date.now(),
+              };
+            }
+          } catch {
+            updates[clean] = {
+              displayName: 'Admin',
+              status: 'active',
+              createdAtMs: Date.now(),
+            };
+          }
+        })
+      );
+      if (!cancelled) {
+        setAdminProfiles(updates);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [adminEmailInfo.adminEmails]);
+
+  const managedAdmins = useMemo<ManagedAdminItem[]>(() => {
+    const list: ManagedAdminItem[] = [];
+
+    // 1. Primary Owner first
+    list.push({
+      id: 'owner_stanley',
+      email: SUPER_ADMIN_EMAIL,
+      displayName: 'Stanley Onuegbu (Owner)',
+      role: 'owner',
+      status: 'active',
+      dateAdded: 'Primary Owner',
+      createdAtMs: 0,
+      isOwner: true,
+    });
+
+    // 2. Active admins from adminEmailInfo.adminEmails
+    adminEmailInfo.adminEmails.forEach((email) => {
+      const clean = normalizeAdminEmail(email);
+      if (clean === SUPER_ADMIN_EMAIL) return;
+      const profile = adminProfiles[clean];
+      list.push({
+        id: makeAdminAccountDocId(clean),
+        email: clean,
+        displayName: profile?.displayName || 'Admin',
+        role: 'admin',
+        status: profile?.status || 'active',
+        dateAdded: profile?.createdAtMs ? formatAdminDate(profile.createdAtMs) : 'Active Admin',
+        createdAtMs: profile?.createdAtMs || 1,
+        isOwner: false,
+      });
+    });
+
+    // 3. Pending / expired invites from adminInvites
+    adminInvites.forEach((inv) => {
+      if (inv.status === 'revoked') return;
+      if (inv.status === 'accepted') return;
+      const isExpired = Date.now() > inv.expiresAtMs;
+      list.push({
+        id: `invite_${inv.id}`,
+        email: inv.email,
+        displayName: inv.name || 'Invited Admin',
+        role: 'admin',
+        status: isExpired ? 'expired' : 'pending',
+        dateAdded: formatAdminDate(inv.createdAtMs),
+        createdAtMs: inv.createdAtMs,
+        isOwner: false,
+        inviteToken: inv.token,
+        expiresAtMs: inv.expiresAtMs,
+      });
+    });
+
+    return list;
+  }, [adminEmailInfo.adminEmails, adminProfiles, adminInvites]);
+
+  const createAdminInvite = useCallback(
+    async (payload: {
+      email: string;
+      name: string;
+    }): Promise<{ token: string; inviteUrl: string; emailSent: boolean }> => {
+      if (!isAppOwner) {
+        throw new Error('Only the App Owner (Stanley Onuegbu) can invite new administrators.');
+      }
+      const cleanEmail = normalizeAdminEmail(payload.email);
+      const cleanName = (payload.name || 'Admin').trim().slice(0, 80);
+
+      if (!isValidAdminEmail(cleanEmail)) {
+        throw new Error('Please enter a valid Admin email address.');
+      }
+      if (!cleanName || cleanName.length < 2) {
+        throw new Error('Please enter the Admin full name (at least 2 characters).');
+      }
+      if (cleanEmail === SUPER_ADMIN_EMAIL) {
+        throw new Error('The App Owner is already registered.');
+      }
+      if (adminEmailInfo.adminEmails.map((e) => normalizeAdminEmail(e)).includes(cleanEmail)) {
+        throw new Error(`${cleanEmail} is already registered as an active Admin.`);
+      }
+
+      const token = generateInviteToken();
+      const inviteRef = doc(db, 'admin_invites', token);
+      const nowMs = Date.now();
+      const expiresAtMs = nowMs + ADMIN_INVITE_DURATION_MS;
+
+      const inviteDocData = {
+        token,
+        email: cleanEmail,
+        name: cleanName,
+        invitedBy: user?.email || activeAdminAccount?.email || SUPER_ADMIN_EMAIL,
+        status: 'pending',
+        expiresAtMs,
+        createdAtMs: nowMs,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      try {
+        await setDoc(inviteRef, inviteDocData);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `admin_invites/${token}`);
+      }
+
+      const emailResult = await sendAdminInviteEmail({
+        email: cleanEmail,
+        name: cleanName,
+        token,
+      });
+
+      return {
+        token,
+        inviteUrl: emailResult.inviteUrl,
+        emailSent: emailResult.success,
+      };
+    },
+    [isAppOwner, adminEmailInfo.adminEmails, user, activeAdminAccount]
+  );
+
+  const revokeAdminInvite = useCallback(
+    async (tokenOrId: string): Promise<void> => {
+      if (!isAppOwner) {
+        throw new Error('Only the App Owner can revoke invites.');
+      }
+      const token = tokenOrId.replace(/^invite_/, '').trim();
+      const inviteRef = doc(db, 'admin_invites', token);
+      try {
+        await updateDoc(inviteRef, {
+          status: 'revoked',
+          revokedAtMs: Date.now(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `admin_invites/${token}`);
+      }
+    },
+    [isAppOwner]
+  );
+
+  const removeAdmin = useCallback(
+    async (emailToRemove: string): Promise<void> => {
+      if (!isAppOwner) {
+        throw new Error('Only the App Owner (Stanley Onuegbu) can remove administrators.');
+      }
+      const cleanEmail = normalizeAdminEmail(emailToRemove);
+      if (cleanEmail === SUPER_ADMIN_EMAIL) {
+        throw new Error('The Owner account (Stanley Onuegbu) cannot be removed.');
+      }
+
+      const accountId = makeAdminAccountDocId(cleanEmail);
+      const accountRef = doc(db, 'admin_accounts', accountId);
+      const infoRef = doc(db, 'app_meta', 'admin_email_info');
+
+      const batch = writeBatch(db);
+      batch.update(accountRef, {
+        status: 'revoked',
+        updatedAt: serverTimestamp(),
+      });
+
+      const nextEmails = adminEmailInfo.adminEmails.filter(
+        (e) => normalizeAdminEmail(e) !== cleanEmail
+      );
+      if (!nextEmails.includes(SUPER_ADMIN_EMAIL)) {
+        nextEmails.push(SUPER_ADMIN_EMAIL);
+      }
+      const nextCurrent =
+        normalizeAdminEmail(adminEmailInfo.currentAdminEmail) === cleanEmail
+          ? SUPER_ADMIN_EMAIL
+          : adminEmailInfo.currentAdminEmail;
+
+      batch.update(infoRef, {
+        currentAdminEmail: nextCurrent,
+        adminEmails: nextEmails,
+        updatedAt: serverTimestamp(),
+      });
+
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `admin_accounts/${accountId}`);
+      }
+
+      setAdminEmailInfo((prev) => ({
+        ...prev,
+        currentAdminEmail: nextCurrent,
+        adminEmails: nextEmails,
+      }));
+    },
+    [isAppOwner, adminEmailInfo]
+  );
+
+  const getAdminInviteByToken = useCallback(
+    async (token: string): Promise<AdminInvite | null> => {
+      const cleanToken = token.trim();
+      if (!cleanToken) return null;
+      try {
+        const snap = await getDoc(doc(db, 'admin_invites', cleanToken));
+        if (!snap.exists()) return null;
+        const data = snap.data();
+        return {
+          id: snap.id,
+          token: data.token || snap.id,
+          email: data.email || '',
+          name: data.name || '',
+          invitedBy: data.invitedBy || SUPER_ADMIN_EMAIL,
+          status: data.status || 'pending',
+          expiresAtMs: Number(data.expiresAtMs) || 0,
+          createdAtMs: Number(data.createdAtMs) || 0,
+          acceptedAtMs: data.acceptedAtMs ? Number(data.acceptedAtMs) : undefined,
+          revokedAtMs: data.revokedAtMs ? Number(data.revokedAtMs) : undefined,
+        };
+      } catch {
+        return null;
+      }
+    },
+    []
+  );
+
+  const acceptAdminInvite = useCallback(
+    async (payload: {
+      token: string;
+      password: string;
+      displayName?: string;
+    }): Promise<AdminCredentialSession> => {
+      const cleanToken = payload.token.trim();
+      const cleanPassword = (payload.password || '').trim();
+      if (!cleanToken) {
+        throw new Error('Invite token is missing.');
+      }
+      if (!isValidAdminPassword(cleanPassword)) {
+        throw new Error('Password must be at least 6 characters.');
+      }
+
+      const inviteSnap = await getDoc(doc(db, 'admin_invites', cleanToken));
+      if (!inviteSnap.exists()) {
+        throw new Error('Invite expired, ask Owner to resend');
+      }
+
+      const inviteData = inviteSnap.data() as {
+        token: string;
+        email: string;
+        name: string;
+        status: string;
+        expiresAtMs: number;
+      };
+
+      if (inviteData.status === 'revoked') {
+        throw new Error('This admin invite has been revoked by the Owner.');
+      }
+      if (inviteData.status === 'accepted') {
+        throw new Error('This invite link has already been used. Please log in with your email and password at the secret admin URL.');
+      }
+      if (Date.now() > Number(inviteData.expiresAtMs)) {
+        throw new Error('Invite expired, ask Owner to resend');
+      }
+
+      const cleanEmail = normalizeAdminEmail(inviteData.email);
+      const cleanName = (payload.displayName || inviteData.name || 'Admin').trim().slice(0, 80);
+      const accountId = makeAdminAccountDocId(cleanEmail);
+      const accountRef = doc(db, 'admin_accounts', accountId);
+      const inviteRef = doc(db, 'admin_invites', cleanToken);
+      const infoRef = doc(db, 'app_meta', 'admin_email_info');
+
+      const salt = generatePinSalt();
+      const passwordHash = await hashSecretWithSalt(cleanPassword, salt);
+
+      const [existingAccountSnap, existingInfoSnap] = await Promise.all([
+        getDoc(accountRef),
+        getDoc(infoRef),
+      ]);
+
+      const batch = writeBatch(db);
+      if (existingAccountSnap.exists()) {
+        batch.update(accountRef, {
+          passwordSalt: salt,
+          passwordHash,
+          displayName: cleanName,
+          status: 'active',
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(accountRef, {
+          email: cleanEmail,
+          displayName: cleanName,
+          passwordSalt: salt,
+          passwordHash,
+          role: 'admin',
+          status: 'active',
+          ownerId: accountId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      batch.update(inviteRef, {
+        status: 'accepted',
+        acceptedAtMs: Date.now(),
+        updatedAt: serverTimestamp(),
+      });
+
+      const prevEmails: string[] = existingInfoSnap.exists()
+        ? (Array.isArray(existingInfoSnap.data()?.adminEmails)
+            ? existingInfoSnap.data().adminEmails
+                .map((e: unknown) => normalizeAdminEmail(String(e || '')))
+                .filter(Boolean)
+            : [])
+        : [SUPER_ADMIN_EMAIL];
+      const nextEmails = Array.from(
+        new Set([cleanEmail, ...prevEmails, SUPER_ADMIN_EMAIL].filter(Boolean))
+      ).slice(0, 20);
+
+      if (existingInfoSnap.exists()) {
+        batch.update(infoRef, {
+          currentAdminEmail: cleanEmail,
+          adminEmails: nextEmails,
+          hasPasswordAdmin: true,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(infoRef, {
+          currentAdminEmail: cleanEmail,
+          adminEmails: nextEmails,
+          hasPasswordAdmin: true,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `admin_accounts/${accountId}`);
+      }
+
+      const session: AdminCredentialSession = {
+        id: accountId,
+        email: cleanEmail,
+        displayName: cleanName,
+        role: 'admin',
+        status: 'active',
+      };
+      activateAdminSession(session);
+      return session;
+    },
+    [activateAdminSession]
+  );
 
   const adminResetVendorPin = useCallback(
     async (vendorId: string, newPin: string) => {
@@ -7735,6 +8184,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       createOrResetAdminEmailAccount,
       activateAdminSession,
       signInWithGoogleAdmin,
+      adminInvites,
+      managedAdmins,
+      createAdminInvite,
+      revokeAdminInvite,
+      removeAdmin,
+      acceptAdminInvite,
+      getAdminInviteByToken,
       adminResetVendorPin,
       adminBulkResetVendorPins,
       resetPinWithNameCode,
@@ -7889,6 +8345,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       createOrResetAdminEmailAccount,
       activateAdminSession,
       signInWithGoogleAdmin,
+      adminInvites,
+      managedAdmins,
+      createAdminInvite,
+      revokeAdminInvite,
+      removeAdmin,
+      acceptAdminInvite,
+      getAdminInviteByToken,
       adminResetVendorPin,
       adminBulkResetVendorPins,
       resetPinWithNameCode,
