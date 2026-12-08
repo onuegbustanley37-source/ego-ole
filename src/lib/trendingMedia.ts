@@ -265,3 +265,132 @@ export function pickOfferProductImage(
   }
   return getPriceItemImage(itemName, category, list[0]?.photo);
 }
+
+const DEFAULT_MARKET_COVER_BY_ID: Record<string, string> = {
+  // AWKA
+  mkt_eke_awka: '/src/assets/images/market_eke_awka_1796748877738.jpg',
+  mkt_nkwo_amenyi: '/src/assets/images/market_day_eke_1796466421838.jpg',
+  mkt_afor_adazi: '/src/assets/images/market_day_afor_1796466421685.jpg',
+  mkt_orie_abagana: '/src/assets/images/market_orie_agbana_1796748879628.jpg',
+
+  // ONITSHA
+  mkt_onitsha_main: '/src/assets/images/market_onitsha_main_1796748878032.jpg',
+  mkt_ochanja_onitsha: '/src/assets/images/market_ochanja_1796748878568.jpg',
+  mkt_relief_onitsha: '/src/assets/images/stall_fresh_produce_1796057906091.jpg',
+  mkt_nkpor_onitsha: '/src/assets/images/hero_igbo_market_1796057904451.jpg',
+  mkt_afor_ogidi: '/src/assets/images/stall_building_hardware_1796057907495.jpg',
+
+  // NNEWI
+  mkt_nkwo_nnewi: '/src/assets/images/stall_building_hardware_1796057907495.jpg',
+  mkt_orie_agbo_nnewi: '/src/assets/images/market_orie_agbana_1796748879628.jpg',
+  mkt_eke_amaobi_nnewi: '/src/assets/images/stall_foodstuff_grains_1796057905689.jpg',
+  mkt_motor_parts_nnewi: '/src/assets/images/stall_building_hardware_1796057907495.jpg',
+
+  // ENUGU
+  mkt_ogbete_enugu: '/src/assets/images/market_ogbete_enugu_1796748878808.jpg',
+  mkt_new_market_enugu: '/src/assets/images/stall_fresh_produce_1796057906091.jpg',
+  mkt_kenyatta_enugu: '/src/assets/images/stall_building_hardware_1796057907495.jpg',
+  mkt_holy_ghost_enugu: '/src/assets/images/hero_igbo_market_1796057904451.jpg',
+  mkt_orie_emene_enugu: '/src/assets/images/market_day_afor_1796466421685.jpg',
+
+  // OWERRI
+  mkt_ekeonunwa_owerri: '/src/assets/images/market_eke_awka_1796748877738.jpg',
+  mkt_relief_owerri: '/src/assets/images/stall_fresh_produce_1796057906091.jpg',
+  mkt_egbeada_owerri: '/src/assets/images/market_day_nkwo_1796466421823.jpg',
+  mkt_orie_akabo_owerri: '/src/assets/images/market_orie_agbana_1796748879628.jpg',
+  mkt_afor_oru_owerri: '/src/assets/images/market_day_afor_1796466421685.jpg',
+
+  // ABA
+  mkt_ariaria_aba: '/src/assets/images/market_ariaria_aba_1796748879723.jpg',
+  mkt_ekeoha_aba: '/src/assets/images/market_ochanja_1796748878568.jpg',
+  mkt_ngwa_road_aba: '/src/assets/images/market_day_orie_1796466421506.jpg',
+  mkt_new_market_aba: '/src/assets/images/stall_provisions_spices_1796057905710.jpg',
+  mkt_cemetery_aba: '/src/assets/images/stall_foodstuff_grains_1796057905689.jpg',
+
+  // UMUAHIA
+  mkt_orie_ugba_umuahia: '/src/assets/images/market_day_orie_1796466421506.jpg',
+  mkt_isi_gate_umuahia: '/src/assets/images/stall_provisions_spices_1796057905710.jpg',
+  mkt_umuahia_ubani: '/src/assets/images/stall_foodstuff_grains_1796057905689.jpg',
+  mkt_ahia_ohuru: '/src/assets/images/market_orie_agbana_1796748879628.jpg',
+
+  // ABAKALIKI
+  mkt_abakpa_abakaliki: '/src/assets/images/stall_foodstuff_grains_1796057905689.jpg',
+  mkt_kpirikpiri_ebonyi: '/src/assets/images/market_day_nkwo_1796466421823.jpg',
+  mkt_eke_imoha_abakaliki: '/src/assets/images/market_day_afor_1796466421685.jpg',
+  mkt_intl_abakaliki: '/src/assets/images/market_onitsha_main_1796748878032.jpg',
+};
+
+const GENERAL_MARKET_IMAGE_POOL = [
+  '/src/assets/images/market_eke_awka_1796748877738.jpg',
+  '/src/assets/images/market_ogbete_enugu_1796748878808.jpg',
+  '/src/assets/images/market_orie_agbana_1796748879628.jpg',
+  '/src/assets/images/market_day_afor_1796466421685.jpg',
+  '/src/assets/images/market_day_orie_1796466421506.jpg',
+  '/src/assets/images/market_day_nkwo_1796466421823.jpg',
+  '/src/assets/images/hero_igbo_market_1796057904451.jpg',
+];
+
+/**
+ * Returns a realistic Nigerian market photograph matching the specific market or type
+ * whenever admin has not yet replaced the cover with a custom uploaded picture.
+ */
+export function getDefaultMarketImage(market?: {
+  id?: string;
+  name?: string;
+  location?: string;
+  marketDay?: string;
+}): string {
+  if (market?.id && DEFAULT_MARKET_COVER_BY_ID[market.id]) {
+    return DEFAULT_MARKET_COVER_BY_ID[market.id];
+  }
+
+  const hay = `${market?.name || ''} ${market?.location || ''}`.toLowerCase();
+  if (
+    hay.includes('building') ||
+    hay.includes('hardware') ||
+    hay.includes('spare part') ||
+    hay.includes('motorcycle') ||
+    hay.includes('motor') ||
+    hay.includes('timber') ||
+    hay.includes('iron')
+  ) {
+    return '/src/assets/images/stall_building_hardware_1796057907495.jpg';
+  }
+  if (
+    hay.includes('shoe') ||
+    hay.includes('leather') ||
+    hay.includes('ariaria')
+  ) {
+    return '/src/assets/images/market_ariaria_aba_1796748879723.jpg';
+  }
+  if (
+    hay.includes('cloth') ||
+    hay.includes('textile') ||
+    hay.includes('fashion') ||
+    hay.includes('shopping') ||
+    hay.includes('ochanja')
+  ) {
+    return '/src/assets/images/market_ochanja_1796748878568.jpg';
+  }
+  if (hay.includes('main') || hay.includes('international')) {
+    return '/src/assets/images/market_onitsha_main_1796748878032.jpg';
+  }
+  if (hay.includes('rice') || hay.includes('grain') || hay.includes('yam')) {
+    return '/src/assets/images/stall_foodstuff_grains_1796057905689.jpg';
+  }
+  if (hay.includes('vegetable') || hay.includes('relief') || hay.includes('tomato')) {
+    return '/src/assets/images/stall_fresh_produce_1796057906091.jpg';
+  }
+
+  if (market?.marketDay === 'Afor') return '/src/assets/images/market_day_afor_1796466421685.jpg';
+  if (market?.marketDay === 'Orie') return '/src/assets/images/market_orie_agbana_1796748879628.jpg';
+  if (market?.marketDay === 'Nkwo') return '/src/assets/images/market_day_nkwo_1796466421823.jpg';
+
+  const seedStr = market?.id || market?.name || 'ego_ole';
+  let hash = 0;
+  for (let i = 0; i < seedStr.length; i++) {
+    hash = (hash * 31 + seedStr.charCodeAt(i)) >>> 0;
+  }
+  return GENERAL_MARKET_IMAGE_POOL[hash % GENERAL_MARKET_IMAGE_POOL.length];
+}
+

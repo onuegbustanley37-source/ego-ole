@@ -21,6 +21,46 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://www.egooleapp.com.ng/market/mkt_eke_awka</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://www.egooleapp.com.ng/market/mkt_onitsha_main</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://www.egooleapp.com.ng/market/mkt_nkwo_nnewi</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://www.egooleapp.com.ng/market/mkt_ogbete_enugu</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://www.egooleapp.com.ng/market/mkt_ekeonunwa_owerri</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://www.egooleapp.com.ng/market/mkt_ariaria_aba</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://www.egooleapp.com.ng/market/mkt_umuahia_ubani</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://www.egooleapp.com.ng/market/mkt_abakpa_abakaliki</loc>
+    <changefreq>daily</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://www.egooleapp.com.ng/notifications</loc>
     <changefreq>daily</changefreq>
     <priority>0.6</priority>

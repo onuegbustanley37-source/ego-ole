@@ -218,14 +218,42 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidMarketDaysList(days) {
+      return days is list
+        && days.size() >= 1
+        && days.size() <= 4
+        && isValidMarketDay(days[0])
+        && (days.size() < 2 || isValidMarketDay(days[1]))
+        && (days.size() < 3 || isValidMarketDay(days[2]))
+        && (days.size() < 4 || isValidMarketDay(days[3]));
+    }
+
+    function isValidMarketGallery(gallery) {
+      return gallery is list
+        && gallery.size() <= 4
+        && (gallery.size() < 1 || (gallery[0] is string && gallery[0].size() <= 240000))
+        && (gallery.size() < 2 || (gallery[1] is string && gallery[1].size() <= 240000))
+        && (gallery.size() < 3 || (gallery[2] is string && gallery[2].size() <= 240000))
+        && (gallery.size() < 4 || (gallery[3] is string && gallery[3].size() <= 240000));
+    }
+
     function isValidMarket(data) {
       return data.keys().hasAll(['name', 'state', 'lga', 'marketDay', 'location', 'status', 'ownerId', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['name', 'state', 'lga', 'marketDay', 'location', 'status', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'name', 'state', 'lga', 'marketDay', 'marketDays', 'isDaily',
+          'location', 'image', 'gallery', 'status', 'ownerId', 'updatedBy',
+          'createdAt', 'updatedAt'
+        ])
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
         && isValidState(data.state)
         && data.lga is string && data.lga.size() >= 2 && data.lga.size() <= 80
         && isValidMarketDay(data.marketDay)
+        && (!('marketDays' in data) || isValidMarketDaysList(data.marketDays))
+        && (!('isDaily' in data) || data.isDaily is bool)
         && data.location is string && data.location.size() >= 2 && data.location.size() <= 140
+        && (!('image' in data) || (data.image is string && data.image.size() <= 480000))
+        && (!('gallery' in data) || isValidMarketGallery(data.gallery))
+        && (!('updatedBy' in data) || isValidId(data.updatedBy))
         && isValidMarketStatus(data.status)
         && isValidId(data.ownerId)
         && data.createdAt is timestamp
@@ -1051,7 +1079,11 @@ service cloud.firestore {
       allow list: if existing().status in ['active', 'pending'] || isAdmin();
       allow create: if isValidId(marketId)
         && isValidMarket(incoming())
-        && (isActorAfter(incoming().ownerId) || isAdmin())
+        && (
+          isActorAfter(incoming().ownerId) ||
+          isAdmin() ||
+          (('updatedBy' in incoming()) && isAnyAdminId(incoming().updatedBy))
+        )
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(marketId)
@@ -1061,6 +1093,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
+          (('updatedBy' in incoming()) && isAnyAdminId(incoming().updatedBy)) ||
           incoming().diff(existing()).affectedKeys().hasOnly(['name', 'state', 'lga', 'marketDay', 'location', 'status', 'updatedAt'])
         );
       allow delete: if isAdmin() && isValidId(marketId);

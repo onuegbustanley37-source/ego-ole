@@ -1,0 +1,713 @@
+import React, { useMemo, useRef, useState } from 'react';
+import {
+  Calendar,
+  Camera,
+  Check,
+  ImagePlus,
+  MapPin,
+  Pencil,
+  Search,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { useMarket } from '../context/MarketContext';
+import {
+  resolveMarketCity,
+  SE_CITY_FILTERS,
+  SE_STATES,
+  STATE_LGAS,
+} from '../data/igboMarkets';
+import {
+  getEffectiveMarketDays,
+  getMarketScheduleSummary,
+  MARKET_DAYS,
+} from '../lib/igboCalendar';
+import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
+import { Market, MarketDay, SECityFilter, SEState } from '../types/market';
+import { ImageCropModal } from './ImageCropModal';
+import { MarketCoverVisual } from './MarketImage';
+import { Button } from './ui/button';
+import { Card } from './ui/card';
+import { Input } from './ui/input';
+
+type CropTarget =
+  | { kind: 'cover' }
+  | { kind: 'gallery'; slotIndex: number }
+  | null;
+
+export const AdminMarketsManager: React.FC = () => {
+  const { markets, updateAdminMarket } = useMarket();
+
+  const [cityFilter, setCityFilter] = useState<SECityFilter>('All SE');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [editingMarketId, setEditingMarketId] = useState<string | null>(null);
+
+  // Draft fields for the market currently being edited
+  const [draftName, setDraftName] = useState('');
+  const [draftState, setDraftState] = useState<SEState>('Anambra');
+  const [draftLga, setDraftLga] = useState(STATE_LGAS['Anambra'][0]);
+  const [draftLocation, setDraftLocation] = useState('');
+  const [draftIsDaily, setDraftIsDaily] = useState(false);
+  const [draftDays, setDraftDays] = useState<MarketDay[]>(['Eke']);
+  const [draftImage, setDraftImage] = useState('');
+  const [draftGallery, setDraftGallery] = useState<string[]>([]);
+
+  const [saving, setSaving] = useState(false);
+  const [processingImg, setProcessingImg] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  // File picker + Crop modal state
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [cropTarget, setCropTarget] = useState<CropTarget>(null);
+  const [pendingCropFile, setPendingCropFile] = useState<File | null>(null);
+  const [cropModalOpen, setCropModalOpen] = useState(false);
+
+  const filteredMarkets = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return markets.filter((m) => {
+      const city = resolveMarketCity(m);
+      if (cityFilter !== 'All SE' && city !== cityFilter) return false;
+      if (!q) return true;
+      return (
+        m.name.toLowerCase().includes(q) ||
+        city.toLowerCase().includes(q) ||
+        m.state.toLowerCase().includes(q) ||
+        m.lga.toLowerCase().includes(q) ||
+        m.location.toLowerCase().includes(q)
+      );
+    });
+  }, [markets, cityFilter, searchQuery]);
+
+  const openEditor = (m: Market) => {
+    if (editingMarketId === m.id) {
+      setEditingMarketId(null);
+      return;
+    }
+    const effective = getEffectiveMarketDays(m);
+    setEditingMarketId(m.id);
+    setDraftName(m.name);
+    setDraftState(m.state);
+    setDraftLga(m.lga);
+    setDraftLocation(m.location);
+    setDraftIsDaily(effective.isDaily);
+    setDraftDays(effective.days);
+    setDraftImage((m.image || '').trim());
+    setDraftGallery(
+      Array.isArray(m.gallery)
+        ? m.gallery.map((g) => (g || '').trim()).filter(Boolean).slice(0, 4)
+        : []
+    );
+    setErrMsg(null);
+    setMsg(null);
+  };
+
+  const triggerFilePick = (target: CropTarget) => {
+    setErrMsg(null);
+    setCropTarget(target);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+      fileInputRef.current.click();
+    }
+  };
+
+  const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !cropTarget) return;
+    setPendingCropFile(file);
+    setCropModalOpen(true);
+  };
+
+  const handleCropComplete = async (croppedFile: File) => {
+    const target = cropTarget;
+    setCropModalOpen(false);
+    setPendingCropFile(null);
+    if (!target) return;
+
+    setProcessingImg(true);
+    setErrMsg(null);
+    try {
+      const kind = target.kind === 'cover' ? 'market-cover' : 'market-gallery';
+      const compressedDataUrl = await processStallImageFile(croppedFile, kind);
+
+      if (target.kind === 'cover') {
+        setDraftImage(compressedDataUrl);
+      } else {
+        setDraftGallery((prev) => {
+          const next = [...prev];
+          if (target.slotIndex < next.length) {
+            next[target.slotIndex] = compressedDataUrl;
+          } else {
+            next.push(compressedDataUrl);
+          }
+          return next.slice(0, 4);
+        });
+      }
+    } catch (err) {
+      setErrMsg(formatUploadErrorMessage(err));
+    } finally {
+      setProcessingImg(false);
+      setCropTarget(null);
+    }
+  };
+
+  const handleToggleDaily = (checked: boolean) => {
+    setDraftIsDaily(checked);
+    if (checked) {
+      setDraftDays([...MARKET_DAYS]);
+    } else if (draftDays.length === 0) {
+      setDraftDays(['Eke']);
+    }
+  };
+
+  const handleToggleDay = (day: MarketDay) => {
+    if (draftIsDaily) {
+      // Unchecking one day from EVERYDAY turns off EVERYDAY and keeps the remaining 3
+      const remaining = MARKET_DAYS.filter((d) => d !== day);
+      setDraftIsDaily(false);
+      setDraftDays(remaining.length > 0 ? remaining : [day]);
+      return;
+    }
+    const exists = draftDays.includes(day);
+    if (exists) {
+      const remaining = draftDays.filter((d) => d !== day);
+      if (remaining.length === 0) {
+        // Require at least one day selected if not EVERYDAY
+        return;
+      }
+      setDraftDays(remaining);
+    } else {
+      const next = MARKET_DAYS.filter((d) => draftDays.includes(d) || d === day);
+      setDraftDays(next);
+    }
+  };
+
+  const handleSaveMarket = async (m: Market) => {
+    setSaving(true);
+    setErrMsg(null);
+    setMsg(null);
+    try {
+      const saved = await updateAdminMarket(m.id, {
+        name: draftName,
+        state: draftState,
+        lga: draftLga,
+        location: draftLocation,
+        isDaily: draftIsDaily,
+        marketDays: draftIsDaily ? [...MARKET_DAYS] : draftDays,
+        image: draftImage,
+        gallery: draftGallery.filter(Boolean).slice(0, 4),
+      });
+      setMsg(
+        `"${saved.name}" updated! Picture, gallery, and market days are now live across Homepage, All Markets, and Market Page.`
+      );
+      setEditingMarketId(null);
+    } catch (err) {
+      setErrMsg(
+        err instanceof Error
+          ? err.message
+          : 'Could not save market changes. Please try again.'
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const draftSchedulePreview = useMemo(
+    () =>
+      getMarketScheduleSummary({
+        marketDay: draftDays[0] || 'Eke',
+        marketDays: draftDays,
+        isDaily: draftIsDaily,
+      }),
+    [draftDays, draftIsDaily]
+  );
+
+  return (
+    <Card className="p-4 sm:p-6 space-y-4">
+      {/* Hidden shared file input for Phone Gallery / Camera */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*,.heic,.heif"
+        className="hidden"
+        onChange={handleFileSelected}
+      />
+
+      <ImageCropModal
+        isOpen={cropModalOpen}
+        file={pendingCropFile}
+        title={
+          cropTarget?.kind === 'cover'
+            ? 'Crop Market Cover Picture'
+            : 'Crop Gallery Photo'
+        }
+        initialAspect="4:3"
+        onCancel={() => {
+          setCropModalOpen(false);
+          setPendingCropFile(null);
+          setCropTarget(null);
+        }}
+        onCropped={(file) => void handleCropComplete(file)}
+      />
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div>
+          <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+            Manage Markets — Pictures &amp; Market Days ({filteredMarkets.length})
+          </h2>
+          <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+            Upload, crop, change, or delete any market&apos;s Cover Picture, Gallery (up to 4 photos), and Market Days anytime. Changes update everywhere immediately.
+          </p>
+        </div>
+        <span className="rounded-md bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] px-2.5 py-1 text-xs font-mono font-bold self-start sm:self-auto">
+          {markets.length} TOTAL MARKETS
+        </span>
+      </div>
+
+      {errMsg && (
+        <div
+          role="alert"
+          className="rounded-xl border border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+        >
+          {errMsg}
+        </div>
+      )}
+      {msg && (
+        <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+          <Check className="h-4 w-4 text-[#D9A441] shrink-0" />
+          <span>{msg}</span>
+        </div>
+      )}
+
+      {/* Search + City Filter */}
+      <div className="space-y-3">
+        <div className="relative">
+          <Search className="h-4 w-4 text-[#333333]/60 dark:text-[#F5F5F5]/60 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search market name, city, LGA, or address..."
+            className="pl-9 h-10 text-sm"
+          />
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {SE_CITY_FILTERS.map((city) => (
+            <button
+              key={city}
+              type="button"
+              onClick={() => setCityFilter(city)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                cityFilter === city
+                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  : 'bg-[#F5F5F5] dark:bg-[#1a1a1a] text-[#333333] dark:text-[#F5F5F5] border border-[#333333]/15 dark:border-[#333333]'
+              }`}
+            >
+              {city}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Market List */}
+      <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+        {filteredMarkets.length === 0 ? (
+          <p className="py-6 text-sm text-[#333333] dark:text-[#F5F5F5]">
+            No markets match your current filter.
+          </p>
+        ) : (
+          filteredMarkets.map((m) => {
+            const isEditing = editingMarketId === m.id;
+            const city = resolveMarketCity(m);
+            const sched = getMarketScheduleSummary(m);
+            const galleryCount = Array.isArray(m.gallery)
+              ? m.gallery.filter(Boolean).length
+              : 0;
+            const hasCover = Boolean((m.image || '').trim());
+
+            return (
+              <div key={m.id} className="py-4 space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="h-16 w-20 sm:h-18 sm:w-24 rounded-xl overflow-hidden shrink-0 border border-[#D9A441]/40">
+                      <MarketCoverVisual market={m} compact />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-sm sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                          {m.name}
+                        </p>
+                        {sched.isDaily ? (
+                          <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#16A34A] text-white">
+                            OPEN TODAY • EVERYDAY
+                          </span>
+                        ) : (
+                          <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#D9A441]/20 text-[#926819] dark:text-[#D9A441] border border-[#D9A441]/40">
+                            {sched.daysSummaryLabel.toUpperCase()} • NEXT:{' '}
+                            {sched.nextDateFormatted}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[#333333] dark:text-[#F5F5F5] flex items-center gap-1 flex-wrap">
+                        <MapPin className="h-3 w-3 text-[#D9A441] shrink-0" />
+                        <span>
+                          {city} · {m.lga}, {m.state} — {m.location}
+                        </span>
+                      </p>
+                      <p className="text-[11px] font-semibold text-[#666666] dark:text-neutral-400">
+                        Picture:{' '}
+                        <span
+                          className={
+                            hasCover
+                              ? 'text-[#16A34A] dark:text-emerald-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }
+                        >
+                          {hasCover
+                            ? 'Real picture uploaded by Admin'
+                            : 'Default picture by AI'}
+                        </span>{' '}
+                        · Gallery: {galleryCount}/4
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditor(m)}
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441] text-xs font-extrabold cursor-pointer hover:bg-[#1a1a1a]"
+                    >
+                      {isEditing ? (
+                        <>
+                          <X className="h-3.5 w-3.5" /> Close
+                        </>
+                      ) : (
+                        <>
+                          <Pencil className="h-3.5 w-3.5 text-[#D9A441]" /> Edit
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Expanded Editor */}
+                {isEditing && (
+                  <div className="rounded-2xl border-2 border-[#D9A441] bg-[#F5F5F5] dark:bg-[#0A0A0A] p-4 sm:p-5 space-y-5">
+                    {/* 1. Market Cover Picture + Gallery */}
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                      {/* Cover Picture */}
+                      <div className="lg:col-span-5 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] uppercase tracking-wide">
+                            Market Picture
+                          </label>
+                          <span className="text-[11px] font-semibold text-[#666666] dark:text-neutral-400">
+                            Editable anytime
+                          </span>
+                        </div>
+
+                        {!draftImage.trim() ? (
+                          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                            Default picture by AI - Tap to replace with real market picture
+                          </div>
+                        ) : (
+                          <div className="rounded-lg border border-[#16A34A]/40 bg-[#16A34A]/10 px-2.5 py-1.5 text-[11px] font-bold text-[#15803D] dark:text-emerald-300">
+                            Real picture uploaded by Admin (Tap anytime to change)
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={processingImg || saving}
+                          onClick={() => triggerFilePick({ kind: 'cover' })}
+                          className="group relative block w-full aspect-[4/3] rounded-xl overflow-hidden border-2 border-[#D9A441] cursor-pointer text-left"
+                          aria-label={`Tap to replace or change picture for ${m.name}`}
+                        >
+                          <MarketCoverVisual
+                            market={{
+                              ...m,
+                              name: draftName || m.name,
+                              state: draftState,
+                              lga: draftLga,
+                              location: draftLocation,
+                              marketDay: draftDays[0] || m.marketDay,
+                              image: draftImage,
+                            }}
+                          />
+                          <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center p-2">
+                            <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#D9A441] px-3 py-1.5 text-xs font-extrabold text-[#0A0A0A] text-center">
+                              <Camera className="h-3.5 w-3.5 shrink-0" />
+                              {draftImage
+                                ? 'Tap to Change Real Picture'
+                                : 'Tap to Replace with Real Market Picture'}
+                            </span>
+                          </div>
+                        </button>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={processingImg || saving}
+                            onClick={() => triggerFilePick({ kind: 'cover' })}
+                            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#D9A441] text-[#0A0A0A] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                          >
+                            <Upload className="h-3.5 w-3.5" />
+                            {processingImg
+                              ? 'Processing...'
+                              : draftImage
+                                ? 'Change Picture'
+                                : 'Upload Real Picture'}
+                          </button>
+
+                          {draftImage && (
+                            <button
+                              type="button"
+                              disabled={processingImg || saving}
+                              onClick={() => setDraftImage('')}
+                              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#DC2626] text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Revert to AI Default
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Market Gallery (Up to 4 pictures) */}
+                      <div className="lg:col-span-7 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] uppercase tracking-wide">
+                            Market Gallery ({draftGallery.length}/4 Pictures)
+                          </label>
+                          <span className="text-[11px] font-semibold text-[#666666] dark:text-neutral-400">
+                            Gallery / Camera + Crop
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                          {[0, 1, 2, 3].map((slotIdx) => {
+                            const pic = draftGallery[slotIdx] || '';
+                            return (
+                              <div
+                                key={slotIdx}
+                                className="rounded-xl border border-[#333333]/20 dark:border-[#333333] bg-white dark:bg-[#141414] overflow-hidden flex flex-col"
+                              >
+                                <button
+                                  type="button"
+                                  disabled={processingImg || saving}
+                                  onClick={() =>
+                                    triggerFilePick({
+                                      kind: 'gallery',
+                                      slotIndex: slotIdx,
+                                    })
+                                  }
+                                  className="relative aspect-square w-full bg-[#121212] flex flex-col items-center justify-center text-center cursor-pointer overflow-hidden"
+                                >
+                                  {pic ? (
+                                    <img
+                                      src={pic}
+                                      alt={`${m.name} gallery ${slotIdx + 1}`}
+                                      className="h-full w-full object-cover"
+                                    />
+                                  ) : (
+                                    <div className="p-2 flex flex-col items-center gap-1 text-[#D9A441]">
+                                      <ImagePlus className="h-5 w-5" />
+                                      <span className="text-[10px] font-bold">
+                                        Photo {slotIdx + 1}
+                                      </span>
+                                    </div>
+                                  )}
+                                </button>
+                                <div className="flex items-center justify-between gap-1 p-1.5 border-t border-[#333333]/10 dark:border-[#333333]">
+                                  <button
+                                    type="button"
+                                    disabled={processingImg || saving}
+                                    onClick={() =>
+                                      triggerFilePick({
+                                        kind: 'gallery',
+                                        slotIndex: slotIdx,
+                                      })
+                                    }
+                                    className="flex-1 text-[10px] font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] py-1 rounded bg-[#D9A441]/25 hover:bg-[#D9A441]/40 cursor-pointer"
+                                  >
+                                    {pic ? 'Change' : 'Upload'}
+                                  </button>
+                                  {pic && (
+                                    <button
+                                      type="button"
+                                      disabled={processingImg || saving}
+                                      onClick={() =>
+                                        setDraftGallery((prev) =>
+                                          prev.filter((_, i) => i !== slotIdx)
+                                        )
+                                      }
+                                      className="p-1 rounded bg-[#DC2626] text-white cursor-pointer"
+                                      aria-label={`Delete gallery picture ${slotIdx + 1}`}
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* 2. Market Days Checkboxes */}
+                    <div className="rounded-xl border border-[#D9A441]/40 bg-white dark:bg-[#121212] p-3.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] uppercase tracking-wide flex items-center gap-1.5">
+                          <Calendar className="h-3.5 w-3.5 text-[#D9A441]" />
+                          Market Days (Tick one, multiple, or EVERYDAY / DAILY)
+                        </label>
+                        {draftSchedulePreview.isDaily ? (
+                          <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#16A34A] text-white">
+                            Preview: OPEN TODAY • EVERYDAY
+                          </span>
+                        ) : (
+                          <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-orange-500 text-white">
+                            Preview: {draftSchedulePreview.daysSummaryLabel.toUpperCase()} • NEXT:{' '}
+                            {draftSchedulePreview.nextDateFormatted}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <label
+                          className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-extrabold cursor-pointer select-none ${
+                            draftIsDaily
+                              ? 'bg-[#16A34A] text-white border-[#16A34A]'
+                              : 'bg-[#F5F5F5] dark:bg-[#1a1a1a] text-[#0A0A0A] dark:text-white border-[#333333]/25 dark:border-[#333333]'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={draftIsDaily}
+                            onChange={(e) => handleToggleDaily(e.target.checked)}
+                            className="accent-white"
+                          />
+                          EVERYDAY / DAILY
+                        </label>
+
+                        {MARKET_DAYS.map((day) => {
+                          const checked = draftIsDaily || draftDays.includes(day);
+                          return (
+                            <label
+                              key={day}
+                              className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-extrabold cursor-pointer select-none ${
+                                checked
+                                  ? 'bg-[#D9A441] text-[#0A0A0A] border-[#D9A441]'
+                                  : 'bg-[#F5F5F5] dark:bg-[#1a1a1a] text-[#0A0A0A] dark:text-white border-[#333333]/25 dark:border-[#333333]'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => handleToggleDay(day)}
+                                className="accent-[#0A0A0A]"
+                              />
+                              {day}
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {/* 3. Name, State, LGA, Location */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Market Name
+                        </label>
+                        <Input
+                          value={draftName}
+                          onChange={(e) => setDraftName(e.target.value)}
+                          className="h-9 text-xs"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          State
+                        </label>
+                        <select
+                          aria-label="Market State"
+                          value={draftState}
+                          onChange={(e) => {
+                            const st = e.target.value as SEState;
+                            setDraftState(st);
+                            setDraftLga(STATE_LGAS[st][0]);
+                          }}
+                          className="w-full h-9 rounded-lg border border-[#333333]/30 bg-white dark:bg-[#141414] px-2 text-xs text-[#0A0A0A] dark:text-white"
+                        >
+                          {SE_STATES.map((st) => (
+                            <option key={st} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          LGA
+                        </label>
+                        <select
+                          aria-label="Market LGA"
+                          value={draftLga}
+                          onChange={(e) => setDraftLga(e.target.value)}
+                          className="w-full h-9 rounded-lg border border-[#333333]/30 bg-white dark:bg-[#141414] px-2 text-xs text-[#0A0A0A] dark:text-white"
+                        >
+                          {STATE_LGAS[draftState].map((lga) => (
+                            <option key={lga} value={lga}>
+                              {lga}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Town / Street Address
+                        </label>
+                        <Input
+                          value={draftLocation}
+                          onChange={(e) => setDraftLocation(e.target.value)}
+                          className="h-9 text-xs"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Footer Save */}
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => setEditingMarketId(null)}
+                        className="h-10 px-4 rounded-lg border border-[#333333]/30 dark:border-[#333333] text-xs font-bold text-[#333333] dark:text-neutral-200 cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                      <Button
+                        size="sm"
+                        disabled={saving || processingImg}
+                        onClick={() => void handleSaveMarket(m)}
+                      >
+                        <Check className="h-4 w-4" />
+                        {saving ? 'Saving...' : 'Save Market Changes'}
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })
+        )}
+      </div>
+    </Card>
+  );
+};

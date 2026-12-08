@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { BadgeCheck, Heart, Search, SlidersHorizontal, Store } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { resolveMarketCity, SE_CITY_FILTERS } from '../data/igboMarkets';
 import { normalizeCategoryKey } from '../lib/categoryUtils';
 import { MARKET_DAYS } from '../lib/igboCalendar';
 import {
@@ -38,6 +39,8 @@ export const StallsPage: React.FC = () => {
     vendors,
     allCategories,
     resolveCategory,
+    selectedCity,
+    setSelectedCity,
     selectedState,
     selectedLga,
     vendorPlanDefinitions,
@@ -57,13 +60,14 @@ export const StallsPage: React.FC = () => {
     return markets
       .filter((m) => {
         if (m.status !== 'active') return false;
+        if (selectedCity !== 'All SE' && resolveMarketCity(m) !== selectedCity) return false;
         if (selectedState !== 'All' && m.state !== selectedState) return false;
         if (selectedLga !== 'All' && m.lga !== selectedLga) return false;
         if (marketDay !== 'All' && m.marketDay !== marketDay) return false;
         return true;
       })
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [markets, selectedState, selectedLga, marketDay]);
+  }, [markets, selectedCity, selectedState, selectedLga, marketDay]);
 
   const filteredStalls = useMemo(() => {
     const q = queryText.trim().toLowerCase();
@@ -73,6 +77,7 @@ export const StallsPage: React.FC = () => {
       if (s.status !== 'active' || s.approvalStatus === 'rejected') return false;
       const ownerVendor = vendors.find((v) => v.id === (s.vendorId || s.ownerId));
       if (ownerVendor && computeVendorPlanStatus(ownerVendor, null, Date.now(), vendorPlanDefinitions).isExpired) return false;
+      if (selectedCity !== 'All SE' && resolveMarketCity(s) !== selectedCity) return false;
       if (selectedState !== 'All' && s.state !== selectedState) return false;
       if (selectedLga !== 'All' && s.lga !== selectedLga) return false;
       if (marketDay !== 'All' && s.marketDay !== marketDay) return false;
@@ -128,6 +133,7 @@ export const StallsPage: React.FC = () => {
     stalls,
     stallItems,
     vendors,
+    selectedCity,
     selectedState,
     selectedLga,
     marketDay,
@@ -151,7 +157,8 @@ export const StallsPage: React.FC = () => {
             Online Market Stalls
           </h1>
           <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-            {filteredStalls.length} verified stalls · Direct WhatsApp order
+            {filteredStalls.length} verified stalls{' '}
+            {selectedCity !== 'All SE' ? `in ${selectedCity}` : 'Across South East'} · Direct WhatsApp order
           </p>
         </div>
         <Button asChild size="sm" className="h-8 px-2.5 text-xs shrink-0">
@@ -160,6 +167,30 @@ export const StallsPage: React.FC = () => {
             Create Stall
           </Link>
         </Button>
+      </div>
+
+      {/* South East City Filter Bar */}
+      <div className="rounded-xl border border-[#333333]/20 dark:border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] p-2 flex items-center gap-1.5 overflow-x-auto">
+        {SE_CITY_FILTERS.map((city) => {
+          const active = selectedCity === city;
+          return (
+            <button
+              key={city}
+              type="button"
+              onClick={() => {
+                setSelectedCity(city);
+                setSelectedMarketId('All');
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  : 'bg-[#1A1A1A] text-[#F5F5F5] hover:text-[#D9A441]'
+              }`}
+            >
+              {city}
+            </button>
+          );
+        })}
       </div>
 
       <Card className="p-3 sm:p-4 space-y-2.5">

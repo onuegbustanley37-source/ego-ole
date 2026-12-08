@@ -1,13 +1,17 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Bell, CalendarDays, Check, MapPin, Search } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { resolveMarketCity, SE_CITY_FILTERS } from '../data/igboMarkets';
 import {
+  getMarketScheduleSummary,
   getNext30DaysCalendar,
+  isMarketOpenOnDay,
   MARKET_DAY_DESCRIPTIONS,
   MARKET_DAYS,
 } from '../lib/igboCalendar';
-import { MarketDay } from '../types/market';
+import { MarketDay, SECityFilter } from '../types/market';
+import { MarketCoverVisual } from '../components/MarketImage';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { Input } from '../components/ui/input';
@@ -16,7 +20,10 @@ export const MarketsPage: React.FC = () => {
   const {
     markets,
     stalls,
+    stallItems,
     todayMarketDay,
+    selectedCity,
+    setSelectedCity,
     selectedState,
     selectedLga,
     subscribedMarketDays,
@@ -26,13 +33,24 @@ export const MarketsPage: React.FC = () => {
   } = useMarket();
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialDay = (searchParams.get('day') as MarketDay) || todayMarketDay;
-  const [activeDay, setActiveDay] = useState<MarketDay | 'All'>(
-    MARKET_DAYS.includes(initialDay) ? initialDay : todayMarketDay
-  );
+  const initialDayParam = searchParams.get('day');
+  const [activeDay, setActiveDay] = useState<MarketDay | 'All'>(() => {
+    if (initialDayParam === 'All') return 'All';
+    if (initialDayParam && MARKET_DAYS.includes(initialDayParam as MarketDay)) {
+      return initialDayParam as MarketDay;
+    }
+    return 'All';
+  });
   const [queryText, setQueryText] = useState('');
   const [showFullCalendar, setShowFullCalendar] = useState(false);
   const [showAllMarkets, setShowAllMarkets] = useState(false);
+
+  useEffect(() => {
+    const cityParam = searchParams.get('city');
+    if (cityParam && SE_CITY_FILTERS.includes(cityParam as SECityFilter)) {
+      setSelectedCity(cityParam as SECityFilter);
+    }
+  }, [searchParams, setSelectedCity]);
 
   const calendar30 = useMemo(() => getNext30DaysCalendar(new Date()), []);
 
@@ -40,12 +58,15 @@ export const MarketsPage: React.FC = () => {
     const q = queryText.trim().toLowerCase();
     return markets.filter((m) => {
       if (m.status !== 'active') return false;
+      const mCity = resolveMarketCity(m);
+      if (selectedCity !== 'All SE' && mCity !== selectedCity) return false;
       if (selectedState !== 'All' && m.state !== selectedState) return false;
       if (selectedLga !== 'All' && m.lga !== selectedLga) return false;
-      if (activeDay !== 'All' && m.marketDay !== activeDay) return false;
+      if (activeDay !== 'All' && !isMarketOpenOnDay(m, activeDay)) return false;
       if (
         q &&
         !m.name.toLowerCase().includes(q) &&
+        !mCity.toLowerCase().includes(q) &&
         !m.lga.toLowerCase().includes(q) &&
         !m.location.toLowerCase().includes(q)
       ) {
@@ -53,26 +74,41 @@ export const MarketsPage: React.FC = () => {
       }
       return true;
     });
-  }, [markets, selectedState, selectedLga, activeDay, queryText]);
+  }, [markets, selectedCity, selectedState, selectedLga, activeDay, queryText]);
 
   const handleSelectDay = (day: MarketDay | 'All') => {
     setActiveDay(day);
+    const next = new URLSearchParams(searchParams);
     if (day === 'All') {
-      setSearchParams({});
+      next.delete('day');
     } else {
-      setSearchParams({ day });
+      next.set('day', day);
     }
+    setSearchParams(next);
   };
 
+  const handleSelectCity = (city: SECityFilter) => {
+    setSelectedCity(city);
+    const next = new URLSearchParams(searchParams);
+    if (city === 'All SE') {
+      next.delete('city');
+    } else {
+      next.set('city', city);
+    }
+    setSearchParams(next);
+  };
+
+  const visibleLimit = selectedCity !== 'All SE' ? filteredMarkets.length : 12;
+
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8 space-y-8">
+    <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
-            Igbo 4-Day Markets & 30-Day Calendar
+            South East Markets & 4-Day Calendar
           </h1>
           <p className="text-sm text-[#333333] dark:text-[#F5F5F5] mt-1">
-            Today is <span className="font-bold text-[#D9A441]">{todayMarketDay}</span>. Explore physical markets across Abia, Anambra, Ebonyi, Enugu, and Imo.
+            Today is <span className="font-bold text-[#D9A441]">{todayMarketDay}</span>. Explore Eke, Orie, Afor & Nkwo markets Across South East — Awka, Onitsha, Nnewi, Enugu, Owerri, Aba, Umuahia & Abakaliki.
           </p>
         </div>
         {activeDay !== 'All' && (
@@ -100,7 +136,32 @@ export const MarketsPage: React.FC = () => {
         )}
       </div>
 
-      {/* 30-Day Auto-Calculated Igbo Calendar (collapsed to 8 days by default on compact view) */}
+      {/* South East City Filter Bar */}
+      <div className="rounded-xl border border-[#333333]/20 dark:border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] p-2.5 flex items-center gap-1.5 overflow-x-auto">
+        {SE_CITY_FILTERS.map((city) => {
+          const active = selectedCity === city;
+          const count =
+            city === 'All SE'
+              ? markets.filter((m) => m.status === 'active').length
+              : markets.filter((m) => m.status === 'active' && resolveMarketCity(m) === city).length;
+          return (
+            <button
+              key={city}
+              type="button"
+              onClick={() => handleSelectCity(city)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  : 'bg-[#1A1A1A] text-[#F5F5F5] hover:text-[#D9A441]'
+              }`}
+            >
+              {city} ({count})
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 30-Day Auto-Calculated Igbo Calendar */}
       <section className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <h2 className="text-base sm:text-lg font-bold flex items-center gap-2 text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -169,7 +230,7 @@ export const MarketsPage: React.FC = () => {
                   : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
               }`}
             >
-              All Days ({markets.length})
+              All Days ({filteredMarkets.length})
             </button>
             {MARKET_DAYS.map((day) => (
               <button
@@ -192,7 +253,7 @@ export const MarketsPage: React.FC = () => {
             <Input
               value={queryText}
               onChange={(e) => setQueryText(e.target.value)}
-              placeholder="Search market or LGA..."
+              placeholder="Search market, city, or LGA..."
               className="pl-10"
             />
           </div>
@@ -208,47 +269,95 @@ export const MarketsPage: React.FC = () => {
         {filteredMarkets.length === 0 ? (
           <Card className="p-8 text-center space-y-3">
             <p className="text-base font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-              No markets matched this state/LGA filter
+              No markets matched this city / day filter
             </p>
-            <Button onClick={() => handleSelectDay('All')}>
-              View All Market Days
-            </Button>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button onClick={() => handleSelectDay('All')}>
+                View All Market Days
+              </Button>
+              {selectedCity !== 'All SE' && (
+                <Button variant="outline" onClick={() => handleSelectCity('All SE')}>
+                  Show All SE Cities
+                </Button>
+              )}
+            </div>
           </Card>
         ) : (
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-              {(showAllMarkets ? filteredMarkets : filteredMarkets.slice(0, 9)).map((mkt) => {
-              const stallCount = stalls.filter((s) => s.marketId === mkt.id && s.status === 'active').length;
-              const isOpenToday = mkt.marketDay === todayMarketDay;
-              return (
-                <Card
-                  key={mkt.id}
-                  className={`p-5 flex flex-col justify-between gap-3 ${
-                    isOpenToday ? 'border-[#D9A441] border-2' : ''
-                  }`}
-                >
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-mono font-bold text-[#D9A441]">
-                        {mkt.marketDay.toUpperCase()} {isOpenToday ? '· OPEN TODAY' : ''}
-                      </span>
-                      <span className="text-[#333333] dark:text-[#F5F5F5]">{mkt.state}</span>
-                    </div>
-                    <h3 className="text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">{mkt.name}</h3>
-                    <p className="text-xs text-[#333333] dark:text-[#F5F5F5] flex items-center gap-1">
-                      <MapPin className="h-3.5 w-3.5 text-[#D9A441] shrink-0" />
-                      {mkt.lga} · {mkt.location}
-                    </p>
-                  </div>
+              {(showAllMarkets ? filteredMarkets : filteredMarkets.slice(0, visibleLimit)).map((mkt) => {
+                const mCity = resolveMarketCity(mkt);
+                const stallCount = stalls.filter((s) => s.marketId === mkt.id && s.status === 'active').length;
+                const livePriceCount = stallItems.filter(
+                  (si) => si.marketId === mkt.id && si.status === 'active' && !si.hiddenByAdmin
+                ).length;
+                const sched = getMarketScheduleSummary(mkt);
+                const isNotifying = userNotificationPrefs.notifyMarketIds.includes(mkt.id);
 
-                  <div className="pt-3 border-t border-[#F5F5F5] dark:border-[#333333] flex items-center justify-between gap-2 text-xs">
-                    <span className="font-mono text-[#333333] dark:text-[#F5F5F5]">
-                      {stallCount} online stall{stallCount === 1 ? '' : 's'}
-                    </span>
-                    <div className="flex items-center gap-2.5">
-                      {(() => {
-                        const isNotifying = userNotificationPrefs.notifyMarketIds.includes(mkt.id);
-                        return (
+                return (
+                  <Card
+                    key={mkt.id}
+                    className={`overflow-hidden flex flex-col justify-between ${
+                      sched.isOpenToday ? 'border-[#D9A441] border-2' : ''
+                    }`}
+                  >
+                    <Link
+                      to={`/market/${mkt.id}`}
+                      className="relative block h-40 w-full overflow-hidden"
+                    >
+                      <MarketCoverVisual market={mkt} />
+                      <span className="absolute bottom-2 right-2 rounded bg-[#0A0A0A]/85 px-2 py-0.5 text-[10px] font-extrabold text-[#FFFFFF] border border-[#D9A441]/50">
+                        {mCity} · {mkt.state}
+                      </span>
+                    </Link>
+
+                    <div className="p-4 flex-1 flex flex-col justify-between gap-3">
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                          {sched.isDaily ? (
+                            <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#16A34A] text-white">
+                              OPEN TODAY • EVERYDAY
+                            </span>
+                          ) : sched.isOpenToday ? (
+                            <>
+                              <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#F97316] text-white">
+                                OPEN TODAY • {sched.todayDay.toUpperCase()}
+                              </span>
+                              <span className="font-mono text-[10px] font-bold text-[#D9A441]">
+                                NEXT: {sched.nextDateFormatted}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300">
+                                Opens on {sched.nextDay.toUpperCase()}
+                              </span>
+                              <span className="font-mono text-[10px] font-bold text-[#D9A441]">
+                                {sched.daysSummaryLabel.toUpperCase()} • NEXT: {sched.nextDateFormatted}
+                              </span>
+                            </>
+                          )}
+                        </div>
+
+                        <Link
+                          to={`/market/${mkt.id}`}
+                          className="block text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D9A441] transition-colors"
+                        >
+                          {mkt.name}
+                        </Link>
+                        <p className="text-xs text-[#333333] dark:text-[#F5F5F5] flex items-center gap-1">
+                          <MapPin className="h-3.5 w-3.5 text-[#D9A441] shrink-0" />
+                          {mkt.lga} - {mkt.location}
+                        </p>
+                        <p className="text-[11px] font-semibold text-[#8A6213] dark:text-[#D9A441]">
+                          {livePriceCount > 0
+                            ? `${livePriceCount} live price${livePriceCount === 1 ? '' : 's'} · ${stallCount} vendor${stallCount === 1 ? '' : 's'}`
+                            : 'Price Coming Soon - Be First Vendor to Add Price'}
+                        </p>
+                      </div>
+
+                      <div className="pt-3 border-t border-[#F5F5F5] dark:border-[#333333] flex items-center justify-between gap-2 text-xs">
+                        {!sched.isOpenToday ? (
                           <button
                             type="button"
                             onClick={() => void toggleMarketNotifyMe(mkt.id, mkt.marketDay)}
@@ -261,21 +370,24 @@ export const MarketsPage: React.FC = () => {
                             <Bell className="h-3 w-3" />
                             <span>{isNotifying ? 'Notifying' : 'Notify Me'}</span>
                           </button>
-                        );
-                      })()}
-                      <Link
-                        to={`/prices?q=${encodeURIComponent(mkt.name)}`}
-                        className="font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D9A441]"
-                      >
-                        Check prices →
-                      </Link>
+                        ) : (
+                          <span className="text-[11px] font-bold text-[#16A34A] dark:text-emerald-400">
+                            Trading Today
+                          </span>
+                        )}
+                        <Link
+                          to={`/market/${mkt.id}`}
+                          className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D9A441]"
+                        >
+                          See Market →
+                        </Link>
+                      </div>
                     </div>
-                  </div>
-                </Card>
-              );
-            })}
+                  </Card>
+                );
+              })}
             </div>
-            {filteredMarkets.length > 9 && (
+            {selectedCity === 'All SE' && filteredMarkets.length > visibleLimit && (
               <div className="flex justify-center pt-1">
                 <Button
                   type="button"
@@ -293,3 +405,4 @@ export const MarketsPage: React.FC = () => {
     </div>
   );
 };
+

@@ -5,10 +5,13 @@ import {
   PriceEntry,
   ProductPriceVariant,
   ProductPricingMode,
+  SECity,
+  SECityFilter,
   SEState,
   Stall,
   StallItem,
 } from '../types/market';
+import { resolveMarketCity } from '../data/igboMarkets';
 import { normalizeCategoryKey } from './categoryUtils';
 import { getEffectivePriceBounds } from './pricingUtils';
 
@@ -47,6 +50,7 @@ export interface RankedItemOffer {
     phone: string;
     marketId: string;
     marketName: string;
+    city?: SECity;
     state: SEState | '';
     lga: string;
     marketDay: MarketDay | '';
@@ -73,6 +77,7 @@ export function rankCheapestItems(
   markets: Market[],
   prices: PriceEntry[],
   filters?: {
+    city?: SECityFilter;
     state?: SEState | 'All';
     lga?: string;
     marketDay?: MarketDay | 'All';
@@ -114,6 +119,16 @@ export function rankCheapestItems(
     offer: RankedItemOffer['offers'][number]
   ) => {
     const effectiveCategory = resolveCat(rawCategory || 'Foodstuff') || 'Foodstuff';
+    const offerCity =
+      offer.city ||
+      resolveMarketCity({
+        id: offer.marketId,
+        marketName: offer.marketName,
+        lga: offer.lga,
+        state: offer.state,
+      });
+    offer.city = offerCity;
+    if (filters?.city && filters.city !== 'All SE' && offerCity !== filters.city) return;
     if (filters?.state && filters.state !== 'All' && offer.state !== filters.state) return;
     if (filters?.lga && filters.lga !== 'All' && offer.lga !== filters.lga) return;
     if (filters?.marketDay && filters.marketDay !== 'All') {

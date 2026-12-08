@@ -92,3 +92,97 @@ export function getCountdownToNextMarketDay(targetDay: MarketDay, now: Date = ne
     seconds,
   };
 }
+
+export function getEffectiveMarketDays(market: {
+  marketDay: MarketDay;
+  marketDays?: MarketDay[];
+  isDaily?: boolean;
+}): { isDaily: boolean; days: MarketDay[] } {
+  const isDaily = Boolean(market.isDaily);
+  if (isDaily) {
+    return { isDaily: true, days: [...MARKET_DAYS] };
+  }
+  const cleanDays = Array.isArray(market.marketDays)
+    ? Array.from(new Set(market.marketDays.filter((d): d is MarketDay => MARKET_DAYS.includes(d))))
+    : [];
+  if (cleanDays.length > 0) {
+    return { isDaily: false, days: cleanDays };
+  }
+  const fallbackDay: MarketDay = MARKET_DAYS.includes(market.marketDay) ? market.marketDay : 'Eke';
+  return { isDaily: false, days: [fallbackDay] };
+}
+
+export function isMarketOpenOnDay(
+  market: { marketDay: MarketDay; marketDays?: MarketDay[]; isDaily?: boolean },
+  day: MarketDay
+): boolean {
+  const { isDaily, days } = getEffectiveMarketDays(market);
+  return isDaily || days.includes(day);
+}
+
+export function formatShortMarketDate(date: Date): string {
+  const weekday = date.toLocaleDateString('en-GB', { weekday: 'short' });
+  const dayNum = date.getDate();
+  const month = date.toLocaleDateString('en-GB', { month: 'short' });
+  return `${weekday} ${dayNum} ${month}`;
+}
+
+export interface MarketScheduleSummary {
+  isDaily: boolean;
+  days: MarketDay[];
+  isOpenToday: boolean;
+  todayDay: MarketDay;
+  nextDay: MarketDay;
+  nextDate: Date;
+  nextDateFormatted: string;
+  daysSummaryLabel: string;
+}
+
+export function getMarketScheduleSummary(
+  market: { marketDay: MarketDay; marketDays?: MarketDay[]; isDaily?: boolean },
+  now: Date = new Date()
+): MarketScheduleSummary {
+  const todayDay = getMarketDayForDate(now);
+  const { isDaily, days } = getEffectiveMarketDays(market);
+  const isOpenToday = isDaily || days.includes(todayDay);
+
+  let nextOffset = 1;
+  let nextDay: MarketDay = todayDay;
+  if (!isDaily) {
+    // Next upcoming trading date (start checking from offset 1 if open today, or offset 1..4 when closed today)
+    for (let offset = 1; offset <= 4; offset++) {
+      const candidateDate = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate() + offset
+      );
+      const candidateDay = getMarketDayForDate(candidateDate);
+      if (days.includes(candidateDay)) {
+        nextOffset = offset;
+        nextDay = candidateDay;
+        break;
+      }
+    }
+  } else {
+    nextOffset = 0;
+    nextDay = todayDay;
+  }
+
+  const nextDate = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate() + nextOffset
+  );
+
+  return {
+    isDaily,
+    days,
+    isOpenToday,
+    todayDay,
+    nextDay,
+    nextDate,
+    nextDateFormatted: formatShortMarketDate(nextDate),
+    daysSummaryLabel: isDaily ? 'EVERYDAY' : days.join(', '),
+  };
+}
+

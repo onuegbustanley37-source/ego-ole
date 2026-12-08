@@ -27,11 +27,28 @@
           "enum": ["Eke", "Orie", "Afor", "Nkwo"],
           "description": "Primary Igbo 4-day market cycle day"
         },
+        "marketDays": {
+          "type": "array",
+          "description": "Selected Igbo market days for this market (up to 4)"
+        },
+        "isDaily": {
+          "type": "boolean",
+          "description": "Whether the market trades everyday / daily"
+        },
         "location": {
           "type": "string",
           "minLength": 2,
           "maxLength": 140,
           "description": "Street, town, or landmark description"
+        },
+        "image": {
+          "type": "string",
+          "maxLength": 480000,
+          "description": "Admin-uploaded cover picture data URL or HTTPS URL"
+        },
+        "gallery": {
+          "type": "array",
+          "description": "Up to 4 admin-uploaded gallery pictures for this market"
         },
         "status": {
           "type": "string",
@@ -42,6 +59,10 @@
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedBy": {
+          "type": "string",
+          "maxLength": 128
         },
         "createdAt": {
           "type": "string",

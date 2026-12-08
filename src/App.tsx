@@ -14,6 +14,7 @@ import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AdminInviteAcceptPage } from './pages/AdminInviteAcceptPage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { HomePage } from './pages/HomePage';
+import { MarketDetailPage } from './pages/MarketDetailPage';
 import { MarketsPage } from './pages/MarketsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
 import { PricesPage } from './pages/PricesPage';
@@ -98,6 +99,7 @@ export default function App() {
               <Route path="/prices" element={<PricesPage />} />
               <Route path="/stalls" element={<StallsPage />} />
               <Route path="/markets" element={<MarketsPage />} />
+              <Route path="/market/:id" element={<MarketDetailPage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/profile" element={<ProfileNotificationsPage />} />
               <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />

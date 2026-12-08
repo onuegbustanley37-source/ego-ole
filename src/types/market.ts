@@ -2,6 +2,18 @@ export type MarketDay = 'Eke' | 'Orie' | 'Afor' | 'Nkwo';
 
 export type SEState = 'Abia' | 'Anambra' | 'Ebonyi' | 'Enugu' | 'Imo';
 
+export type SECity =
+  | 'Awka'
+  | 'Onitsha'
+  | 'Nnewi'
+  | 'Enugu'
+  | 'Owerri'
+  | 'Aba'
+  | 'Umuahia'
+  | 'Abakaliki';
+
+export type SECityFilter = 'All SE' | SECity;
+
 export type ItemCategory = string;
 
 export interface CategoryRecord {
@@ -17,12 +29,18 @@ export interface CategoryRecord {
 export interface Market {
   id: string;
   name: string;
+  city?: SECity;
   state: SEState;
   lga: string;
   marketDay: MarketDay;
+  marketDays?: MarketDay[];
+  isDaily?: boolean;
   location: string;
+  image?: string;
+  gallery?: string[];
   status: 'active' | 'pending' | 'archived';
   ownerId?: string;
+  updatedBy?: string;
 }
 
 export interface MarketItem {

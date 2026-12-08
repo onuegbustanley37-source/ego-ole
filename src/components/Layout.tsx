@@ -35,6 +35,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const {
     theme,
     toggleTheme,
+    selectedCity,
     selectedState,
     setSelectedState,
     selectedLga,
@@ -80,10 +81,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   }, []);
 
   const locationShortLabel =
-    selectedLga !== 'All'
-      ? selectedLga
-      : selectedState === 'Anambra'
-        ? 'Awka'
+    selectedCity !== 'All SE'
+      ? selectedCity
+      : selectedLga !== 'All'
+        ? selectedLga
         : selectedState === 'All'
           ? 'All SE'
           : selectedState;
@@ -340,7 +341,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     className="h-8 rounded-md border border-[#333333] bg-[#0A0A0A] px-2.5 text-xs font-medium text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
                   >
                     <option value="All">
-                      {selectedState === 'Anambra' ? 'Awka & All Anambra LGAs' : `All ${selectedState} LGAs`}
+                      {`All ${selectedState} LGAs`}
                     </option>
                     {availableLgas.map((lga) => (
                       <option key={lga} value={lga}>

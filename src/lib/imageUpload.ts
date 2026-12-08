@@ -5,7 +5,14 @@ export const MAX_IMAGE_DIMENSION = 1000; // 1000px
 const ACCEPTED_EXT_REGEX = /\.(jpe?g|png|webp|gif|heic|heif)$/i;
 const HEIC_EXT_REGEX = /\.(heic|heif)$/i;
 
-export type UploadImageKind = 'cover' | 'profile' | 'product' | 'product-extra' | 'advert';
+export type UploadImageKind =
+  | 'cover'
+  | 'profile'
+  | 'product'
+  | 'product-extra'
+  | 'advert'
+  | 'market-cover'
+  | 'market-gallery';
 
 export function isAcceptedImageFile(file: File): boolean {
   return (
@@ -119,30 +126,36 @@ export async function processStallImageFile(
 
   try {
     const baseMaxDim =
-      kind === 'cover' || kind === 'advert'
+      kind === 'cover' || kind === 'advert' || kind === 'market-cover'
         ? MAX_IMAGE_DIMENSION
         : kind === 'product'
           ? 1000
-          : kind === 'product-extra'
-            ? 760
-            : 720;
+          : kind === 'market-gallery'
+            ? 840
+            : kind === 'product-extra'
+              ? 760
+              : 720;
 
-    // Target sizes strictly <= 500KB binary and safely within Firestore 1MB doc ceiling (even with 10 photos on Premium)
+    // Target sizes strictly <= 500KB binary and safely within Firestore 1MB doc ceiling
     const maxDataUrlChars =
       kind === 'cover' || kind === 'advert'
         ? 435000 // ~325KB binary
-        : kind === 'product'
-          ? 240000 // ~180KB binary, sharp & fast
-          : kind === 'profile'
-            ? 260000 // ~195KB binary
-            : 75000; // ~56KB binary per extra photo (9 extra * 75KB + 240KB = 915KB < 1MB)
+        : kind === 'market-cover'
+          ? 240000 // ~180KB binary (leaves ample room for 4 gallery pics inside 1MB market doc)
+          : kind === 'product'
+            ? 240000
+            : kind === 'profile'
+              ? 260000
+              : kind === 'market-gallery'
+                ? 135000 // 4 * 135KB + 240KB = 780KB < 1MB
+                : 75000;
 
     const scaleFactors =
-      kind === 'product-extra'
+      kind === 'product-extra' || kind === 'market-gallery'
         ? [1, 0.8, 0.62, 0.46, 0.34]
         : [1, 0.82, 0.64, 0.48];
     const qualitySteps =
-      kind === 'product-extra'
+      kind === 'product-extra' || kind === 'market-gallery'
         ? [0.84, 0.72, 0.6, 0.46, 0.34]
         : [0.86, 0.76, 0.64, 0.5, 0.36];
 

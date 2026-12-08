@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Banknote, Camera, Check, Clock, Copy, ExternalLink, ImagePlus, Lock, LogOut, MessageCircle, Pencil, Phone, PhoneCall, Plus, ShieldCheck, Sparkles, Tag, Trash2, X, XCircle } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import {
@@ -13,7 +13,7 @@ import {
   ADMIN_SUPPORT_TEL,
   cleanDigits,
 } from '../lib/phoneAuth';
-import { SE_STATES, STATE_LGAS } from '../data/igboMarkets';
+import { resolveMarketCity, SE_CITIES, SE_CITY_STATE_MAP, SE_STATES, STATE_LGAS } from '../data/igboMarkets';
 import { MARKET_DAYS } from '../lib/igboCalendar';
 import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
 import {
@@ -43,6 +43,7 @@ import {
   MarketDay,
   ProductPriceVariant,
   ProductPricingMode,
+  SECity,
   SEState,
   StallItem,
   StallLocationType,
@@ -76,6 +77,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   initialMode = 'dashboard',
 }) => {
   const { itemId: routeItemId } = useParams<{ itemId?: string }>();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const productFormRef = useRef<HTMLDivElement | null>(null);
 
@@ -203,6 +205,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const [vendorName, setVendorName] = useState('');
   const [phone, setPhone] = useState('+234');
   const [waUpdatesOptIn, setWaUpdatesOptIn] = useState(userNotificationPrefs.whatsappOptIn);
+  const [selectedVendorCity, setSelectedVendorCity] = useState<SECity>('Awka');
   const [marketId, setMarketId] = useState(markets[0]?.id || 'mkt_eke_awka');
   const [customState, setCustomState] = useState<SEState>('Anambra');
   const [customLga, setCustomLga] = useState<string>(STATE_LGAS['Anambra'][0]);
@@ -353,7 +356,16 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     return out;
   }, [allCategories, selectedCats, resolveCategory]);
 
+  const cityFilteredMarkets = useMemo(
+    () =>
+      markets
+        .filter((m) => m.status === 'active' && resolveMarketCity(m) === selectedVendorCity)
+        .sort((a, b) => a.name.localeCompare(b.name)),
+    [markets, selectedVendorCity]
+  );
+
   const syncedStallIdRef = useRef<string | null>(null);
+  const prefilledFromParamsRef = useRef(false);
   const prevServerCoverRef = useRef<string>('');
   const prevServerProfileRef = useRef<string>('');
   const prevServerMarketIdRef = useRef<string>('');
@@ -364,6 +376,39 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     if (locType === 'online_only') return '__online_only__';
     return s.marketId;
   };
+
+  useEffect(() => {
+    if (myStall || prefilledFromParamsRef.current) return;
+    const paramMarketId = searchParams.get('marketId');
+    const paramCity = searchParams.get('city');
+    if (!paramMarketId && !paramCity) return;
+    prefilledFromParamsRef.current = true;
+
+    const matchedMarket = paramMarketId ? markets.find((m) => m.id === paramMarketId) : undefined;
+    const nextCity: SECity = matchedMarket
+      ? resolveMarketCity(matchedMarket)
+      : SE_CITIES.includes(paramCity as SECity)
+        ? (paramCity as SECity)
+        : 'Awka';
+    setSelectedVendorCity(nextCity);
+
+    if (matchedMarket) {
+      setMarketId(matchedMarket.id);
+      setIsHomeBased(false);
+      setCustomState(matchedMarket.state);
+      setCustomLga(matchedMarket.lga);
+    } else {
+      const cityMeta = SE_CITY_STATE_MAP[nextCity];
+      setCustomState(cityMeta.state);
+      setCustomLga(cityMeta.defaultLga);
+      const firstCityMarket = markets.find(
+        (m) => m.status === 'active' && resolveMarketCity(m) === nextCity
+      );
+      if (firstCityMarket) {
+        setMarketId(firstCityMarket.id);
+      }
+    }
+  }, [myStall, searchParams, markets]);
 
   useEffect(() => {
     if (myStall) {
@@ -378,6 +423,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         setStallName(myStall.stallName);
         setVendorName(myStall.vendorName);
         setPhone(myStall.phone);
+        setSelectedVendorCity(resolveMarketCity(myStall));
         setMarketId(serverSelectValue);
         setCustomState(myStall.state || 'Anambra');
         setCustomLga(myStall.lga || STATE_LGAS[myStall.state || 'Anambra'][0]);
@@ -745,7 +791,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
     if (marketId === '__home_shop__') {
       if (areaName.trim().length < 2) {
-        setFormError('Please enter your Shop Address (e.g. No. 5 Zik Avenue, Awka) below.');
+        setFormError('Please enter your Shop Address (e.g. No. 5 Market Road / Shop 14) below.');
         return;
       }
       if (landmark.trim().length < 2) {
@@ -1710,46 +1756,94 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               </span>
             </label>
 
-            <div className="space-y-2">
-              <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                Select Market / Shop Type
-              </label>
-              <select
-                aria-label="Physical Market Location"
-                value={marketId}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setMarketId(val);
-                  if (val === '__home_shop__') {
-                    setIsHomeBased(true);
-                  } else {
-                    setIsHomeBased(false);
-                  }
-                }}
-                className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
-              >
-                <option value="__home_shop__">
-                  🏠 My Shop is NOT in a Market - Home / Street Shop
-                </option>
-                <option value="__online_only__">
-                  🛵 I Sell Online / Delivery Only - No Physical Stall
-                </option>
-                <option value="__unlisted_market__">
-                  ➕ My Market is Not Listed - Add It
-                </option>
-                <optgroup label="Igbo Physical Markets">
-                  {myPendingMarket && !markets.some((m) => m.id === myPendingMarket.id) && (
-                    <option value={myPendingMarket.id}>
-                      {myPendingMarket.name} ({myPendingMarket.state} · {myPendingMarket.marketDay}) — Pending Admin Approval
-                    </option>
-                  )}
-                  {markets.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.name} ({m.state} · {m.marketDay})
-                    </option>
-                  ))}
-                </optgroup>
-              </select>
+            <div className="space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    City (South East Nigeria) *
+                  </label>
+                  <select
+                    aria-label="Vendor City"
+                    value={selectedVendorCity}
+                    onChange={(e) => {
+                      const nextCity = e.target.value as SECity;
+                      setSelectedVendorCity(nextCity);
+                      const cityMeta = SE_CITY_STATE_MAP[nextCity];
+                      setCustomState(cityMeta.state);
+                      setCustomLga(cityMeta.defaultLga);
+                      if (
+                        marketId !== '__home_shop__' &&
+                        marketId !== '__online_only__' &&
+                        marketId !== '__unlisted_market__'
+                      ) {
+                        const firstInCity = markets.find(
+                          (m) => m.status === 'active' && resolveMarketCity(m) === nextCity
+                        );
+                        if (firstInCity) {
+                          setMarketId(firstInCity.id);
+                        }
+                      }
+                    }}
+                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                  >
+                    {SE_CITIES.map((city) => (
+                      <option key={city} value={city}>
+                        {city} ({SE_CITY_STATE_MAP[city].state})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Select Market / Shop Type *
+                  </label>
+                  <select
+                    aria-label="Physical Market Location"
+                    value={marketId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setMarketId(val);
+                      if (val === '__home_shop__') {
+                        setIsHomeBased(true);
+                      } else {
+                        setIsHomeBased(false);
+                        const chosen = [...markets, ...pendingMarkets].find((m) => m.id === val);
+                        if (chosen) {
+                          setSelectedVendorCity(resolveMarketCity(chosen));
+                          setCustomState(chosen.state);
+                          setCustomLga(chosen.lga);
+                        }
+                      }
+                    }}
+                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                  >
+                    <optgroup label={`Markets in ${selectedVendorCity}`}>
+                      {myPendingMarket && !markets.some((m) => m.id === myPendingMarket.id) && (
+                        <option value={myPendingMarket.id}>
+                          {myPendingMarket.name} ({myPendingMarket.state} · {myPendingMarket.marketDay}) — Pending Admin Approval
+                        </option>
+                      )}
+                      {cityFilteredMarkets.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({m.marketDay})
+                        </option>
+                      ))}
+                    </optgroup>
+                    <optgroup label="Other Shop Options">
+                      <option value="__home_shop__">
+                        🏠 My Shop is NOT in a Market - Home / Street Shop
+                      </option>
+                      <option value="__online_only__">
+                        🛵 I Sell Online / Delivery Only - No Physical Stall
+                      </option>
+                      <option value="__unlisted_market__">
+                        ➕ My Market is Not Listed - Add It
+                      </option>
+                    </optgroup>
+                  </select>
+                </div>
+              </div>
 
               {myPendingMarket && marketId === myPendingMarket.id && (
                 <p className="rounded-lg border border-[#D9A441] bg-[#D9A441]/10 px-3 py-2 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">

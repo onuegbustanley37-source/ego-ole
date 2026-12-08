@@ -17,6 +17,8 @@ import {
 } from 'firebase/firestore';
 import {
   ITEM_CATEGORIES,
+  resolveMarketCity,
+  SE_CITY_FILTERS,
   SEED_ITEMS,
   SEED_MARKETS,
   SEED_PRICES,
@@ -40,7 +42,7 @@ import {
   OperationType,
   testConnection,
 } from '../lib/firebase';
-import { getMarketDayForDate, MARKET_DAYS } from '../lib/igboCalendar';
+import { getMarketDayForDate, isMarketOpenOnDay, MARKET_DAYS } from '../lib/igboCalendar';
 import { MARKET_DAY_META_IDS } from '../lib/trendingMedia';
 import {
   generatePinSalt,
@@ -104,6 +106,7 @@ import {
   PriceEntry,
   ProductPriceVariant,
   ProductPricingMode,
+  SECityFilter,
   SEState,
   Stall,
   StallItem,
@@ -198,6 +201,8 @@ interface MarketContextValue {
   theme: ThemeMode;
   toggleTheme: () => void;
 
+  selectedCity: SECityFilter;
+  setSelectedCity: (city: SECityFilter) => void;
   selectedState: SEState | 'All';
   setSelectedState: (state: SEState | 'All') => void;
   selectedLga: string;
@@ -331,9 +336,26 @@ interface MarketContextValue {
       state?: SEState;
       lga?: string;
       marketDay?: MarketDay;
+      marketDays?: MarketDay[];
+      isDaily?: boolean;
       location?: string;
+      image?: string;
+      gallery?: string[];
     }
   ) => Promise<void>;
+  updateAdminMarket: (
+    marketId: string,
+    updates: {
+      name: string;
+      state: SEState;
+      lga: string;
+      marketDays: MarketDay[];
+      isDaily: boolean;
+      location: string;
+      image?: string;
+      gallery?: string[];
+    }
+  ) => Promise<Market>;
   rejectPendingMarket: (marketId: string) => Promise<void>;
 
   vendorPlan: VendorPlanSubscription | null;
@@ -708,6 +730,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   });
 
+  const [selectedCity, setSelectedCityState] = useState<SECityFilter>(() => {
+    try {
+      const raw = localStorage.getItem(LOCAL_PREFS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed.selectedCity && SE_CITY_FILTERS.includes(parsed.selectedCity)) {
+          return parsed.selectedCity;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return 'All SE';
+  });
+
   const [selectedState, setSelectedStateState] = useState<SEState | 'All'>(() => {
     try {
       const raw = localStorage.getItem(LOCAL_PREFS_KEY);
@@ -718,7 +755,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // ignore
     }
-    return 'Anambra';
+    return 'All';
   });
 
   const [selectedLga, setSelectedLgaState] = useState<string>(() => {
@@ -1010,6 +1047,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       localStorage.setItem(
         LOCAL_PREFS_KEY,
         JSON.stringify({
+          selectedCity,
           selectedState,
           selectedLga,
           favorites,
@@ -1020,7 +1058,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // ignore
     }
-  }, [selectedState, selectedLga, favorites, subscribedMarketDays, notifyHour]);
+  }, [selectedCity, selectedState, selectedLga, favorites, subscribedMarketDays, notifyHour]);
 
   useEffect(() => {
     try {
@@ -1853,7 +1891,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     for (const m of fsMarkets) {
       if (m.id === 'mkt_home_shop' || m.id === 'mkt_online_only') continue;
       if (m.status === 'active') {
-        map.set(m.id, m);
+        const seedMatch = SEED_MARKETS.find((sm) => sm.id === m.id);
+        map.set(m.id, {
+          ...seedMatch,
+          ...m,
+          city: m.city || seedMatch?.city || resolveMarketCity(m),
+          isDaily: m.isDaily !== undefined ? m.isDaily : seedMatch?.isDaily,
+          marketDays:
+            Array.isArray(m.marketDays) && m.marketDays.length > 0
+              ? m.marketDays
+              : seedMatch?.marketDays,
+          image: m.image !== undefined ? m.image : seedMatch?.image,
+          gallery: m.gallery !== undefined ? m.gallery : seedMatch?.gallery,
+        });
       }
     }
     return Array.from(map.values());
@@ -2040,8 +2090,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [user, selectedState, selectedLga, favorites, subscribedMarketDays, notifyHour]
   );
 
+  const setSelectedCity = useCallback(
+    (city: SECityFilter) => {
+      setSelectedCityState(city);
+      setSelectedStateState('All');
+      setSelectedLgaState('All');
+      if (user) {
+        void ensureUserProfile({ selectedState: 'All', selectedLga: 'All' });
+      }
+    },
+    [user, ensureUserProfile]
+  );
+
   const setSelectedState = useCallback(
     (st: SEState | 'All') => {
+      setSelectedCityState('All SE');
       setSelectedStateState(st);
       setSelectedLgaState('All');
       if (user) {
@@ -2053,6 +2116,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const setSelectedLga = useCallback(
     (lga: string) => {
+      setSelectedCityState('All SE');
       setSelectedLgaState(lga);
       if (user) {
         void ensureUserProfile({ selectedLga: lga });
@@ -2215,7 +2279,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     }
     if (subscribedMarketDays.includes(todayMarketDay)) {
-      const openCount = markets.filter((m) => m.marketDay === todayMarketDay).length;
+      const openCount = markets.filter((m) => isMarketOpenOnDay(m, todayMarketDay)).length;
       out.push({
         id: `today_${todayMarketDay}`,
         kind: 'market_day',
@@ -3010,7 +3074,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return;
     }
 
-    const dayMarkets = markets.filter((m) => m.marketDay === todayMarketDay);
+    const dayMarkets = markets.filter((m) => isMarketOpenOnDay(m, todayMarketDay));
     const dayMarketIds = new Set(dayMarkets.map((m) => m.id));
     const vendorCount = stalls.filter(
       (s) =>
@@ -4760,68 +4824,224 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         state?: SEState;
         lga?: string;
         marketDay?: MarketDay;
+        marketDays?: MarketDay[];
+        isDaily?: boolean;
         location?: string;
+        image?: string;
+        gallery?: string[];
       }
     ) => {
       if (!activeActorId || !isAdmin) throw new Error('Admin access required.');
       const target = pendingMarkets.find((m) => m.id === marketId);
       if (!target) throw new Error('Pending market not found.');
 
+      const actorForWrite =
+        activeAdminAccount?.id ||
+        (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
+        activeActorId;
+
       const nextName = (edits?.name ?? target.name).trim().slice(0, 100);
       const nextState = edits?.state ?? target.state;
       const nextLga = (edits?.lga ?? target.lga).trim().slice(0, 80);
-      const nextMarketDay = edits?.marketDay ?? target.marketDay;
+      const nextIsDaily = Boolean(edits?.isDaily ?? target.isDaily);
+      const cleanDays = nextIsDaily
+        ? [...MARKET_DAYS]
+        : Array.from(
+            new Set(
+              (edits?.marketDays && edits.marketDays.length > 0
+                ? edits.marketDays
+                : target.marketDays && target.marketDays.length > 0
+                  ? target.marketDays
+                  : [edits?.marketDay ?? target.marketDay]
+              ).filter((d): d is MarketDay => MARKET_DAYS.includes(d))
+            )
+          );
+      const safeDays: MarketDay[] = cleanDays.length > 0 ? cleanDays : [edits?.marketDay ?? target.marketDay];
+      const nextMarketDay = safeDays[0];
       const nextLocation = (edits?.location ?? target.location).trim().slice(0, 140);
+      const nextImage = (edits?.image !== undefined ? edits.image : target.image || '').trim();
+      const nextGallery = (
+        edits?.gallery !== undefined ? edits.gallery : target.gallery || []
+      )
+        .map((g) => (g || '').trim())
+        .filter(Boolean)
+        .slice(0, 4);
 
       if (nextName.length < 2) {
         throw new Error('Market name must be at least 2 characters.');
       }
-
-      const batch = writeBatch(db);
-      batch.update(doc(db, 'markets', marketId), {
-        name: nextName,
-        state: nextState,
-        lga: nextLga,
-        marketDay: nextMarketDay,
-        location: nextLocation.length >= 2 ? nextLocation : `${nextLga}, ${nextState}`,
-        status: 'active',
-        updatedAt: serverTimestamp(),
-      });
-
-      for (const st of fsStalls) {
-        if (st.marketId === marketId) {
-          batch.update(doc(db, 'stalls', st.id), {
-            marketName: nextName,
-            state: nextState,
-            lga: nextLga,
-            marketDay: nextMarketDay,
-            updatedAt: serverTimestamp(),
-          });
-        }
+      if (nextImage.length > 480000 || nextGallery.some((g) => g.length > 240000)) {
+        throw new Error('Picture too big, pick smaller one');
       }
 
+      const ref = doc(db, 'markets', marketId);
       try {
-        await batch.commit();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.UPDATE, `markets/${marketId}`);
-      }
-    },
-    [activeActorId, isAdmin, pendingMarkets, fsStalls]
-  );
-
-  const rejectPendingMarket = useCallback(
-    async (marketId: string) => {
-      if (!activeActorId || !isAdmin) throw new Error('Admin access required.');
-      try {
-        await updateDoc(doc(db, 'markets', marketId), {
-          status: 'archived',
+        await updateDoc(ref, {
+          name: nextName,
+          state: nextState,
+          lga: nextLga,
+          marketDay: nextMarketDay,
+          marketDays: safeDays,
+          isDaily: nextIsDaily,
+          location: nextLocation.length >= 2 ? nextLocation : `${nextLga}, ${nextState}`,
+          image: nextImage,
+          gallery: nextGallery,
+          status: 'active',
+          updatedBy: actorForWrite,
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `markets/${marketId}`);
       }
     },
-    [activeActorId, isAdmin]
+    [activeActorId, isAdmin, pendingMarkets, activeAdminAccount, currentVendor, user]
+  );
+
+  const updateAdminMarket = useCallback(
+    async (
+      marketId: string,
+      updates: {
+        name: string;
+        state: SEState;
+        lga: string;
+        marketDays: MarketDay[];
+        isDaily: boolean;
+        location: string;
+        image?: string;
+        gallery?: string[];
+      }
+    ): Promise<Market> => {
+      if (!activeActorId || !isAdmin) {
+        throw new Error('Admin access required to update markets.');
+      }
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        throw new Error('Network weak, try again on WiFi');
+      }
+
+      const existingTarget = markets.find((m) => m.id === marketId);
+      if (!existingTarget) {
+        throw new Error('Selected market was not found.');
+      }
+
+      const actorForWrite =
+        activeAdminAccount?.id ||
+        (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
+        activeActorId;
+
+      const cleanName = (updates.name || existingTarget.name).trim().slice(0, 100);
+      const cleanState = updates.state || existingTarget.state;
+      const cleanLga = (updates.lga || existingTarget.lga).trim().slice(0, 80);
+      const cleanLocationRaw = (updates.location || existingTarget.location).trim().slice(0, 140);
+      const cleanLocation =
+        cleanLocationRaw.length >= 2 ? cleanLocationRaw : `${cleanLga}, ${cleanState}`;
+      const cleanIsDaily = Boolean(updates.isDaily);
+      const rawDays = Array.from(
+        new Set((updates.marketDays || []).filter((d): d is MarketDay => MARKET_DAYS.includes(d)))
+      );
+      const cleanMarketDays: MarketDay[] = cleanIsDaily
+        ? [...MARKET_DAYS]
+        : rawDays.length > 0
+          ? rawDays
+          : [existingTarget.marketDay];
+      const primaryDay: MarketDay = cleanMarketDays[0] || existingTarget.marketDay;
+      const cleanImage = (updates.image !== undefined ? updates.image : existingTarget.image || '').trim();
+      const cleanGallery = (
+        updates.gallery !== undefined ? updates.gallery : existingTarget.gallery || []
+      )
+        .map((g) => (g || '').trim())
+        .filter(Boolean)
+        .slice(0, 4);
+
+      if (cleanName.length < 2) {
+        throw new Error('Market name must be at least 2 characters.');
+      }
+      if (cleanLga.length < 2) {
+        throw new Error('Please enter a valid LGA.');
+      }
+      if (cleanImage.length > 480000 || cleanGallery.some((g) => g.length > 240000)) {
+        throw new Error('Picture too big, pick smaller one');
+      }
+
+      const marketRef = doc(db, 'markets', marketId);
+      try {
+        const snap = await getDoc(marketRef);
+        const payloadToSave = {
+          name: cleanName,
+          state: cleanState,
+          lga: cleanLga,
+          marketDay: primaryDay,
+          marketDays: cleanMarketDays,
+          isDaily: cleanIsDaily,
+          location: cleanLocation,
+          image: cleanImage,
+          gallery: cleanGallery,
+          status: 'active' as const,
+          updatedBy: actorForWrite,
+          updatedAt: serverTimestamp(),
+        };
+
+        if (snap.exists()) {
+          await updateDoc(marketRef, payloadToSave);
+        } else {
+          await setDoc(marketRef, {
+            ...payloadToSave,
+            ownerId: existingTarget.ownerId || actorForWrite,
+            createdAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `markets/${marketId}`);
+      }
+
+      const savedMarket: Market = {
+        ...existingTarget,
+        name: cleanName,
+        city: existingTarget.city || resolveMarketCity({ ...existingTarget, name: cleanName, state: cleanState, lga: cleanLga, location: cleanLocation }),
+        state: cleanState,
+        lga: cleanLga,
+        marketDay: primaryDay,
+        marketDays: cleanMarketDays,
+        isDaily: cleanIsDaily,
+        location: cleanLocation,
+        image: cleanImage,
+        gallery: cleanGallery,
+        status: 'active',
+        updatedBy: actorForWrite,
+      };
+
+      setFsMarkets((prev) => {
+        const idx = prev.findIndex((m) => m.id === marketId);
+        if (idx >= 0) {
+          const next = [...prev];
+          next[idx] = savedMarket;
+          return next;
+        }
+        return [savedMarket, ...prev];
+      });
+
+      return savedMarket;
+    },
+    [activeActorId, isAdmin, markets, activeAdminAccount, currentVendor, user]
+  );
+
+  const rejectPendingMarket = useCallback(
+    async (marketId: string) => {
+      if (!activeActorId || !isAdmin) throw new Error('Admin access required.');
+      const actorForWrite =
+        activeAdminAccount?.id ||
+        (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
+        activeActorId;
+      try {
+        await updateDoc(doc(db, 'markets', marketId), {
+          status: 'archived',
+          updatedBy: actorForWrite,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `markets/${marketId}`);
+      }
+    },
+    [activeActorId, isAdmin, activeAdminAccount, currentVendor, user]
   );
 
   const updateStallPictures = useCallback(
@@ -8143,6 +8363,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setAuthModalOpen,
       theme,
       toggleTheme,
+      selectedCity,
+      setSelectedCity,
       selectedState,
       setSelectedState,
       selectedLga,
@@ -8199,6 +8421,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       signOutUser,
       saveVendorStall,
       approvePendingMarket,
+      updateAdminMarket,
       rejectPendingMarket,
       vendorPlan,
       vendorPlans,
@@ -8307,6 +8530,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       authModalOpen,
       theme,
       toggleTheme,
+      selectedCity,
+      setSelectedCity,
       selectedState,
       setSelectedState,
       selectedLga,
@@ -8360,6 +8585,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       signOutUser,
       saveVendorStall,
       approvePendingMarket,
+      updateAdminMarket,
       rejectPendingMarket,
       vendorPlan,
       vendorPlans,

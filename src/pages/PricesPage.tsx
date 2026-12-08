@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowDownRight, ArrowUpRight, BellPlus, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
-import { SE_STATES } from '../data/igboMarkets';
+import { SE_CITY_FILTERS, SE_STATES } from '../data/igboMarkets';
 import { rankCheapestItems } from '../lib/cheapestEngine';
 import { MARKET_DAYS } from '../lib/igboCalendar';
 import {
@@ -28,6 +28,8 @@ export const PricesPage: React.FC = () => {
     prices,
     allCategories,
     resolveCategory,
+    selectedCity,
+    setSelectedCity,
     setSelectedState,
     setSelectedLga,
     createAlert,
@@ -54,6 +56,7 @@ export const PricesPage: React.FC = () => {
 
   const hasActiveFilters =
     queryText.trim() !== '' ||
+    selectedCity !== 'All SE' ||
     stateFilter !== 'All' ||
     marketDay !== 'All' ||
     category !== 'All' ||
@@ -64,6 +67,7 @@ export const PricesPage: React.FC = () => {
 
   const handleResetFilters = () => {
     setQueryText('');
+    setSelectedCity('All SE');
     setStateFilter('All');
     setMarketDay('All');
     setCategory('All');
@@ -78,6 +82,7 @@ export const PricesPage: React.FC = () => {
 
   const ranked = useMemo(() => {
     const base = rankCheapestItems(stallItems, stalls, markets, prices, {
+      city: selectedCity,
       state: stateFilter,
       lga: 'All',
       marketDay,
@@ -137,6 +142,7 @@ export const PricesPage: React.FC = () => {
     stalls,
     markets,
     prices,
+    selectedCity,
     stateFilter,
     marketDay,
     category,
@@ -182,13 +188,39 @@ export const PricesPage: React.FC = () => {
             Live Market Prices
           </h1>
           <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-            {ranked.length} items across {stateFilter === 'All' ? 'Southeast markets' : `${stateFilter} State`}
+            {ranked.length} items{' '}
+            {selectedCity !== 'All SE'
+              ? `in ${selectedCity}`
+              : stateFilter === 'All'
+                ? 'Across South East markets'
+                : `in ${stateFilter} State`}
           </p>
         </div>
         <Button size="sm" onClick={() => setAlertsDrawerOpen(true)} className="h-8 px-2.5 text-xs shrink-0">
           <BellPlus className="h-3.5 w-3.5" />
           <span>Alerts</span>
         </Button>
+      </div>
+
+      {/* South East City Filter Bar */}
+      <div className="rounded-xl border border-[#333333]/20 dark:border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] p-2 flex items-center gap-1.5 overflow-x-auto">
+        {SE_CITY_FILTERS.map((city) => {
+          const active = selectedCity === city;
+          return (
+            <button
+              key={city}
+              type="button"
+              onClick={() => setSelectedCity(city)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                active
+                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  : 'bg-[#1A1A1A] text-[#F5F5F5] hover:text-[#D9A441]'
+              }`}
+            >
+              {city}
+            </button>
+          );
+        })}
       </div>
 
       {/* Compact Search + Collapsible Filters on Mobile */}

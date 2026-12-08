@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "EGO OLE - Know Before You Buy | Live Market Prices Nigeria",
+  "name": "EGO OLE - Know Before You Buy | Live Market Prices South East Nigeria",
   "short_name": "EGO OLE",
-  "description": "Check live prices for yam, tomatoes, garri, onions in Awka, Onitsha, Enugu, Owerri, Aba. Compare prices and sell on EGO OLE.",
+  "description": "Check live prices for yam, tomatoes, garri, onions across South East Nigeria (Awka, Onitsha, Nnewi, Enugu, Owerri, Aba, Umuahia, Abakaliki). Compare prices and sell on EGO OLE.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

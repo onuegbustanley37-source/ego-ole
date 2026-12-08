@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { getDefaultMarketImage } from '../lib/trendingMedia';
+import { Market } from '../types/market';
 import { cn } from '../lib/utils';
 
 interface MarketImageProps {
@@ -71,6 +73,47 @@ export const MarketImage: React.FC<MarketImageProps> = ({
         }
       }}
       className={cn('object-cover', className)}
+    />
+  );
+};
+
+interface MarketCoverVisualProps {
+  market: Pick<Market, 'id' | 'name' | 'image' | 'city' | 'state' | 'lga' | 'location' | 'marketDay'>;
+  className?: string;
+  compact?: boolean;
+}
+
+/**
+ * Displays the Admin-uploaded real market picture when present;
+ * otherwise renders a realistic market-specific default AI picture
+ * (never an empty black box or blank icon).
+ */
+export const MarketCoverVisual: React.FC<MarketCoverVisualProps> = ({
+  market,
+  className,
+}) => {
+  const [customFailed, setCustomFailed] = useState(false);
+
+  useEffect(() => {
+    setCustomFailed(false);
+  }, [market.image, market.id]);
+
+  const cleanCustom = (market.image || '').trim();
+  const hasCustom = Boolean(cleanCustom) && !customFailed;
+  const fallbackSrc = getDefaultMarketImage(market);
+  const activeSrc = hasCustom ? cleanCustom : fallbackSrc;
+
+  return (
+    <img
+      src={activeSrc}
+      alt={market.name}
+      referrerPolicy="no-referrer"
+      onError={() => {
+        if (hasCustom) {
+          setCustomFailed(true);
+        }
+      }}
+      className={cn('h-full w-full object-cover', className)}
     />
   );
 };

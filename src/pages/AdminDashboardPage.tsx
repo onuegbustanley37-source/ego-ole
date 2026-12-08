@@ -119,6 +119,7 @@ import {
   type ManagedAdminItem,
 } from '../types/market';
 import { BrandLogo } from '../components/BrandLogo';
+import { AdminMarketsManager } from '../components/AdminMarketsManager';
 import { AdminNotificationsTab } from '../components/AdminNotificationsTab';
 import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { PhoneNamePinResetForm } from '../components/PhoneNamePinResetForm';
@@ -3318,7 +3319,8 @@ export const AdminDashboardPage: React.FC = () => {
           }`}
         >
           <MapPin className="h-4 w-4" />
-          Markets ({pendingMarkets.length} Pending)
+          Manage Markets ({markets.length}
+          {pendingMarkets.length > 0 ? ` · ${pendingMarkets.length} Pending` : ''})
         </button>
         <button
           type="button"
@@ -4921,6 +4923,8 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
             )}
           </Card>
+
+          <AdminMarketsManager />
         </div>
       )}
 

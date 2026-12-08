@@ -309,7 +309,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                             setMarketOrStall(e.target.value);
                             if (error) setError(null);
                           }}
-                          placeholder="Eke Awka - Line 4 or Home Shop"
+                          placeholder="e.g. Onitsha Main / Ogbete Enugu / Eke Awka"
                           className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
                         />
                       </div>
