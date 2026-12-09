@@ -337,6 +337,42 @@
         "pictureHidden": {
           "type": "boolean"
         },
+        "townOrMarket": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "pickupAvailable": {
+          "type": "boolean"
+        },
+        "pickupLocation": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "deliveryInTownEnabled": {
+          "type": "boolean"
+        },
+        "deliveryInTownFee": {
+          "type": "number"
+        },
+        "deliveryInStateEnabled": {
+          "type": "boolean"
+        },
+        "deliveryInStateFee": {
+          "type": "number"
+        },
+        "deliveryOtherSEEnabled": {
+          "type": "boolean"
+        },
+        "deliveryOtherSEFee": {
+          "type": "number"
+        },
+        "deliveryNote": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
+        },
         "status": {
           "type": "string",
           "enum": ["active", "suspended", "archived"]
@@ -928,6 +964,15 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "vendorState": {
+          "type": "string",
+          "enum": ["Abia", "Anambra", "Ebonyi", "Enugu", "Imo"]
+        },
+        "vendorTown": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
         "stallItemId": {
           "type": "string",
           "minLength": 1,
@@ -964,6 +1009,13 @@
         "productPrice": {
           "type": "number"
         },
+        "deliveryType": {
+          "type": "string",
+          "enum": ["pickup", "in_town", "in_state", "other_se_state"]
+        },
+        "deliveryFee": {
+          "type": "number"
+        },
         "safePayFee": {
           "type": "number"
         },
@@ -984,6 +1036,20 @@
           "minLength": 7,
           "maxLength": 24,
           "pattern": "^[+0-9\\-\\s()]+$"
+        },
+        "buyerState": {
+          "type": "string",
+          "enum": ["Abia", "Anambra", "Ebonyi", "Enugu", "Imo"]
+        },
+        "buyerTown": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 100
+        },
+        "buyerAddress": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 300
         },
         "deliveryNote": {
           "type": "string",

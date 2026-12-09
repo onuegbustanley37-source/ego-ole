@@ -99,6 +99,16 @@ export interface Stall {
   categories: ItemCategory[];
   approvalStatus?: 'pending' | 'approved' | 'rejected';
   pictureHidden?: boolean;
+  townOrMarket?: string;
+  pickupAvailable?: boolean;
+  pickupLocation?: string;
+  deliveryInTownEnabled?: boolean;
+  deliveryInTownFee?: number;
+  deliveryInStateEnabled?: boolean;
+  deliveryInStateFee?: number;
+  deliveryOtherSEEnabled?: boolean;
+  deliveryOtherSEFee?: number;
+  deliveryNote?: string;
   status: 'active' | 'suspended' | 'archived';
   ownerId: string;
 }
@@ -241,6 +251,7 @@ export type OrderStatus = 'pending' | 'confirmed' | 'completed' | 'cancelled';
 export type OrderPriceStatus = 'pending' | 'confirmed' | 'price_changed';
 export type OrderDeliveryStatus = 'preparing' | 'delivered' | 'confirmed_by_buyer' | 'disputed';
 export type OrderEscrowStatus = 'not_applicable' | 'held' | 'released' | 'on_hold_dispute';
+export type OrderDeliveryType = 'pickup' | 'in_town' | 'in_state' | 'other_se_state';
 
 export interface Order {
   id: string;
@@ -250,6 +261,8 @@ export interface Order {
   vendorName: string;
   vendorPhone: string;
   vendorOwnerId: string;
+  vendorState?: string;
+  vendorTown?: string;
   stallItemId: string;
   itemId: string;
   itemName: string;
@@ -258,11 +271,16 @@ export interface Order {
   quantity: number;
   unitPrice: number;
   productPrice: number;
+  deliveryType?: OrderDeliveryType;
+  deliveryFee?: number;
   safePayFee: number;
   totalAmount: number;
   paymentType: OrderPaymentType;
   buyerName: string;
   buyerPhone: string;
+  buyerState?: string;
+  buyerTown?: string;
+  buyerAddress?: string;
   deliveryNote: string;
   buyerOwnerId: string;
   status: OrderStatus;

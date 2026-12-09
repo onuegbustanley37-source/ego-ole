@@ -10,7 +10,11 @@ import {
   Users,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
-import { formatTimeAgo, getNotificationTypeLabel } from '../lib/notifications';
+import {
+  buildPublicAppUrl,
+  formatTimeAgo,
+  getNotificationTypeLabel,
+} from '../lib/notifications';
 import { AdminNotificationSettings, NotificationTargetAudience } from '../types/market';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
@@ -105,15 +109,11 @@ export const AdminNotificationsTab: React.FC = () => {
     'EGO OLE UPDATE 🛒',
     title.trim() || 'Market Price & Deal Alert',
     message.trim() || 'Fresh market updates just landed on EGO OLE?. Tap below to check prices now.',
-    `Tap to view: ${
-      typeof window !== 'undefined' && window.location?.origin
-        ? `${window.location.origin}${
-            targetAudience === 'vendor_followers' && targetStall
-              ? `/stall/${targetStall.slug || targetStall.id}`
-              : '/prices'
-          }`
-        : 'https://egoole.app/prices'
-    }`,
+    `Tap to view: ${buildPublicAppUrl(
+      targetAudience === 'vendor_followers' && targetStall
+        ? `/stall/${targetStall.slug || targetStall.id}`
+        : '/prices'
+    )}`,
   ].join('\n');
 
   const handleToggleSetting = async (key: keyof AdminNotificationSettings) => {

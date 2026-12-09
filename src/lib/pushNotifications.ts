@@ -1,6 +1,7 @@
 import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { getMessaging, getToken, isSupported } from 'firebase/messaging';
 import { db, firebaseInitialized, firebaseVapidKey } from './firebase';
+import { buildPublicAppUrl } from './notifications';
 import { PushProviderMode } from '../types/market';
 
 export interface PublicPushConfig {
@@ -403,13 +404,14 @@ export async function showServiceWorkerNotificationPreview(params: {
   if (typeof window === 'undefined' || !('Notification' in window)) return false;
   if (Notification.permission !== 'granted') return false;
 
+  const canonicalUrl = buildPublicAppUrl(params.url || '/');
   const reg = await ensurePushServiceWorker();
   const options: NotificationOptions = {
     body: params.body,
     icon: '/pwa-192x192.png',
     badge: '/pwa-192x192.png',
     tag: params.tag || 'ego-ole-alert',
-    data: { url: params.url || '/' },
+    data: { url: canonicalUrl },
   };
 
   if (reg && 'showNotification' in reg) {
@@ -451,6 +453,7 @@ export async function sendServerPushNotification(params: {
   recipientRole?: 'buyer' | 'vendor' | 'admin';
   fallbackLocalPreview?: boolean;
 }): Promise<{ webPushSent: number; onesignalSent: number }> {
+  const canonicalUrl = buildPublicAppUrl(params.url || '/');
   try {
     const resp = await fetch('/api/push/send', {
       method: 'POST',
@@ -458,7 +461,7 @@ export async function sendServerPushNotification(params: {
       body: JSON.stringify({
         title: params.title,
         body: params.body,
-        url: params.url || '/',
+        url: canonicalUrl,
         tag: params.tag,
         image: params.image,
         recipientSubscriberId: params.recipientSubscriberId,

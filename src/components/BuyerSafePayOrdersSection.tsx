@@ -9,6 +9,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { buildOrderDeliverySummaryLine } from '../lib/deliveryUtils';
 import {
   buildBuyerConfirmedDeliveryMessage,
   buildBuyerDisputeMessage,
@@ -210,6 +211,8 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
                   <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/85 flex flex-wrap items-center gap-1.5">
                     <span>Stall: {ord.stallName}</span>
                     <span>·</span>
+                    <span>{buildOrderDeliverySummaryLine(ord)}</span>
+                    <span>·</span>
                     <span className="inline-flex items-center gap-1">
                       <Clock className="h-3 w-3" />
                       {ord.snapshotTimestamp
@@ -217,11 +220,23 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
                         : 'Recent'}
                     </span>
                   </p>
+                  {(ord.buyerAddress || ord.buyerTown || ord.buyerState) && (
+                    <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]/80">
+                      Destination:{' '}
+                      {[ord.buyerAddress, ord.buyerTown, ord.buyerState ? `${ord.buyerState} State` : '']
+                        .filter(Boolean)
+                        .join(', ')}
+                    </p>
+                  )}
                 </div>
 
                 <div className="text-right shrink-0">
                   <p className="font-mono text-base sm:text-lg font-extrabold text-[#D9A441]">
                     {formatNaira(ord.totalAmount)}
+                  </p>
+                  <p className="text-[10px] font-bold text-[#333333] dark:text-[#F5F5F5]/75">
+                    Items {formatNaira(ord.productPrice)} + Delivery{' '}
+                    {formatNaira(ord.deliveryFee || 0)}
                   </p>
                   <p className="text-[10px] font-bold uppercase text-[#333333] dark:text-[#F5F5F5]/75 inline-flex items-center gap-1">
                     <Lock className="h-3 w-3" />

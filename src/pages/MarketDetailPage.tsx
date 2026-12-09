@@ -55,7 +55,7 @@ export const MarketDetailPage: React.FC = () => {
 
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
 
-  const city = market ? resolveMarketCity(market) : 'Awka';
+  const city = market ? resolveMarketCity(market) : 'All SE';
   const scheduleSummary = useMemo(
     () => (market ? getMarketScheduleSummary(market) : null),
     [market]

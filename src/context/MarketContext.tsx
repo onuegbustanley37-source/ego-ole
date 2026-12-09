@@ -25,6 +25,7 @@ import {
   SEED_PRICES,
   SEED_STALLS,
   SEED_STALL_ITEMS,
+  STATE_LGAS,
 } from '../data/igboMarkets';
 import {
   buildCategoryDirectory,
@@ -33,6 +34,7 @@ import {
   SuggestedCategorySummary,
 } from '../lib/categoryUtils';
 import { rankCheapestItems, RankedItemOffer } from '../lib/cheapestEngine';
+import { getEffectiveVendorTown } from '../lib/deliveryUtils';
 import {
   auth,
   db,
@@ -97,6 +99,7 @@ import {
   MarketItem,
   Order,
   OrderDeliveryStatus,
+  OrderDeliveryType,
   OrderEscrowStatus,
   OrderPaymentType,
   OrderPriceStatus,
@@ -148,6 +151,7 @@ import {
 import {
   appendUpdateLineToWhatsAppMessage,
   buildMarketReminderCopy,
+  buildPublicAppUrl,
   buildSeedNotifications,
   buildStoreUrl,
   buildWhatsAppUpdateMessage,
@@ -199,6 +203,7 @@ export interface SubmitVendorOnboardingPayload {
   phone: string;
   pin?: string;
   city?: SECity;
+  state?: SEState;
   marketId?: string;
   marketName?: string;
   unlistedMarketName?: string;
@@ -362,6 +367,16 @@ interface MarketContextValue {
     locationType?: StallLocationType;
     customState?: SEState;
     customLga?: string;
+    townOrMarket?: string;
+    pickupAvailable?: boolean;
+    pickupLocation?: string;
+    deliveryInTownEnabled?: boolean;
+    deliveryInTownFee?: number;
+    deliveryInStateEnabled?: boolean;
+    deliveryInStateFee?: number;
+    deliveryOtherSEEnabled?: boolean;
+    deliveryOtherSEFee?: number;
+    deliveryNote?: string;
     unlistedMarket?: {
       name: string;
       state: SEState;
@@ -506,6 +521,11 @@ interface MarketContextValue {
     paymentType: OrderPaymentType;
     buyerName: string;
     buyerPhone: string;
+    deliveryType?: OrderDeliveryType;
+    deliveryFee?: number;
+    buyerState?: SEState;
+    buyerTown?: string;
+    buyerAddress?: string;
     deliveryNote?: string;
     orderCode?: string;
     variantLabel?: string;
@@ -521,12 +541,21 @@ interface MarketContextValue {
     vendorName?: string;
     vendorPhone: string;
     vendorOwnerId?: string;
+    vendorState?: string;
+    vendorTown?: string;
     stallItemId: string;
     itemId?: string;
     itemName: string;
     sizeLabel: string;
     unitPrice: number;
     quantity: number;
+    deliveryType?: OrderDeliveryType;
+    deliveryFee?: number;
+    deliveryOption?: string;
+    buyerState?: string;
+    buyerTown?: string;
+    buyerAddress?: string;
+    deliveryNote?: string;
     timestampMs?: number;
   }) => Promise<Order>;
   vendorRespondToOrder: (payload: {
@@ -627,6 +656,31 @@ const LOCAL_PUSH_SETTINGS_KEY = 'ego_ole_push_settings_v1';
 const LOCAL_GUEST_SUBSCRIBER_ID_KEY = 'ego_ole_guest_subscriber_id_v1';
 const LOCAL_NOTIF_PHOTOS_KEY = 'ego_ole_notif_photos_v1';
 const LOCAL_LAST_REMINDER_KEY = 'ego_ole_last_market_reminder_v1';
+const LOCAL_VENDORS_KEY = 'ego_ole_local_vendors_v1';
+const LOCAL_VENDOR_AUTH_KEY = 'ego_ole_local_vendor_auth_v1';
+const LOCAL_STALLS_KEY = 'ego_ole_local_stalls_v1';
+const LOCAL_STALL_ITEMS_KEY = 'ego_ole_local_stall_items_v1';
+const LOCAL_VENDOR_REQS_KEY = 'ego_ole_local_vendor_reqs_v1';
+const LOCAL_MARKETS_KEY = 'ego_ole_local_markets_v1';
+const LOCAL_ADMIN_ACCOUNTS_KEY = 'ego_ole_local_admin_accounts_v1';
+
+function readLocalJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function writeLocalJson(key: string, value: unknown): void {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 const ALL_NOTIFICATION_TYPES: AppNotificationType[] = [
   'price_drop',
   'price_change',
@@ -747,8 +801,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [adminProfiles, setAdminProfiles] = useState<
     Record<string, { displayName: string; status: 'active' | 'revoked'; createdAtMs: number }>
   >({});
-  const [vendors, setVendors] = useState<VendorAccount[]>([]);
-  const [adminLockClaimed, setAdminLockClaimed] = useState(false);
+  const [vendors, setVendors] = useState<VendorAccount[]>(() => {
+    const list = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
+    return Array.isArray(list) ? list : [];
+  });
+  const [adminLockClaimed, setAdminLockClaimed] = useState(() =>
+    readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []).some(
+      (v) => v.role === 'admin' && v.status === 'active'
+    )
+  );
   const [adminViewMode, setAdminViewMode] = useState<'admin' | 'buyer' | 'vendor'>('admin');
   const [authReady, setAuthReady] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -877,12 +938,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ];
   });
 
-  const [fsMarkets, setFsMarkets] = useState<Market[]>([]);
+  const [fsMarkets, setFsMarkets] = useState<Market[]>(() => {
+    const list = readLocalJson<Market[]>(LOCAL_MARKETS_KEY, []);
+    return Array.isArray(list) ? list : [];
+  });
   const [fsPendingMarkets, setFsPendingMarkets] = useState<Market[]>([]);
   const [fsItems, setFsItems] = useState<MarketItem[]>([]);
-  const [fsStalls, setFsStalls] = useState<Stall[]>([]);
+  const [fsStalls, setFsStalls] = useState<Stall[]>(() => {
+    const list = readLocalJson<Stall[]>(LOCAL_STALLS_KEY, []);
+    return Array.isArray(list) ? list : [];
+  });
   const [fsScopedStalls, setFsScopedStalls] = useState<Stall[]>([]);
-  const [fsStallItems, setFsStallItems] = useState<StallItem[]>([]);
+  const [fsStallItems, setFsStallItems] = useState<StallItem[]>(() => {
+    const list = readLocalJson<StallItem[]>(LOCAL_STALL_ITEMS_KEY, []);
+    return Array.isArray(list) ? list : [];
+  });
   const [fsScopedStallItems, setFsScopedStallItems] = useState<StallItem[]>([]);
   const [fsPrices, setFsPrices] = useState<PriceEntry[]>([]);
   const [fsCategories, setFsCategories] = useState<CategoryRecord[]>([]);
@@ -962,7 +1032,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return parseVendorPlansCatalogJson(null, EGO_OLE_PLANS);
   });
   const [planPayments, setPlanPayments] = useState<PlanPayment[]>([]);
-  const [vendorRequests, setVendorRequests] = useState<VendorOnboardingRequest[]>([]);
+  const [vendorRequests, setVendorRequests] = useState<VendorOnboardingRequest[]>(() => {
+    const list = readLocalJson<VendorOnboardingRequest[]>(LOCAL_VENDOR_REQS_KEY, []);
+    return Array.isArray(list) ? list : [];
+  });
   const [activePlanModalPlan, setActivePlanModalPlan] = useState<VendorPlanDefinition | null>(null);
   const [vendorPlan, setVendorPlan] = useState<VendorPlanSubscription | null>(null);
   const [vendorPlans, setVendorPlans] = useState<VendorPlanSubscription[]>([]);
@@ -1127,6 +1200,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       // ignore
     }
   }, [localAlerts]);
+
+  useEffect(() => {
+    writeLocalJson(LOCAL_VENDORS_KEY, vendors);
+  }, [vendors]);
+
+  useEffect(() => {
+    writeLocalJson(LOCAL_STALLS_KEY, fsStalls);
+  }, [fsStalls]);
+
+  useEffect(() => {
+    writeLocalJson(LOCAL_STALL_ITEMS_KEY, fsStallItems);
+  }, [fsStallItems]);
+
+  useEffect(() => {
+    writeLocalJson(LOCAL_VENDOR_REQS_KEY, vendorRequests);
+  }, [vendorRequests]);
+
+  useEffect(() => {
+    writeLocalJson(LOCAL_MARKETS_KEY, fsMarkets);
+  }, [fsMarkets]);
 
   // Boot connection check & auth listener
   useEffect(() => {
@@ -2140,7 +2233,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       subscribedMarketDays?: MarketDay[];
       notifyHour?: number;
     }) => {
-      if (!user) return;
+      if (!user || !firebaseInitialized || !db) return;
       const ref = doc(db, 'users', user.uid);
       try {
         const existingSnap = await getDoc(ref);
@@ -2256,7 +2349,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const createAlert = useCallback(
     async (alert: Omit<PriceAlert, 'id' | 'ownerId'>) => {
       const alertId = `al_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-      if (!user) {
+      if (!user || !firebaseInitialized || !db) {
         setLocalAlerts((prev) => [{ id: alertId, ownerId: 'local', ...alert }, ...prev]);
         return;
       }
@@ -2284,7 +2377,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const toggleAlert = useCallback(
     async (alertId: string, enabled: boolean) => {
-      if (!user) {
+      if (!user || !firebaseInitialized || !db) {
         setLocalAlerts((prev) => prev.map((a) => (a.id === alertId ? { ...a, enabled } : a)));
         return;
       }
@@ -2300,7 +2393,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const removeAlert = useCallback(
     async (alertId: string) => {
-      if (!user) {
+      if (!user || !firebaseInitialized || !db) {
         setLocalAlerts((prev) => prev.filter((a) => a.id !== alertId));
         return;
       }
@@ -2439,7 +2532,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // Load current subscriber doc + private WhatsApp contact from Firestore when authReady or subscriberId changes
   useEffect(() => {
-    if (!authReady || !subscriberId) return;
+    if (!authReady || !subscriberId || !firebaseInitialized || !db) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -2574,6 +2667,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const persistSubscriberPrefs = useCallback(
     async (next: UserNotificationPreferences) => {
+      if (!firebaseInitialized || !db) return;
       try {
         const compactForJson: UserNotificationPreferences = {
           ...next,
@@ -2684,6 +2778,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } catch {
         // ignore
       }
+      if (!firebaseInitialized || !db) return;
       const actorForWrite =
         activeAdminAccount?.id ||
         (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
@@ -2970,22 +3065,24 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           readNotificationIds: prev.readNotificationIds.filter((id) => id !== updatedNotif.id),
         }));
 
-        try {
-          const ref = doc(db, 'notifications', updatedNotif.id);
-          const snap = await getDoc(ref);
-          if (snap.exists()) {
-            await updateDoc(ref, {
-              title: updatedNotif.title,
-              message: updatedNotif.message,
-              whatsappMessage: updatedNotif.whatsappMessage,
-              oldPrice: updatedNotif.oldPrice,
-              newPrice: updatedNotif.newPrice,
-              groupedUpdateCount: updatedNotif.groupedUpdateCount,
-              updatedAt: serverTimestamp(),
-            });
+        if (firebaseInitialized && db) {
+          try {
+            const ref = doc(db, 'notifications', updatedNotif.id);
+            const snap = await getDoc(ref);
+            if (snap.exists()) {
+              await updateDoc(ref, {
+                title: updatedNotif.title,
+                message: updatedNotif.message,
+                whatsappMessage: updatedNotif.whatsappMessage,
+                oldPrice: updatedNotif.oldPrice,
+                newPrice: updatedNotif.newPrice,
+                groupedUpdateCount: updatedNotif.groupedUpdateCount,
+                updatedAt: serverTimestamp(),
+              });
+            }
+          } catch {
+            // Local copy preserved
           }
-        } catch {
-          // Local copy preserved
         }
 
         return updatedNotif;
@@ -3090,41 +3187,43 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      try {
-        await setDoc(doc(db, 'notifications', notifId), {
-          type: draftNotif.type,
-          title: draftNotif.title,
-          message: draftNotif.message,
-          whatsappMessage: draftNotif.whatsappMessage,
-          vendorId: draftNotif.vendorId,
-          vendorName: draftNotif.vendorName,
-          vendorPhoto: draftNotif.vendorPhoto,
-          vendorPhone: draftNotif.vendorPhone,
-          stallId: draftNotif.stallId,
-          stallSlug: draftNotif.stallSlug,
-          stallLocation: draftNotif.stallLocation,
-          marketId: draftNotif.marketId,
-          marketName: draftNotif.marketName,
-          marketDay: draftNotif.marketDay,
-          stallItemId: draftNotif.stallItemId,
-          productName: draftNotif.productName,
-          productPhoto: draftNotif.productPhoto,
-          oldPrice: draftNotif.oldPrice,
-          newPrice: draftNotif.newPrice,
-          targetAudience: draftNotif.targetAudience,
-          sendApp: draftNotif.sendApp,
-          sendWhatsapp: draftNotif.sendWhatsapp,
-          appSentCount: draftNotif.appSentCount,
-          whatsappSentCount: draftNotif.whatsappSentCount,
-          groupedUpdateCount: draftNotif.groupedUpdateCount,
-          dedupeKey: draftNotif.dedupeKey,
-          createdAtMs: draftNotif.createdAtMs,
-          ownerId: draftNotif.ownerId,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch {
-        // Preserved locally if offline or guest
+      if (firebaseInitialized && db) {
+        try {
+          await setDoc(doc(db, 'notifications', notifId), {
+            type: draftNotif.type,
+            title: draftNotif.title,
+            message: draftNotif.message,
+            whatsappMessage: draftNotif.whatsappMessage,
+            vendorId: draftNotif.vendorId,
+            vendorName: draftNotif.vendorName,
+            vendorPhoto: draftNotif.vendorPhoto,
+            vendorPhone: draftNotif.vendorPhone,
+            stallId: draftNotif.stallId,
+            stallSlug: draftNotif.stallSlug,
+            stallLocation: draftNotif.stallLocation,
+            marketId: draftNotif.marketId,
+            marketName: draftNotif.marketName,
+            marketDay: draftNotif.marketDay,
+            stallItemId: draftNotif.stallItemId,
+            productName: draftNotif.productName,
+            productPhoto: draftNotif.productPhoto,
+            oldPrice: draftNotif.oldPrice,
+            newPrice: draftNotif.newPrice,
+            targetAudience: draftNotif.targetAudience,
+            sendApp: draftNotif.sendApp,
+            sendWhatsapp: draftNotif.sendWhatsapp,
+            appSentCount: draftNotif.appSentCount,
+            whatsappSentCount: draftNotif.whatsappSentCount,
+            groupedUpdateCount: draftNotif.groupedUpdateCount,
+            dedupeKey: draftNotif.dedupeKey,
+            createdAtMs: draftNotif.createdAtMs,
+            ownerId: draftNotif.ownerId,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Preserved locally if offline or guest
+        }
       }
 
       return draftNotif;
@@ -3228,9 +3327,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const storeUrl = stall
         ? buildStoreUrl(stall.slug || stall.id)
-        : typeof window !== 'undefined' && window.location?.origin
-          ? `${window.location.origin}/prices`
-          : 'https://egoole.app/prices';
+        : buildPublicAppUrl('/prices');
 
       const waBody = [
         'EGO OLE UPDATE 🛒',
@@ -3357,7 +3454,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // ignore
       }
 
-      if (updatedCfg) {
+      if (updatedCfg && firebaseInitialized && db) {
         try {
           await setDoc(
             doc(db, 'app_meta', 'push_settings'),
@@ -3417,6 +3514,41 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         candidateIds.push(`vnd_${digitsOnly}`);
       }
       const uniqueCandidateIds = Array.from(new Set(candidateIds));
+
+      if (!firebaseInitialized || !db) {
+        const localVendors = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
+        const matchedLocal = localVendors.find((v) => uniqueCandidateIds.includes(v.id));
+        if (matchedLocal) {
+          if (matchedLocal.status === 'suspended') {
+            throw new Error('This account is suspended. Please call Admin on 0911 658 6105.');
+          }
+          setCurrentVendor(matchedLocal);
+          if (matchedLocal.role === 'vendor') {
+            writeLocalJson(VENDOR_SESSION_KEY, matchedLocal);
+          }
+          setAuthModalOpen(false);
+          return { vendor: matchedLocal, isNew: false };
+        }
+        const trialExpiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+        const defaultBrandName = `Vendor ${cleanPhone.slice(-4)}`;
+        const createdLocal: VendorAccount = {
+          id: primaryVendorId,
+          brandName: defaultBrandName,
+          phone: cleanPhone,
+          role: 'vendor',
+          status: 'active',
+          ownerId: primaryVendorId,
+          pinResetCount: 0,
+          currentPlan: 'starter',
+          planExpiresAt: trialExpiresAt,
+          productLimit: 3,
+        };
+        setVendors((prev) => [createdLocal, ...prev.filter((v) => v.id !== primaryVendorId)]);
+        setCurrentVendor(createdLocal);
+        writeLocalJson(VENDOR_SESSION_KEY, createdLocal);
+        setAuthModalOpen(false);
+        return { vendor: createdLocal, isNew: true };
+      }
 
       let matchedSnap: Awaited<ReturnType<typeof getDoc>> | null = null;
       for (const cid of uniqueCandidateIds) {
@@ -3528,16 +3660,44 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const vendorId = makeVendorDocId(cleanPhone);
+      const salt = generatePinSalt();
+      const pinHash = await hashPinWithSalt(cleanPin, salt);
+      const trialExpiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+
+      if (!firebaseInitialized || !db) {
+        const localVendors = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
+        if (localVendors.some((v) => v.id === vendorId)) {
+          throw new Error(
+            'This phone number already has an account. Please Login or call Admin if you forgot your PIN.'
+          );
+        }
+        const createdLocal: VendorAccount = {
+          id: vendorId,
+          brandName: cleanBrand,
+          phone: cleanPhone,
+          role: 'vendor',
+          status: 'active',
+          ownerId: vendorId,
+          pinResetCount: 0,
+          currentPlan: 'starter',
+          planExpiresAt: trialExpiresAt,
+          productLimit: 3,
+        };
+        const authMap = readLocalJson<Record<string, { phone: string; pinSalt: string; pinHash: string; role: string }>>(LOCAL_VENDOR_AUTH_KEY, {});
+        authMap[vendorId] = { phone: cleanPhone, pinSalt: salt, pinHash, role: 'vendor' };
+        writeLocalJson(LOCAL_VENDOR_AUTH_KEY, authMap);
+        setVendors((prev) => [createdLocal, ...prev.filter((v) => v.id !== vendorId)]);
+        setCurrentVendor(createdLocal);
+        setAuthModalOpen(false);
+        return createdLocal;
+      }
+
       const existingSnap = await getDoc(doc(db, 'vendors', vendorId));
       if (existingSnap.exists()) {
         throw new Error(
           'This phone number already has an account. Please Login or call Admin if you forgot your PIN.'
         );
       }
-
-      const salt = generatePinSalt();
-      const pinHash = await hashPinWithSalt(cleanPin, salt);
-      const trialExpiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
 
       const batch = writeBatch(db);
       batch.set(doc(db, 'vendors', vendorId), {
@@ -3605,6 +3765,29 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const vendorId = makeVendorDocId(cleanPhone);
+      if (!firebaseInitialized || !db) {
+        const localVendors = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
+        const authMap = readLocalJson<Record<string, { phone: string; pinSalt: string; pinHash: string; role: string }>>(LOCAL_VENDOR_AUTH_KEY, {});
+        const localV = localVendors.find((v) => v.id === vendorId);
+        const localA = authMap[vendorId];
+        if (!localV || !localA) {
+          throw new Error('Phone number not found. Check your number or Sign Up.');
+        }
+        if (localV.status === 'suspended') {
+          throw new Error('This account is suspended. Please call Admin on 0911 658 6105.');
+        }
+        const ok = await verifyPinHash(cleanPin, localA.pinSalt, localA.pinHash);
+        if (!ok) {
+          throw new Error('Incorrect 4-digit PIN. Try again or tap Forgot PIN? to reset.');
+        }
+        if (payload.requireAdmin && localV.role !== 'admin') {
+          throw new Error('This phone number is a Vendor account, not an Admin account.');
+        }
+        setCurrentVendor(localV);
+        setAuthModalOpen(false);
+        return localV;
+      }
+
       const [vendorSnap, authSnap] = await Promise.all([
         getDoc(doc(db, 'vendors', vendorId)),
         getDoc(doc(db, 'vendor_auth', vendorId)),
@@ -3674,20 +3857,47 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('PINs do not match.');
       }
 
+      const vendorId = makeVendorDocId(cleanPhone);
+      const salt = generatePinSalt();
+      const pinHash = await hashPinWithSalt(cleanPin, salt);
+
+      if (!firebaseInitialized || !db) {
+        const localVendors = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
+        if (localVendors.some((v) => v.role === 'admin' && v.status === 'active')) {
+          throw new Error('Primary Admin phone is already set up. Please login with Admin Phone + PIN.');
+        }
+        if (localVendors.some((v) => v.id === vendorId)) {
+          throw new Error('This phone number is already used by a vendor account. Use another 11-digit number for Admin.');
+        }
+        const adminAccount: VendorAccount = {
+          id: vendorId,
+          brandName: cleanBrand,
+          phone: cleanPhone,
+          role: 'admin',
+          status: 'active',
+          ownerId: vendorId,
+          pinResetCount: 0,
+        };
+        const authMap = readLocalJson<Record<string, { phone: string; pinSalt: string; pinHash: string; role: string }>>(LOCAL_VENDOR_AUTH_KEY, {});
+        authMap[vendorId] = { phone: cleanPhone, pinSalt: salt, pinHash, role: 'admin' };
+        writeLocalJson(LOCAL_VENDOR_AUTH_KEY, authMap);
+        setVendors((prev) => [adminAccount, ...prev]);
+        setAdminLockClaimed(true);
+        setCurrentVendor(adminAccount);
+        setAuthModalOpen(false);
+        return adminAccount;
+      }
+
       const lockRef = doc(db, 'app_meta', 'admin_lock');
       const lockSnap = await getDoc(lockRef);
       if (lockSnap.exists()) {
         throw new Error('Primary Admin phone is already set up. Please login with Admin Phone + PIN.');
       }
 
-      const vendorId = makeVendorDocId(cleanPhone);
       const existingSnap = await getDoc(doc(db, 'vendors', vendorId));
       if (existingSnap.exists()) {
         throw new Error('This phone number is already used by a vendor account. Use another 11-digit number for Admin.');
       }
-
-      const salt = generatePinSalt();
-      const pinHash = await hashPinWithSalt(cleanPin, salt);
 
       const batch = writeBatch(db);
       batch.set(doc(db, 'vendors', vendorId), {
@@ -3753,6 +3963,34 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const accountId = makeAdminAccountDocId(cleanEmail);
+      if (!firebaseInitialized || !db) {
+        const accounts = readLocalJson<Record<string, { email: string; displayName: string; passwordSalt: string; passwordHash: string; status: 'active' | 'revoked' }>>(LOCAL_ADMIN_ACCOUNTS_KEY, {});
+        const data = accounts[accountId];
+        if (!data) {
+          throw new Error(
+            'No password set for this email yet. Click "Forgot Password? / Reset Admin" below to create one now.'
+          );
+        }
+        if (data.status !== 'active') {
+          throw new Error('This admin account is revoked.');
+        }
+        const ok = await verifySecretHash(cleanPassword, data.passwordSalt, data.passwordHash);
+        if (!ok) {
+          throw new Error('Incorrect admin password. Click "Forgot Password? / Reset Admin" to reset it.');
+        }
+        const session: AdminCredentialSession = {
+          id: accountId,
+          email: data.email,
+          displayName: data.displayName || 'Admin',
+          role: 'admin',
+          status: 'active',
+        };
+        setActiveAdminAccount(session);
+        writeLocalJson(ADMIN_SESSION_KEY, session);
+        setAuthModalOpen(false);
+        return session;
+      }
+
       const snap = await getDoc(doc(db, 'admin_accounts', accountId));
       if (!snap.exists()) {
         throw new Error(
@@ -3815,6 +4053,34 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const accountId = makeAdminAccountDocId(cleanEmail);
+      const salt = generatePinSalt();
+      const passwordHash = await hashSecretWithSalt(cleanPassword, salt);
+
+      if (!firebaseInitialized || !db) {
+        const accounts = readLocalJson<Record<string, { email: string; displayName: string; passwordSalt: string; passwordHash: string; status: 'active' | 'revoked' }>>(LOCAL_ADMIN_ACCOUNTS_KEY, {});
+        accounts[accountId] = {
+          email: cleanEmail,
+          displayName: cleanName,
+          passwordSalt: salt,
+          passwordHash,
+          status: 'active',
+        };
+        writeLocalJson(LOCAL_ADMIN_ACCOUNTS_KEY, accounts);
+        const nextEmails = Array.from(new Set([cleanEmail, SUPER_ADMIN_EMAIL]));
+        setAdminEmailInfo({
+          currentAdminEmail: cleanEmail,
+          adminEmails: nextEmails,
+          hasPasswordAdmin: true,
+        });
+        return {
+          id: accountId,
+          email: cleanEmail,
+          displayName: cleanName,
+          role: 'admin',
+          status: 'active',
+        };
+      }
+
       const accountRef = doc(db, 'admin_accounts', accountId);
       const infoRef = doc(db, 'app_meta', 'admin_email_info');
 
@@ -3822,9 +4088,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         getDoc(accountRef),
         getDoc(infoRef),
       ]);
-
-      const salt = generatePinSalt();
-      const passwordHash = await hashSecretWithSalt(cleanPassword, salt);
 
       const batch = writeBatch(db);
       if (existingAccountSnap.exists()) {
@@ -3912,6 +4175,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const signInWithGoogleAdmin = useCallback(async () => {
+    if (!firebaseInitialized || !auth || !googleProvider) {
+      throw new Error('Google Sign-In is disabled because Firebase is not configured. Use Phone or Email login instead.');
+    }
     await signInWithPopup(auth, googleProvider);
   }, []);
 
@@ -4045,6 +4311,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error(`${cleanEmail} is already registered as an active Admin.`);
       }
 
+      if (!firebaseInitialized || !db) {
+        throw new Error('Admin invite management requires Firebase configuration.');
+      }
       const token = generateInviteToken();
       const inviteRef = doc(db, 'admin_invites', token);
       const nowMs = Date.now();
@@ -4088,6 +4357,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isAppOwner) {
         throw new Error('Only the App Owner can revoke invites.');
       }
+      if (!firebaseInitialized || !db) {
+        throw new Error('Admin invite management requires Firebase configuration.');
+      }
       const token = tokenOrId.replace(/^invite_/, '').trim();
       const inviteRef = doc(db, 'admin_invites', token);
       try {
@@ -4113,6 +4385,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('The Owner account (Stanley Onuegbu) cannot be removed.');
       }
 
+      if (!firebaseInitialized || !db) {
+        throw new Error('Admin removal requires Firebase configuration.');
+      }
       const accountId = makeAdminAccountDocId(cleanEmail);
       const accountRef = doc(db, 'admin_accounts', accountId);
       const infoRef = doc(db, 'app_meta', 'admin_email_info');
@@ -4158,7 +4433,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const getAdminInviteByToken = useCallback(
     async (token: string): Promise<AdminInvite | null> => {
       const cleanToken = token.trim();
-      if (!cleanToken) return null;
+      if (!cleanToken || !firebaseInitialized || !db) return null;
       try {
         const snap = await getDoc(doc(db, 'admin_invites', cleanToken));
         if (!snap.exists()) return null;
@@ -4195,6 +4470,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       if (!isValidAdminPassword(cleanPassword)) {
         throw new Error('Password must be at least 6 characters.');
+      }
+      if (!firebaseInitialized || !db) {
+        throw new Error('Admin invite acceptance requires Firebase configuration.');
       }
 
       const inviteSnap = await getDoc(doc(db, 'admin_invites', cleanToken));
@@ -4318,6 +4596,23 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isValidPin(cleanPin)) {
         throw new Error('New PIN must be 4 digits.');
       }
+      const salt = generatePinSalt();
+      const pinHash = await hashPinWithSalt(cleanPin, salt);
+
+      if (!firebaseInitialized || !db) {
+        const authMap = readLocalJson<Record<string, { phone: string; pinSalt: string; pinHash: string; role: string }>>(LOCAL_VENDOR_AUTH_KEY, {});
+        const target = vendors.find((v) => v.id === vendorId);
+        if (!target) throw new Error('Vendor account was not found.');
+        authMap[vendorId] = { phone: target.phone, pinSalt: salt, pinHash, role: target.role };
+        writeLocalJson(LOCAL_VENDOR_AUTH_KEY, authMap);
+        setVendors((prev) =>
+          prev.map((v) =>
+            v.id === vendorId ? { ...v, pinResetCount: (v.pinResetCount || 0) + 1 } : v
+          )
+        );
+        return;
+      }
+
       const vendorRef = doc(db, 'vendors', vendorId);
       const authRef = doc(db, 'vendor_auth', vendorId);
       const [vendorSnap, authSnap] = await Promise.all([getDoc(vendorRef), getDoc(authRef)]);
@@ -4325,8 +4620,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Vendor account was not found in database.');
       }
 
-      const salt = generatePinSalt();
-      const pinHash = await hashPinWithSalt(cleanPin, salt);
       const currentResets = Number(vendorSnap.data()?.pinResetCount) || 0;
 
       const batch = writeBatch(db);
@@ -4346,7 +4639,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         handleFirestoreError(err, OperationType.UPDATE, `vendor_auth/${vendorId}`);
       }
     },
-    [isAdmin]
+    [isAdmin, vendors]
   );
 
   const resetPinWithNameCode = useCallback(
@@ -4376,6 +4669,36 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const vendorId = makeVendorDocId(cleanPhone);
+
+      if (!firebaseInitialized || !db) {
+        const localVendors = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
+        const target = localVendors.find((v) => v.id === vendorId);
+        if (!target) {
+          throw new Error('Phone number not found. Check your number or Sign Up.');
+        }
+        if (target.status === 'suspended') {
+          throw new Error('This account is suspended. Please call Admin on 0911 658 6105.');
+        }
+        if (payload.requireAdmin && target.role !== 'admin') {
+          throw new Error('This phone number is a Vendor account, not an Admin account.');
+        }
+        const expectedCode = getVendorNameCode(target.brandName || '');
+        if (!expectedCode || cleanInputCode.slice(0, 4) !== expectedCode) {
+          throw new Error('Name Code does not match the first 4 letters of this account name.');
+        }
+        const salt = generatePinSalt();
+        const pinHash = await hashPinWithSalt(cleanPin, salt);
+        const authMap = readLocalJson<Record<string, { phone: string; pinSalt: string; pinHash: string; role: string }>>(LOCAL_VENDOR_AUTH_KEY, {});
+        authMap[vendorId] = { phone: cleanPhone, pinSalt: salt, pinHash, role: target.role };
+        writeLocalJson(LOCAL_VENDOR_AUTH_KEY, authMap);
+        setVendors((prev) =>
+          prev.map((v) =>
+            v.id === vendorId ? { ...v, pinResetCount: (v.pinResetCount || 0) + 1 } : v
+          )
+        );
+        return;
+      }
+
       const vendorRef = doc(db, 'vendors', vendorId);
       const authRef = doc(db, 'vendor_auth', vendorId);
       const [vendorSnap, authSnap] = await Promise.all([getDoc(vendorRef), getDoc(authRef)]);
@@ -4438,6 +4761,30 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Select at least one vendor account to reset.');
       }
 
+      if (!firebaseInitialized || !db) {
+        const authMap = readLocalJson<Record<string, { phone: string; pinSalt: string; pinHash: string; role: string }>>(LOCAL_VENDOR_AUTH_KEY, {});
+        let count = 0;
+        const nextVendors = [...vendors];
+        for (const vid of uniqueIds) {
+          const idx = nextVendors.findIndex((v) => v.id === vid);
+          if (idx < 0) continue;
+          const phone = normalizeVendorPhone(nextVendors[idx].phone);
+          if (!isValidTenPlusPhone(phone)) continue;
+          const last4 = phone.slice(-4);
+          const salt = generatePinSalt();
+          const pinHash = await hashPinWithSalt(last4, salt);
+          authMap[vid] = { phone, pinSalt: salt, pinHash, role: nextVendors[idx].role };
+          nextVendors[idx] = {
+            ...nextVendors[idx],
+            pinResetCount: (nextVendors[idx].pinResetCount || 0) + 1,
+          };
+          count += 1;
+        }
+        writeLocalJson(LOCAL_VENDOR_AUTH_KEY, authMap);
+        setVendors(nextVendors);
+        return { count };
+      }
+
       let processed = 0;
       for (let i = 0; i < uniqueIds.length; i += 100) {
         const chunk = uniqueIds.slice(i, i + 100);
@@ -4490,7 +4837,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       return { count: processed };
     },
-    [isAdmin]
+    [isAdmin, vendors]
   );
 
   const adminCreateVendorAccount = useCallback(
@@ -4511,14 +4858,37 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const vendorId = makeVendorDocId(cleanPhone);
+      const salt = generatePinSalt();
+      const pinHash = await hashPinWithSalt(cleanPin, salt);
+      const trialExpiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+
+      if (!firebaseInitialized || !db) {
+        if (vendors.some((v) => v.id === vendorId)) {
+          throw new Error('A vendor account with this phone number already exists.');
+        }
+        const createdLocal: VendorAccount = {
+          id: vendorId,
+          brandName: cleanBrand,
+          phone: cleanPhone,
+          role: 'vendor',
+          status: 'active',
+          ownerId: vendorId,
+          pinResetCount: 0,
+          currentPlan: 'starter',
+          planExpiresAt: trialExpiresAt,
+          productLimit: 3,
+        };
+        const authMap = readLocalJson<Record<string, { phone: string; pinSalt: string; pinHash: string; role: string }>>(LOCAL_VENDOR_AUTH_KEY, {});
+        authMap[vendorId] = { phone: cleanPhone, pinSalt: salt, pinHash, role: 'vendor' };
+        writeLocalJson(LOCAL_VENDOR_AUTH_KEY, authMap);
+        setVendors((prev) => [createdLocal, ...prev]);
+        return createdLocal;
+      }
+
       const existingSnap = await getDoc(doc(db, 'vendors', vendorId));
       if (existingSnap.exists()) {
         throw new Error('A vendor account with this phone number already exists.');
       }
-
-      const salt = generatePinSalt();
-      const pinHash = await hashPinWithSalt(cleanPin, salt);
-      const trialExpiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
 
       const batch = writeBatch(db);
       batch.set(doc(db, 'vendors', vendorId), {
@@ -4563,7 +4933,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         productLimit: 3,
       };
     },
-    [isAdmin]
+    [isAdmin, vendors]
   );
 
   const adminSetVendorStatus = useCallback(
@@ -4571,6 +4941,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isAdmin) throw new Error('Admin access required.');
       if (vendorId === currentVendor?.id && status === 'suspended') {
         throw new Error('You cannot suspend your own currently logged-in Admin account.');
+      }
+      if (!firebaseInitialized || !db) {
+        setVendors((prev) => prev.map((v) => (v.id === vendorId ? { ...v, status } : v)));
+        return;
       }
       try {
         await updateDoc(doc(db, 'vendors', vendorId), {
@@ -4594,7 +4968,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // ignore
     }
-    if (auth.currentUser) {
+    if (firebaseInitialized && auth?.currentUser) {
       await signOut(auth);
     }
     setMyAdminRecord(null);
@@ -4609,7 +4983,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // ignore
     }
-    if (auth.currentUser) {
+    if (firebaseInitialized && auth?.currentUser) {
       await signOut(auth);
     }
     setMyAdminRecord(null);
@@ -4633,6 +5007,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       locationType?: StallLocationType;
       customState?: SEState;
       customLga?: string;
+      townOrMarket?: string;
+      pickupAvailable?: boolean;
+      pickupLocation?: string;
+      deliveryInTownEnabled?: boolean;
+      deliveryInTownFee?: number;
+      deliveryInStateEnabled?: boolean;
+      deliveryInStateFee?: number;
+      deliveryOtherSEEnabled?: boolean;
+      deliveryOtherSEFee?: number;
+      deliveryNote?: string;
       unlistedMarket?: {
         name: string;
         state: SEState;
@@ -4645,7 +5029,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }) => {
       if (!activeActorId) throw new Error('Please log in with your phone number and 4-digit PIN to manage your stall.');
       const stallId = payload.stallId || `stall_${makeSafeId(activeActorId.slice(0, 16))}_${Date.now().toString(36)}`;
-      const batch = writeBatch(db);
+      const hasFs = Boolean(firebaseInitialized && db);
+      const batch = hasFs ? writeBatch(db) : null;
 
       const resolvedLocationType: StallLocationType =
         payload.locationType ||
@@ -4660,7 +5045,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       let resolvedMarketId = payload.marketId;
       let resolvedMarketName = '';
       let resolvedState: SEState = payload.customState || 'Anambra';
-      let resolvedLga = (payload.customLga || 'Awka South').trim().slice(0, 80) || 'Awka South';
+      const stateDefaultLga = STATE_LGAS[resolvedState]?.[0] || resolvedState;
+      let resolvedLga = (payload.customLga || stateDefaultLga).trim().slice(0, 80) || stateDefaultLga;
       let resolvedMarketDay: MarketDay = 'Eke';
       const resolvedIsHomeBased = resolvedLocationType === 'home_shop';
 
@@ -4681,26 +5067,29 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           resolvedLga = existingMatch.lga.slice(0, 80);
           resolvedMarketDay = existingMatch.marketDay;
 
-          const existingMktRef = doc(db, 'markets', existingMatch.id);
-          const existingMktSnap = await getDoc(existingMktRef);
-          if (!existingMktSnap.exists()) {
-            batch.set(existingMktRef, {
-              name: resolvedMarketName,
-              state: resolvedState,
-              lga: resolvedLga,
-              marketDay: resolvedMarketDay,
-              location: (existingMatch.location || `${resolvedLga}, ${resolvedState}`).slice(0, 140),
-              status: existingMatch.status === 'pending' ? 'pending' : 'active',
-              ownerId: activeActorId,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
+          if (hasFs && batch) {
+            const existingMktRef = doc(db, 'markets', existingMatch.id);
+            const existingMktSnap = await getDoc(existingMktRef);
+            if (!existingMktSnap.exists()) {
+              batch.set(existingMktRef, {
+                name: resolvedMarketName,
+                state: resolvedState,
+                lga: resolvedLga,
+                marketDay: resolvedMarketDay,
+                location: (existingMatch.location || `${resolvedLga}, ${resolvedState}`).slice(0, 140),
+                status: existingMatch.status === 'pending' ? 'pending' : 'active',
+                ownerId: activeActorId,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
           }
         } else {
           resolvedMarketId = `mkt_req_${makeSafeId(cleanMarketName).slice(0, 32)}_${Date.now().toString(36)}`;
           resolvedMarketName = cleanMarketName;
           resolvedState = payload.unlistedMarket.state;
-          resolvedLga = (payload.unlistedMarket.lga || 'Awka South').trim().slice(0, 80) || 'Awka South';
+          const unlistedDefaultLga = STATE_LGAS[resolvedState]?.[0] || resolvedState;
+          resolvedLga = (payload.unlistedMarket.lga || unlistedDefaultLga).trim().slice(0, 80) || unlistedDefaultLga;
           resolvedMarketDay = payload.unlistedMarket.marketDay || 'Eke';
           const pendingLocation = (
             payload.unlistedMarket.location ||
@@ -4711,109 +5100,137 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             .trim()
             .slice(0, 140);
 
-          batch.set(doc(db, 'markets', resolvedMarketId), {
-            name: resolvedMarketName,
-            state: resolvedState,
-            lga: resolvedLga,
-            marketDay: resolvedMarketDay,
-            location: pendingLocation.length >= 2 ? pendingLocation : `${resolvedLga}, ${resolvedState}`,
-            status: 'pending',
-            ownerId: activeActorId,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+          if (hasFs && batch) {
+            batch.set(doc(db, 'markets', resolvedMarketId), {
+              name: resolvedMarketName,
+              state: resolvedState,
+              lga: resolvedLga,
+              marketDay: resolvedMarketDay,
+              location: pendingLocation.length >= 2 ? pendingLocation : `${resolvedLga}, ${resolvedState}`,
+              status: 'pending',
+              ownerId: activeActorId,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            const newPendingMarket: Market = {
+              id: resolvedMarketId,
+              name: resolvedMarketName,
+              state: resolvedState,
+              lga: resolvedLga,
+              marketDay: resolvedMarketDay,
+              location: pendingLocation.length >= 2 ? pendingLocation : `${resolvedLga}, ${resolvedState}`,
+              status: 'pending',
+              ownerId: activeActorId,
+            };
+            setFsPendingMarkets((prev) => [newPendingMarket, ...prev]);
+          }
         }
       } else if (resolvedLocationType === 'home_shop') {
         resolvedMarketId = 'mkt_home_shop';
         resolvedMarketName = `${resolvedLga} - Home Shop`.slice(0, 100);
-        const homeRef = doc(db, 'markets', 'mkt_home_shop');
-        const homeSnap = await getDoc(homeRef);
-        if (!homeSnap.exists()) {
-          batch.set(homeRef, {
-            name: 'Home / Street Shop',
-            state: 'Anambra',
-            lga: 'Awka South',
-            marketDay: 'Eke',
-            location: 'Independent Home or Street Shop',
-            status: 'archived',
-            ownerId: activeActorId,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+        if (hasFs && batch) {
+          const homeRef = doc(db, 'markets', 'mkt_home_shop');
+          const homeSnap = await getDoc(homeRef);
+          if (!homeSnap.exists()) {
+            batch.set(homeRef, {
+              name: 'Home / Street Shop',
+              state: resolvedState,
+              lga: resolvedLga,
+              marketDay: 'Eke',
+              location: 'Independent Home or Street Shop',
+              status: 'archived',
+              ownerId: activeActorId,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
         }
       } else if (resolvedLocationType === 'online_only') {
         resolvedMarketId = 'mkt_online_only';
         resolvedMarketName = `${resolvedLga} - Online Only`.slice(0, 100);
-        const onlineRef = doc(db, 'markets', 'mkt_online_only');
-        const onlineSnap = await getDoc(onlineRef);
-        if (!onlineSnap.exists()) {
-          batch.set(onlineRef, {
-            name: 'Online / Delivery Only',
-            state: 'Anambra',
-            lga: 'Awka South',
-            marketDay: 'Eke',
-            location: 'Online Delivery Only',
-            status: 'archived',
-            ownerId: activeActorId,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+        if (hasFs && batch) {
+          const onlineRef = doc(db, 'markets', 'mkt_online_only');
+          const onlineSnap = await getDoc(onlineRef);
+          if (!onlineSnap.exists()) {
+            batch.set(onlineRef, {
+              name: 'Online / Delivery Only',
+              state: resolvedState,
+              lga: resolvedLga,
+              marketDay: 'Eke',
+              location: 'Online Delivery Only',
+              status: 'archived',
+              ownerId: activeActorId,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
         }
       } else {
+        const allKnown = [...markets, ...pendingMarkets];
         const market =
-          [...markets, ...pendingMarkets].find((m) => m.id === payload.marketId) ||
+          allKnown.find((m) => m.id === payload.marketId) ||
+          allKnown.find((m) => payload.customState && m.state === payload.customState) ||
           SEED_MARKETS[0];
         resolvedMarketId = market.id;
         resolvedMarketName = market.name.slice(0, 100);
-        resolvedState = market.state;
-        resolvedLga = market.lga.slice(0, 80);
+        resolvedState = payload.customState || market.state;
+        resolvedLga = (payload.customLga || market.lga).slice(0, 80);
         resolvedMarketDay = market.marketDay;
 
-        // Ensure market doc exists in Firestore (required by existsAfter rule on stalls)
-        const marketRef = doc(db, 'markets', market.id);
-        const marketSnap = await getDoc(marketRef);
-        if (!marketSnap.exists()) {
-          batch.set(marketRef, {
-            name: market.name.slice(0, 100),
-            state: market.state,
-            lga: market.lga.slice(0, 80),
-            marketDay: market.marketDay,
-            location: market.location.slice(0, 140),
-            status: market.status === 'pending' ? 'pending' : 'active',
-            ownerId: activeActorId,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+        if (hasFs && batch) {
+          const marketRef = doc(db, 'markets', market.id);
+          const marketSnap = await getDoc(marketRef);
+          if (!marketSnap.exists()) {
+            batch.set(marketRef, {
+              name: market.name.slice(0, 100),
+              state: market.state,
+              lga: market.lga.slice(0, 80),
+              marketDay: market.marketDay,
+              location: market.location.slice(0, 140),
+              status: market.status === 'pending' ? 'pending' : 'active',
+              ownerId: activeActorId,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
         }
       }
 
-      const stallRef = doc(db, 'stalls', stallId);
-      const existingStall = await getDoc(stallRef);
+      const stallRef = hasFs ? doc(db, 'stalls', stallId) : null;
+      const existingStallSnap = hasFs && stallRef ? await getDoc(stallRef) : null;
+      const existingLocalStall = stalls.find((s) => s.id === stallId);
+      const stallExistsBefore = Boolean(
+        (existingStallSnap && existingStallSnap.exists()) || existingLocalStall
+      );
+
       const cleanedCategories = payload.categories
         .map((c) => categoryDirectory.resolveEffectiveCategory(c) || formatCategoryDisplay(c))
         .filter((c) => c.length >= 2)
         .map((c) => c.slice(0, 60));
       const safeCategories = (cleanedCategories.length > 0 ? cleanedCategories : ['Foodstuff']).slice(0, 12);
 
-      // Register any new custom stall categories as suggested
-      for (const catName of safeCategories) {
-        const key = normalizeCategoryKey(catName);
-        if (ITEM_CATEGORIES.some((def) => normalizeCategoryKey(def) === key)) continue;
-        const catId = `cat_${makeSafeId(key).slice(0, 60)}`;
-        const catRef = doc(db, 'categories', catId);
-        const catSnap = await getDoc(catRef);
-        if (!catSnap.exists()) {
-          batch.set(catRef, {
-            name: catName,
-            normalizedKey: key.slice(0, 60),
-            status: 'suggested',
-            suggestedBy: payload.stallName.trim().slice(0, 80),
-            ownerId: activeActorId,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+      if (hasFs && batch) {
+        for (const catName of safeCategories) {
+          const key = normalizeCategoryKey(catName);
+          if (ITEM_CATEGORIES.some((def) => normalizeCategoryKey(def) === key)) continue;
+          const catId = `cat_${makeSafeId(key).slice(0, 60)}`;
+          const catRef = doc(db, 'categories', catId);
+          const catSnap = await getDoc(catRef);
+          if (!catSnap.exists()) {
+            batch.set(catRef, {
+              name: catName,
+              normalizedKey: key.slice(0, 60),
+              status: 'suggested',
+              suggestedBy: payload.stallName.trim().slice(0, 80),
+              ownerId: activeActorId,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
         }
       }
+
       const safeImage = (payload.image || '').trim();
       const safeProfileImage = (payload.profileImage || '').trim();
       if (safeImage.length > 480000 || safeProfileImage.length > 300000) {
@@ -4827,12 +5244,53 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         typeof payload.longitude === 'number' &&
         Number.isFinite(payload.longitude);
 
+      const cleanTownOrMarket = (
+        payload.townOrMarket ||
+        safeAreaName ||
+        (resolvedLocationType === 'in_market' ? resolvedMarketName : '') ||
+        resolvedLga
+      )
+        .trim()
+        .slice(0, 100);
+      const resolvedPickupAvailable = payload.pickupAvailable !== false;
+      const cleanPickupLocation = (
+        payload.pickupLocation ||
+        safeLandmark ||
+        cleanTownOrMarket ||
+        resolvedMarketName
+      )
+        .trim()
+        .slice(0, 160);
+      const resolvedDeliveryInTownEnabled = Boolean(payload.deliveryInTownEnabled);
+      const resolvedDeliveryInTownFee = resolvedDeliveryInTownEnabled
+        ? Math.max(0, Math.min(1000000, Math.round(Number(payload.deliveryInTownFee) || 0)))
+        : 0;
+      const resolvedDeliveryInStateEnabled = Boolean(payload.deliveryInStateEnabled);
+      const resolvedDeliveryInStateFee = resolvedDeliveryInStateEnabled
+        ? Math.max(0, Math.min(1000000, Math.round(Number(payload.deliveryInStateFee) || 0)))
+        : 0;
+      const resolvedDeliveryOtherSEEnabled = Boolean(payload.deliveryOtherSEEnabled);
+      const resolvedDeliveryOtherSEFee = resolvedDeliveryOtherSEEnabled
+        ? Math.max(0, Math.min(1000000, Math.round(Number(payload.deliveryOtherSEFee) || 0)))
+        : 0;
+      const cleanDeliveryNote = (payload.deliveryNote || '').trim().slice(0, 300);
+
       const locationFields: Record<string, unknown> = {
         areaName: safeAreaName,
         landmark: safeLandmark,
         showExactLocation: payload.showExactLocation !== false,
         isHomeBased: resolvedIsHomeBased,
         locationType: resolvedLocationType,
+        townOrMarket: cleanTownOrMarket,
+        pickupAvailable: resolvedPickupAvailable,
+        pickupLocation: cleanPickupLocation,
+        deliveryInTownEnabled: resolvedDeliveryInTownEnabled,
+        deliveryInTownFee: resolvedDeliveryInTownFee,
+        deliveryInStateEnabled: resolvedDeliveryInStateEnabled,
+        deliveryInStateFee: resolvedDeliveryInStateFee,
+        deliveryOtherSEEnabled: resolvedDeliveryOtherSEEnabled,
+        deliveryOtherSEFee: resolvedDeliveryOtherSEFee,
+        deliveryNote: cleanDeliveryNote,
       };
       if (hasCoords) {
         locationFields.latitude = Number(payload.latitude!.toFixed(6));
@@ -4841,49 +5299,51 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const stallSlug = makeStallSlug(payload.stallName, stallId);
 
-      if (!existingStall.exists()) {
-        batch.set(stallRef, {
-          slug: stallSlug,
-          vendorId: activeActorId,
-          vendorName: payload.vendorName.trim().slice(0, 80),
-          stallName: payload.stallName.trim().slice(0, 100),
-          phone: payload.phone.trim().slice(0, 24),
-          marketId: resolvedMarketId,
-          marketName: resolvedMarketName,
-          state: resolvedState,
-          lga: resolvedLga,
-          marketDay: resolvedMarketDay,
-          image: safeImage,
-          profileImage: safeProfileImage,
-          ...locationFields,
-          description: payload.description.trim().slice(0, 500),
-          categories: safeCategories,
-          approvalStatus: 'approved',
-          pictureHidden: false,
-          status: 'active',
-          ownerId: activeActorId,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        batch.update(stallRef, {
-          slug: stallSlug,
-          vendorId: activeActorId,
-          vendorName: payload.vendorName.trim().slice(0, 80),
-          stallName: payload.stallName.trim().slice(0, 100),
-          phone: payload.phone.trim().slice(0, 24),
-          marketId: resolvedMarketId,
-          marketName: resolvedMarketName,
-          state: resolvedState,
-          lga: resolvedLga,
-          marketDay: resolvedMarketDay,
-          image: safeImage,
-          profileImage: safeProfileImage,
-          ...locationFields,
-          description: payload.description.trim().slice(0, 500),
-          categories: safeCategories,
-          updatedAt: serverTimestamp(),
-        });
+      if (hasFs && batch && stallRef) {
+        if (!existingStallSnap?.exists()) {
+          batch.set(stallRef, {
+            slug: stallSlug,
+            vendorId: activeActorId,
+            vendorName: payload.vendorName.trim().slice(0, 80),
+            stallName: payload.stallName.trim().slice(0, 100),
+            phone: payload.phone.trim().slice(0, 24),
+            marketId: resolvedMarketId,
+            marketName: resolvedMarketName,
+            state: resolvedState,
+            lga: resolvedLga,
+            marketDay: resolvedMarketDay,
+            image: safeImage,
+            profileImage: safeProfileImage,
+            ...locationFields,
+            description: payload.description.trim().slice(0, 500),
+            categories: safeCategories,
+            approvalStatus: 'approved',
+            pictureHidden: false,
+            status: 'active',
+            ownerId: activeActorId,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } else {
+          batch.update(stallRef, {
+            slug: stallSlug,
+            vendorId: activeActorId,
+            vendorName: payload.vendorName.trim().slice(0, 80),
+            stallName: payload.stallName.trim().slice(0, 100),
+            phone: payload.phone.trim().slice(0, 24),
+            marketId: resolvedMarketId,
+            marketName: resolvedMarketName,
+            state: resolvedState,
+            lga: resolvedLga,
+            marketDay: resolvedMarketDay,
+            image: safeImage,
+            profileImage: safeProfileImage,
+            ...locationFields,
+            description: payload.description.trim().slice(0, 500),
+            categories: safeCategories,
+            updatedAt: serverTimestamp(),
+          });
+        }
       }
 
       const shouldSyncVendorBrand = Boolean(
@@ -4894,27 +5354,32 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           payload.stallName.trim().length >= 2
       );
       const nextVendorBrand = payload.stallName.trim().slice(0, 100);
-      if (shouldSyncVendorBrand) {
+      if (shouldSyncVendorBrand && hasFs && batch) {
         batch.update(doc(db, 'vendors', activeActorId), {
           brandName: nextVendorBrand,
           updatedAt: serverTimestamp(),
         });
       }
 
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (hasFs && typeof navigator !== 'undefined' && navigator.onLine === false) {
         throw new Error('Network weak, try again on WiFi');
       }
 
       try {
-        await Promise.race([
-          batch.commit(),
-          new Promise<never>((_, reject) =>
-            window.setTimeout(() => reject(new Error('Network weak, try again on WiFi')), 25000)
-          ),
-        ]);
+        if (hasFs && batch) {
+          await Promise.race([
+            batch.commit(),
+            new Promise<never>((_, reject) =>
+              window.setTimeout(() => reject(new Error('Network weak, try again on WiFi')), 25000)
+            ),
+          ]);
+        }
         if (shouldSyncVendorBrand) {
           setCurrentVendor((prev) =>
             prev && prev.id === activeActorId ? { ...prev, brandName: nextVendorBrand } : prev
+          );
+          setVendors((prev) =>
+            prev.map((v) => (v.id === activeActorId ? { ...v, brandName: nextVendorBrand } : v))
           );
         }
         const savedStallObj: Stall = {
@@ -4938,22 +5403,34 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           showExactLocation: payload.showExactLocation !== false,
           isHomeBased: resolvedIsHomeBased,
           locationType: resolvedLocationType,
+          townOrMarket: cleanTownOrMarket,
+          pickupAvailable: resolvedPickupAvailable,
+          pickupLocation: cleanPickupLocation,
+          deliveryInTownEnabled: resolvedDeliveryInTownEnabled,
+          deliveryInTownFee: resolvedDeliveryInTownFee,
+          deliveryInStateEnabled: resolvedDeliveryInStateEnabled,
+          deliveryInStateFee: resolvedDeliveryInStateFee,
+          deliveryOtherSEEnabled: resolvedDeliveryOtherSEEnabled,
+          deliveryOtherSEFee: resolvedDeliveryOtherSEFee,
+          deliveryNote: cleanDeliveryNote,
           description: payload.description.trim().slice(0, 500),
           categories: safeCategories,
-          approvalStatus: existingStall.exists()
-            ? (existingStall.data()?.approvalStatus as Stall['approvalStatus']) || 'approved'
-            : 'approved',
-          pictureHidden: existingStall.exists()
-            ? Boolean(existingStall.data()?.pictureHidden)
-            : false,
-          status: existingStall.exists()
-            ? (existingStall.data()?.status as Stall['status']) || 'active'
-            : 'active',
+          approvalStatus: existingStallSnap?.exists()
+            ? (existingStallSnap.data()?.approvalStatus as Stall['approvalStatus']) || 'approved'
+            : existingLocalStall?.approvalStatus || 'approved',
+          pictureHidden: existingStallSnap?.exists()
+            ? Boolean(existingStallSnap.data()?.pictureHidden)
+            : Boolean(existingLocalStall?.pictureHidden),
+          status: existingStallSnap?.exists()
+            ? (existingStallSnap.data()?.status as Stall['status']) || 'active'
+            : existingLocalStall?.status || 'active',
           ownerId: activeActorId,
         };
-        const prevStallData = existingStall.exists()
-          ? (existingStall.data() as Partial<Stall>)
-          : stalls.find((s) => s.id === stallId);
+        const prevStallData = existingStallSnap?.exists()
+          ? (existingStallSnap.data() as Partial<Stall>)
+          : stallExistsBefore
+            ? existingLocalStall
+            : undefined;
 
         setFsStalls((prev) => {
           const exists = prev.some((s) => s.id === stallId);
@@ -5075,6 +5552,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Picture too big, pick smaller one');
       }
 
+      if (!firebaseInitialized || !db) {
+        const updatedMkt: Market = {
+          ...target,
+          name: nextName,
+          state: nextState,
+          lga: nextLga,
+          marketDay: nextMarketDay,
+          marketDays: safeDays,
+          isDaily: nextIsDaily,
+          location: nextLocation.length >= 2 ? nextLocation : `${nextLga}, ${nextState}`,
+          image: nextImage,
+          gallery: nextGallery,
+          status: 'active',
+          updatedBy: actorForWrite,
+        };
+        setFsPendingMarkets((prev) => prev.filter((m) => m.id !== marketId));
+        setFsMarkets((prev) => [updatedMkt, ...prev.filter((m) => m.id !== marketId)]);
+        return;
+      }
+
       const ref = doc(db, 'markets', marketId);
       try {
         await updateDoc(ref, {
@@ -5163,35 +5660,37 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Picture too big, pick smaller one');
       }
 
-      const marketRef = doc(db, 'markets', marketId);
-      try {
-        const snap = await getDoc(marketRef);
-        const payloadToSave = {
-          name: cleanName,
-          state: cleanState,
-          lga: cleanLga,
-          marketDay: primaryDay,
-          marketDays: cleanMarketDays,
-          isDaily: cleanIsDaily,
-          location: cleanLocation,
-          image: cleanImage,
-          gallery: cleanGallery,
-          status: 'active' as const,
-          updatedBy: actorForWrite,
-          updatedAt: serverTimestamp(),
-        };
+      if (firebaseInitialized && db) {
+        const marketRef = doc(db, 'markets', marketId);
+        try {
+          const snap = await getDoc(marketRef);
+          const payloadToSave = {
+            name: cleanName,
+            state: cleanState,
+            lga: cleanLga,
+            marketDay: primaryDay,
+            marketDays: cleanMarketDays,
+            isDaily: cleanIsDaily,
+            location: cleanLocation,
+            image: cleanImage,
+            gallery: cleanGallery,
+            status: 'active' as const,
+            updatedBy: actorForWrite,
+            updatedAt: serverTimestamp(),
+          };
 
-        if (snap.exists()) {
-          await updateDoc(marketRef, payloadToSave);
-        } else {
-          await setDoc(marketRef, {
-            ...payloadToSave,
-            ownerId: existingTarget.ownerId || actorForWrite,
-            createdAt: serverTimestamp(),
-          });
+          if (snap.exists()) {
+            await updateDoc(marketRef, payloadToSave);
+          } else {
+            await setDoc(marketRef, {
+              ...payloadToSave,
+              ownerId: existingTarget.ownerId || actorForWrite,
+              createdAt: serverTimestamp(),
+            });
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `markets/${marketId}`);
         }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `markets/${marketId}`);
       }
 
       const savedMarket: Market = {
@@ -5232,6 +5731,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeAdminAccount?.id ||
         (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
         activeActorId;
+      if (!firebaseInitialized || !db) {
+        setFsPendingMarkets((prev) => prev.filter((m) => m.id !== marketId));
+        return;
+      }
       try {
         await updateDoc(doc(db, 'markets', marketId), {
           status: 'archived',
@@ -5248,7 +5751,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const updateStallPictures = useCallback(
     async (payload: { stallId: string; image: string; profileImage: string }) => {
       if (!activeActorId) throw new Error('Please log in with your phone number and PIN to update stall pictures.');
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (firebaseInitialized && typeof navigator !== 'undefined' && navigator.onLine === false) {
         throw new Error('Network weak, try again on WiFi');
       }
       const targetStall = stalls.find((s) => s.id === payload.stallId);
@@ -5261,6 +5764,28 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const safeProfileImage = (payload.profileImage || '').trim();
       if (safeImage.length > 480000 || safeProfileImage.length > 300000) {
         throw new Error('Picture too big, pick smaller one');
+      }
+
+      if (!firebaseInitialized || !db) {
+        setFsStalls((prev) => {
+          const exists = prev.some((s) => s.id === targetStall.id);
+          return exists
+            ? prev.map((s) =>
+                s.id === targetStall.id
+                  ? { ...s, image: safeImage, profileImage: safeProfileImage, pictureHidden: false }
+                  : s
+              )
+            : [
+                ...prev,
+                {
+                  ...targetStall,
+                  image: safeImage,
+                  profileImage: safeProfileImage,
+                  pictureHidden: false,
+                },
+              ];
+        });
+        return;
       }
 
       const stallRef = doc(db, 'stalls', targetStall.id);
@@ -5521,23 +6046,33 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         .slice(0, 5);
       const safeDescription = (payload.description || '').trim().slice(0, 400);
 
-      const batch = writeBatch(db);
-      const stallItemRef = doc(db, 'stall_items', stallItemId);
-      const priceRef = doc(db, 'prices', priceId);
-      const existingSnap = await getDoc(stallItemRef);
+      const hasFs = Boolean(firebaseInitialized && db);
+      const batch = hasFs ? writeBatch(db) : null;
+      const stallItemRef = hasFs ? doc(db, 'stall_items', stallItemId) : null;
+      const priceRef = hasFs ? doc(db, 'prices', priceId) : null;
+      const existingSnap = hasFs && stallItemRef ? await getDoc(stallItemRef) : null;
+      const existingLocalMatch = [...fsStallItems, ...fsScopedStallItems].find(
+        (si) => si.id === stallItemId
+      );
 
-      const seedMatch = !existingSnap.exists()
-        ? SEED_STALL_ITEMS.find((si) => si.id === stallItemId)
-        : undefined;
-      const prevPhotoCount = existingSnap.exists()
+      const seedMatch =
+        !(existingSnap && existingSnap.exists()) && !existingLocalMatch
+          ? SEED_STALL_ITEMS.find((si) => si.id === stallItemId)
+          : undefined;
+      const prevPhotoCount = existingSnap?.exists()
         ? (existingSnap.data()?.photo ? 1 : 0) +
           (Array.isArray(existingSnap.data()?.extraPhotos)
             ? existingSnap.data().extraPhotos.length
             : 0)
-        : seedMatch
-          ? (seedMatch.photo ? 1 : 0) +
-            (Array.isArray(seedMatch.extraPhotos) ? seedMatch.extraPhotos.length : 0)
-          : 0;
+        : existingLocalMatch
+          ? (existingLocalMatch.photo ? 1 : 0) +
+            (Array.isArray(existingLocalMatch.extraPhotos)
+              ? existingLocalMatch.extraPhotos.length
+              : 0)
+          : seedMatch
+            ? (seedMatch.photo ? 1 : 0) +
+              (Array.isArray(seedMatch.extraPhotos) ? seedMatch.extraPhotos.length : 0)
+            : 0;
       if (!safePhoto && !isAdmin && prevPhotoCount > 0) {
         throw new Error('Please add photo of this product');
       }
@@ -5552,9 +6087,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         typeof payload.aiRedesigned === 'boolean'
           ? payload.aiRedesigned
           : Boolean(
-              existingSnap.exists()
+              existingSnap?.exists()
                 ? existingSnap.data()?.aiRedesigned
-                : seedMatch?.aiRedesigned
+                : existingLocalMatch?.aiRedesigned ?? seedMatch?.aiRedesigned
             );
 
       const formattedPriceDisplay = formatProductPriceDisplay({
@@ -5720,7 +6255,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       };
 
-      if (!existingSnap.exists() && seedMatch) {
+      if (!(existingSnap && existingSnap.exists()) && seedMatch) {
         const currentEffectiveSeed = stallItems.find((si) => si.id === stallItemId) || seedMatch;
         setSeedItemOverrides((prev) => {
           const next = {
@@ -5759,168 +6294,172 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return;
       }
 
-      const itemOwnerId = existingSnap.exists()
+      const itemOwnerId = existingSnap?.exists()
         ? String(existingSnap.data()?.ownerId || stall.ownerId)
-        : stall.ownerId;
+        : existingLocalMatch?.ownerId || stall.ownerId;
 
-      // Record any new custom category as vendor-suggested without blocking publication
       const catKey = normalizeCategoryKey(formattedCategory);
-      if (!ITEM_CATEGORIES.some((def) => normalizeCategoryKey(def) === catKey)) {
-        const catId = `cat_${makeSafeId(catKey).slice(0, 60)}`;
-        const catRef = doc(db, 'categories', catId);
-        const catSnap = await getDoc(catRef);
-        if (!catSnap.exists()) {
-          batch.set(catRef, {
-            name: formattedCategory,
-            normalizedKey: catKey.slice(0, 60),
-            status: 'suggested',
-            suggestedBy: stall.stallName.slice(0, 80),
-            ownerId: activeActorId,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
-
-      // Automatically include custom category on owner's Firestore stall if space permits
-      const stallRef = doc(db, 'stalls', stall.id);
-      const existingStallSnap = await getDoc(stallRef);
-      if (existingStallSnap.exists() && existingStallSnap.data()?.ownerId === activeActorId) {
-        const currentCats: string[] = Array.isArray(existingStallSnap.data()?.categories)
-          ? existingStallSnap.data().categories
-          : [];
-        if (
-          !currentCats.some((c) => normalizeCategoryKey(c) === catKey) &&
-          currentCats.length < 12
-        ) {
-          batch.update(stallRef, {
-            categories: [...currentCats, formattedCategory],
-            updatedAt: serverTimestamp(),
-          });
-        }
-      }
-
-      const publishNumericPrice = safePrice > 0 && isInStock;
-
-      if (!existingSnap.exists()) {
-        batch.set(stallItemRef, {
-          stallId: stall.id,
-          itemId,
-          itemName: payload.itemName.trim().slice(0, 80),
-          category: formattedCategory,
-          unit: payload.unit.trim().slice(0, 32),
-          price: safePrice,
-          previousPrice: safePrev,
-          priceVaries: isPriceVaries,
-          pricingMode,
-          minPrice: safePrice,
-          maxPrice: safeMaxPrice,
-          priceRangeNote: safeRangeNote,
-          priceVariants: pricingMode === 'variants' ? safeVariants : [],
-          inStock: isInStock,
-          qty: safeQty,
-          photo: safePhoto,
-          extraPhotos: safeExtraPhotos,
-          tags: safeTags,
-          description: safeDescription,
-          marketId: stall.marketId,
-          marketName: stall.marketName.slice(0, 100),
-          state: stall.state,
-          availableDays: safeDays,
-          aiRedesigned: resolvedAiRedesigned,
-          status: 'active',
-          ownerId: itemOwnerId,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        if (publishNumericPrice) {
-          batch.set(priceRef, {
-            itemId,
-            itemName: payload.itemName.trim().slice(0, 80),
-            category: formattedCategory,
-            unit: payload.unit.trim().slice(0, 32),
-            marketId: stall.marketId,
-            marketName: stall.marketName.slice(0, 100),
-            state: stall.state,
-            lga: market?.lga || stall.lga,
-            marketDay: market?.marketDay || stall.marketDay,
-            price: safePrice,
-            previousPrice: safePrev,
-            date: new Date().toISOString().slice(0, 10),
-            vendorId: activeActorId,
-            stallId: stall.id,
-            status: 'active',
-            ownerId: activeActorId,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        }
-      } else {
-        batch.update(stallItemRef, {
-          itemName: payload.itemName.trim().slice(0, 80),
-          category: formattedCategory,
-          unit: payload.unit.trim().slice(0, 32),
-          price: safePrice,
-          previousPrice: safePrev,
-          priceVaries: isPriceVaries,
-          pricingMode,
-          minPrice: safePrice,
-          maxPrice: safeMaxPrice,
-          priceRangeNote: safeRangeNote,
-          priceVariants: pricingMode === 'variants' ? safeVariants : [],
-          inStock: isInStock,
-          qty: safeQty,
-          photo: safePhoto,
-          extraPhotos: safeExtraPhotos,
-          tags: safeTags,
-          description: safeDescription,
-          availableDays: safeDays,
-          aiRedesigned: resolvedAiRedesigned,
-          updatedAt: serverTimestamp(),
-        });
-
-        const existingPriceSnap = await getDoc(priceRef);
-        if (publishNumericPrice) {
-          if (existingPriceSnap.exists()) {
-            batch.update(priceRef, {
-              itemName: payload.itemName.trim().slice(0, 80),
-              category: formattedCategory,
-              unit: payload.unit.trim().slice(0, 32),
-              price: safePrice,
-              previousPrice: safePrev,
-              date: new Date().toISOString().slice(0, 10),
-              updatedAt: serverTimestamp(),
-            });
-          } else {
-            batch.set(priceRef, {
-              itemId,
-              itemName: payload.itemName.trim().slice(0, 80),
-              category: formattedCategory,
-              unit: payload.unit.trim().slice(0, 32),
-              marketId: stall.marketId,
-              marketName: stall.marketName.slice(0, 100),
-              state: stall.state,
-              lga: market?.lga || stall.lga,
-              marketDay: market?.marketDay || stall.marketDay,
-              price: safePrice,
-              previousPrice: safePrev,
-              date: new Date().toISOString().slice(0, 10),
-              vendorId: activeActorId,
-              stallId: stall.id,
-              status: 'active',
+      if (hasFs && batch) {
+        if (!ITEM_CATEGORIES.some((def) => normalizeCategoryKey(def) === catKey)) {
+          const catId = `cat_${makeSafeId(catKey).slice(0, 60)}`;
+          const catRef = doc(db, 'categories', catId);
+          const catSnap = await getDoc(catRef);
+          if (!catSnap.exists()) {
+            batch.set(catRef, {
+              name: formattedCategory,
+              normalizedKey: catKey.slice(0, 60),
+              status: 'suggested',
+              suggestedBy: stall.stallName.slice(0, 80),
               ownerId: activeActorId,
               createdAt: serverTimestamp(),
               updatedAt: serverTimestamp(),
             });
           }
-        } else if (existingPriceSnap.exists()) {
-          batch.delete(priceRef);
+        }
+
+        const stallRef = doc(db, 'stalls', stall.id);
+        const existingStallSnap = await getDoc(stallRef);
+        if (existingStallSnap.exists() && existingStallSnap.data()?.ownerId === activeActorId) {
+          const currentCats: string[] = Array.isArray(existingStallSnap.data()?.categories)
+            ? existingStallSnap.data().categories
+            : [];
+          if (
+            !currentCats.some((c) => normalizeCategoryKey(c) === catKey) &&
+            currentCats.length < 12
+          ) {
+            batch.update(stallRef, {
+              categories: [...currentCats, formattedCategory],
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+
+        const publishNumericPrice = safePrice > 0 && isInStock;
+
+        if (stallItemRef && priceRef) {
+          if (!existingSnap?.exists()) {
+            batch.set(stallItemRef, {
+              stallId: stall.id,
+              itemId,
+              itemName: payload.itemName.trim().slice(0, 80),
+              category: formattedCategory,
+              unit: payload.unit.trim().slice(0, 32),
+              price: safePrice,
+              previousPrice: safePrev,
+              priceVaries: isPriceVaries,
+              pricingMode,
+              minPrice: safePrice,
+              maxPrice: safeMaxPrice,
+              priceRangeNote: safeRangeNote,
+              priceVariants: pricingMode === 'variants' ? safeVariants : [],
+              inStock: isInStock,
+              qty: safeQty,
+              photo: safePhoto,
+              extraPhotos: safeExtraPhotos,
+              tags: safeTags,
+              description: safeDescription,
+              marketId: stall.marketId,
+              marketName: stall.marketName.slice(0, 100),
+              state: stall.state,
+              availableDays: safeDays,
+              aiRedesigned: resolvedAiRedesigned,
+              status: 'active',
+              ownerId: itemOwnerId,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+
+            if (publishNumericPrice) {
+              batch.set(priceRef, {
+                itemId,
+                itemName: payload.itemName.trim().slice(0, 80),
+                category: formattedCategory,
+                unit: payload.unit.trim().slice(0, 32),
+                marketId: stall.marketId,
+                marketName: stall.marketName.slice(0, 100),
+                state: stall.state,
+                lga: market?.lga || stall.lga,
+                marketDay: market?.marketDay || stall.marketDay,
+                price: safePrice,
+                previousPrice: safePrev,
+                date: new Date().toISOString().slice(0, 10),
+                vendorId: activeActorId,
+                stallId: stall.id,
+                status: 'active',
+                ownerId: activeActorId,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          } else {
+            batch.update(stallItemRef, {
+              itemName: payload.itemName.trim().slice(0, 80),
+              category: formattedCategory,
+              unit: payload.unit.trim().slice(0, 32),
+              price: safePrice,
+              previousPrice: safePrev,
+              priceVaries: isPriceVaries,
+              pricingMode,
+              minPrice: safePrice,
+              maxPrice: safeMaxPrice,
+              priceRangeNote: safeRangeNote,
+              priceVariants: pricingMode === 'variants' ? safeVariants : [],
+              inStock: isInStock,
+              qty: safeQty,
+              photo: safePhoto,
+              extraPhotos: safeExtraPhotos,
+              tags: safeTags,
+              description: safeDescription,
+              availableDays: safeDays,
+              aiRedesigned: resolvedAiRedesigned,
+              updatedAt: serverTimestamp(),
+            });
+
+            const existingPriceSnap = await getDoc(priceRef);
+            if (publishNumericPrice) {
+              if (existingPriceSnap.exists()) {
+                batch.update(priceRef, {
+                  itemName: payload.itemName.trim().slice(0, 80),
+                  category: formattedCategory,
+                  unit: payload.unit.trim().slice(0, 32),
+                  price: safePrice,
+                  previousPrice: safePrev,
+                  date: new Date().toISOString().slice(0, 10),
+                  updatedAt: serverTimestamp(),
+                });
+              } else {
+                batch.set(priceRef, {
+                  itemId,
+                  itemName: payload.itemName.trim().slice(0, 80),
+                  category: formattedCategory,
+                  unit: payload.unit.trim().slice(0, 32),
+                  marketId: stall.marketId,
+                  marketName: stall.marketName.slice(0, 100),
+                  state: stall.state,
+                  lga: market?.lga || stall.lga,
+                  marketDay: market?.marketDay || stall.marketDay,
+                  price: safePrice,
+                  previousPrice: safePrev,
+                  date: new Date().toISOString().slice(0, 10),
+                  vendorId: activeActorId,
+                  stallId: stall.id,
+                  status: 'active',
+                  ownerId: activeActorId,
+                  createdAt: serverTimestamp(),
+                  updatedAt: serverTimestamp(),
+                });
+              }
+            } else if (existingPriceSnap.exists()) {
+              batch.delete(priceRef);
+            }
+          }
         }
       }
 
       try {
-        await batch.commit();
+        if (hasFs && batch) {
+          await batch.commit();
+        }
         const savedLocalItem: StallItem = {
           id: stallItemId,
           stallId: stall.id,
@@ -5971,10 +6510,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             )
           );
         }
-        const prevDataSnapshot = existingSnap.exists()
+        const prevDataSnapshot = existingSnap?.exists()
           ? (existingSnap.data() as Partial<StallItem>)
-          : undefined;
-        emitProductNotifications(prevDataSnapshot, !existingSnap.exists());
+          : existingLocalMatch;
+        const isBrandNewItem = !(existingSnap?.exists() || existingLocalMatch);
+        emitProductNotifications(prevDataSnapshot, isBrandNewItem);
 
         if (prevDataSnapshot) {
           const prevPrice = Number(prevDataSnapshot.price || 0);
@@ -6019,15 +6559,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             setFsVendorOrders((prev) => invalidateMatching(prev));
             setFsOrders((prev) => invalidateMatching(prev));
 
-            const uniqueIds = Array.from(new Set(matchingPendingIds));
-            for (const ordId of uniqueIds) {
-              void updateDoc(doc(db, 'orders', ordId), {
-                status: 'cancelled',
-                priceStatus: 'price_changed',
-                updatedAt: serverTimestamp(),
-              }).catch(() => {
-                // ignore local-only inquiries
-              });
+            if (hasFs) {
+              const uniqueIds = Array.from(new Set(matchingPendingIds));
+              for (const ordId of uniqueIds) {
+                void updateDoc(doc(db, 'orders', ordId), {
+                  status: 'cancelled',
+                  priceStatus: 'price_changed',
+                  updatedAt: serverTimestamp(),
+                }).catch(() => {
+                  // ignore local-only inquiries
+                });
+              }
             }
           }
         }
@@ -6035,7 +6577,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         handleFirestoreError(err, OperationType.WRITE, `stall_items/${stallItemId}`);
       }
     },
-    [activeActorId, isAdmin, stalls, stallItems, markets, categoryDirectory, currentVendor, vendorPlan, vendorRequests, dispatchNotification]
+    [activeActorId, isAdmin, stalls, stallItems, fsStallItems, fsScopedStallItems, markets, categoryDirectory, currentVendor, vendorPlan, vendorRequests, dispatchNotification]
   );
 
   const deleteVendorStallItem = useCallback(
@@ -6047,44 +6589,48 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Only the stall vendor or Admin can delete this product.');
       }
 
-      const itemRef = doc(db, 'stall_items', stallItemId);
-      const snap = await getDoc(itemRef);
+      if (firebaseInitialized && db) {
+        const itemRef = doc(db, 'stall_items', stallItemId);
+        const snap = await getDoc(itemRef);
 
-      if (snap.exists()) {
-        const batch = writeBatch(db);
-        const priceRef = doc(db, 'prices', `pr_${stallItemId}`);
-        const priceSnap = await getDoc(priceRef);
-        const hasFirebaseAdminAuth = Boolean(
-          user?.emailVerified && (isAppOwner || myAdminRecord?.status === 'active')
-        );
+        if (snap.exists()) {
+          const batch = writeBatch(db);
+          const priceRef = doc(db, 'prices', `pr_${stallItemId}`);
+          const priceSnap = await getDoc(priceRef);
+          const hasFirebaseAdminAuth = Boolean(
+            user?.emailVerified && (isAppOwner || myAdminRecord?.status === 'active')
+          );
 
-        if (isItemOwner || hasFirebaseAdminAuth) {
-          batch.delete(itemRef);
-          if (priceSnap.exists()) {
-            batch.delete(priceRef);
-          }
-        } else {
-          batch.update(itemRef, {
-            status: 'archived',
-            photo: '',
-            extraPhotos: [],
-            updatedAt: serverTimestamp(),
-          });
-          if (priceSnap.exists()) {
-            batch.update(priceRef, {
+          if (isItemOwner || hasFirebaseAdminAuth) {
+            batch.delete(itemRef);
+            if (priceSnap.exists()) {
+              batch.delete(priceRef);
+            }
+          } else {
+            batch.update(itemRef, {
               status: 'archived',
+              photo: '',
+              extraPhotos: [],
               updatedAt: serverTimestamp(),
             });
+            if (priceSnap.exists()) {
+              batch.update(priceRef, {
+                status: 'archived',
+                updatedAt: serverTimestamp(),
+              });
+            }
           }
-        }
 
-        try {
-          await batch.commit();
-        } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `stall_items/${stallItemId}`);
+          try {
+            await batch.commit();
+          } catch (err) {
+            handleFirestoreError(err, OperationType.DELETE, `stall_items/${stallItemId}`);
+          }
         }
       }
 
+      setFsStallItems((prev) => prev.filter((si) => si.id !== stallItemId));
+      setFsScopedStallItems((prev) => prev.filter((si) => si.id !== stallItemId));
       setSeedItemOverrides((prev) => {
         const next = { ...prev, [stallItemId]: { deleted: true } };
         try {
@@ -6106,7 +6652,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isItemOwner && !isAdmin) {
         throw new Error('Only the stall vendor or Admin can change this product picture.');
       }
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (firebaseInitialized && typeof navigator !== 'undefined' && navigator.onLine === false) {
         throw new Error('Network weak, try again on WiFi');
       }
       const safePhoto = (photo || '').trim();
@@ -6119,6 +6665,36 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             .filter((p) => p.length > 0 && p.length <= 240000)
             .slice(0, 9)
         : undefined;
+
+      if (!firebaseInitialized || !db) {
+        const hasCustomItem = fsStallItems.some((si) => si.id === stallItemId);
+        if (hasCustomItem) {
+          setFsStallItems((prev) =>
+            prev.map((si) =>
+              si.id === stallItemId
+                ? { ...si, photo: safePhoto, ...(safeExtra !== undefined ? { extraPhotos: safeExtra } : {}) }
+                : si
+            )
+          );
+        } else {
+          setSeedItemOverrides((prev) => {
+            const next = {
+              ...prev,
+              [stallItemId]: {
+                ...prev[stallItemId],
+                photo: safePhoto,
+                ...(safeExtra !== undefined ? { extraPhotos: safeExtra } : {}),
+              },
+            };
+            writeLocalJson('ego_ole_seed_item_mods_v1', next);
+            return next;
+          });
+        }
+        setCart((prev) =>
+          prev.map((ci) => (ci.stallItemId === stallItemId ? { ...ci, photo: safePhoto } : ci))
+        );
+        return;
+      }
 
       const itemRef = doc(db, 'stall_items', stallItemId);
       const snap = await getDoc(itemRef);
@@ -6181,7 +6757,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         handleFirestoreError(err, OperationType.UPDATE, `stall_items/${stallItemId}`);
       }
     },
-    [activeActorId, isAdmin, stallItems]
+    [activeActorId, isAdmin, stallItems, fsStallItems]
   );
 
   const adminUpdateProductPhoto = useCallback(
@@ -6199,6 +6775,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const key = normalizeCategoryKey(display).slice(0, 60);
       if (display.length < 2) throw new Error('Category name must be at least 2 characters.');
       const catId = `cat_${makeSafeId(key).slice(0, 60)}`;
+      if (!firebaseInitialized || !db) {
+        setFsCategories((prev) => {
+          const exists = prev.some((c) => c.id === catId);
+          const rec: CategoryRecord = { id: catId, name: display, normalizedKey: key, status: 'official', ownerId: activeActorId };
+          return exists ? prev.map((c) => (c.id === catId ? rec : c)) : [...prev, rec];
+        });
+        return;
+      }
       const catRef = doc(db, 'categories', catId);
       const snap = await getDoc(catRef);
       try {
@@ -6232,6 +6816,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const targetDisplay = formatCategoryDisplay(targetName).slice(0, 60);
       const targetKey = normalizeCategoryKey(targetDisplay).slice(0, 60);
       if (targetDisplay.length < 2) throw new Error('Target category name must be at least 2 characters.');
+
+      if (!firebaseInitialized || !db) {
+        const sourceKeys = new Set(
+          sourceNames.map((n) => normalizeCategoryKey(n)).filter((k) => k && k !== targetKey)
+        );
+        setFsStallItems((prev) =>
+          prev.map((si) =>
+            sourceKeys.has(normalizeCategoryKey(si.category)) ? { ...si, category: targetDisplay } : si
+          )
+        );
+        return;
+      }
 
       const batch = writeBatch(db);
       const targetId = `cat_${makeSafeId(targetKey).slice(0, 60)}`;
@@ -6349,6 +6945,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const setStallApproval = useCallback(
     async (stallId: string, approvalStatus: 'approved' | 'rejected') => {
       if (!activeActorId || !isAdmin) throw new Error('Admin access required.');
+      if (!firebaseInitialized || !db) {
+        setFsStalls((prev) =>
+          prev.map((s) => (s.id === stallId ? { ...s, approvalStatus } : s))
+        );
+        return;
+      }
       const stallRef = doc(db, 'stalls', stallId);
       const snap = await getDoc(stallRef);
       if (!snap.exists()) {
@@ -6418,19 +7020,30 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? allKnownMarkets.find((m) => m.id === payload.marketId)
           : undefined;
 
+      const requestedState: SEState | undefined = payload.state;
+      const matchingCityForState: SECity =
+        requestedState === 'Enugu'
+          ? 'Enugu'
+          : requestedState === 'Imo'
+            ? 'Owerri'
+            : requestedState === 'Abia'
+              ? 'Aba'
+              : requestedState === 'Ebonyi'
+                ? 'Abakaliki'
+                : 'Awka';
       const resolvedCity: SECity = requestedMarket
         ? resolveMarketCity(requestedMarket)
-        : payload.city || 'Awka';
+        : payload.city || matchingCityForState;
       const cityMeta = SE_CITY_STATE_MAP[resolvedCity] || SE_CITY_STATE_MAP.Awka;
 
       let resolvedMarketId = '';
       let resolvedMarketName = '';
-      let resolvedState: SEState = cityMeta.state;
-      let resolvedLga = cityMeta.defaultLga;
+      let resolvedState: SEState = requestedState || cityMeta.state;
+      let resolvedLga = STATE_LGAS[resolvedState]?.[0] || cityMeta.defaultLga;
       let resolvedMarketDay: MarketDay = 'Eke';
       let resolvedMarketDays: MarketDay[] = ['Eke'];
       let resolvedIsDaily = false;
-      let resolvedMarketLocation = `${cityMeta.defaultLga}, ${cityMeta.state}`;
+      let resolvedMarketLocation = `${resolvedLga}, ${resolvedState}`;
       let resolvedMarketStatus: Market['status'] = 'active';
 
       if (requestedMarket) {
@@ -6451,7 +7064,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const existingMatch = allKnownMarkets.find(
           (m) =>
             m.name.trim().toLowerCase() === cleanUnlisted.toLowerCase() &&
-            m.state === cityMeta.state
+            m.state === resolvedState
         );
         if (existingMatch) {
           resolvedMarketId = existingMatch.id;
@@ -6472,125 +7085,33 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           resolvedMarketStatus = 'pending';
         }
       } else {
-        const cityDefaultMarket =
+        const stateOrCityMarket =
+          allKnownMarkets.find(
+            (m) => m.status === 'active' && m.state === resolvedState
+          ) ||
           allKnownMarkets.find(
             (m) => m.status === 'active' && resolveMarketCity(m) === resolvedCity
-          ) || SEED_MARKETS[0];
-        resolvedMarketId = cityDefaultMarket.id;
-        resolvedMarketName = (payload.marketName || cityDefaultMarket.name).trim().slice(0, 100);
-        resolvedState = cityDefaultMarket.state;
-        resolvedLga = cityDefaultMarket.lga.slice(0, 80);
-        resolvedMarketDay = cityDefaultMarket.marketDay;
+          ) ||
+          SEED_MARKETS[0];
+        resolvedMarketId = stateOrCityMarket.id;
+        resolvedMarketName = (payload.marketName || stateOrCityMarket.name).trim().slice(0, 100);
+        resolvedState = stateOrCityMarket.state;
+        resolvedLga = stateOrCityMarket.lga.slice(0, 80);
+        resolvedMarketDay = stateOrCityMarket.marketDay;
         resolvedMarketDays =
-          cityDefaultMarket.marketDays && cityDefaultMarket.marketDays.length > 0
-            ? cityDefaultMarket.marketDays
-            : [cityDefaultMarket.marketDay];
-        resolvedIsDaily = Boolean(cityDefaultMarket.isDaily);
-        resolvedMarketLocation = (cityDefaultMarket.location || resolvedMarketLocation).slice(0, 140);
-        resolvedMarketStatus = cityDefaultMarket.status === 'pending' ? 'pending' : 'active';
+          stateOrCityMarket.marketDays && stateOrCityMarket.marketDays.length > 0
+            ? stateOrCityMarket.marketDays
+            : [stateOrCityMarket.marketDay];
+        resolvedIsDaily = Boolean(stateOrCityMarket.isDaily);
+        resolvedMarketLocation = (stateOrCityMarket.location || resolvedMarketLocation).slice(0, 140);
+        resolvedMarketStatus = stateOrCityMarket.status === 'pending' ? 'pending' : 'active';
       }
 
       const cleanMarketOrStall = (
-        payload.marketOrStall || `${cleanStallName} (${resolvedMarketName}, ${resolvedCity})`
+        payload.marketOrStall || `${cleanStallName} (${resolvedMarketName}, ${resolvedState})`
       )
         .trim()
         .slice(0, 120);
-
-      const vendorRef = doc(db, 'vendors', vendorId);
-      const authRef = doc(db, 'vendor_auth', vendorId);
-      const marketRef = doc(db, 'markets', resolvedMarketId);
-
-      const [vendorSnap, authSnap, marketSnap, existingStallSnap] = await Promise.all([
-        getDoc(vendorRef),
-        getDoc(authRef),
-        getDoc(marketRef),
-        getDocs(query(collection(db, 'stalls'), where('ownerId', '==', vendorId), limit(1))),
-      ]);
-
-      if (vendorSnap.exists() && vendorSnap.data()?.status === 'suspended') {
-        throw new Error('This account is suspended. Please contact Admin on 0911 658 6105.');
-      }
-
-      const trialExpiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
-      const batch = writeBatch(db);
-      let autoCreatedAccount = false;
-      let resolvedVendorAccount: VendorAccount;
-
-      if (!vendorSnap.exists()) {
-        autoCreatedAccount = true;
-        batch.set(vendorRef, {
-          brandName: cleanStallName,
-          phone: cleanPhone,
-          role: 'vendor',
-          status: 'active',
-          pinResetCount: 0,
-          currentPlan: 'starter',
-          planExpiresAt: trialExpiresAt,
-          productLimit: 3,
-          ownerId: vendorId,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        resolvedVendorAccount = {
-          id: vendorId,
-          brandName: cleanStallName,
-          phone: cleanPhone,
-          role: 'vendor',
-          status: 'active',
-          ownerId: vendorId,
-          pinResetCount: 0,
-          currentPlan: 'starter',
-          planExpiresAt: trialExpiresAt,
-          productLimit: 3,
-        };
-      } else {
-        const vData = vendorSnap.data() as Omit<VendorAccount, 'id'>;
-        resolvedVendorAccount = {
-          id: vendorSnap.id,
-          brandName: vData.brandName || cleanStallName,
-          phone: vData.phone || cleanPhone,
-          role: vData.role === 'admin' ? 'admin' : 'vendor',
-          status: vData.status || 'active',
-          ownerId: vData.ownerId || vendorSnap.id,
-          pinResetCount: vData.pinResetCount || 0,
-          currentPlan: vData.currentPlan,
-          planExpiresAt: vData.planExpiresAt,
-          productLimit: vData.productLimit,
-        };
-      }
-
-      if (!authSnap.exists()) {
-        const salt = generatePinSalt();
-        const pinHash = await hashPinWithSalt(pinToUse, salt);
-        batch.set(authRef, {
-          phone: cleanPhone,
-          pinSalt: salt,
-          pinHash,
-          role: resolvedVendorAccount.role === 'admin' ? 'admin' : 'vendor',
-          ownerId: vendorId,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      if (!marketSnap.exists()) {
-        batch.set(marketRef, {
-          name: resolvedMarketName,
-          state: resolvedState,
-          lga: resolvedLga,
-          marketDay: resolvedMarketDay,
-          marketDays: resolvedMarketDays,
-          isDaily: resolvedIsDaily,
-          location:
-            resolvedMarketLocation.length >= 2
-              ? resolvedMarketLocation
-              : `${resolvedLga}, ${resolvedState}`,
-          status: resolvedMarketStatus,
-          ownerId: vendorId,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
 
       const rawCats =
         payload.categories && payload.categories.length > 0
@@ -6604,133 +7125,387 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const stallDescription = (
         cleanWhatTheySell.length >= 4 ? cleanWhatTheySell : `Sells ${cleanWhatTheySell}`
       ).slice(0, 500);
+      const resolvedTownOrMarket = getEffectiveVendorTown({
+        marketName: resolvedMarketName,
+        areaName: resolvedCity,
+        lga: resolvedLga,
+        state: resolvedState,
+      });
 
+      const trialExpiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+      let autoCreatedAccount = false;
+      let resolvedVendorAccount: VendorAccount;
       let resultStall: Stall;
-      const existingStallDoc = existingStallSnap.empty ? null : existingStallSnap.docs[0];
 
-      if (!existingStallDoc) {
-        const stallId = `stall_${makeSafeId(vendorId.slice(0, 16))}_${Date.now().toString(36)}`;
-        const stallSlug = makeStallSlug(cleanStallName, stallId);
-        batch.set(doc(db, 'stalls', stallId), {
-          slug: stallSlug,
-          vendorId,
-          vendorName: cleanName,
-          stallName: cleanStallName,
+      if (!firebaseInitialized || !db) {
+        const localVendors = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
+        const existingLocalVendor = localVendors.find((v) => v.id === vendorId);
+        if (existingLocalVendor?.status === 'suspended') {
+          throw new Error('This account is suspended. Please contact Admin on 0911 658 6105.');
+        }
+
+        if (!existingLocalVendor) {
+          autoCreatedAccount = true;
+          resolvedVendorAccount = {
+            id: vendorId,
+            brandName: cleanStallName,
+            phone: cleanPhone,
+            role: 'vendor',
+            status: 'active',
+            ownerId: vendorId,
+            pinResetCount: 0,
+            currentPlan: 'starter',
+            planExpiresAt: trialExpiresAt,
+            productLimit: 3,
+          };
+          setVendors((prev) => [resolvedVendorAccount, ...prev.filter((v) => v.id !== vendorId)]);
+        } else {
+          resolvedVendorAccount = existingLocalVendor;
+        }
+
+        const authMap = readLocalJson<
+          Record<string, { phone: string; pinSalt: string; pinHash: string; role: string }>
+        >(LOCAL_VENDOR_AUTH_KEY, {});
+        if (!authMap[vendorId]) {
+          const salt = generatePinSalt();
+          const pinHash = await hashPinWithSalt(pinToUse, salt);
+          authMap[vendorId] = {
+            phone: cleanPhone,
+            pinSalt: salt,
+            pinHash,
+            role: resolvedVendorAccount.role === 'admin' ? 'admin' : 'vendor',
+          };
+          writeLocalJson(LOCAL_VENDOR_AUTH_KEY, authMap);
+        }
+
+        if (resolvedMarketStatus === 'pending' && !allKnownMarkets.some((m) => m.id === resolvedMarketId)) {
+          const newMarket: Market = {
+            id: resolvedMarketId,
+            name: resolvedMarketName,
+            state: resolvedState,
+            lga: resolvedLga,
+            marketDay: resolvedMarketDay,
+            marketDays: resolvedMarketDays,
+            isDaily: resolvedIsDaily,
+            location: resolvedMarketLocation,
+            status: 'pending',
+            ownerId: vendorId,
+          };
+          setFsPendingMarkets((prev) => [newMarket, ...prev]);
+        }
+
+        const existingLocalStall = [...fsStalls, ...fsScopedStalls].find(
+          (s) => s.ownerId === vendorId || s.vendorId === vendorId
+        );
+        if (!existingLocalStall) {
+          const stallId = `stall_${makeSafeId(vendorId.slice(0, 16))}_${Date.now().toString(36)}`;
+          const stallSlug = makeStallSlug(cleanStallName, stallId);
+          resultStall = {
+            id: stallId,
+            slug: stallSlug,
+            vendorId,
+            vendorName: cleanName,
+            stallName: cleanStallName,
+            phone: cleanPhone,
+            marketId: resolvedMarketId,
+            marketName: resolvedMarketName,
+            state: resolvedState,
+            lga: resolvedLga,
+            marketDay: resolvedMarketDay,
+            townOrMarket: resolvedTownOrMarket,
+            pickupAvailable: true,
+            pickupLocation: resolvedTownOrMarket,
+            deliveryInTownEnabled: false,
+            deliveryInTownFee: 0,
+            deliveryInStateEnabled: false,
+            deliveryInStateFee: 0,
+            deliveryOtherSEEnabled: false,
+            deliveryOtherSEFee: 0,
+            deliveryNote: '',
+            image: safeStallImage,
+            profileImage: '',
+            areaName: resolvedCity,
+            landmark: '',
+            showExactLocation: true,
+            isHomeBased: false,
+            locationType: 'in_market',
+            description: stallDescription,
+            categories: safeCategories,
+            approvalStatus: 'pending',
+            pictureHidden: false,
+            status: 'active',
+            ownerId: vendorId,
+          };
+        } else {
+          resultStall = {
+            ...existingLocalStall,
+            vendorName: cleanName,
+            stallName: cleanStallName,
+            marketId: resolvedMarketId,
+            marketName: resolvedMarketName,
+            state: resolvedState,
+            lga: resolvedLga,
+            marketDay: resolvedMarketDay,
+            townOrMarket: existingLocalStall.townOrMarket || resolvedTownOrMarket,
+            pickupAvailable: existingLocalStall.pickupAvailable !== false,
+            pickupLocation: existingLocalStall.pickupLocation || resolvedTownOrMarket,
+            areaName: resolvedCity,
+            image: safeStallImage || existingLocalStall.image || '',
+            description: stallDescription,
+            categories: safeCategories,
+          };
+        }
+      } else {
+        const vendorRef = doc(db, 'vendors', vendorId);
+        const authRef = doc(db, 'vendor_auth', vendorId);
+        const marketRef = doc(db, 'markets', resolvedMarketId);
+
+        const [vendorSnap, authSnap, marketSnap, existingStallSnap] = await Promise.all([
+          getDoc(vendorRef),
+          getDoc(authRef),
+          getDoc(marketRef),
+          getDocs(query(collection(db, 'stalls'), where('ownerId', '==', vendorId), limit(1))),
+        ]);
+
+        if (vendorSnap.exists() && vendorSnap.data()?.status === 'suspended') {
+          throw new Error('This account is suspended. Please contact Admin on 0911 658 6105.');
+        }
+
+        const batch = writeBatch(db);
+
+        if (!vendorSnap.exists()) {
+          autoCreatedAccount = true;
+          batch.set(vendorRef, {
+            brandName: cleanStallName,
+            phone: cleanPhone,
+            role: 'vendor',
+            status: 'active',
+            pinResetCount: 0,
+            currentPlan: 'starter',
+            planExpiresAt: trialExpiresAt,
+            productLimit: 3,
+            ownerId: vendorId,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          resolvedVendorAccount = {
+            id: vendorId,
+            brandName: cleanStallName,
+            phone: cleanPhone,
+            role: 'vendor',
+            status: 'active',
+            ownerId: vendorId,
+            pinResetCount: 0,
+            currentPlan: 'starter',
+            planExpiresAt: trialExpiresAt,
+            productLimit: 3,
+          };
+        } else {
+          const vData = vendorSnap.data() as Omit<VendorAccount, 'id'>;
+          resolvedVendorAccount = {
+            id: vendorSnap.id,
+            brandName: vData.brandName || cleanStallName,
+            phone: vData.phone || cleanPhone,
+            role: vData.role === 'admin' ? 'admin' : 'vendor',
+            status: vData.status || 'active',
+            ownerId: vData.ownerId || vendorSnap.id,
+            pinResetCount: vData.pinResetCount || 0,
+            currentPlan: vData.currentPlan,
+            planExpiresAt: vData.planExpiresAt,
+            productLimit: vData.productLimit,
+          };
+        }
+
+        if (!authSnap.exists()) {
+          const salt = generatePinSalt();
+          const pinHash = await hashPinWithSalt(pinToUse, salt);
+          batch.set(authRef, {
+            phone: cleanPhone,
+            pinSalt: salt,
+            pinHash,
+            role: resolvedVendorAccount.role === 'admin' ? 'admin' : 'vendor',
+            ownerId: vendorId,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        if (!marketSnap.exists()) {
+          batch.set(marketRef, {
+            name: resolvedMarketName,
+            state: resolvedState,
+            lga: resolvedLga,
+            marketDay: resolvedMarketDay,
+            marketDays: resolvedMarketDays,
+            isDaily: resolvedIsDaily,
+            location:
+              resolvedMarketLocation.length >= 2
+                ? resolvedMarketLocation
+                : `${resolvedLga}, ${resolvedState}`,
+            status: resolvedMarketStatus,
+            ownerId: vendorId,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+
+        const existingStallDoc = existingStallSnap.empty ? null : existingStallSnap.docs[0];
+
+        if (!existingStallDoc) {
+          const stallId = `stall_${makeSafeId(vendorId.slice(0, 16))}_${Date.now().toString(36)}`;
+          const stallSlug = makeStallSlug(cleanStallName, stallId);
+          batch.set(doc(db, 'stalls', stallId), {
+            slug: stallSlug,
+            vendorId,
+            vendorName: cleanName,
+            stallName: cleanStallName,
+            phone: cleanPhone,
+            marketId: resolvedMarketId,
+            marketName: resolvedMarketName,
+            state: resolvedState,
+            lga: resolvedLga,
+            marketDay: resolvedMarketDay,
+            townOrMarket: resolvedTownOrMarket,
+            pickupAvailable: true,
+            pickupLocation: resolvedTownOrMarket,
+            deliveryInTownEnabled: false,
+            deliveryInTownFee: 0,
+            deliveryInStateEnabled: false,
+            deliveryInStateFee: 0,
+            deliveryOtherSEEnabled: false,
+            deliveryOtherSEFee: 0,
+            deliveryNote: '',
+            image: safeStallImage,
+            profileImage: '',
+            areaName: resolvedCity,
+            landmark: '',
+            showExactLocation: true,
+            isHomeBased: false,
+            locationType: 'in_market',
+            description: stallDescription,
+            categories: safeCategories,
+            approvalStatus: 'pending',
+            pictureHidden: false,
+            status: 'active',
+            ownerId: vendorId,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+          resultStall = {
+            id: stallId,
+            slug: stallSlug,
+            vendorId,
+            vendorName: cleanName,
+            stallName: cleanStallName,
+            phone: cleanPhone,
+            marketId: resolvedMarketId,
+            marketName: resolvedMarketName,
+            state: resolvedState,
+            lga: resolvedLga,
+            marketDay: resolvedMarketDay,
+            townOrMarket: resolvedTownOrMarket,
+            pickupAvailable: true,
+            pickupLocation: resolvedTownOrMarket,
+            deliveryInTownEnabled: false,
+            deliveryInTownFee: 0,
+            deliveryInStateEnabled: false,
+            deliveryInStateFee: 0,
+            deliveryOtherSEEnabled: false,
+            deliveryOtherSEFee: 0,
+            deliveryNote: '',
+            image: safeStallImage,
+            profileImage: '',
+            areaName: resolvedCity,
+            landmark: '',
+            showExactLocation: true,
+            isHomeBased: false,
+            locationType: 'in_market',
+            description: stallDescription,
+            categories: safeCategories,
+            approvalStatus: 'pending',
+            pictureHidden: false,
+            status: 'active',
+            ownerId: vendorId,
+          };
+        } else {
+          const ex = existingStallDoc.data() as Omit<Stall, 'id'>;
+          const nextSlug = ex.slug || makeStallSlug(cleanStallName, existingStallDoc.id);
+          const nextImage = safeStallImage || ex.image || '';
+          const stallUpdatePayload: Record<string, unknown> = {
+            slug: nextSlug,
+            vendorName: cleanName,
+            stallName: cleanStallName,
+            marketId: resolvedMarketId,
+            marketName: resolvedMarketName,
+            state: resolvedState,
+            lga: resolvedLga,
+            marketDay: resolvedMarketDay,
+            townOrMarket: ex.townOrMarket || resolvedTownOrMarket,
+            areaName: resolvedCity,
+            description: stallDescription,
+            categories: safeCategories,
+            updatedAt: serverTimestamp(),
+          };
+          if (safeStallImage) {
+            stallUpdatePayload.image = safeStallImage;
+          }
+          batch.update(doc(db, 'stalls', existingStallDoc.id), stallUpdatePayload);
+          resultStall = {
+            id: existingStallDoc.id,
+            slug: nextSlug,
+            vendorId: ex.vendorId || vendorId,
+            vendorName: cleanName,
+            stallName: cleanStallName,
+            phone: ex.phone || cleanPhone,
+            marketId: resolvedMarketId,
+            marketName: resolvedMarketName,
+            state: resolvedState,
+            lga: resolvedLga,
+            marketDay: resolvedMarketDay,
+            townOrMarket: ex.townOrMarket || resolvedTownOrMarket,
+            pickupAvailable: ex.pickupAvailable !== false,
+            pickupLocation: ex.pickupLocation || resolvedTownOrMarket,
+            deliveryInTownEnabled: Boolean(ex.deliveryInTownEnabled),
+            deliveryInTownFee: Number(ex.deliveryInTownFee) || 0,
+            deliveryInStateEnabled: Boolean(ex.deliveryInStateEnabled),
+            deliveryInStateFee: Number(ex.deliveryInStateFee) || 0,
+            deliveryOtherSEEnabled: Boolean(ex.deliveryOtherSEEnabled),
+            deliveryOtherSEFee: Number(ex.deliveryOtherSEFee) || 0,
+            deliveryNote: ex.deliveryNote || '',
+            image: nextImage,
+            profileImage: ex.profileImage || '',
+            areaName: resolvedCity,
+            landmark: ex.landmark || '',
+            showExactLocation: ex.showExactLocation !== false,
+            isHomeBased: Boolean(ex.isHomeBased),
+            locationType: ex.locationType || 'in_market',
+            description: stallDescription,
+            categories: safeCategories,
+            approvalStatus: ex.approvalStatus || 'pending',
+            pictureHidden: Boolean(ex.pictureHidden),
+            status: ex.status || 'active',
+            ownerId: ex.ownerId || vendorId,
+          };
+        }
+
+        const reqDocData = {
+          name: cleanName,
           phone: cleanPhone,
-          marketId: resolvedMarketId,
-          marketName: resolvedMarketName,
-          state: resolvedState,
-          lga: resolvedLga,
-          marketDay: resolvedMarketDay,
-          image: safeStallImage,
-          profileImage: '',
-          areaName: resolvedCity,
-          landmark: '',
-          showExactLocation: true,
-          isHomeBased: false,
-          locationType: 'in_market',
-          description: stallDescription,
-          categories: safeCategories,
-          approvalStatus: 'pending',
-          pictureHidden: false,
-          status: 'active',
+          marketOrStall: cleanMarketOrStall,
+          whatTheySell: cleanWhatTheySell,
+          status: 'pending' as const,
+          vendorId,
           ownerId: vendorId,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        });
-        resultStall = {
-          id: stallId,
-          slug: stallSlug,
-          vendorId,
-          vendorName: cleanName,
-          stallName: cleanStallName,
-          phone: cleanPhone,
-          marketId: resolvedMarketId,
-          marketName: resolvedMarketName,
-          state: resolvedState,
-          lga: resolvedLga,
-          marketDay: resolvedMarketDay,
-          image: safeStallImage,
-          profileImage: '',
-          areaName: resolvedCity,
-          landmark: '',
-          showExactLocation: true,
-          isHomeBased: false,
-          locationType: 'in_market',
-          description: stallDescription,
-          categories: safeCategories,
-          approvalStatus: 'pending',
-          pictureHidden: false,
-          status: 'active',
-          ownerId: vendorId,
         };
-      } else {
-        const ex = existingStallDoc.data() as Omit<Stall, 'id'>;
-        const nextSlug = ex.slug || makeStallSlug(cleanStallName, existingStallDoc.id);
-        const nextImage = safeStallImage || ex.image || '';
-        const stallUpdatePayload: Record<string, unknown> = {
-          slug: nextSlug,
-          vendorName: cleanName,
-          stallName: cleanStallName,
-          marketId: resolvedMarketId,
-          marketName: resolvedMarketName,
-          state: resolvedState,
-          lga: resolvedLga,
-          marketDay: resolvedMarketDay,
-          areaName: resolvedCity,
-          description: stallDescription,
-          categories: safeCategories,
-          updatedAt: serverTimestamp(),
-        };
-        if (safeStallImage) {
-          stallUpdatePayload.image = safeStallImage;
+        batch.set(doc(db, 'vendor_requests', reqId), reqDocData);
+
+        try {
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, `vendor_requests/${reqId}`);
         }
-        batch.update(doc(db, 'stalls', existingStallDoc.id), stallUpdatePayload);
-        resultStall = {
-          id: existingStallDoc.id,
-          slug: nextSlug,
-          vendorId: ex.vendorId || vendorId,
-          vendorName: cleanName,
-          stallName: cleanStallName,
-          phone: ex.phone || cleanPhone,
-          marketId: resolvedMarketId,
-          marketName: resolvedMarketName,
-          state: resolvedState,
-          lga: resolvedLga,
-          marketDay: resolvedMarketDay,
-          image: nextImage,
-          profileImage: ex.profileImage || '',
-          areaName: resolvedCity,
-          landmark: ex.landmark || '',
-          showExactLocation: ex.showExactLocation !== false,
-          isHomeBased: Boolean(ex.isHomeBased),
-          locationType: ex.locationType || 'in_market',
-          description: stallDescription,
-          categories: safeCategories,
-          approvalStatus: ex.approvalStatus || 'pending',
-          pictureHidden: Boolean(ex.pictureHidden),
-          status: ex.status || 'active',
-          ownerId: ex.ownerId || vendorId,
-        };
-      }
-
-      const reqDocData = {
-        name: cleanName,
-        phone: cleanPhone,
-        marketOrStall: cleanMarketOrStall,
-        whatTheySell: cleanWhatTheySell,
-        status: 'pending' as const,
-        vendorId,
-        ownerId: vendorId,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      };
-      batch.set(doc(db, 'vendor_requests', reqId), reqDocData);
-
-      try {
-        await batch.commit();
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `vendor_requests/${reqId}`);
       }
 
       const createdRequest: VendorOnboardingRequest = {
@@ -6768,22 +7543,39 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         autoCreatedAccount,
       };
     },
-    [markets, pendingMarkets, categoryDirectory, isAdmin]
+    [markets, pendingMarkets, categoryDirectory, isAdmin, fsStalls, fsScopedStalls]
   );
 
   const approveVendorOnboardingRequest = useCallback(
     async (requestId: string) => {
       if (!activeActorId || !isAdmin) throw new Error('Admin access required.');
+      const actorForWrite =
+        activeAdminAccount?.id ||
+        (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
+        activeActorId;
+      if (!firebaseInitialized || !db) {
+        const reqData = vendorRequests.find((r) => r.id === requestId);
+        if (!reqData) throw new Error('Vendor request was not found.');
+        setVendorRequests((prev) =>
+          prev.map((r) =>
+            r.id === requestId ? { ...r, status: 'approved', reviewedBy: actorForWrite } : r
+          )
+        );
+        setFsStalls((prev) =>
+          prev.map((s) =>
+            s.ownerId === reqData.vendorId || s.vendorId === reqData.vendorId
+              ? { ...s, approvalStatus: 'approved', status: 'active' }
+              : s
+          )
+        );
+        return;
+      }
       const reqRef = doc(db, 'vendor_requests', requestId);
       const reqSnap = await getDoc(reqRef);
       if (!reqSnap.exists()) {
         throw new Error('Vendor request was not found.');
       }
       const reqData = reqSnap.data() as Omit<VendorOnboardingRequest, 'id'>;
-      const actorForWrite =
-        activeAdminAccount?.id ||
-        (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
-        activeActorId;
 
       const batch = writeBatch(db);
       batch.update(reqRef, {
@@ -6848,22 +7640,39 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         handleFirestoreError(err, OperationType.UPDATE, `vendor_requests/${requestId}`);
       }
     },
-    [activeActorId, isAdmin, activeAdminAccount, currentVendor, user, fsStalls, fsScopedStalls]
+    [activeActorId, isAdmin, activeAdminAccount, currentVendor, user, fsStalls, fsScopedStalls, vendorRequests]
   );
 
   const rejectVendorOnboardingRequest = useCallback(
     async (requestId: string) => {
       if (!activeActorId || !isAdmin) throw new Error('Admin access required.');
+      const actorForWrite =
+        activeAdminAccount?.id ||
+        (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
+        activeActorId;
+      if (!firebaseInitialized || !db) {
+        const reqData = vendorRequests.find((r) => r.id === requestId);
+        if (!reqData) throw new Error('Vendor request was not found.');
+        setVendorRequests((prev) =>
+          prev.map((r) =>
+            r.id === requestId ? { ...r, status: 'rejected', reviewedBy: actorForWrite } : r
+          )
+        );
+        setFsStalls((prev) =>
+          prev.map((s) =>
+            s.ownerId === reqData.vendorId || s.vendorId === reqData.vendorId
+              ? { ...s, approvalStatus: 'rejected' }
+              : s
+          )
+        );
+        return;
+      }
       const reqRef = doc(db, 'vendor_requests', requestId);
       const reqSnap = await getDoc(reqRef);
       if (!reqSnap.exists()) {
         throw new Error('Vendor request was not found.');
       }
       const reqData = reqSnap.data() as Omit<VendorOnboardingRequest, 'id'>;
-      const actorForWrite =
-        activeAdminAccount?.id ||
-        (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
-        activeActorId;
 
       const batch = writeBatch(db);
       batch.update(reqRef, {
@@ -6897,12 +7706,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         handleFirestoreError(err, OperationType.UPDATE, `vendor_requests/${requestId}`);
       }
     },
-    [activeActorId, isAdmin, activeAdminAccount, currentVendor, user, fsStalls, fsScopedStalls]
+    [activeActorId, isAdmin, activeAdminAccount, currentVendor, user, fsStalls, fsScopedStalls, vendorRequests]
   );
 
   const setStallPictureHidden = useCallback(
     async (stallId: string, hidden: boolean) => {
       if (!activeActorId || !isAdmin) throw new Error('Admin access required.');
+      if (!firebaseInitialized || !db) {
+        setFsStalls((prev) =>
+          prev.map((s) => (s.id === stallId ? { ...s, pictureHidden: hidden } : s))
+        );
+        return;
+      }
       const stallRef = doc(db, 'stalls', stallId);
       const snap = await getDoc(stallRef);
       if (!snap.exists()) {
@@ -6923,6 +7738,24 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const setStallItemHidden = useCallback(
     async (stallItemId: string, hidden: boolean) => {
       if (!activeActorId || !isAdmin) throw new Error('Admin access required.');
+      if (!firebaseInitialized || !db) {
+        setFsStallItems((prev) =>
+          prev.map((si) => (si.id === stallItemId ? { ...si, hiddenByAdmin: hidden } : si))
+        );
+        setSeedItemOverrides((prev) => {
+          const next = {
+            ...prev,
+            [stallItemId]: { ...prev[stallItemId], hiddenByAdmin: hidden },
+          };
+          try {
+            localStorage.setItem('ego_ole_seed_item_mods_v1', JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
+        return;
+      }
       const itemRef = doc(db, 'stall_items', stallItemId);
       const snap = await getDoc(itemRef);
       if (!snap.exists()) {
@@ -6965,6 +7798,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const adminSetStallSuspended = useCallback(
     async (stallId: string, suspended: boolean) => {
       if (!activeActorId || !isAdmin) throw new Error('Admin access required.');
+      if (!firebaseInitialized || !db) {
+        setFsStalls((prev) =>
+          prev.map((s) =>
+            s.id === stallId ? { ...s, status: suspended ? 'suspended' : 'active' } : s
+          )
+        );
+        setSeedStallOverrides((prev) => {
+          const next = {
+            ...prev,
+            [stallId]: (suspended ? 'suspended' : 'active') as 'active' | 'suspended' | 'deleted',
+          };
+          try {
+            localStorage.setItem('ego_ole_seed_stall_mods_v1', JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
+        return;
+      }
       const stallRef = doc(db, 'stalls', stallId);
       const snap = await getDoc(stallRef);
       if (!snap.exists()) {
@@ -6999,6 +7852,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     async (stallId: string) => {
       if (!activeActorId || !isAdmin) {
         throw new Error('Only Admin / App Owner can delete a stall.');
+      }
+
+      if (!firebaseInitialized || !db) {
+        setFsStalls((prev) => prev.filter((s) => s.id !== stallId));
+        setFsStallItems((prev) => prev.filter((si) => si.stallId !== stallId));
+        setSeedStallOverrides((prev) => {
+          const next = { ...prev, [stallId]: 'deleted' as const };
+          try {
+            localStorage.setItem('ego_ole_seed_stall_mods_v1', JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
+        return;
       }
 
       const stallRef = doc(db, 'stalls', stallId);
@@ -7086,6 +7954,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       paymentType: OrderPaymentType;
       buyerName: string;
       buyerPhone: string;
+      deliveryType?: OrderDeliveryType;
+      deliveryFee?: number;
+      buyerState?: SEState;
+      buyerTown?: string;
+      buyerAddress?: string;
       deliveryNote?: string;
       orderCode?: string;
       variantLabel?: string;
@@ -7108,13 +7981,27 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Please enter a valid phone or WhatsApp number.');
       }
 
+      const resolvedDeliveryType: OrderDeliveryType = payload.deliveryType || 'pickup';
+      const safeDeliveryFee =
+        resolvedDeliveryType === 'pickup'
+          ? 0
+          : Math.max(0, Math.min(1000000, Math.round(Number(payload.deliveryFee) || 0)));
+      const cleanBuyerState = (payload.buyerState || '').trim().slice(0, 40);
+      const cleanBuyerTown = (payload.buyerTown || '').trim().slice(0, 80);
+      const cleanBuyerAddress = (payload.buyerAddress || '').trim().slice(0, 200);
+      if (resolvedDeliveryType !== 'pickup') {
+        if (!cleanBuyerState || cleanBuyerTown.length < 2 || cleanBuyerAddress.length < 4) {
+          throw new Error('Please enter your State, Town, and Full Delivery Address.');
+        }
+      }
+
       const safeDeliveryNote = (payload.deliveryNote || '').trim().slice(0, 300);
       const safeQuantity = Math.max(1, Math.min(10000, Math.round(payload.quantity || 1)));
       const unitPrice = Math.max(1, Math.min(100000000, Math.round(payload.item.price)));
       const productPrice = Math.min(1000000000, unitPrice * safeQuantity);
       const safePayFee =
         payload.paymentType === 'safe_pay' ? Math.round(productPrice * 0.03) : 0;
-      const totalAmount = Math.min(1100000000, productPrice + safePayFee);
+      const totalAmount = Math.min(1100000000, productPrice + safeDeliveryFee + safePayFee);
 
       const sanitizeId = (val: string, fallback: string) =>
         (val || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || fallback;
@@ -7142,7 +8029,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : payload.paymentType === 'safe_pay'
             ? snapshotTimestamp
             : undefined;
-      const cleanDeliveryOption = (payload.deliveryOption || '').trim().slice(0, 80);
+      const vendorTown = getEffectiveVendorTown(payload.stall);
+      const defaultDeliveryLabel =
+        resolvedDeliveryType === 'pickup'
+          ? 'Pickup FREE'
+          : resolvedDeliveryType === 'in_town'
+            ? `Delivery in ${vendorTown}`
+            : resolvedDeliveryType === 'in_state'
+              ? `Delivery in ${payload.stall.state}`
+              : 'Delivery to other SE State';
+      const cleanDeliveryOption = (payload.deliveryOption || defaultDeliveryLabel)
+        .trim()
+        .slice(0, 80);
 
       const baseOrderRecord = {
         orderCode: cleanOrderCode,
@@ -7154,6 +8052,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           payload.stall.ownerId || payload.stall.vendorId || 'seed_vendor',
           'seed_vendor'
         ),
+        vendorState: payload.stall.state,
+        vendorTown,
         stallItemId: sanitizeId(payload.item.id, 'stall_item'),
         itemId: sanitizeId(payload.item.itemId || payload.item.id, 'item'),
         itemName: (payload.item.itemName || 'Market Item').trim().slice(0, 80) || 'Market Item',
@@ -7163,6 +8063,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         unitPrice,
         productPrice,
         safePayFee,
+        deliveryType: resolvedDeliveryType,
+        deliveryFee: safeDeliveryFee,
+        ...(cleanBuyerState ? { buyerState: cleanBuyerState } : {}),
+        ...(cleanBuyerTown ? { buyerTown: cleanBuyerTown } : {}),
+        ...(cleanBuyerAddress ? { buyerAddress: cleanBuyerAddress } : {}),
         totalAmount,
         paymentType: payload.paymentType,
         buyerName: trimmedBuyerName,
@@ -7184,22 +8089,24 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         snapshotTimestamp,
       };
 
-      try {
-        await Promise.race([
-          setDoc(doc(db, 'orders', orderId), {
-            ...baseOrderRecord,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          }),
-          new Promise<never>((_, reject) =>
-            window.setTimeout(() => reject(new Error('Network weak, try again on WiFi')), 20000)
-          ),
-        ]);
-      } catch (err) {
-        if (err instanceof Error && err.message.includes('Network weak')) {
-          throw err;
+      if (firebaseInitialized && db) {
+        try {
+          await Promise.race([
+            setDoc(doc(db, 'orders', orderId), {
+              ...baseOrderRecord,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            }),
+            new Promise<never>((_, reject) =>
+              window.setTimeout(() => reject(new Error('Network weak, try again on WiFi')), 20000)
+            ),
+          ]);
+        } catch (err) {
+          if (err instanceof Error && err.message.includes('Network weak')) {
+            throw err;
+          }
+          handleFirestoreError(err, OperationType.CREATE, `orders/${orderId}`);
         }
-        handleFirestoreError(err, OperationType.CREATE, `orders/${orderId}`);
       }
 
       const orderRecord: Order = {
@@ -7242,12 +8149,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       vendorName?: string;
       vendorPhone: string;
       vendorOwnerId?: string;
+      vendorState?: string;
+      vendorTown?: string;
       stallItemId: string;
       itemId?: string;
       itemName: string;
       sizeLabel: string;
       unitPrice: number;
       quantity: number;
+      deliveryType?: OrderDeliveryType;
+      deliveryFee?: number;
+      deliveryOption?: string;
+      buyerState?: string;
+      buyerTown?: string;
+      buyerAddress?: string;
+      deliveryNote?: string;
       timestampMs?: number;
     }): Promise<Order> => {
       const sanitizeId = (val: string, fallback: string) =>
@@ -7256,6 +8172,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const safeQuantity = Math.max(1, Math.min(10000, Math.round(payload.quantity || 1)));
       const unitPrice = Math.max(1, Math.min(100000000, Math.round(payload.unitPrice || 1)));
       const productPrice = Math.min(1000000000, unitPrice * safeQuantity);
+      const resolvedDeliveryType: OrderDeliveryType = payload.deliveryType || 'pickup';
+      const safeDeliveryFee =
+        resolvedDeliveryType === 'pickup'
+          ? 0
+          : Math.max(0, Math.min(1000000, Math.round(Number(payload.deliveryFee) || 0)));
+      const totalAmount = Math.min(1100000000, productPrice + safeDeliveryFee);
       const snapshotTimestamp = payload.timestampMs || Date.now();
       const cleanOrderCode = (payload.orderCode || generateEgoOrderId()).trim().slice(0, 24);
       const lockedSizeLabel = (payload.sizeLabel || 'Standard').trim().slice(0, 32) || 'Standard';
@@ -7284,6 +8206,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : 'guest';
 
       const orderId = `ord_wa_${sanitizeId(cleanOrderCode, Date.now().toString(36))}`;
+      const cleanBuyerState = (payload.buyerState || '').trim().slice(0, 40);
+      const cleanBuyerTown = (payload.buyerTown || '').trim().slice(0, 80);
+      const cleanBuyerAddress = (payload.buyerAddress || '').trim().slice(0, 200);
+      const cleanVendorState = (payload.vendorState || '').trim().slice(0, 40);
+      const cleanVendorTown = (payload.vendorTown || '').trim().slice(0, 100);
+      const cleanDeliveryOption = (payload.deliveryOption || 'Pickup FREE').trim().slice(0, 80);
 
       const orderRecord: Order = {
         id: orderId,
@@ -7293,6 +8221,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         vendorName: (payload.vendorName || payload.stallName || 'Vendor').trim().slice(0, 80) || 'Vendor',
         vendorPhone,
         vendorOwnerId: sanitizeId(payload.vendorOwnerId || 'seed_vendor', 'seed_vendor'),
+        ...(cleanVendorState ? { vendorState: cleanVendorState } : {}),
+        ...(cleanVendorTown ? { vendorTown: cleanVendorTown } : {}),
         stallItemId: sanitizeId(payload.stallItemId, 'stall_item'),
         itemId: sanitizeId(payload.itemId || payload.stallItemId, 'item'),
         itemName: (payload.itemName || 'Market Item').trim().slice(0, 80) || 'Market Item',
@@ -7302,11 +8232,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         unitPrice,
         productPrice,
         safePayFee: 0,
-        totalAmount: productPrice,
+        deliveryType: resolvedDeliveryType,
+        deliveryFee: safeDeliveryFee,
+        deliveryOption: cleanDeliveryOption,
+        ...(cleanBuyerState ? { buyerState: cleanBuyerState } : {}),
+        ...(cleanBuyerTown ? { buyerTown: cleanBuyerTown } : {}),
+        ...(cleanBuyerAddress ? { buyerAddress: cleanBuyerAddress } : {}),
+        totalAmount,
         paymentType: 'direct',
         buyerName,
         buyerPhone,
-        deliveryNote: 'WhatsApp I AM INTERESTED inquiry (locked price)',
+        deliveryNote: (payload.deliveryNote || 'WhatsApp I AM INTERESTED inquiry (locked price)').trim().slice(0, 300),
         buyerOwnerId,
         status: 'pending',
         priceStatus: 'pending',
@@ -7335,14 +8271,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return next;
       });
 
-      try {
-        await setDoc(doc(db, 'orders', orderId), {
-          ...orderRecord,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch {
-        // local snapshot & localOrders still recorded for immediate UX even offline
+      if (firebaseInitialized && db) {
+        try {
+          await setDoc(doc(db, 'orders', orderId), {
+            ...orderRecord,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // local snapshot & localOrders still recorded for immediate UX even offline
+        }
       }
 
       return orderRecord;
@@ -7364,7 +8302,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         payload.action === 'confirm' ? 'confirmed' : 'cancelled';
       const nextPriceStatus: OrderPriceStatus =
         payload.action === 'confirm' ? 'confirmed' : 'price_changed';
-      const cleanDeliveryOption = (payload.deliveryOption || 'Pickup at Market Stall')
+      const cleanDeliveryOption = (payload.deliveryOption || 'Pickup FREE')
         .trim()
         .slice(0, 80);
 
@@ -7422,13 +8360,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         )
       );
 
-      try {
-        await updateDoc(doc(db, 'orders', payload.orderId), updateFields);
-      } catch (err) {
-        // Ignore missing doc if order was created purely locally during offline testing
-        const msg = err instanceof Error ? err.message : '';
-        if (msg && !msg.includes('No document to update') && !msg.includes('NOT_FOUND')) {
-          handleFirestoreError(err, OperationType.UPDATE, `orders/${payload.orderId}`);
+      if (firebaseInitialized && db) {
+        try {
+          await updateDoc(doc(db, 'orders', payload.orderId), updateFields);
+        } catch (err) {
+          // Ignore missing doc if order was created purely locally during offline testing
+          const msg = err instanceof Error ? err.message : '';
+          if (msg && !msg.includes('No document to update') && !msg.includes('NOT_FOUND')) {
+            handleFirestoreError(err, OperationType.UPDATE, `orders/${payload.orderId}`);
+          }
         }
       }
     },
@@ -7468,16 +8408,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
       patchOrderEverywhere(orderId, patch);
 
-      try {
-        await updateDoc(doc(db, 'orders', orderId), {
-          deliveryStatus: 'delivered',
-          deliveredAtMs,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : '';
-        if (msg && !msg.includes('No document to update') && !msg.includes('NOT_FOUND')) {
-          handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
+      if (firebaseInitialized && db) {
+        try {
+          await updateDoc(doc(db, 'orders', orderId), {
+            deliveryStatus: 'delivered',
+            deliveredAtMs,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg && !msg.includes('No document to update') && !msg.includes('NOT_FOUND')) {
+            handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
+          }
         }
       }
     },
@@ -7495,16 +8437,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
       patchOrderEverywhere(orderId, patch);
 
-      try {
-        await updateDoc(doc(db, 'orders', orderId), {
-          status: 'completed',
-          deliveryStatus: 'confirmed_by_buyer',
-          escrowStatus: 'released',
-          buyerConfirmedAtMs,
-          updatedAt: serverTimestamp(),
-        });
-      } catch {
-        // Guest local orders stay confirmed in localOrders; signed-in buyers also sync to Firestore
+      if (firebaseInitialized && db) {
+        try {
+          await updateDoc(doc(db, 'orders', orderId), {
+            status: 'completed',
+            deliveryStatus: 'confirmed_by_buyer',
+            escrowStatus: 'released',
+            buyerConfirmedAtMs,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Guest local orders stay confirmed in localOrders; signed-in buyers also sync to Firestore
+        }
       }
     },
     [patchOrderEverywhere]
@@ -7563,16 +8507,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
       }
 
-      try {
-        await updateDoc(doc(db, 'orders', targetOrder?.id || orderId), {
-          deliveryStatus: 'disputed',
-          escrowStatus: 'on_hold_dispute',
-          disputeReason: cleanReason,
-          disputedAtMs,
-          updatedAt: serverTimestamp(),
-        });
-      } catch {
-        // Guest local orders still update localOrders & trigger admin dispute state
+      if (firebaseInitialized && db) {
+        try {
+          await updateDoc(doc(db, 'orders', targetOrder?.id || orderId), {
+            deliveryStatus: 'disputed',
+            escrowStatus: 'on_hold_dispute',
+            disputeReason: cleanReason,
+            disputedAtMs,
+            updatedAt: serverTimestamp(),
+          });
+        } catch {
+          // Guest local orders still update localOrders & trigger admin dispute state
+        }
       }
     },
     [orders, patchOrderEverywhere, dispatchNotification]
@@ -7608,15 +8554,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       patchOrderEverywhere(orderId, patch);
 
-      try {
-        await updateDoc(doc(db, 'orders', orderId), {
-          ...patch,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : '';
-        if (msg && !msg.includes('No document to update') && !msg.includes('NOT_FOUND')) {
-          handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
+      if (firebaseInitialized && db) {
+        try {
+          await updateDoc(doc(db, 'orders', orderId), {
+            ...patch,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg && !msg.includes('No document to update') && !msg.includes('NOT_FOUND')) {
+            handleFirestoreError(err, OperationType.UPDATE, `orders/${orderId}`);
+          }
         }
       }
     },
@@ -7636,7 +8584,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (cleanAccName.length < 2) throw new Error('Account Name must be at least 2 characters.');
       if (cleanAccNo.length < 10) throw new Error('Account Number must be at least 10 digits.');
 
-      const payoutRef = doc(db, 'vendors', activeActorId, 'private', 'payout');
       const nextDetails: VendorPayoutBankDetails = {
         bankName: cleanBank,
         accountName: cleanAccName,
@@ -7644,27 +8591,30 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updatedAtMs: Date.now(),
       };
 
-      try {
-        const snap = await getDoc(payoutRef);
-        if (snap.exists()) {
-          await updateDoc(payoutRef, {
-            bankName: cleanBank,
-            accountName: cleanAccName,
-            accountNumber: cleanAccNo,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await setDoc(payoutRef, {
-            bankName: cleanBank,
-            accountName: cleanAccName,
-            accountNumber: cleanAccNo,
-            ownerId: activeActorId,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+      if (firebaseInitialized && db) {
+        const payoutRef = doc(db, 'vendors', activeActorId, 'private', 'payout');
+        try {
+          const snap = await getDoc(payoutRef);
+          if (snap.exists()) {
+            await updateDoc(payoutRef, {
+              bankName: cleanBank,
+              accountName: cleanAccName,
+              accountNumber: cleanAccNo,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(payoutRef, {
+              bankName: cleanBank,
+              accountName: cleanAccName,
+              accountNumber: cleanAccNo,
+              ownerId: activeActorId,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch (err) {
+          console.warn('Private payout cloud save fallback to local vendor session:', err);
         }
-      } catch (err) {
-        console.warn('Private payout cloud save fallback to local vendor session:', err);
       }
 
       setMyVendorPayoutBank(nextDetails);
@@ -7700,26 +8650,28 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeAdminAccount?.id ||
         (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
         activeActorId;
-      const plansRef = doc(db, 'app_meta', 'vendor_plans_config');
 
-      try {
-        const snap = await getDoc(plansRef);
-        if (snap.exists()) {
-          await updateDoc(plansRef, {
-            plansJson,
-            updatedBy: actorForWrite,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await setDoc(plansRef, {
-            plansJson,
-            updatedBy: actorForWrite,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+      if (firebaseInitialized && db) {
+        const plansRef = doc(db, 'app_meta', 'vendor_plans_config');
+        try {
+          const snap = await getDoc(plansRef);
+          if (snap.exists()) {
+            await updateDoc(plansRef, {
+              plansJson,
+              updatedBy: actorForWrite,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(plansRef, {
+              plansJson,
+              updatedBy: actorForWrite,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, 'app_meta/vendor_plans_config');
         }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, 'app_meta/vendor_plans_config');
       }
 
       try {
@@ -7770,6 +8722,29 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       extraBatchOps?: (batch: ReturnType<typeof writeBatch>) => void
     ): Promise<number> => {
       const planDef = getPlanFromCatalog(vendorPlanDefinitions, planId);
+      if (!firebaseInitialized || !db) {
+        const nowMs = Date.now();
+        const existingVendor = vendors.find((v) => v.id === targetVendorId);
+        const existingExpires = Number(existingVendor?.planExpiresAt) || 0;
+        const baseStartMs =
+          existingExpires > nowMs && existingVendor?.currentPlan === planDef.id
+            ? existingExpires
+            : nowMs;
+        const nextExpiresAt = baseStartMs + planDef.durationHours * 60 * 60 * 1000;
+        setVendors((prev) =>
+          prev.map((v) =>
+            v.id === targetVendorId
+              ? {
+                  ...v,
+                  currentPlan: planDef.id,
+                  planExpiresAt: nextExpiresAt,
+                  productLimit: planDef.productLimit,
+                }
+              : v
+          )
+        );
+        return nextExpiresAt;
+      }
       const vendorRef = doc(db, 'vendors', targetVendorId);
       const planRef = doc(db, 'vendor_plans', targetVendorId);
       const [vendorSnap, planSnap] = await Promise.all([
@@ -7839,7 +8814,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       return nextExpiresAt;
     },
-    [vendorPlanDefinitions]
+    [vendorPlanDefinitions, vendors]
   );
 
   const activateStarterPlan = useCallback(
@@ -7979,22 +8954,24 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const { id: _id, ...firestoreFields } = record;
       void _id;
 
-      try {
-        await Promise.race([
-          setDoc(doc(db, 'plan_payments', paymentId), {
-            ...firestoreFields,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          }),
-          new Promise<never>((_, reject) =>
-            window.setTimeout(() => reject(new Error('Network weak, try again on WiFi')), 20000)
-          ),
-        ]);
-      } catch (err) {
-        if (err instanceof Error && err.message.includes('Network weak')) {
-          throw err;
+      if (firebaseInitialized && db) {
+        try {
+          await Promise.race([
+            setDoc(doc(db, 'plan_payments', paymentId), {
+              ...firestoreFields,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            }),
+            new Promise<never>((_, reject) =>
+              window.setTimeout(() => reject(new Error('Network weak, try again on WiFi')), 20000)
+            ),
+          ]);
+        } catch (err) {
+          if (err instanceof Error && err.message.includes('Network weak')) {
+            throw err;
+          }
+          handleFirestoreError(err, OperationType.CREATE, `plan_payments/${paymentId}`);
         }
-        handleFirestoreError(err, OperationType.CREATE, `plan_payments/${paymentId}`);
       }
 
       setPlanPayments((prev) => [record, ...prev.filter((p) => p.id !== paymentId)]);
@@ -8046,11 +9023,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           vendorName,
           planDef.id,
           (batch) => {
-            batch.set(doc(db, 'plan_payments', paymentId), {
-              ...firestoreFields,
-              createdAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            });
+            if (firebaseInitialized && db) {
+              batch.set(doc(db, 'plan_payments', paymentId), {
+                ...firestoreFields,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+            }
           }
         );
         setCurrentVendor((prev) =>
@@ -8081,16 +9060,27 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!activeActorId || !isAdmin) {
         throw new Error('Admin access required to confirm payments.');
       }
+      const actorForWrite =
+        activeAdminAccount?.id ||
+        (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
+        activeActorId;
+      if (!firebaseInitialized || !db) {
+        const pData = planPayments.find((p) => p.id === paymentId);
+        if (!pData) throw new Error('Payment record not found.');
+        await applyVendorPlanActivation(pData.vendorId, pData.vendorName, pData.planId);
+        setPlanPayments((prev) =>
+          prev.map((p) =>
+            p.id === paymentId ? { ...p, status: 'approved', reviewedBy: actorForWrite } : p
+          )
+        );
+        return;
+      }
       const paymentRef = doc(db, 'plan_payments', paymentId);
       const paymentSnap = await getDoc(paymentRef);
       if (!paymentSnap.exists()) {
         throw new Error('Payment record not found.');
       }
       const pData = paymentSnap.data() as Omit<PlanPayment, 'id'>;
-      const actorForWrite =
-        activeAdminAccount?.id ||
-        (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
-        activeActorId;
 
       try {
         await applyVendorPlanActivation(pData.vendorId, pData.vendorName, pData.planId, (batch) => {
@@ -8107,7 +9097,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         handleFirestoreError(err, OperationType.UPDATE, `plan_payments/${paymentId}`);
       }
     },
-    [activeActorId, isAdmin, activeAdminAccount, currentVendor, user, applyVendorPlanActivation]
+    [activeActorId, isAdmin, activeAdminAccount, currentVendor, user, applyVendorPlanActivation, planPayments]
   );
 
   const adminRejectPlanPayment = useCallback(
@@ -8120,11 +9110,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
         activeActorId;
       try {
-        await updateDoc(doc(db, 'plan_payments', paymentId), {
-          status: 'rejected',
-          reviewedBy: actorForWrite,
-          updatedAt: serverTimestamp(),
-        });
+        if (firebaseInitialized && db) {
+          await updateDoc(doc(db, 'plan_payments', paymentId), {
+            status: 'rejected',
+            reviewedBy: actorForWrite,
+            updatedAt: serverTimestamp(),
+          });
+        }
         setPlanPayments((prev) =>
           prev.map((p) => (p.id === paymentId ? { ...p, status: 'rejected', reviewedBy: actorForWrite } : p))
         );
@@ -8151,11 +9143,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     for (const p of pendingList) {
       await applyVendorPlanActivation(p.vendorId, p.vendorName, p.planId, (batch) => {
-        batch.update(doc(db, 'plan_payments', p.id), {
-          status: 'approved',
-          reviewedBy: actorForWrite,
-          updatedAt: serverTimestamp(),
-        });
+        if (firebaseInitialized && db) {
+          batch.update(doc(db, 'plan_payments', p.id), {
+            status: 'approved',
+            reviewedBy: actorForWrite,
+            updatedAt: serverTimestamp(),
+          });
+        }
       });
       approvedCount += 1;
     }
@@ -8187,7 +9181,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeAdminAccount?.id ||
         (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
         activeActorId;
-      const settingsRef = doc(db, 'app_meta', 'payment_settings');
 
       const nextDocFields = {
         bankName: cleanBank,
@@ -8201,24 +9194,27 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         paymentMessagesEnabled: resolvedControls.paymentMessagesEnabled !== false,
       };
 
-      try {
-        const snap = await getDoc(settingsRef);
-        if (snap.exists()) {
-          await updateDoc(settingsRef, {
-            ...nextDocFields,
-            updatedBy: actorForWrite,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await setDoc(settingsRef, {
-            ...nextDocFields,
-            updatedBy: actorForWrite,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+      if (firebaseInitialized && db) {
+        const settingsRef = doc(db, 'app_meta', 'payment_settings');
+        try {
+          const snap = await getDoc(settingsRef);
+          if (snap.exists()) {
+            await updateDoc(settingsRef, {
+              ...nextDocFields,
+              updatedBy: actorForWrite,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(settingsRef, {
+              ...nextDocFields,
+              updatedBy: actorForWrite,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, 'app_meta/payment_settings');
         }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, 'app_meta/payment_settings');
       }
 
       const saved: PaymentSettings = nextDocFields;
@@ -8246,30 +9242,32 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeAdminAccount?.id ||
         (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
         activeActorId;
-      const heroRef = doc(db, 'app_meta', 'trending_hero');
 
-      try {
-        const snap = await getDoc(heroRef);
-        if (snap.exists()) {
-          await updateDoc(heroRef, {
-            title: cleanTitle,
-            description: cleanDesc,
-            imageUrl: cleanImage,
-            updatedBy: actorForWrite,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await setDoc(heroRef, {
-            title: cleanTitle,
-            description: cleanDesc,
-            imageUrl: cleanImage,
-            updatedBy: actorForWrite,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+      if (firebaseInitialized && db) {
+        const heroRef = doc(db, 'app_meta', 'trending_hero');
+        try {
+          const snap = await getDoc(heroRef);
+          if (snap.exists()) {
+            await updateDoc(heroRef, {
+              title: cleanTitle,
+              description: cleanDesc,
+              imageUrl: cleanImage,
+              updatedBy: actorForWrite,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(heroRef, {
+              title: cleanTitle,
+              description: cleanDesc,
+              imageUrl: cleanImage,
+              updatedBy: actorForWrite,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, 'app_meta/trending_hero');
         }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, 'app_meta/trending_hero');
       }
 
       const saved: TrendingHeroConfig = {
@@ -8294,27 +9292,29 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
         activeActorId;
       const docId = MARKET_DAY_META_IDS[day];
-      const dayRef = doc(db, 'app_meta', docId);
 
-      try {
-        const snap = await getDoc(dayRef);
-        if (snap.exists()) {
-          await updateDoc(dayRef, {
-            imageUrl: cleanImage,
-            updatedBy: actorForWrite,
-            updatedAt: serverTimestamp(),
-          });
-        } else {
-          await setDoc(dayRef, {
-            day,
-            imageUrl: cleanImage,
-            updatedBy: actorForWrite,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
+      if (firebaseInitialized && db) {
+        const dayRef = doc(db, 'app_meta', docId);
+        try {
+          const snap = await getDoc(dayRef);
+          if (snap.exists()) {
+            await updateDoc(dayRef, {
+              imageUrl: cleanImage,
+              updatedBy: actorForWrite,
+              updatedAt: serverTimestamp(),
+            });
+          } else {
+            await setDoc(dayRef, {
+              day,
+              imageUrl: cleanImage,
+              updatedBy: actorForWrite,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, `app_meta/${docId}`);
         }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `app_meta/${docId}`);
       }
 
       setMarketDayPictures((prev) => ({ ...prev, [day]: cleanImage }));
@@ -8519,6 +9519,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeAdminAccount?.id ||
         (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
         activeActorId;
+      if (!firebaseInitialized || !db) {
+        setAdvertMonthlyPrice(cleanPrice);
+        return cleanPrice;
+      }
       const settingsRef = doc(db, 'app_meta', 'advert_settings');
       try {
         const existingSnap = await getDoc(settingsRef);
@@ -8596,11 +9600,47 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const isEdit = Boolean(payload.advertId);
       const advertId =
         payload.advertId || `adv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-      const advertRef = doc(db, 'adverts', advertId);
       const actorForWrite =
         activeAdminAccount?.id ||
         (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
         activeActorId;
+
+      if (!firebaseInitialized || !db) {
+        const existingLocal = isEdit ? fsAdverts.find((a) => a.id === advertId) : undefined;
+        const resolvedStatus: AdvertStatus =
+          payload.status === 'active' || payload.status === 'paused' || payload.status === 'pending'
+            ? payload.status
+            : existingLocal?.status || 'pending';
+        const monthlyPrice =
+          typeof payload.monthlyPrice === 'number' && payload.monthlyPrice >= 0
+            ? Math.round(payload.monthlyPrice)
+            : existingLocal?.monthlyPrice ?? advertMonthlyPrice;
+        const resolvedAmountPaid =
+          typeof payload.amountPaid === 'number' && payload.amountPaid >= 0
+            ? Math.round(payload.amountPaid)
+            : existingLocal?.amountPaid ?? (resolvedStatus === 'active' ? monthlyPrice : 0);
+        const nextRecord: Advert = {
+          id: advertId,
+          advertiserName: cleanName,
+          imageUrl: safeImage,
+          linkOrWhatsapp: cleanLink,
+          position,
+          startDate,
+          endDate,
+          status: resolvedStatus,
+          monthlyPrice,
+          amountPaid: resolvedAmountPaid,
+          ownerId: existingLocal?.ownerId || actorForWrite,
+        };
+        setFsAdverts((prev) =>
+          prev.some((a) => a.id === advertId)
+            ? prev.map((a) => (a.id === advertId ? nextRecord : a))
+            : [nextRecord, ...prev]
+        );
+        return advertId;
+      }
+
+      const advertRef = doc(db, 'adverts', advertId);
 
       try {
         const existingSnap = isEdit ? await getDoc(advertRef) : null;
@@ -8694,7 +9734,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         handleFirestoreError(err, OperationType.WRITE, `adverts/${advertId}`);
       }
     },
-    [activeActorId, isAdmin, advertMonthlyPrice, activeAdminAccount, currentVendor, user]
+    [activeActorId, isAdmin, advertMonthlyPrice, activeAdminAccount, currentVendor, user, fsAdverts]
   );
 
   const confirmAdvertPayment = useCallback(
@@ -8706,7 +9746,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Network weak, try again on WiFi');
       }
       const target = fsAdverts.find((a) => a.id === advertId);
-      const advertRef = doc(db, 'adverts', advertId);
       const todayYmd = getLocalYmdDate();
       const monthlyPrice = target?.monthlyPrice ?? advertMonthlyPrice;
       const daysSpan =
@@ -8727,15 +9766,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeActorId;
 
       try {
-        await updateDoc(advertRef, {
-          status: 'active',
-          monthlyPrice,
-          amountPaid: nextAmountPaid,
-          startDate: nextStartDate,
-          endDate: nextEndDate,
-          updatedBy: actorForWrite,
-          updatedAt: serverTimestamp(),
-        });
+        if (firebaseInitialized && db) {
+          const advertRef = doc(db, 'adverts', advertId);
+          await updateDoc(advertRef, {
+            status: 'active',
+            monthlyPrice,
+            amountPaid: nextAmountPaid,
+            startDate: nextStartDate,
+            endDate: nextEndDate,
+            updatedBy: actorForWrite,
+            updatedAt: serverTimestamp(),
+          });
+        }
         setFsAdverts((prev) =>
           prev.map((a) =>
             a.id === advertId
@@ -8770,7 +9812,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!target) {
         throw new Error('Advert was not found.');
       }
-      const advertRef = doc(db, 'adverts', advertId);
       const todayYmd = getLocalYmdDate();
       const isCurrentlyExpired = !target.endDate || todayYmd > target.endDate;
       const nextStartDate = isCurrentlyExpired ? todayYmd : target.startDate;
@@ -8785,15 +9826,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         activeActorId;
 
       try {
-        await updateDoc(advertRef, {
-          status: 'active',
-          startDate: nextStartDate,
-          endDate: nextEndDate,
-          monthlyPrice: currentRate,
-          amountPaid: nextAmountPaid,
-          updatedBy: actorForWrite,
-          updatedAt: serverTimestamp(),
-        });
+        if (firebaseInitialized && db) {
+          const advertRef = doc(db, 'adverts', advertId);
+          await updateDoc(advertRef, {
+            status: 'active',
+            startDate: nextStartDate,
+            endDate: nextEndDate,
+            monthlyPrice: currentRate,
+            amountPaid: nextAmountPaid,
+            updatedBy: actorForWrite,
+            updatedAt: serverTimestamp(),
+          });
+        }
         setFsAdverts((prev) =>
           prev.map((a) =>
             a.id === advertId
@@ -8824,17 +9868,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         throw new Error('Network weak, try again on WiFi');
       }
-      const advertRef = doc(db, 'adverts', advertId);
       const actorForWrite =
         activeAdminAccount?.id ||
         (currentVendor?.role === 'admin' ? currentVendor.id : user?.uid) ||
         activeActorId;
       try {
-        await updateDoc(advertRef, {
-          status,
-          updatedBy: actorForWrite,
-          updatedAt: serverTimestamp(),
-        });
+        if (firebaseInitialized && db) {
+          const advertRef = doc(db, 'adverts', advertId);
+          await updateDoc(advertRef, {
+            status,
+            updatedBy: actorForWrite,
+            updatedAt: serverTimestamp(),
+          });
+        }
         setFsAdverts((prev) =>
           prev.map((a) => (a.id === advertId ? { ...a, status } : a))
         );
@@ -8852,6 +9898,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         throw new Error('Network weak, try again on WiFi');
+      }
+      if (!firebaseInitialized || !db) {
+        setFsAdverts((prev) => prev.filter((a) => a.id !== advertId));
+        return;
       }
       const advertRef = doc(db, 'adverts', advertId);
       const actorForWrite =

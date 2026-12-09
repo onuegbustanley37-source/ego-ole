@@ -4,6 +4,11 @@ import { BadgeCheck, Heart, Search, SlidersHorizontal, Store } from 'lucide-reac
 import { useMarket } from '../context/MarketContext';
 import { resolveMarketCity, SE_CITY_FILTERS } from '../data/igboMarkets';
 import { normalizeCategoryKey } from '../lib/categoryUtils';
+import {
+  getEffectiveVendorTown,
+  getLowestDeliveryFeeForStall,
+  resolveStallDeliveryConfig,
+} from '../lib/deliveryUtils';
 import { MARKET_DAYS } from '../lib/igboCalendar';
 import {
   getEffectivePriceBounds,
@@ -376,6 +381,9 @@ export const StallsPage: React.FC = () => {
               const safeProfile = stall.pictureHidden ? '' : stall.profileImage;
               const locBadge = getStallLocationBadgeText(stall);
               const locType = getEffectiveStallLocationType(stall);
+              const vendorTown = getEffectiveVendorTown(stall);
+              const deliveryCfg = resolveStallDeliveryConfig(stall);
+              const lowestDeliveryFee = getLowestDeliveryFeeForStall(stall);
               const ownerVendor = vendors.find((v) => v.id === (stall.vendorId || stall.ownerId));
               const ownerPlanStatus = ownerVendor
                 ? computeVendorPlanStatus(ownerVendor, null, Date.now(), vendorPlanDefinitions)
@@ -441,13 +449,15 @@ export const StallsPage: React.FC = () => {
                         {stall.stallName}
                       </h2>
                       <p className="text-[10px] sm:text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
-                        {stall.marketName} · {stall.state}
+                        {vendorTown.toLowerCase() === stall.marketName.toLowerCase()
+                          ? `${stall.marketName} · ${stall.state}`
+                          : `${vendorTown} · ${stall.marketName} · ${stall.state}`}
                       </p>
                       <p className="text-[10px] text-[#D9A441] font-semibold truncate">
                         {resolvedCats.slice(0, 2).join(' · ')}
                       </p>
 
-                      <div className="pt-0.5">
+                      <div className="pt-0.5 space-y-0.5">
                         {lowest !== null ? (
                           <p className="text-[11px] sm:text-xs font-mono tabular-nums font-bold text-[#D9A441] truncate">
                             From {formatNaira(lowest)}
@@ -462,6 +472,12 @@ export const StallsPage: React.FC = () => {
                             Prices updating soon
                           </p>
                         ) : null}
+                        <p className="text-[9px] sm:text-[10px] font-semibold text-[#333333] dark:text-[#F5F5F5]/85 truncate">
+                          {deliveryCfg.pickupAvailable ? 'Pickup: FREE' : 'Delivery only'}
+                          {lowestDeliveryFee !== null
+                            ? ` · Delivery: ${formatNaira(lowestDeliveryFee)}+`
+                            : ''}
+                        </p>
                       </div>
                     </div>
 

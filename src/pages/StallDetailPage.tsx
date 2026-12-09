@@ -26,6 +26,11 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import {
+  getAvailableDeliveryOptions,
+  getEffectiveVendorTown,
+  resolveStallDeliveryConfig,
+} from '../lib/deliveryUtils';
 import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
 import {
   getDisplayCoordinates,
@@ -574,12 +579,12 @@ export const StallDetailPage: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-4 text-sm text-[#FFFFFF]/90">
                   <span className="inline-flex items-center gap-1.5 font-semibold text-[#FFFFFF]">
                     <span>
-                      📍 {displayArea} • {stallTypeLabel}
+                      📍 {getEffectiveVendorTown(stall)} • {stallTypeLabel}
                     </span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <MapPin className="h-4 w-4 text-[#D9A441]" />
-                    {stall.marketName}, {stall.lga}, {stall.state}
+                    {stall.marketName}, {stall.lga}, {stall.state} State
                   </span>
                   <span className="inline-flex items-center gap-1.5">
                     <Calendar className="h-4 w-4 text-[#D9A441]" />
@@ -604,6 +609,50 @@ export const StallDetailPage: React.FC = () => {
                 <p className="text-xs font-semibold text-[#D9A441]">
                   Categories: {displayStallCategories.join(' · ')}
                 </p>
+
+                {/* Delivery & Pickup Options Card */}
+                {(() => {
+                  const cfg = resolveStallDeliveryConfig(stall);
+                  const options = getAvailableDeliveryOptions(stall);
+                  return (
+                    <div className="rounded-xl border border-[#D9A441]/50 bg-[#141414] p-3.5 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-extrabold uppercase tracking-wider text-[#D9A441]">
+                          Delivery &amp; Pickup ({cfg.vendorTown}, {cfg.vendorState})
+                        </p>
+                        {cfg.pickupAvailable && cfg.pickupLocation && (
+                          <span className="text-[11px] font-semibold text-[#FFFFFF]/80">
+                            Pickup point: {cfg.pickupLocation}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {!cfg.pickupAvailable && (
+                          <span className="rounded-md border border-[#FFFFFF]/20 bg-[#0A0A0A] px-2.5 py-1 text-xs font-semibold text-[#FFFFFF]/70">
+                            Pickup: Not available
+                          </span>
+                        )}
+                        {options.map((opt) => (
+                          <span
+                            key={`stall-delivery-${opt.type}`}
+                            className={`rounded-md px-2.5 py-1 text-xs font-bold ${
+                              opt.type === 'pickup'
+                                ? 'bg-[#D9A441] text-[#0A0A0A]'
+                                : 'border border-[#D9A441]/40 bg-[#0A0A0A] text-[#FFFFFF]'
+                            }`}
+                          >
+                            {opt.label}
+                          </span>
+                        ))}
+                      </div>
+                      {cfg.deliveryNote && (
+                        <p className="text-[11px] text-[#FFFFFF]/80">
+                          Note: {cfg.deliveryNote}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Map Preview & Directions */}
                 <div className="pt-2 space-y-3">
@@ -693,6 +742,8 @@ export const StallDetailPage: React.FC = () => {
                           vendorName: stall.vendorName,
                           vendorPhone: stall.phone,
                           vendorOwnerId: stall.ownerId || stall.vendorId,
+                          vendorState: stall.state,
+                          vendorTown: getEffectiveVendorTown(stall),
                           stallItemId: firstCheckoutItem.id,
                           itemId: firstCheckoutItem.itemId || firstCheckoutItem.id,
                           itemName: firstCheckoutItem.itemName,
@@ -1344,6 +1395,8 @@ export const StallDetailPage: React.FC = () => {
                                 vendorName: stall.vendorName,
                                 vendorPhone: stall.phone,
                                 vendorOwnerId: stall.ownerId || stall.vendorId,
+                                vendorState: stall.state,
+                                vendorTown: getEffectiveVendorTown(stall),
                                 stallItemId: item.id,
                                 itemId: item.itemId || item.id,
                                 itemName: item.itemName,
@@ -1692,14 +1745,18 @@ export const StallDetailPage: React.FC = () => {
                         </div>
                       )}
 
-                      <div className="rounded-lg bg-[#F5F5F5] p-3 text-xs text-[#333333] space-y-1">
+                      <div className="rounded-lg bg-[#F5F5F5] p-3 text-xs text-[#333333] space-y-1.5">
                         <p>
                           <strong className="text-[#0A0A0A]">Market Days:</strong>{' '}
                           {selectedProduct.availableDays.join(', ')}
                         </p>
                         <p>
-                          <strong className="text-[#0A0A0A]">Location:</strong>{' '}
-                          {stall.marketName}, {stall.lga}, {stall.state}
+                          <strong className="text-[#0A0A0A]">Vendor Location:</strong>{' '}
+                          {getEffectiveVendorTown(stall)} · {stall.marketName}, {stall.state} State
+                        </p>
+                        <p>
+                          <strong className="text-[#0A0A0A]">Pickup &amp; Delivery:</strong>{' '}
+                          {getAvailableDeliveryOptions(stall).map((opt) => opt.label).join(' · ')}
                         </p>
                       </div>
 
@@ -1815,6 +1872,8 @@ export const StallDetailPage: React.FC = () => {
                             vendorName: stall.vendorName,
                             vendorPhone: stall.phone,
                             vendorOwnerId: stall.ownerId || stall.vendorId,
+                            vendorState: stall.state,
+                            vendorTown: getEffectiveVendorTown(stall),
                             stallItemId: selectedProduct.id,
                             itemId: selectedProduct.itemId || selectedProduct.id,
                             itemName: selectedProduct.itemName,

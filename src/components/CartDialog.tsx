@@ -2,6 +2,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { MessageCircle, Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { getEffectiveVendorTown } from '../lib/deliveryUtils';
 import { buildLockedWhatsAppMessage, createAndSavePriceSnapshot, generateEgoOrderId } from '../lib/orderSnapshot';
 import { formatProductPriceDisplay } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
@@ -193,6 +194,8 @@ export const CartDialog: React.FC = () => {
                                   vendorName: liveStall?.vendorName || ci.stallName,
                                   vendorPhone: ci.vendorPhone,
                                   vendorOwnerId: liveStall?.ownerId || liveStall?.vendorId,
+                                  vendorState: liveStall?.state,
+                                  vendorTown: liveStall ? getEffectiveVendorTown(liveStall) : undefined,
                                   stallItemId: ci.stallItemId,
                                   itemId: liveItem?.itemId || ci.stallItemId,
                                   itemName: ci.itemName,

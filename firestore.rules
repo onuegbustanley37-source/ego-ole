@@ -313,6 +313,10 @@ service cloud.firestore {
           'slug', 'vendorId', 'vendorName', 'stallName', 'phone', 'marketId', 'marketName',
           'state', 'lga', 'marketDay', 'image', 'profileImage',
           'areaName', 'landmark', 'latitude', 'longitude', 'showExactLocation', 'isHomeBased', 'locationType',
+          'townOrMarket', 'pickupAvailable', 'pickupLocation',
+          'deliveryInTownEnabled', 'deliveryInTownFee',
+          'deliveryInStateEnabled', 'deliveryInStateFee',
+          'deliveryOtherSEEnabled', 'deliveryOtherSEFee', 'deliveryNote',
           'description', 'categories', 'approvalStatus', 'pictureHidden', 'status', 'ownerId', 'createdAt', 'updatedAt'
         ])
         && (!('slug' in data) || (data.slug is string && data.slug.size() >= 2 && data.slug.size() <= 120 && data.slug.matches('^[a-z0-9-]+$')))
@@ -334,6 +338,16 @@ service cloud.firestore {
         && (!('showExactLocation' in data) || data.showExactLocation is bool)
         && (!('isHomeBased' in data) || data.isHomeBased is bool)
         && (!('locationType' in data) || data.locationType in ['in_market', 'home_shop', 'online_only'])
+        && (!('townOrMarket' in data) || (data.townOrMarket is string && data.townOrMarket.size() <= 100))
+        && (!('pickupAvailable' in data) || data.pickupAvailable is bool)
+        && (!('pickupLocation' in data) || (data.pickupLocation is string && data.pickupLocation.size() <= 160))
+        && (!('deliveryInTownEnabled' in data) || data.deliveryInTownEnabled is bool)
+        && (!('deliveryInTownFee' in data) || isNonNegativePrice(data.deliveryInTownFee))
+        && (!('deliveryInStateEnabled' in data) || data.deliveryInStateEnabled is bool)
+        && (!('deliveryInStateFee' in data) || isNonNegativePrice(data.deliveryInStateFee))
+        && (!('deliveryOtherSEEnabled' in data) || data.deliveryOtherSEEnabled is bool)
+        && (!('deliveryOtherSEFee' in data) || isNonNegativePrice(data.deliveryOtherSEFee))
+        && (!('deliveryNote' in data) || (data.deliveryNote is string && data.deliveryNote.size() <= 300))
         && (!('approvalStatus' in data) || data.approvalStatus in ['pending', 'approved', 'rejected'])
         && (!('pictureHidden' in data) || data.pictureHidden is bool)
         && data.description is string && data.description.size() >= 4 && data.description.size() <= 500
@@ -480,9 +494,10 @@ service cloud.firestore {
       ])
         && data.keys().hasOnly([
           'orderCode', 'stallId', 'stallName', 'vendorName', 'vendorPhone', 'vendorOwnerId',
+          'vendorState', 'vendorTown',
           'stallItemId', 'itemId', 'itemName', 'unit', 'variantLabel', 'quantity', 'unitPrice',
-          'productPrice', 'safePayFee', 'totalAmount', 'paymentType',
-          'buyerName', 'buyerPhone', 'deliveryNote', 'buyerOwnerId', 'status',
+          'productPrice', 'deliveryType', 'deliveryFee', 'safePayFee', 'totalAmount', 'paymentType',
+          'buyerName', 'buyerPhone', 'buyerState', 'buyerTown', 'buyerAddress', 'deliveryNote', 'buyerOwnerId', 'status',
           'priceStatus', 'deliveryOption', 'deliveryStatus', 'escrowStatus',
           'deliveredAtMs', 'buyerConfirmedAtMs', 'disputedAtMs', 'disputeReason',
           'paidAtMs', 'snapshotTimestamp', 'createdAt', 'updatedAt'
@@ -493,6 +508,8 @@ service cloud.firestore {
         && data.vendorName is string && data.vendorName.size() >= 2 && data.vendorName.size() <= 80
         && data.vendorPhone is string && data.vendorPhone.size() >= 7 && data.vendorPhone.size() <= 24 && data.vendorPhone.matches('^[+0-9\\-\\s()]+$')
         && isValidId(data.vendorOwnerId)
+        && (!('vendorState' in data) || isValidState(data.vendorState))
+        && (!('vendorTown' in data) || (data.vendorTown is string && data.vendorTown.size() <= 100))
         && isValidId(data.stallItemId)
         && isValidId(data.itemId)
         && data.itemName is string && data.itemName.size() >= 2 && data.itemName.size() <= 80
@@ -501,11 +518,16 @@ service cloud.firestore {
         && (data.quantity is int || data.quantity is float) && data.quantity >= 1 && data.quantity <= 10000
         && isPositivePrice(data.unitPrice)
         && (data.productPrice is int || data.productPrice is float) && data.productPrice > 0 && data.productPrice <= 1000000000
+        && (!('deliveryType' in data) || data.deliveryType in ['pickup', 'in_town', 'in_state', 'other_se_state'])
+        && (!('deliveryFee' in data) || isNonNegativePrice(data.deliveryFee))
         && (data.safePayFee is int || data.safePayFee is float) && data.safePayFee >= 0 && data.safePayFee <= 100000000
         && (data.totalAmount is int || data.totalAmount is float) && data.totalAmount >= data.productPrice && data.totalAmount <= 1100000000
         && data.paymentType in ['safe_pay', 'pay_on_delivery', 'direct']
         && data.buyerName is string && data.buyerName.size() >= 2 && data.buyerName.size() <= 80
         && data.buyerPhone is string && data.buyerPhone.size() >= 7 && data.buyerPhone.size() <= 24 && data.buyerPhone.matches('^[+0-9\\-\\s()]+$')
+        && (!('buyerState' in data) || isValidState(data.buyerState))
+        && (!('buyerTown' in data) || (data.buyerTown is string && data.buyerTown.size() <= 100))
+        && (!('buyerAddress' in data) || (data.buyerAddress is string && data.buyerAddress.size() <= 300))
         && data.deliveryNote is string && data.deliveryNote.size() <= 300
         && isValidId(data.buyerOwnerId)
         && data.status in ['pending', 'confirmed', 'completed', 'cancelled']

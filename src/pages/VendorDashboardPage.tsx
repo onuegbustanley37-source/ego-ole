@@ -31,6 +31,11 @@ import {
   buildVendorMarkedDeliveredMessage,
   formatSnapshotTimestamp,
 } from '../lib/orderSnapshot';
+import {
+  DELIVERY_RESPONSIBILITY_NOTE,
+  formatDeliveryTypeDisplay,
+  getEffectiveVendorTown,
+} from '../lib/deliveryUtils';
 import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
 import { formatNaira, formatWhatsAppUrl, getEffectiveStallLocationType } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
@@ -90,6 +95,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     enterVendorWithPhone,
     signOutUser,
     vendorExpiryBanner,
+    selectedCity,
+    selectedState,
     markets,
     pendingMarkets,
     vendorPlan,
@@ -116,6 +123,27 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     vendorMarkOrderDelivered,
     paymentSettings,
   } = useMarket();
+
+  const STATE_DEFAULT_CITY: Record<SEState, SECity> = {
+    Anambra: 'Awka',
+    Enugu: 'Enugu',
+    Imo: 'Owerri',
+    Abia: 'Aba',
+    Ebonyi: 'Abakaliki',
+  };
+  const initialVendorState: SEState =
+    selectedState !== 'All' && SE_STATES.includes(selectedState as SEState)
+      ? (selectedState as SEState)
+      : selectedCity !== 'All SE' && SE_CITY_STATE_MAP[selectedCity as SECity]
+        ? SE_CITY_STATE_MAP[selectedCity as SECity].state
+        : 'Anambra';
+  const initialVendorCity: SECity =
+    selectedCity !== 'All SE' && SE_CITIES.includes(selectedCity as SECity)
+      ? (selectedCity as SECity)
+      : STATE_DEFAULT_CITY[initialVendorState];
+  const initialVendorMarket =
+    markets.find((m) => m.status === 'active' && m.state === initialVendorState) ||
+    markets[0];
 
   const myStall = useMemo(
     () =>
@@ -205,10 +233,20 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const [vendorName, setVendorName] = useState('');
   const [phone, setPhone] = useState('+234');
   const [waUpdatesOptIn, setWaUpdatesOptIn] = useState(userNotificationPrefs.whatsappOptIn);
-  const [selectedVendorCity, setSelectedVendorCity] = useState<SECity>('Awka');
-  const [marketId, setMarketId] = useState(markets[0]?.id || 'mkt_eke_awka');
-  const [customState, setCustomState] = useState<SEState>('Anambra');
-  const [customLga, setCustomLga] = useState<string>(STATE_LGAS['Anambra'][0]);
+  const [selectedVendorCity, setSelectedVendorCity] = useState<SECity>(initialVendorCity);
+  const [marketId, setMarketId] = useState(initialVendorMarket?.id || 'mkt_ogbete_enugu');
+  const [customState, setCustomState] = useState<SEState>(initialVendorState);
+  const [customLga, setCustomLga] = useState<string>(STATE_LGAS[initialVendorState][0]);
+  const [townOrMarket, setTownOrMarket] = useState('');
+  const [pickupAvailable, setPickupAvailable] = useState(true);
+  const [pickupLocation, setPickupLocation] = useState('');
+  const [deliveryInTownEnabled, setDeliveryInTownEnabled] = useState(false);
+  const [deliveryInTownFee, setDeliveryInTownFee] = useState('');
+  const [deliveryInStateEnabled, setDeliveryInStateEnabled] = useState(false);
+  const [deliveryInStateFee, setDeliveryInStateFee] = useState('');
+  const [deliveryOtherSEEnabled, setDeliveryOtherSEEnabled] = useState(false);
+  const [deliveryOtherSEFee, setDeliveryOtherSEFee] = useState('');
+  const [deliveryNote, setDeliveryNote] = useState('');
   const [pendingMarketName, setPendingMarketName] = useState('');
   const [pendingMarketDay, setPendingMarketDay] = useState<MarketDay>('Eke');
   const [pendingMarketLocation, setPendingMarketLocation] = useState('');
@@ -425,8 +463,31 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         setPhone(myStall.phone);
         setSelectedVendorCity(resolveMarketCity(myStall));
         setMarketId(serverSelectValue);
-        setCustomState(myStall.state || 'Anambra');
-        setCustomLga(myStall.lga || STATE_LGAS[myStall.state || 'Anambra'][0]);
+        const stallState: SEState = myStall.state || initialVendorState;
+        setCustomState(stallState);
+        setCustomLga(myStall.lga || STATE_LGAS[stallState][0]);
+        setTownOrMarket(myStall.townOrMarket || getEffectiveVendorTown(myStall));
+        setPickupAvailable(myStall.pickupAvailable !== false);
+        setPickupLocation(myStall.pickupLocation || myStall.landmark || '');
+        setDeliveryInTownEnabled(Boolean(myStall.deliveryInTownEnabled));
+        setDeliveryInTownFee(
+          typeof myStall.deliveryInTownFee === 'number' && myStall.deliveryInTownFee > 0
+            ? String(myStall.deliveryInTownFee)
+            : ''
+        );
+        setDeliveryInStateEnabled(Boolean(myStall.deliveryInStateEnabled));
+        setDeliveryInStateFee(
+          typeof myStall.deliveryInStateFee === 'number' && myStall.deliveryInStateFee > 0
+            ? String(myStall.deliveryInStateFee)
+            : ''
+        );
+        setDeliveryOtherSEEnabled(Boolean(myStall.deliveryOtherSEEnabled));
+        setDeliveryOtherSEFee(
+          typeof myStall.deliveryOtherSEFee === 'number' && myStall.deliveryOtherSEFee > 0
+            ? String(myStall.deliveryOtherSEFee)
+            : ''
+        );
+        setDeliveryNote(myStall.deliveryNote || '');
         setImage(serverCover);
         setProfileImage(serverProfile);
         setAreaName(myStall.areaName || '');
@@ -813,6 +874,25 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     const submittedPendingMarketName = pendingMarketName.trim();
     const isSubmittingUnlisted = marketId === '__unlisted_market__';
 
+    const effectiveTown =
+      townOrMarket.trim() ||
+      areaName.trim() ||
+      markets.find((m) => m.id === effectiveMarketIdForSave)?.name ||
+      customLga;
+
+    if (deliveryInTownEnabled && Number(deliveryInTownFee) < 0) {
+      setFormError('Delivery fee inside your town cannot be negative.');
+      return;
+    }
+    if (deliveryInStateEnabled && Number(deliveryInStateFee) < 0) {
+      setFormError('Delivery fee inside your state cannot be negative.');
+      return;
+    }
+    if (deliveryOtherSEEnabled && Number(deliveryOtherSEFee) < 0) {
+      setFormError('Delivery fee to other South East states cannot be negative.');
+      return;
+    }
+
     setStallSaving(true);
     try {
       await saveVendorStall({
@@ -832,6 +912,16 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         locationType: derivedLocationType,
         customState,
         customLga,
+        townOrMarket: effectiveTown,
+        pickupAvailable,
+        pickupLocation: pickupLocation.trim() || landmark.trim() || effectiveTown,
+        deliveryInTownEnabled,
+        deliveryInTownFee: deliveryInTownEnabled ? Math.max(0, Math.round(Number(deliveryInTownFee) || 0)) : 0,
+        deliveryInStateEnabled,
+        deliveryInStateFee: deliveryInStateEnabled ? Math.max(0, Math.round(Number(deliveryInStateFee) || 0)) : 0,
+        deliveryOtherSEEnabled,
+        deliveryOtherSEFee: deliveryOtherSEEnabled ? Math.max(0, Math.round(Number(deliveryOtherSEFee) || 0)) : 0,
+        deliveryNote: deliveryNote.trim(),
         unlistedMarket: isSubmittingUnlisted
           ? {
               name: submittedPendingMarketName,
@@ -1694,6 +1784,22 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         locationType: derivedLocationType,
                         customState,
                         customLga,
+                        townOrMarket: townOrMarket.trim() || areaName.trim() || customLga,
+                        pickupAvailable,
+                        pickupLocation: pickupLocation.trim() || landmark.trim(),
+                        deliveryInTownEnabled,
+                        deliveryInTownFee: deliveryInTownEnabled
+                          ? Math.max(0, Math.round(Number(deliveryInTownFee) || 0))
+                          : 0,
+                        deliveryInStateEnabled,
+                        deliveryInStateFee: deliveryInStateEnabled
+                          ? Math.max(0, Math.round(Number(deliveryInStateFee) || 0))
+                          : 0,
+                        deliveryOtherSEEnabled,
+                        deliveryOtherSEFee: deliveryOtherSEEnabled
+                          ? Math.max(0, Math.round(Number(deliveryOtherSEFee) || 0))
+                          : 0,
+                        deliveryNote: deliveryNote.trim(),
                         unlistedMarket:
                           marketId === '__unlisted_market__'
                             ? {
@@ -2008,6 +2114,227 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 setIsHomeBased(next.isHomeBased);
               }}
             />
+
+            {/* Delivery & Pickup Settings (South East Wide) */}
+            <div className="rounded-xl border-2 border-[#D9A441] bg-[#FAFAFA] dark:bg-[#111111] p-4 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Delivery &amp; Pickup
+                  </h3>
+                  <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]/80">
+                    Set your South East State, Town/Market, Pickup option, and Delivery fees in ₦.
+                  </p>
+                </div>
+                <span className="rounded bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-extrabold text-[#D9A441]">
+                  ALL SOUTH EAST
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Vendor State *
+                  </label>
+                  <select
+                    aria-label="Vendor State"
+                    value={customState}
+                    onChange={(e) => {
+                      const nextState = e.target.value as SEState;
+                      setCustomState(nextState);
+                      setCustomLga(STATE_LGAS[nextState][0]);
+                      if (SE_CITY_STATE_MAP[selectedVendorCity]?.state !== nextState) {
+                        const mappedCity = STATE_DEFAULT_CITY[nextState];
+                        setSelectedVendorCity(mappedCity);
+                        if (
+                          marketId !== '__home_shop__' &&
+                          marketId !== '__online_only__' &&
+                          marketId !== '__unlisted_market__'
+                        ) {
+                          const firstInState = markets.find(
+                            (m) => m.status === 'active' && m.state === nextState
+                          );
+                          if (firstInState) {
+                            setMarketId(firstInState.id);
+                          }
+                        }
+                      }
+                    }}
+                    className="w-full h-10 rounded-lg border-2 border-[#333333]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                  >
+                    {SE_STATES.map((st) => (
+                      <option key={st} value={st}>
+                        {st}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Vendor Town / Market *
+                  </label>
+                  <Input
+                    aria-label="Vendor Town or Market"
+                    value={townOrMarket}
+                    onChange={(e) => setTownOrMarket(e.target.value)}
+                    placeholder="e.g. Ogbete Enugu, Relief Market Owerri, Ariaria Aba, Abakaliki Market"
+                  />
+                </div>
+              </div>
+
+              {/* Pickup Available? */}
+              <div className="rounded-lg border border-[#333333]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Pickup Available? (FREE for buyers)
+                    </p>
+                    <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]/75">
+                      Default is Yes — buyers can collect at your shop/market stall for ₦0.
+                    </p>
+                  </div>
+                  <div className="inline-flex rounded-lg border border-[#333333]/25 overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setPickupAvailable(true)}
+                      className={`h-8 px-3 text-xs font-extrabold cursor-pointer ${
+                        pickupAvailable
+                          ? 'bg-[#16A34A] text-[#FFFFFF]'
+                          : 'bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#333333] dark:text-[#F5F5F5]'
+                      }`}
+                    >
+                      Yes
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPickupAvailable(false)}
+                      className={`h-8 px-3 text-xs font-extrabold cursor-pointer ${
+                        !pickupAvailable
+                          ? 'bg-[#0A0A0A] text-[#D9A441]'
+                          : 'bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#333333] dark:text-[#F5F5F5]'
+                      }`}
+                    >
+                      No
+                    </button>
+                  </div>
+                </div>
+
+                {pickupAvailable && (
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Pickup Location
+                    </label>
+                    <Input
+                      aria-label="Pickup Location"
+                      value={pickupLocation}
+                      onChange={(e) => setPickupLocation(e.target.value)}
+                      placeholder="e.g. Shop 12, Ogbete Main Market Enugu"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Delivery Tiers */}
+              <div className="space-y-2.5">
+                <div className="rounded-lg border border-[#333333]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={deliveryInTownEnabled}
+                      onChange={(e) => setDeliveryInTownEnabled(e.target.checked)}
+                      className="h-4 w-4 accent-[#D9A441] cursor-pointer"
+                    />
+                    <span className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Delivery Inside My Town ({townOrMarket.trim() || selectedVendorCity})
+                    </span>
+                  </label>
+                  <div className="flex items-center gap-1.5 sm:w-44">
+                    <span className="text-xs font-extrabold text-[#D9A441]">₦</span>
+                    <Input
+                      type="number"
+                      min={0}
+                      disabled={!deliveryInTownEnabled}
+                      aria-label="Delivery Inside My Town Fee"
+                      value={deliveryInTownFee}
+                      onChange={(e) => setDeliveryInTownFee(e.target.value)}
+                      placeholder="Fee e.g. 1500"
+                      className="h-9 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-[#333333]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={deliveryInStateEnabled}
+                      onChange={(e) => setDeliveryInStateEnabled(e.target.checked)}
+                      className="h-4 w-4 accent-[#D9A441] cursor-pointer"
+                    />
+                    <span className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Delivery Inside My State ({customState})
+                    </span>
+                  </label>
+                  <div className="flex items-center gap-1.5 sm:w-44">
+                    <span className="text-xs font-extrabold text-[#D9A441]">₦</span>
+                    <Input
+                      type="number"
+                      min={0}
+                      disabled={!deliveryInStateEnabled}
+                      aria-label="Delivery Inside My State Fee"
+                      value={deliveryInStateFee}
+                      onChange={(e) => setDeliveryInStateFee(e.target.value)}
+                      placeholder="Fee e.g. 2500"
+                      className="h-9 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-lg border border-[#333333]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={deliveryOtherSEEnabled}
+                      onChange={(e) => setDeliveryOtherSEEnabled(e.target.checked)}
+                      className="h-4 w-4 accent-[#D9A441] cursor-pointer"
+                    />
+                    <span className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Delivery To Other SE States (Anambra/Enugu/Imo/Abia/Ebonyi)
+                    </span>
+                  </label>
+                  <div className="flex items-center gap-1.5 sm:w-44">
+                    <span className="text-xs font-extrabold text-[#D9A441]">₦</span>
+                    <Input
+                      type="number"
+                      min={0}
+                      disabled={!deliveryOtherSEEnabled}
+                      aria-label="Delivery To Other SE States Fee"
+                      value={deliveryOtherSEFee}
+                      onChange={(e) => setDeliveryOtherSEFee(e.target.value)}
+                      placeholder="Fee e.g. 4000"
+                      className="h-9 font-mono text-xs"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Delivery Note
+                </label>
+                <Input
+                  aria-label="Delivery Note"
+                  value={deliveryNote}
+                  onChange={(e) => setDeliveryNote(e.target.value)}
+                  placeholder="e.g. Delivery within same day, rider fee included"
+                />
+              </div>
+
+              <p className="text-[11px] font-semibold text-[#333333] dark:text-[#F5F5F5]/80">
+                {DELIVERY_RESPONSIBILITY_NOTE}
+              </p>
+            </div>
 
             <div className="space-y-2">
               <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -3098,10 +3425,21 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               ) : (
                 <div className="space-y-3">
                   {myStallOrders.slice(0, 20).map((ord) => {
-                    const deliveryChoice =
-                      orderDeliveryOptions[ord.id] ||
+                    const orderVendorTown = ord.vendorTown || getEffectiveVendorTown(myStall);
+                    const orderVendorState = ord.vendorState || myStall.state;
+                    const resolvedOrderDeliveryLabel =
                       ord.deliveryOption ||
-                      'Pickup at Market Stall';
+                      formatDeliveryTypeDisplay(
+                        ord.deliveryType,
+                        orderVendorTown,
+                        orderVendorState
+                      );
+                    const deliveryChoice =
+                      orderDeliveryOptions[ord.id] || resolvedOrderDeliveryLabel || 'Pickup FREE';
+                    const orderDeliveryFee = Number(ord.deliveryFee) || 0;
+                    const orderAddressLine = [ord.buyerAddress, ord.buyerTown, ord.buyerState]
+                      .filter(Boolean)
+                      .join(', ');
                     const isConfirmed =
                       ord.priceStatus === 'confirmed' || ord.status === 'confirmed';
                     const isPriceChanged =
@@ -3116,6 +3454,9 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       sizeLabel: sizeDisplay,
                       lockedPrice: ord.productPrice,
                       deliveryOption: deliveryChoice,
+                      deliveryFee: orderDeliveryFee,
+                      deliveryAddressSummary: orderAddressLine || undefined,
+                      totalAmount: ord.totalAmount,
                       timestampMs: ord.snapshotTimestamp,
                     });
                     const safePayNotice = buildAfterSafePayVendorMessage({
@@ -3123,6 +3464,10 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       itemName: ord.itemName,
                       sizeLabel: sizeDisplay,
                       lockedPrice: ord.productPrice,
+                      deliveryOption: resolvedOrderDeliveryLabel,
+                      deliveryFee: orderDeliveryFee,
+                      deliveryAddressSummary: orderAddressLine || undefined,
+                      totalAmount: ord.totalAmount,
                       timestampMs: ord.paidAtMs || ord.snapshotTimestamp,
                     });
                     const hasBuyerWhatsAppPhone =
@@ -3130,6 +3475,15 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       ord.buyerPhone.replace(/[^0-9]/g, '') !== '08000000000';
                     const matchingItem = myItems.find(
                       (si) => si.id === ord.stallItemId || si.itemId === ord.itemId
+                    );
+                    const deliverySelectOptions = Array.from(
+                      new Set([
+                        deliveryChoice,
+                        'Pickup FREE',
+                        `Delivery in ${orderVendorTown}`,
+                        `Delivery in ${orderVendorState}`,
+                        'Delivery to other SE State',
+                      ])
                     );
 
                     return (
@@ -3168,7 +3522,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                             </p>
                             <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/85">
                               Buyer: {ord.buyerName}
-                              {hasBuyerWhatsAppPhone ? ` · ${ord.buyerPhone}` : ''} ·{' '}
+                              {ord.buyerPhone ? ` · Phone: ${ord.buyerPhone}` : ''} ·{' '}
                               {ord.snapshotTimestamp
                                 ? formatSnapshotTimestamp(ord.snapshotTimestamp)
                                 : 'Just now'}
@@ -3177,11 +3531,77 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
                           <div className="text-right shrink-0">
                             <p className="font-mono text-base font-extrabold text-[#D9A441]">
-                              {formatNaira(ord.productPrice)}
+                              {formatNaira(ord.totalAmount)}
                             </p>
                             <p className="text-[10px] font-bold uppercase text-[#333333] dark:text-[#F5F5F5]/75">
-                              Locked Price
+                              Total ({formatNaira(ord.productPrice)} + {orderDeliveryFee > 0 ? formatNaira(orderDeliveryFee) : 'FREE'} delivery)
                             </p>
+                          </div>
+                        </div>
+
+                        {/* Delivery & Buyer Destination Details */}
+                        <div className="rounded-lg border border-[#333333]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase text-[#333333] dark:text-[#F5F5F5]/70 block">
+                              Delivery Type &amp; Fee
+                            </span>
+                            <span className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                              {resolvedOrderDeliveryLabel} ·{' '}
+                              <span className="font-mono text-[#D9A441]">
+                                {orderDeliveryFee > 0 ? formatNaira(orderDeliveryFee) : 'FREE (₦0)'}
+                              </span>
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-bold uppercase text-[#333333] dark:text-[#F5F5F5]/70 block">
+                              Items / Delivery / Total
+                            </span>
+                            <span className="font-mono font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                              {formatNaira(ord.productPrice)} + {formatNaira(orderDeliveryFee)}
+                              {ord.safePayFee > 0 ? ` + ${formatNaira(ord.safePayFee)} SafePay` : ''} ={' '}
+                              <strong className="text-[#D9A441]">{formatNaira(ord.totalAmount)}</strong>
+                            </span>
+                          </div>
+                          {(ord.buyerState || ord.buyerTown || ord.buyerAddress) && (
+                            <div className="sm:col-span-2 pt-1 border-t border-[#F5F5F5] dark:border-[#222222] space-y-0.5">
+                              <span className="text-[10px] font-bold uppercase text-[#333333] dark:text-[#F5F5F5]/70 block">
+                                Buyer Delivery Destination
+                              </span>
+                              <p className="text-xs text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                {ord.buyerState && (
+                                  <span>
+                                    <strong>State:</strong> {ord.buyerState}{' '}
+                                  </span>
+                                )}
+                                {ord.buyerTown && (
+                                  <span>
+                                    · <strong>Town:</strong> {ord.buyerTown}{' '}
+                                  </span>
+                                )}
+                                {ord.buyerAddress && (
+                                  <span>
+                                    · <strong>Address:</strong> {ord.buyerAddress}
+                                  </span>
+                                )}
+                              </p>
+                            </div>
+                          )}
+                          <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#F5F5F5] dark:border-[#222222]">
+                            <span className="text-xs font-semibold text-[#0A0A0A] dark:text-[#F5F5F5]">
+                              <strong>Phone:</strong> {ord.buyerPhone || 'Not provided'}
+                            </span>
+                            <a
+                              href={formatWhatsAppUrl(
+                                hasBuyerWhatsAppPhone ? ord.buyerPhone : '',
+                                `Hello ${ord.buyerName}, regarding your EGO OLE Order ${ord.orderCode} (${ord.itemName}, ${resolvedOrderDeliveryLabel}, Total ${formatNaira(ord.totalAmount)}).`
+                              )}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-[11px] font-extrabold"
+                            >
+                              <MessageCircle className="h-3.5 w-3.5" />
+                              WhatsApp Buyer
+                            </a>
                           </div>
                         </div>
 
@@ -3336,14 +3756,11 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                                   }
                                   className="h-9 flex-1 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
                                 >
-                                  <option value="Pickup at Market Stall">
-                                    Pickup at Market Stall
-                                  </option>
-                                  <option value="Same-day Delivery">Same-day Delivery</option>
-                                  <option value="Next-day Delivery">Next-day Delivery</option>
-                                  <option value="Park / Waybill Dispatch">
-                                    Park / Waybill Dispatch
-                                  </option>
+                                  {deliverySelectOptions.map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {opt}
+                                    </option>
+                                  ))}
                                 </select>
                               </div>
                             )}

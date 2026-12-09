@@ -15,6 +15,13 @@ import {
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import {
+  DELIVERY_RESPONSIBILITY_NOTE,
+  getAvailableDeliveryOptions,
+  getEffectiveVendorTown,
+  resolveStallDeliveryConfig,
+  SOUTH_EAST_STATES,
+} from '../lib/deliveryUtils';
+import {
   buildAfterSafePayVendorMessage,
   buildBuyerConfirmedDeliveryMessage,
   buildBuyerDisputeMessage,
@@ -27,7 +34,14 @@ import {
 import { formatProductPriceDisplay } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
 import { formatNaira, formatWhatsAppUrl } from '../lib/utils';
-import { Order, OrderPaymentType, Stall, StallItem } from '../types/market';
+import {
+  Order,
+  OrderDeliveryType,
+  OrderPaymentType,
+  SEState,
+  Stall,
+  StallItem,
+} from '../types/market';
 import { MarketImage } from './MarketImage';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
@@ -75,8 +89,18 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     if (paymentMode === 'whatsapp_only') return 'direct';
     return 'safe_pay';
   });
+  const deliveryConfig = useMemo(() => resolveStallDeliveryConfig(stall), [stall]);
+  const deliveryOptions = useMemo(() => getAvailableDeliveryOptions(stall), [stall]);
+  const vendorTown = useMemo(() => getEffectiveVendorTown(stall), [stall]);
+
+  const [selectedDeliveryType, setSelectedDeliveryType] = useState<OrderDeliveryType>(
+    () => deliveryOptions[0]?.type || 'pickup'
+  );
   const [buyerName, setBuyerName] = useState('');
   const [buyerPhone, setBuyerPhone] = useState('');
+  const [buyerState, setBuyerState] = useState<SEState>(() => deliveryConfig.vendorState);
+  const [buyerTown, setBuyerTown] = useState('');
+  const [buyerAddress, setBuyerAddress] = useState('');
   const [deliveryNote, setDeliveryNote] = useState('');
   const [savingOrder, setSavingOrder] = useState(false);
   const [orderError, setOrderError] = useState('');
@@ -135,6 +159,17 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     setSnapshotTimeMs(Date.now());
   }, [item.id, stall.id, initialQuantity, initialVariantLabel]);
 
+  useEffect(() => {
+    const allowed = deliveryOptions.map((o) => o.type);
+    if (!allowed.includes(selectedDeliveryType)) {
+      setSelectedDeliveryType(deliveryOptions[0]?.type || 'pickup');
+    }
+  }, [deliveryOptions, selectedDeliveryType]);
+
+  useEffect(() => {
+    setBuyerState(deliveryConfig.vendorState);
+  }, [stall.id, deliveryConfig.vendorState]);
+
   const activeVariant = variants.find((v) => v.label === selectedVariantLabel);
   const isPriceLocked = variants.length > 0 ? Boolean(activeVariant) : priceDisplay.hasValidPrice;
 
@@ -145,9 +180,16 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
       : 0;
   const effectiveUnitLabel = activeVariant ? activeVariant.label : item.unit;
 
+  const activeDeliveryChoice = useMemo(
+    () => deliveryOptions.find((o) => o.type === selectedDeliveryType) || deliveryOptions[0],
+    [deliveryOptions, selectedDeliveryType]
+  );
+  const isDeliveryOrder = activeDeliveryChoice?.type !== 'pickup';
+  const deliveryFee = isPriceLocked && activeDeliveryChoice ? activeDeliveryChoice.fee : 0;
+
   const productPrice = isPriceLocked ? effectiveUnitPrice * quantity : 0;
   const safePayFee = selectedType === 'safe_pay' ? Math.round(productPrice * 0.03) : 0;
-  const finalTotal = selectedType === 'safe_pay' ? productPrice + safePayFee : productPrice;
+  const finalTotal = productPrice + deliveryFee + safePayFee;
 
   const liveSavedOrder = useMemo(
     () => (savedOrder ? orders.find((o) => o.id === savedOrder.id) || savedOrder : null),
@@ -182,11 +224,39 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     setSnapshotTimeMs(Date.now());
   };
 
+  const deliveryAddressSummary = useMemo(() => {
+    if (!isDeliveryOrder) {
+      return deliveryConfig.pickupLocation
+        ? `Pickup at ${deliveryConfig.pickupLocation}`
+        : `Pickup in ${vendorTown}, ${deliveryConfig.vendorState}`;
+    }
+    const parts = [buyerAddress.trim(), buyerTown.trim(), `${buyerState} State`].filter(Boolean);
+    return parts.join(', ');
+  }, [isDeliveryOrder, deliveryConfig.pickupLocation, deliveryConfig.vendorState, vendorTown, buyerAddress, buyerTown, buyerState]);
+
   const handlePay = async () => {
     if (!selectedType || savingOrder) return;
     if (!isPriceLocked || effectiveUnitPrice <= 0) {
       setOrderError('Please select a size/variant first to lock the exact price.');
       return;
+    }
+    if (isDeliveryOrder) {
+      if (!buyerState) {
+        setOrderError('Please select your delivery State.');
+        return;
+      }
+      if (buyerTown.trim().length < 2) {
+        setOrderError('Please enter your delivery Town / City.');
+        return;
+      }
+      if (buyerAddress.trim().length < 4) {
+        setOrderError('Please enter your full delivery address.');
+        return;
+      }
+      if (!/^[+0-9\-\s()]{7,24}$/.test(buyerPhone.trim())) {
+        setOrderError('Please enter a valid phone number for rider delivery.');
+        return;
+      }
     }
     setOrderError('');
     setSavingOrder(true);
@@ -201,6 +271,12 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         paymentType: selectedType,
         buyerName,
         buyerPhone,
+        deliveryType: activeDeliveryChoice.type,
+        deliveryFee,
+        deliveryOption: activeDeliveryChoice.shortLabel,
+        buyerState: isDeliveryOrder ? buyerState : deliveryConfig.vendorState,
+        buyerTown: isDeliveryOrder ? buyerTown.trim() : vendorTown,
+        buyerAddress: isDeliveryOrder ? buyerAddress.trim() : deliveryConfig.pickupLocation,
         deliveryNote,
         orderCode: snapshotCode,
         variantLabel: effectiveUnitLabel,
@@ -229,6 +305,9 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         unitPrice: effectiveUnitPrice,
         lockedTotalPrice: productPrice,
         qty: quantity,
+        deliveryLabel: activeDeliveryChoice?.shortLabel,
+        deliveryFee,
+        deliveryAddressSummary,
         orderId: displayOrderCode,
         timestampMs: snapshotTimeMs,
       }),
@@ -240,6 +319,9 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
       effectiveUnitPrice,
       productPrice,
       quantity,
+      activeDeliveryChoice,
+      deliveryFee,
+      deliveryAddressSummary,
       displayOrderCode,
       snapshotTimeMs,
     ]
@@ -253,10 +335,22 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         orderId: displayOrderCode,
         itemName: item.itemName,
         sizeLabel: effectiveUnitLabel,
-        lockedPrice: productPrice,
+        lockedPrice: productPrice + deliveryFee,
+        deliveryOption: activeDeliveryChoice?.label,
+        deliveryAddressSummary,
         timestampMs: savedOrder?.paidAtMs || savedOrder?.snapshotTimestamp || snapshotTimeMs,
       }),
-    [displayOrderCode, item.itemName, effectiveUnitLabel, productPrice, savedOrder, snapshotTimeMs]
+    [
+      displayOrderCode,
+      item.itemName,
+      effectiveUnitLabel,
+      productPrice,
+      deliveryFee,
+      activeDeliveryChoice,
+      deliveryAddressSummary,
+      savedOrder,
+      snapshotTimeMs,
+    ]
   );
 
   const afterSafePayVendorWhatsAppUrl = formatWhatsAppUrl(stall.phone, afterSafePayVendorMsg);
@@ -264,11 +358,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   const safePayWhatsAppUrl = `https://wa.me/${EGO_OLE_SUPPORT_WA}?text=${encodeURIComponent(
     `Hello EGO OLE Safe Pay, Order ID: ${displayOrderCode}. Item: ${item.itemName}${
       activeVariant ? ` (${activeVariant.label})` : ` (${item.unit})`
-    }, Stall: ${stall.stallName} (${stall.marketName}), Locked Item Price: ${formatNaira(
+    }, Stall: ${stall.stallName} (${vendorTown}, ${stall.state}), Items: ${formatNaira(
       productPrice
-    )}, 3% Safe Pay Fee: ${formatNaira(safePayFee)}, Total Held in Escrow: ${formatNaira(
+    )}, Delivery (${activeDeliveryChoice?.shortLabel || 'Pickup FREE'}): ${formatNaira(
+      deliveryFee
+    )}, 3% Safe Pay Fee: ${formatNaira(safePayFee)}, Total Held: ${formatNaira(
       finalTotal
-    )}, Qty: ${quantity}.${
+    )}, Qty: ${quantity}. ${deliveryAddressSummary}.${
       savedOrder ? ` Buyer: ${savedOrder.buyerName} (${savedOrder.buyerPhone}).` : ''
     }`
   )}`;
@@ -293,12 +389,21 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
       vendorName: stall.vendorName,
       vendorPhone: stall.phone,
       vendorOwnerId: stall.ownerId || stall.vendorId,
+      vendorState: stall.state,
+      vendorTown,
       stallItemId: item.id,
       itemId: item.itemId || item.id,
       itemName: item.itemName,
       sizeLabel: effectiveUnitLabel,
       unitPrice: effectiveUnitPrice,
       quantity,
+      deliveryType: activeDeliveryChoice?.type || 'pickup',
+      deliveryFee,
+      deliveryOption: activeDeliveryChoice?.shortLabel || 'Pickup FREE',
+      buyerState: isDeliveryOrder ? buyerState : deliveryConfig.vendorState,
+      buyerTown: isDeliveryOrder ? buyerTown.trim() : vendorTown,
+      buyerAddress: isDeliveryOrder ? buyerAddress.trim() : deliveryConfig.pickupLocation,
+      deliveryNote,
       timestampMs: snapshotTimeMs,
     });
   };
@@ -324,7 +429,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
             </div>
             <div className="min-w-0 space-y-1.5">
               <p className="text-xs font-mono font-bold text-[#D9A441]">
-                {stall.stallName} · {stall.marketName}
+                {stall.stallName} · {vendorTown} · {stall.marketName} · {stall.state}
               </p>
               <h2 className="text-lg sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
                 {item.itemName}
@@ -472,6 +577,70 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
           </p>
         </Card>
       )}
+
+      {/* Delivery & Pickup Method Selector */}
+      <Card className="p-5 sm:p-6 border-2 border-[#0A0A0A]/15 dark:border-[#333333] space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+              Delivery or Pickup Option ({vendorTown}, {deliveryConfig.vendorState})
+            </h2>
+            <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80">
+              Choose how you want to receive this order from {stall.stallName}.
+            </p>
+          </div>
+          <span className="rounded bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-extrabold text-[#D9A441]">
+            {deliveryConfig.vendorState.toUpperCase()}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {deliveryOptions.map((opt) => {
+            const active = activeDeliveryChoice?.type === opt.type;
+            return (
+              <button
+                key={`checkout-deliv-${opt.type}`}
+                type="button"
+                onClick={() => {
+                  setSelectedDeliveryType(opt.type);
+                  setOrderSubmitted(false);
+                  setSavedOrder(null);
+                  setOrderError('');
+                }}
+                className={`text-left rounded-xl p-3.5 border-2 transition-all cursor-pointer flex items-start justify-between gap-3 ${
+                  active
+                    ? 'border-[#D9A441] bg-[#D9A441]/15'
+                    : 'border-[#E5E5E5] dark:border-[#333333] hover:border-[#D9A441]/60'
+                }`}
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    {opt.label}
+                  </p>
+                  <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80">
+                    {opt.description}
+                  </p>
+                </div>
+                {active && (
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#D9A441] text-[#0A0A0A] shrink-0 mt-0.5">
+                    <Check className="h-3.5 w-3.5" />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {deliveryConfig.deliveryNote && (
+          <p className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]/90">
+            Vendor delivery note: {deliveryConfig.deliveryNote}
+          </p>
+        )}
+
+        <p className="rounded-lg bg-[#0A0A0A] text-[#D9A441] px-3.5 py-2.5 text-xs font-bold">
+          {DELIVERY_RESPONSIBILITY_NOTE}
+        </p>
+      </Card>
 
       {/* Payment Option Selector */}
       <section className="space-y-4">
@@ -670,10 +839,19 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-sm text-[#333333] dark:text-[#F5F5F5]">
                   <span>
-                    {item.itemName} ({effectiveUnitLabel}) × {quantity}
+                    Items: {item.itemName} ({effectiveUnitLabel}) × {quantity}
                   </span>
                   <span className="font-mono font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
                     {formatNaira(productPrice)}
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between text-sm text-[#333333] dark:text-[#F5F5F5]">
+                  <span>
+                    Delivery Fee ({activeDeliveryChoice?.shortLabel || 'Pickup FREE'})
+                  </span>
+                  <span className="font-mono font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    {deliveryFee > 0 ? formatNaira(deliveryFee) : 'FREE (₦0)'}
                   </span>
                 </div>
 
@@ -697,19 +875,23 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                   <div>
                     <p className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                       {selectedType === 'safe_pay'
-                        ? 'Safe Pay Total (Held in Escrow)'
-                        : 'Locked Order Total'}
+                        ? 'Total (Items + Delivery + Safe Pay)'
+                        : 'Total (Items + Delivery Fee)'}
                     </p>
                     <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                      {selectedType === 'safe_pay'
-                        ? 'EGO OLE holds your funds safely until delivery is confirmed.'
-                        : 'Locked price recorded with Order ID ' + displayOrderCode}
+                      {formatNaira(productPrice)} + {formatNaira(deliveryFee)}
+                      {selectedType === 'safe_pay' ? ` + ${formatNaira(safePayFee)}` : ''} ={' '}
+                      {formatNaira(finalTotal)}
                     </p>
                   </div>
                   <span className="font-mono text-2xl font-extrabold text-[#D9A441] shrink-0">
                     {formatNaira(finalTotal)}
                   </span>
                 </div>
+
+                <p className="text-[11px] font-semibold text-[#333333] dark:text-[#F5F5F5]/85">
+                  {DELIVERY_RESPONSIBILITY_NOTE}
+                </p>
               </div>
 
               {/* Safe Pay EGO OLE Escrow Info (NEVER Vendor Bank Details) */}
@@ -729,11 +911,23 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 </div>
               )}
 
-              {/* Buyer Contact Details */}
+              {/* Buyer Contact & Delivery Details */}
               <div className="pt-4 border-t border-[#F5F5F5] dark:border-[#333333] space-y-3">
                 <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  Your Delivery &amp; Contact Details
+                  {isDeliveryOrder
+                    ? 'Your Delivery Address & Contact Details'
+                    : 'Your Pickup & Contact Details'}
                 </p>
+
+                {!isDeliveryOrder && (
+                  <div className="rounded-lg border border-[#D9A441]/50 bg-[#D9A441]/10 px-3.5 py-2.5 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Pickup Location:{' '}
+                    <span className="font-extrabold">
+                      {deliveryConfig.pickupLocation || `${vendorTown}, ${deliveryConfig.vendorState}`}
+                    </span>
+                  </div>
+                )}
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="space-y-1.5">
                     <label
@@ -750,7 +944,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                         setBuyerName(e.target.value);
                         setOrderError('');
                       }}
-                      placeholder="e.g. Mama Chisom"
+                      placeholder="e.g. Chinedu Okafor"
                       className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
                     />
                   </div>
@@ -759,7 +953,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                       htmlFor="checkout-buyer-phone"
                       className="block text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
                     >
-                      Your WhatsApp / Phone Number *
+                      Phone / WhatsApp Number *
                     </label>
                     <input
                       id="checkout-buyer-phone"
@@ -774,19 +968,89 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     />
                   </div>
                 </div>
+
+                {isDeliveryOrder && (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="checkout-buyer-state"
+                          className="block text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                        >
+                          Delivery State *
+                        </label>
+                        <select
+                          id="checkout-buyer-state"
+                          value={buyerState}
+                          onChange={(e) => {
+                            setBuyerState(e.target.value as SEState);
+                            setOrderError('');
+                          }}
+                          className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                        >
+                          {SOUTH_EAST_STATES.map((st) => (
+                            <option key={`buyer-state-${st}`} value={st}>
+                              {st}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="checkout-buyer-town"
+                          className="block text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                        >
+                          Delivery Town / City *
+                        </label>
+                        <input
+                          id="checkout-buyer-town"
+                          type="text"
+                          value={buyerTown}
+                          onChange={(e) => {
+                            setBuyerTown(e.target.value);
+                            setOrderError('');
+                          }}
+                          placeholder={`e.g. ${vendorTown}`}
+                          className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label
+                        htmlFor="checkout-buyer-address"
+                        className="block text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        Full Delivery Address *
+                      </label>
+                      <input
+                        id="checkout-buyer-address"
+                        type="text"
+                        value={buyerAddress}
+                        onChange={(e) => {
+                          setBuyerAddress(e.target.value);
+                          setOrderError('');
+                        }}
+                        placeholder="House number, street name, nearest bus stop / junction"
+                        className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
                   <label
                     htmlFor="checkout-delivery-note"
                     className="block text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
                   >
-                    Delivery Address or Note (Optional)
+                    Rider / Timing Note (Optional)
                   </label>
                   <input
                     id="checkout-delivery-note"
                     type="text"
                     value={deliveryNote}
                     onChange={(e) => setDeliveryNote(e.target.value)}
-                    placeholder="e.g. Drop at UNIZIK Temp Site gate before 4pm"
+                    placeholder="e.g. Call when reaching junction before 4pm"
                     className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
                   />
                 </div>
@@ -839,6 +1103,10 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 {selectedType === 'safe_pay'
                   ? `Safe Pay Order Ready — Total ${formatNaira(finalTotal)} (held by EGO OLE until delivery confirmed)`
                   : `Order Ready — Locked Total ${formatNaira(finalTotal)}`}
+              </p>
+              <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/90">
+                Delivery: {activeDeliveryChoice?.shortLabel} (
+                {deliveryFee > 0 ? formatNaira(deliveryFee) : 'FREE'}) · {deliveryAddressSummary}
               </p>
 
               {selectedType === 'safe_pay' ? (

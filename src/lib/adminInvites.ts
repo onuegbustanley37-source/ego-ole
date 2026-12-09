@@ -28,11 +28,7 @@ export function generateInviteToken(): string {
  * Constructs the absolute URL for the admin invite link.
  */
 export function getInviteUrl(token: string): string {
-  const origin =
-    typeof window !== 'undefined' && window.location && window.location.origin
-      ? window.location.origin
-      : 'https://egooleapp.com.ng';
-  return `${origin}/admin/invite/${token}`;
+  return `https://www.egooleapp.com.ng/admin/invite/${token}`;
 }
 
 /**

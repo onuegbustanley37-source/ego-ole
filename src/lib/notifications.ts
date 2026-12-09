@@ -13,6 +13,23 @@ import {
 
 export const ONE_HOUR_MS = 60 * 60 * 1000;
 export const SMART_WA_DAILY_LIMIT = 3;
+export const PUBLIC_APP_URL = 'https://www.egooleapp.com.ng';
+
+export function buildPublicAppUrl(pathOrUrl: string = '/'): string {
+  const raw = (pathOrUrl || '').trim();
+  if (!raw || raw === '/') {
+    return `${PUBLIC_APP_URL}/`;
+  }
+  if (raw.startsWith('/')) {
+    return `${PUBLIC_APP_URL}${raw}`;
+  }
+  try {
+    const parsed = new URL(raw);
+    return `${PUBLIC_APP_URL}${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return `${PUBLIC_APP_URL}/${raw.replace(/^\/+/, '')}`;
+  }
+}
 
 export function getTodayIsoDate(date: Date = new Date()): string {
   const y = date.getFullYear();
@@ -51,11 +68,7 @@ export function buildStorePath(stallSlugOrId: string): string {
 }
 
 export function buildStoreUrl(stallSlugOrId: string): string {
-  const path = buildStorePath(stallSlugOrId);
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return `${window.location.origin}${path}`;
-  }
-  return `https://egoole.app${path}`;
+  return buildPublicAppUrl(buildStorePath(stallSlugOrId));
 }
 
 export function sanitizeNotificationPhotoUrl(raw?: string): string {
@@ -378,10 +391,7 @@ export function buildMarketReminderCopy(
   const effectiveVendors = Math.max(1, vendorCount);
   const title = `Today na ${marketDay} Day!`;
   const message = `Today na ${marketDay} Day! ${marketLabel} don open. Check prices.`;
-  const storeUrl =
-    typeof window !== 'undefined' && window.location?.origin
-      ? `${window.location.origin}/markets?day=${marketDay}`
-      : `https://egoole.app/markets?day=${marketDay}`;
+  const storeUrl = buildPublicAppUrl(`/markets?day=${marketDay}`);
   const whatsappMessage = [
     'EGO OLE MARKET DAY 🛒',
     `Today na ${marketDay} Day! ${marketLabel} don open (${effectiveVendors} active ${
@@ -404,7 +414,7 @@ export function buildSeedNotifications(now: number = Date.now()): AppNotificatio
         'EGO OLE UPDATE 🛒',
         'Mama Nkechi - Eke Awka, Line B, Stall 12',
         'Fresh Tomatoes: N5,000 -> N4,200',
-        'Tap to view: https://egoole.app/stall/stall_mama_chi',
+        `Tap to view: ${PUBLIC_APP_URL}/stall/stall_mama_chi`,
       ].join('\n'),
       vendorId: 'vnd_seed_mama_chi',
       vendorName: 'Mama Chi Fresh Foodstuff',
@@ -440,7 +450,7 @@ export function buildSeedNotifications(now: number = Date.now()): AppNotificatio
         'EGO OLE UPDATE 🛒',
         'Jossy Cakes - Eke Awka, Main Gate',
         'New item: Velvet Cake Box (N8,500) just added!',
-        'Tap to view: https://egoole.app/stall/jossy-cakes',
+        `Tap to view: ${PUBLIC_APP_URL}/stall/jossy-cakes`,
       ].join('\n'),
       vendorId: 'vnd_seed_jossy',
       vendorName: 'Jossy Cakes',

@@ -17,13 +17,14 @@ import {
   Trash2,
   User,
 } from 'lucide-react';
-import { ITEM_CATEGORIES, resolveMarketCity, SE_CITIES } from '../data/igboMarkets';
+import { ITEM_CATEGORIES, resolveMarketCity, SE_CITIES, SE_CITY_STATE_MAP, SE_STATES } from '../data/igboMarkets';
 import { SubmitVendorOnboardingResult, useMarket } from '../context/MarketContext';
 import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
 import { cleanDigits, isValidPin } from '../lib/phoneAuth';
 import {
   ItemCategory,
   SECity,
+  SEState,
   VENDOR_WHATSAPP_ONBOARDING_URL,
 } from '../types/market';
 import { BrandLogo } from './BrandLogo';
@@ -53,13 +54,29 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
     currentVendor,
     markets,
     selectedCity,
+    selectedState,
     submitVendorOnboardingRequest,
   } = useMarket();
+
+  const STATE_DEFAULT_CITY: Record<SEState, SECity> = {
+    Anambra: 'Awka',
+    Enugu: 'Enugu',
+    Imo: 'Owerri',
+    Abia: 'Aba',
+    Ebonyi: 'Abakaliki',
+  };
+
+  const initialState: SEState =
+    selectedState !== 'All' && SE_STATES.includes(selectedState as SEState)
+      ? (selectedState as SEState)
+      : selectedCity !== 'All SE' && SE_CITY_STATE_MAP[selectedCity as SECity]
+        ? SE_CITY_STATE_MAP[selectedCity as SECity].state
+        : 'Anambra';
 
   const initialCity: SECity =
     selectedCity !== 'All SE' && SE_CITIES.includes(selectedCity as SECity)
       ? (selectedCity as SECity)
-      : 'Awka';
+      : STATE_DEFAULT_CITY[initialState];
 
   const location = useLocation();
   const [formOpen, setFormOpen] = useState(false);
@@ -85,7 +102,8 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   const [phone, setPhone] = useState(currentVendor?.phone || '');
   const [pin, setPin] = useState('');
 
-  // Step 2: City + Market
+  // Step 2: State + City + Market
+  const [vendorState, setVendorState] = useState<SEState>(initialState);
   const [city, setCity] = useState<SECity>(initialCity);
   const [marketId, setMarketId] = useState<string>('');
   const [unlistedMarketName, setUnlistedMarketName] = useState('');
@@ -250,6 +268,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         phone: cleanDigits(phone),
         pin: pin.trim() || undefined,
         city,
+        state: vendorState,
         marketId: marketId !== '__unlisted__' ? selectedMarketObj?.id || marketId : '__unlisted__',
         marketName:
           marketId === '__unlisted__'
@@ -575,13 +594,39 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                     </div>
                   )}
 
-                  {/* STEP 2: Choose City + Market */}
+                  {/* STEP 2: Choose State + City + Market */}
                   {step === 2 && (
                     <div className="space-y-4">
+                      <div className="space-y-1.5">
+                        <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                          <MapPin className="h-3.5 w-3.5 text-[#D9A441]" />
+                          2. Choose Your State (South East Nigeria) *
+                        </label>
+                        <select
+                          aria-label="Vendor State"
+                          value={vendorState}
+                          onChange={(e) => {
+                            const st = e.target.value as SEState;
+                            setVendorState(st);
+                            if (SE_CITY_STATE_MAP[city]?.state !== st) {
+                              setCity(STATE_DEFAULT_CITY[st]);
+                            }
+                            setError(null);
+                          }}
+                          className="h-11 w-full rounded-lg border-2 border-[#333333]/25 bg-[#FFFFFF] px-3 text-sm font-bold text-[#0A0A0A] focus:border-[#D9A441] focus:outline-none"
+                        >
+                          {SE_STATES.map((st) => (
+                            <option key={st} value={st}>
+                              {st} State
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
                       <div className="space-y-2">
                         <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
                           <MapPin className="h-3.5 w-3.5 text-[#D9A441]" />
-                          2. Choose Your City (South East Nigeria) *
+                          Choose Your City / Hub *
                         </label>
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                           {SE_CITIES.map((c) => {
@@ -592,6 +637,8 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                                 type="button"
                                 onClick={() => {
                                   setCity(c);
+                                  const cityState = SE_CITY_STATE_MAP[c]?.state;
+                                  if (cityState) setVendorState(cityState);
                                   setError(null);
                                 }}
                                 className={`h-10 rounded-lg border-2 text-xs font-extrabold transition-colors cursor-pointer ${

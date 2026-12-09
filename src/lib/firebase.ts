@@ -42,56 +42,83 @@ function parseFirebaseDatabaseEnv(raw: string): {
   return {};
 }
 
-const apiKey = cleanEnv(import.meta.env.VITE_FIREBASE_API_KEY);
-const authDomain = cleanEnv(import.meta.env.VITE_FIREBASE_AUTH_DOMAIN);
-const projectId = normalizeFirebaseProjectId(import.meta.env.VITE_FIREBASE_PROJECT_ID || '');
-const storageBucket = cleanEnv(import.meta.env.VITE_FIREBASE_STORAGE_BUCKET);
-const messagingSenderId = cleanEnv(import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID);
-const appId = cleanEnv(import.meta.env.VITE_FIREBASE_APP_ID);
-const vapidKey = cleanEnv(import.meta.env.VITE_FIREBASE_VAPID_KEY);
+const rawProcessEnv =
+  typeof process !== 'undefined' && process && typeof process.env === 'object'
+    ? (process.env as Record<string, string | undefined>)
+    : undefined;
+
+const apiKey = cleanEnv(
+  import.meta.env?.VITE_FIREBASE_API_KEY || rawProcessEnv?.VITE_FIREBASE_API_KEY || ''
+);
+const authDomain = cleanEnv(
+  import.meta.env?.VITE_FIREBASE_AUTH_DOMAIN || rawProcessEnv?.VITE_FIREBASE_AUTH_DOMAIN || ''
+);
+const projectId = normalizeFirebaseProjectId(
+  import.meta.env?.VITE_FIREBASE_PROJECT_ID || rawProcessEnv?.VITE_FIREBASE_PROJECT_ID || ''
+);
+const storageBucket = cleanEnv(
+  import.meta.env?.VITE_FIREBASE_STORAGE_BUCKET || rawProcessEnv?.VITE_FIREBASE_STORAGE_BUCKET || ''
+);
+const messagingSenderId = cleanEnv(
+  import.meta.env?.VITE_FIREBASE_MESSAGING_SENDER_ID ||
+    rawProcessEnv?.VITE_FIREBASE_MESSAGING_SENDER_ID ||
+    ''
+);
+const appId = cleanEnv(
+  import.meta.env?.VITE_FIREBASE_APP_ID || rawProcessEnv?.VITE_FIREBASE_APP_ID || ''
+);
+const vapidKey = cleanEnv(
+  import.meta.env?.VITE_FIREBASE_VAPID_KEY || rawProcessEnv?.VITE_FIREBASE_VAPID_KEY || ''
+);
 const { databaseURL, firestoreDatabaseId } = parseFirebaseDatabaseEnv(
-  import.meta.env.VITE_FIREBASE_DATABASE_ID || ''
+  import.meta.env?.VITE_FIREBASE_DATABASE_ID || rawProcessEnv?.VITE_FIREBASE_DATABASE_ID || ''
 );
 
-const effectiveApiKey = apiKey || 'AIzaSyDemoPlaceholderKeyForEgoOleMarket';
-const effectiveAuthDomain = authDomain || 'ego-ole-app.firebaseapp.com';
-const effectiveProjectId = projectId || 'ego-ole-app';
-
-const firebaseConfig = {
-  apiKey: effectiveApiKey,
-  authDomain: effectiveAuthDomain,
-  projectId: effectiveProjectId,
-  ...(storageBucket ? { storageBucket } : {}),
-  ...(messagingSenderId ? { messagingSenderId } : {}),
-  ...(appId ? { appId } : {}),
-  ...(databaseURL ? { databaseURL } : {}),
-};
+const isFirebaseConfigured = Boolean(apiKey && authDomain && projectId);
 
 export const firebaseVapidKey = vapidKey;
 
 let initializedApp: FirebaseApp | null = null;
 let initializedDb: Firestore | null = null;
 let initializedAuth: Auth | null = null;
+let initializedGoogleProvider: GoogleAuthProvider | null = null;
 
-try {
-  initializedApp = initializeApp(firebaseConfig);
-  initializedDb = firestoreDatabaseId
-    ? getFirestore(initializedApp, firestoreDatabaseId)
-    : getFirestore(initializedApp);
-  initializedAuth = getAuth(initializedApp);
-} catch (err) {
-  console.warn('Firebase safe initialization notice (running with local fallbacks):', err);
-  initializedApp = null;
-  initializedDb = null;
-  initializedAuth = null;
+if (isFirebaseConfigured) {
+  const firebaseConfig = {
+    apiKey,
+    authDomain,
+    projectId,
+    ...(storageBucket ? { storageBucket } : {}),
+    ...(messagingSenderId ? { messagingSenderId } : {}),
+    ...(appId ? { appId } : {}),
+    ...(databaseURL ? { databaseURL } : {}),
+  };
+
+  try {
+    initializedApp = initializeApp(firebaseConfig);
+    initializedDb = firestoreDatabaseId
+      ? getFirestore(initializedApp, firestoreDatabaseId)
+      : getFirestore(initializedApp);
+    initializedAuth = getAuth(initializedApp);
+    initializedGoogleProvider = new GoogleAuthProvider();
+    initializedGoogleProvider.setCustomParameters({ prompt: 'select_account' });
+  } catch (err) {
+    console.warn('Firebase initialization skipped (running in local mode):', err);
+    initializedApp = null;
+    initializedDb = null;
+    initializedAuth = null;
+    initializedGoogleProvider = null;
+  }
 }
 
 export const firebaseConfigError: string | null = null;
-export const firebaseInitialized = Boolean(initializedApp && initializedDb && initializedAuth && apiKey && projectId);
-export const db: Firestore = initializedDb as Firestore;
-export const auth: Auth = initializedAuth as Auth;
-export const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
+export const firebaseInitialized = Boolean(
+  isFirebaseConfigured && initializedApp && initializedDb && initializedAuth
+);
+export const db: Firestore = initializedDb as unknown as Firestore;
+export const auth: Auth = initializedAuth as unknown as Auth;
+export const googleProvider: GoogleAuthProvider =
+  initializedGoogleProvider as unknown as GoogleAuthProvider;
 
 export enum OperationType {
   CREATE = 'create',

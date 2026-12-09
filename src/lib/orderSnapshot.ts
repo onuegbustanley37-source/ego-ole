@@ -87,6 +87,9 @@ export function buildBuyerToVendorMessage(params: {
   unitPrice: number;
   qty: number;
   lockedTotalPrice?: number;
+  deliveryLabel?: string;
+  deliveryFee?: number;
+  deliveryAddressSummary?: string;
   orderId: string;
   timestampMs?: number;
 }): string {
@@ -97,20 +100,33 @@ export function buildBuyerToVendorMessage(params: {
     1,
     Math.round(params.unitPrice || (params.lockedTotalPrice ? params.lockedTotalPrice / safeQty : 0))
   );
-  const safeTotal = Math.max(1, Math.round(params.lockedTotalPrice ?? safeUnitPrice * safeQty));
+  const safeItemsTotal = Math.max(1, Math.round(params.lockedTotalPrice ?? safeUnitPrice * safeQty));
+  const safeDeliveryFee = Math.max(0, Math.round(params.deliveryFee || 0));
+  const grandTotal = safeItemsTotal + safeDeliveryFee;
   const dateText = formatSnapshotTimestamp(params.timestampMs || Date.now());
 
-  return [
+  const lines = [
     `Hello ${safeStall}, I am buying from EGO OLE.`,
     `Item: ${itemPart}`,
     `Stall: ${safeStall}`,
     `Price on EGO OLE: ${formatNaira(safeUnitPrice)} — LOCKED`,
     `Qty: ${safeQty}`,
-    `Total: ${formatNaira(safeTotal)}`,
-    `Order ID: ${params.orderId}`,
-    `Date: ${dateText}`,
-    'Please confirm this exact price and availability. I will pay via EGO OLE Safe Pay.',
-  ].join('\n');
+    `Items: ${formatNaira(safeItemsTotal)}`,
+  ];
+
+  if (params.deliveryLabel) {
+    lines.push(
+      `Delivery Option: ${params.deliveryLabel}${safeDeliveryFee > 0 ? ` (${formatNaira(safeDeliveryFee)})` : ' (FREE)'}`
+    );
+  }
+  if (params.deliveryAddressSummary) {
+    lines.push(`Delivery To: ${params.deliveryAddressSummary}`);
+  }
+  lines.push(`Total: ${formatNaira(grandTotal)}`);
+  lines.push(`Order ID: ${params.orderId}`);
+  lines.push(`Date: ${dateText}`);
+  lines.push('Please confirm this exact price and availability. I will pay via EGO OLE Safe Pay.');
+  return lines.join('\n');
 }
 
 /**
@@ -123,6 +139,9 @@ export function buildLockedWhatsAppMessage(params: {
   lockedTotalPrice: number;
   unitPrice?: number;
   qty: number;
+  deliveryLabel?: string;
+  deliveryFee?: number;
+  deliveryAddressSummary?: string;
   orderId: string;
   timestampMs?: number;
 }): string {
@@ -138,6 +157,9 @@ export function buildLockedWhatsAppMessage(params: {
     unitPrice,
     qty: safeQty,
     lockedTotalPrice: params.lockedTotalPrice,
+    deliveryLabel: params.deliveryLabel,
+    deliveryFee: params.deliveryFee,
+    deliveryAddressSummary: params.deliveryAddressSummary,
     orderId: params.orderId,
     timestampMs: params.timestampMs,
   });
@@ -154,15 +176,25 @@ export function buildVendorConfirmMessage(params: {
   sizeLabel?: string;
   lockedPrice: number;
   deliveryOption: string;
+  deliveryFee?: number;
+  deliveryAddressSummary?: string;
+  totalAmount?: number;
   timestampMs?: number;
 }): string {
   const safeStall = (params.stallName || 'Vendor Stall').trim();
   const itemPart = formatItemWithSize(params.itemName, params.sizeLabel);
-  const safeDelivery = (params.deliveryOption || 'Pickup at Market Stall').trim();
+  const safeDelivery = (params.deliveryOption || 'Pickup FREE').trim();
+  const safeDeliveryFee = Math.max(0, Math.round(params.deliveryFee || 0));
+  const deliveryFeeText = safeDeliveryFee > 0 ? ` (${formatNaira(safeDeliveryFee)})` : '';
+  const addrPart = params.deliveryAddressSummary ? ` To: ${params.deliveryAddressSummary}.` : '';
+  const totalPart =
+    typeof params.totalAmount === 'number' && params.totalAmount > 0
+      ? ` Total: ${formatNaira(params.totalAmount)}.`
+      : '';
   const dateText = formatSnapshotTimestamp(params.timestampMs || Date.now());
   return `Confirmed. I, ${safeStall}, confirm Order ${params.orderId} — ${itemPart} — ${formatNaira(
     params.lockedPrice
-  )} as listed on EGO OLE. Price will not change. Please proceed to Safe Pay. Delivery: ${safeDelivery}. (${dateText})`;
+  )} as listed on EGO OLE. Price will not change. Please proceed to Safe Pay. Delivery: ${safeDelivery}${deliveryFeeText}.${addrPart}${totalPart} (${dateText})`;
 }
 
 /**
@@ -174,13 +206,25 @@ export function buildAfterSafePayVendorMessage(params: {
   itemName: string;
   sizeLabel?: string;
   lockedPrice: number;
+  deliveryOption?: string;
+  deliveryFee?: number;
+  deliveryAddressSummary?: string;
+  totalAmount?: number;
   timestampMs?: number;
 }): string {
   const itemPart = formatItemWithSize(params.itemName, params.sizeLabel);
   const dateText = formatSnapshotTimestamp(params.timestampMs || Date.now());
+  const safeDeliveryFee = Math.max(0, Math.round(params.deliveryFee || 0));
+  const deliveryFeeText = safeDeliveryFee > 0 ? ` (${formatNaira(safeDeliveryFee)})` : '';
+  const deliveryPart = params.deliveryOption ? ` Delivery: ${params.deliveryOption}${deliveryFeeText}.` : '';
+  const addrPart = params.deliveryAddressSummary ? ` Drop-off: ${params.deliveryAddressSummary}.` : '';
+  const paidDisplay =
+    typeof params.totalAmount === 'number' && params.totalAmount > 0
+      ? params.totalAmount
+      : params.lockedPrice;
   return `Payment Received via EGO OLE Safe Pay. Order ${params.orderId} — ${itemPart} — ${formatNaira(
-    params.lockedPrice
-  )} paid. Please prepare delivery. Funds will be released after buyer confirms delivery. Do NOT ask buyer to pay again or pay to your personal account. (${dateText})`;
+    paidDisplay
+  )} paid.${deliveryPart}${addrPart} Please prepare delivery. Funds will be released after buyer confirms delivery. Do NOT ask buyer to pay again or pay to your personal account. (${dateText})`;
 }
 
 /**

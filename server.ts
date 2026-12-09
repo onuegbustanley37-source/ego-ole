@@ -151,6 +151,8 @@ const serverPushConfig: {
 
 const pushSubscribers = new Map<string, RegisteredPushSubscriber>();
 
+const PUBLIC_APP_URL = 'https://www.egooleapp.com.ng';
+
 function sanitizeRelativeAppUrl(rawUrl: unknown): string {
   const s = typeof rawUrl === 'string' ? rawUrl.trim() : '';
   if (!s) return '/';
@@ -166,6 +168,11 @@ function sanitizeRelativeAppUrl(rawUrl: unknown): string {
     // fallback below
   }
   return '/';
+}
+
+function buildPublicPushUrl(rawUrl: unknown): string {
+  const relPath = sanitizeRelativeAppUrl(rawUrl);
+  return `${PUBLIC_APP_URL}${relPath}`;
 }
 
 async function runWithRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
@@ -593,7 +600,7 @@ async function startServer() {
         return;
       }
 
-      const targetUrl = sanitizeRelativeAppUrl(body.url);
+      const targetUrl = buildPublicPushUrl(body.url);
       const tag =
         typeof body.tag === 'string' && body.tag.trim()
           ? body.tag.trim().slice(0, 80)
@@ -626,8 +633,8 @@ async function startServer() {
       const webPushPayload = JSON.stringify({
         title,
         body: message,
-        icon: '/pwa-192x192.png',
-        badge: '/pwa-192x192.png',
+        icon: `${PUBLIC_APP_URL}/pwa-192x192.png`,
+        badge: `${PUBLIC_APP_URL}/pwa-192x192.png`,
         image,
         url: targetUrl,
         tag,
@@ -678,8 +685,8 @@ async function startServer() {
           app_id: serverPushConfig.onesignalAppId,
           headings: { en: title },
           contents: { en: message },
-          chrome_web_icon: '/pwa-192x192.png',
-          chrome_web_badge: '/pwa-192x192.png',
+          chrome_web_icon: `${PUBLIC_APP_URL}/pwa-192x192.png`,
+          chrome_web_badge: `${PUBLIC_APP_URL}/pwa-192x192.png`,
           url: targetUrl,
         };
         if (osPlayerIds.length > 0) {
