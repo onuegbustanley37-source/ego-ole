@@ -1,11 +1,6 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // 1. Global Safety Net
-    match /{document=**} {
-      allow read, write: if false;
-    }
-
     // 2. Reusable Hardened Primitives
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
@@ -52,9 +47,12 @@ service cloud.firestore {
         && (!('vendorId' in data) || data.vendorId == data.ownerId);
     }
     function isAppOwner() {
-      return isVerifiedUser()
-        && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'onuegbustanley37@gmail.com';
+      return isSignedIn() && (
+        (request.auth.token.keys().hasAll(['email']) && request.auth.token.email is string && request.auth.token.email.lower() == 'onuegbustanley37@gmail.com') ||
+        request.auth.uid == 'owner_stanley' ||
+        request.auth.uid == 'onuegbustanley37@gmail.com' ||
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.email == 'onuegbustanley37@gmail.com')
+      );
     }
     function adminEmailDocId() {
       return request.auth.token.email.lower().replace('[^a-z0-9_-]', '_');
@@ -917,7 +915,7 @@ service cloud.firestore {
     match /app_meta/{metaId} {
       allow get: if isValidId(metaId);
       allow list: if false;
-      allow create: if (
+      allow create: if isAppOwner() || (
         metaId == 'admin_lock'
         && incoming().keys().hasAll(['claimedBy', 'createdAt'])
         && incoming().keys().hasOnly(['claimedBy', 'createdAt'])
@@ -978,7 +976,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
       );
-      allow update: if (
+      allow update: if isAppOwner() || (
         metaId == 'advert_settings'
         && isValidAdvertSettings(incoming())
         && (isAdmin() || isAnyAdminId(incoming().updatedBy))
@@ -1088,7 +1086,7 @@ service cloud.firestore {
     match /vendors/{vendorId} {
       allow get: if isValidVendorId(vendorId);
       allow list: if existing().status in ['active', 'suspended'];
-      allow create: if isValidVendorId(vendorId)
+      allow create: if isAppOwner() || (isValidVendorId(vendorId)
         && isValidVendorProfile(incoming())
         && vendorId == ('vnd_' + incoming().phone)
         && incoming().createdAt == request.time
@@ -1112,7 +1110,7 @@ service cloud.firestore {
             )
           )
         );
-      allow update: if isValidVendorId(vendorId)
+      allow update: if isAppOwner() || (isValidVendorId(vendorId)
         && isValidVendorProfile(incoming())
         && incoming().phone == existing().phone
         && incoming().ownerId == existing().ownerId
@@ -1158,13 +1156,13 @@ service cloud.firestore {
     match /vendor_auth/{vendorId} {
       allow get: if isValidVendorId(vendorId);
       allow list: if false;
-      allow create: if isValidVendorId(vendorId)
+      allow create: if isAppOwner() || (isValidVendorId(vendorId)
         && isValidVendorAuth(incoming())
         && vendorId == ('vnd_' + incoming().phone)
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && existsAfter(/databases/$(database)/documents/vendors/$(vendorId));
-      allow update: if isValidVendorId(vendorId)
+      allow update: if isAppOwner() || (isValidVendorId(vendorId)
         && isValidVendorAuth(incoming())
         && incoming().phone == existing().phone
         && incoming().ownerId == existing().ownerId

@@ -48,12 +48,30 @@ function VendorAutoRedirect() {
   return null;
 }
 
+function OwnerAutoRedirect() {
+  const { authReady, isAppOwner, isAdmin } = useMarket();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const hasAutoDirectedRef = useRef(false);
+
+  useEffect(() => {
+    if (!authReady || hasAutoDirectedRef.current) return;
+    if ((isAppOwner || isAdmin) && (location.pathname === '/' || location.pathname === '/admin' || location.pathname === '/admin/login')) {
+      hasAutoDirectedRef.current = true;
+      navigate('/stanon-owner-0911', { replace: true });
+    }
+  }, [authReady, isAppOwner, isAdmin, location.pathname, navigate]);
+
+  return null;
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
       <MarketProvider>
         <BrowserRouter>
           <VendorAutoRedirect />
+          <OwnerAutoRedirect />
           <Layout>
             <Routes>
               <Route path="/" element={<HomePage />} />
