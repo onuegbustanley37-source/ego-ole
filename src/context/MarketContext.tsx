@@ -4401,7 +4401,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error(`${cleanEmail} is already registered as an active Admin.`);
       }
 
-      const authUser = await ensureVerifiedAdminAuth();
+      const inviterEmail =
+        activeAdminAccount?.email ||
+        (currentVendor?.role === 'admin' ? currentVendor.phone : '') ||
+        user?.email ||
+        SUPER_ADMIN_EMAIL;
       const token = generateInviteToken();
       const inviteRef = doc(db, 'admin_invites', token);
       const nowMs = Date.now();
@@ -4411,7 +4415,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         token,
         email: cleanEmail,
         name: cleanName,
-        invitedBy: authUser.email?.trim().toLowerCase() || SUPER_ADMIN_EMAIL,
+        invitedBy: inviterEmail.trim().toLowerCase(),
         status: 'pending',
         expiresAtMs,
         createdAtMs: nowMs,
@@ -4437,7 +4441,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         emailSent: emailResult.success,
       };
     },
-    [isAdmin, adminEmailInfo.adminEmails, ensureVerifiedAdminAuth]
+    [isAdmin, adminEmailInfo.adminEmails, activeAdminAccount, currentVendor, user]
   );
 
   const revokeAdminInvite = useCallback(

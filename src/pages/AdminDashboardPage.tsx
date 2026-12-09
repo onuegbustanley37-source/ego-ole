@@ -1137,10 +1137,6 @@ export const AdminDashboardPage: React.FC = () => {
       setInviteError('Only an authenticated Owner or Admin can invite administrators.');
       return;
     }
-    if (!hasVerifiedFirebaseAuth) {
-      setInviteError('Click "Sign in with Google" above to verify your Firebase Auth session first.');
-      return;
-    }
     const cleanEmail = inviteEmail.trim().toLowerCase();
     const cleanName = inviteName.trim();
     if (!isValidAdminEmail(cleanEmail)) {

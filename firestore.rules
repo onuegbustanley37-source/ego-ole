@@ -54,7 +54,7 @@ service cloud.firestore {
     function isAppOwner() {
       return isVerifiedUser()
         && request.auth.token.email is string
-        && request.auth.token.email.lower() == 'hello@egooleapp.com.ng';
+        && request.auth.token.email.lower() == 'onuegbustanley37@gmail.com';
     }
     function adminEmailDocId() {
       return request.auth.token.email.lower().replace('[^a-z0-9_-]', '_');
