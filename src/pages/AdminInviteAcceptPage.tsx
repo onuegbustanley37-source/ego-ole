@@ -24,11 +24,21 @@ import type { AdminInvite } from '../types/market';
 export function AdminInviteAcceptPage() {
   const { token } = useParams<{ token: string }>();
   const navigate = useNavigate();
-  const { getAdminInviteByToken, acceptAdminInvite, authReady } = useMarket();
+  const {
+    user,
+    getAdminInviteByToken,
+    acceptAdminInvite,
+    signInWithGoogleAdmin,
+    signOutUser,
+    authReady,
+  } = useMarket();
 
   const [loading, setLoading] = useState(true);
   const [invite, setInvite] = useState<AdminInvite | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [authRequired, setAuthRequired] = useState(false);
+  const [wrongEmailNotice, setWrongEmailNotice] = useState<string | null>(null);
+  const [googleBusy, setGoogleBusy] = useState(false);
 
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
@@ -47,6 +57,19 @@ export function AdminInviteAcceptPage() {
         setLoading(false);
         return;
       }
+      if (!user || !user.emailVerified) {
+        setAuthRequired(true);
+        setWrongEmailNotice(null);
+        setErrorMessage(null);
+        setInvite(null);
+        setLoading(false);
+        return;
+      }
+
+      setAuthRequired(false);
+      setWrongEmailNotice(null);
+      setErrorMessage(null);
+
       try {
         setLoading(true);
         const inv = await getAdminInviteByToken(token);
@@ -79,9 +102,18 @@ export function AdminInviteAcceptPage() {
         setInvite(inv);
         setDisplayName(inv.name || '');
         setLoading(false);
-      } catch {
+      } catch (err) {
         if (!cancelled) {
-          setErrorMessage('Invite expired, ask Owner to resend');
+          const msg = err instanceof Error ? err.message : '';
+          if (msg === 'AUTH_REQUIRED') {
+            setAuthRequired(true);
+          } else if (msg === 'PERMISSION_DENIED_INVITE') {
+            setWrongEmailNotice(
+              `Signed in as ${user.email}. Only the invited email address (or an Admin/Owner) can read this invitation.`
+            );
+          } else {
+            setErrorMessage('Invite expired, ask Owner to resend');
+          }
           setLoading(false);
         }
       }
@@ -93,7 +125,23 @@ export function AdminInviteAcceptPage() {
     return () => {
       cancelled = true;
     };
-  }, [token, authReady, getAdminInviteByToken]);
+  }, [token, authReady, user, getAdminInviteByToken]);
+
+  const handleGoogleSignInForInvite = async (switchAccount = false) => {
+    setGoogleBusy(true);
+    setWrongEmailNotice(null);
+    setErrorMessage(null);
+    try {
+      if (switchAccount) {
+        await signOutUser();
+      }
+      await signInWithGoogleAdmin();
+    } catch (err) {
+      setWrongEmailNotice(err instanceof Error ? err.message : 'Unable to sign in with Google.');
+    } finally {
+      setGoogleBusy(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -173,6 +221,60 @@ export function AdminInviteAcceptPage() {
               <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/70">
                 Checking one-time invite token and expiration.
               </p>
+            </Card>
+          ) : authRequired ? (
+            <Card className="p-6 sm:p-8 bg-[#FFFFFF] dark:bg-[#111111] border-2 border-[#D9A441] shadow-xl space-y-5 text-center">
+              <div className="h-14 w-14 rounded-full bg-[#D9A441]/15 text-[#D9A441] flex items-center justify-center mx-auto border border-[#D9A441]">
+                <ShieldCheck className="h-7 w-7" />
+              </div>
+              <div className="space-y-2">
+                <h1 className="text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Verify Your Invited Email
+                </h1>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80 leading-relaxed">
+                  For security, only the invited Google email address can open and accept this admin invitation link.
+                </p>
+              </div>
+              {wrongEmailNotice && (
+                <div
+                  role="alert"
+                  className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-xs font-bold text-[#DC2626]"
+                >
+                  {wrongEmailNotice}
+                </div>
+              )}
+              <Button
+                type="button"
+                disabled={googleBusy}
+                onClick={() => handleGoogleSignInForInvite(false)}
+                className="w-full bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 h-11"
+              >
+                <Mail className="h-4 w-4 mr-2" />
+                {googleBusy ? 'Signing in...' : 'Sign in with Google'}
+              </Button>
+            </Card>
+          ) : wrongEmailNotice ? (
+            <Card className="p-6 sm:p-8 bg-[#FFFFFF] dark:bg-[#111111] border-2 border-[#DC2626] shadow-xl space-y-5 text-center">
+              <div className="h-14 w-14 rounded-full bg-[#DC2626]/10 text-[#DC2626] flex items-center justify-center mx-auto border-2 border-[#DC2626]">
+                <AlertCircle className="h-7 w-7" />
+              </div>
+              <div className="space-y-2">
+                <h1 className="text-xl font-extrabold text-[#DC2626]">
+                  Wrong Email Account
+                </h1>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80 leading-relaxed">
+                  {wrongEmailNotice}
+                </p>
+              </div>
+              <Button
+                type="button"
+                disabled={googleBusy}
+                onClick={() => handleGoogleSignInForInvite(true)}
+                className="w-full bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 h-11"
+              >
+                <Mail className="h-4 w-4 mr-2" />
+                {googleBusy ? 'Switching...' : 'Switch Google Account'}
+              </Button>
             </Card>
           ) : errorMessage ? (
             /* Expired or Used Link Error State */

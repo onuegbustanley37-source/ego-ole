@@ -168,6 +168,7 @@ export const AdminDashboardPage: React.FC = () => {
     adminInvites,
     createAdminInvite,
     revokeAdminInvite,
+    deleteAdminInvite,
     removeAdmin,
     signInWithPhonePin,
     setupFirstAdminPhonePin,
@@ -286,6 +287,10 @@ export const AdminDashboardPage: React.FC = () => {
   const [adminToRemove, setAdminToRemove] = useState<ManagedAdminItem | null>(null);
   const [removeBusy, setRemoveBusy] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
+  const [inviteDeleteBusyToken, setInviteDeleteBusyToken] = useState<string | null>(null);
+  const [googleVerifyBusy, setGoogleVerifyBusy] = useState(false);
+
+  const hasVerifiedFirebaseAuth = Boolean(user?.uid && user?.email && user?.emailVerified);
 
   // Stall viewer & moderation state
   const [queryText, setQueryText] = useState('');
@@ -1090,11 +1095,31 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
+  const handleVerifyGoogleSession = async () => {
+    setInviteError(null);
+    setAdminAcctError(null);
+    setGoogleVerifyBusy(true);
+    try {
+      await signInWithGoogleAdmin();
+      setAdminAcctMsg('Google Firebase Auth session verified! You can now create, view, revoke, and delete admin invites.');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
+      setInviteError(msg);
+      setAdminAcctError(msg);
+    } finally {
+      setGoogleVerifyBusy(false);
+    }
+  };
+
   const handleSendInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     setInviteError(null);
-    if (!isAppOwner) {
-      setInviteError('Only the App Owner (Stanley Onuegbu) can invite administrators.');
+    if (!isAdmin) {
+      setInviteError('Only an authenticated Owner or Admin can invite administrators.');
+      return;
+    }
+    if (!hasVerifiedFirebaseAuth) {
+      setInviteError('Click "Sign in with Google" above to verify your Firebase Auth session first.');
       return;
     }
     const cleanEmail = inviteEmail.trim().toLowerCase();
@@ -1142,14 +1167,33 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
+  const handleDeleteInviteRow = async (token: string, email: string) => {
+    setAdminAcctError(null);
+    setAdminAcctMsg(null);
+    setInviteDeleteBusyToken(token);
+    try {
+      await deleteAdminInvite(token);
+      setAdminAcctMsg(`Invite for ${email} deleted from Firestore.`);
+    } catch (err) {
+      setAdminAcctError(err instanceof Error ? err.message : 'Unable to delete admin invite.');
+    } finally {
+      setInviteDeleteBusyToken(null);
+    }
+  };
+
   const handleExecuteRemoveAdmin = async () => {
     if (!adminToRemove) return;
-    if (!isAppOwner) {
+    if (adminToRemove.inviteToken) {
+      if (!isAdmin) {
+        setRemoveError('Only an authenticated Owner or Admin can revoke invites.');
+        return;
+      }
+    } else if (!isAppOwner) {
       setRemoveError('Only the App Owner can remove administrators.');
       return;
     }
     if (adminToRemove.isOwner || adminToRemove.email.toLowerCase() === SUPER_ADMIN_EMAIL) {
-      setRemoveError('The Owner account (Stanley Onuegbu) cannot be removed.');
+      setRemoveError('The Owner account cannot be removed.');
       return;
     }
 
@@ -7637,11 +7681,11 @@ export const AdminDashboardPage: React.FC = () => {
                   Manage Admins
                 </h2>
                 <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
-                  View all active administrators and pending 24-hour invitations. Only the Owner (Stanley Onuegbu) can invite or remove administrators.
+                  View active administrators and 24-hour invitations. Authenticated Owner/Admins can create, view, revoke, or delete invites.
                 </p>
               </div>
 
-              {isAppOwner ? (
+              {isAdmin ? (
                 <Button
                   type="button"
                   onClick={() => {
@@ -7657,10 +7701,32 @@ export const AdminDashboardPage: React.FC = () => {
               ) : (
                 <div className="rounded-lg bg-[#333333]/10 dark:bg-[#333333]/30 px-3 py-1.5 text-xs font-semibold text-[#666666] dark:text-[#AAAAAA] flex items-center gap-1.5">
                   <Shield className="h-3.5 w-3.5 text-[#D9A441]" />
-                  <span>Only Owner can invite/remove admins</span>
+                  <span>Only Owner/Admin can invite admins</span>
                 </div>
               )}
             </div>
+
+            {!hasVerifiedFirebaseAuth && (
+              <div className="rounded-xl border-2 border-[#D9A441] bg-[#D9A441]/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Google Auth Session Required for Admin Invites
+                  </p>
+                  <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80">
+                    You signed in via Email/Phone. Connect your verified Google Admin/Owner account so Firestore sends your authenticated session with invite writes.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  disabled={googleVerifyBusy}
+                  onClick={handleVerifyGoogleSession}
+                  className="bg-[#0A0A0A] text-[#D9A441] hover:bg-[#0A0A0A]/90 font-extrabold text-xs h-10 px-4 shrink-0 border border-[#D9A441]"
+                >
+                  <ShieldCheck className="h-4 w-4 mr-1.5" />
+                  {googleVerifyBusy ? 'Signing in...' : 'Sign in with Google'}
+                </Button>
+              </div>
+            )}
 
             {/* List of Admins & Invites */}
             <div className="space-y-3">
@@ -7775,16 +7841,27 @@ export const AdminDashboardPage: React.FC = () => {
                               </>
                             )}
 
-                            {isAppOwner && (
-                              <button
-                                type="button"
-                                onClick={() => setAdminToRemove(admin)}
-                                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold cursor-pointer"
-                                title="Revoke Invite"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span>Revoke</span>
-                              </button>
+                            {isAdmin && admin.inviteToken && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setAdminToRemove(admin)}
+                                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold cursor-pointer"
+                                  title="Revoke Invite"
+                                >
+                                  <span>Revoke</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={inviteDeleteBusyToken === admin.inviteToken}
+                                  onClick={() => handleDeleteInviteRow(admin.inviteToken!, admin.email)}
+                                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#DC2626] text-[#FFFFFF] hover:bg-[#DC2626]/90 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                                  title="Delete Invite Document"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                  <span>{inviteDeleteBusyToken === admin.inviteToken ? '...' : 'Delete'}</span>
+                                </button>
+                              </>
                             )}
                           </>
                         ) : (
@@ -8185,6 +8262,26 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
 
           <div className="p-6 space-y-4">
+            {!hasVerifiedFirebaseAuth && (
+              <div className="rounded-xl border-2 border-[#D9A441] bg-[#D9A441]/10 p-3.5 space-y-2.5">
+                <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Step 1: Verify Google Firebase Auth Session
+                </p>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80">
+                  Your authenticated Google session must be active so Firestore permits creating this invite.
+                </p>
+                <Button
+                  type="button"
+                  disabled={googleVerifyBusy}
+                  onClick={handleVerifyGoogleSession}
+                  className="w-full bg-[#0A0A0A] text-[#D9A441] hover:bg-[#0A0A0A]/90 font-extrabold text-xs h-10 border border-[#D9A441]"
+                >
+                  <ShieldCheck className="h-4 w-4 mr-1.5" />
+                  {googleVerifyBusy ? 'Signing in...' : 'Sign in with Google'}
+                </Button>
+              </div>
+            )}
+
             {inviteError && (
               <div
                 role="alert"
@@ -8306,7 +8403,7 @@ export const AdminDashboardPage: React.FC = () => {
                   </Button>
                   <Button
                     type="submit"
-                    disabled={inviteBusy}
+                    disabled={inviteBusy || !hasVerifiedFirebaseAuth}
                     className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90"
                   >
                     {inviteBusy ? 'Generating Invite...' : 'Generate & Send Invite'}

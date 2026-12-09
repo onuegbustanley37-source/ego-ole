@@ -712,7 +712,7 @@
         },
         "role": {
           "type": "string",
-          "enum": ["owner", "super_admin"]
+          "enum": ["owner", "super_admin", "admin"]
         },
         "status": {
           "type": "string",
@@ -722,6 +722,12 @@
           "type": "string",
           "minLength": 5,
           "maxLength": 120
+        },
+        "inviteToken": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
         "ownerId": {
           "type": "string",

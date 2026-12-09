@@ -21,7 +21,10 @@ export function formatWhatsAppUrl(phone: string, message: string): string {
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
-export const SUPER_ADMIN_EMAIL = 'onuegbustanley37@gmail.com';
+export const SUPER_ADMIN_EMAIL =
+  (typeof import.meta !== 'undefined' &&
+    import.meta.env?.VITE_SUPER_ADMIN_EMAIL?.trim().toLowerCase()) ||
+  'hello@egooleapp.com.ng';
 
 export function makeSafeId(input: string): string {
   return input

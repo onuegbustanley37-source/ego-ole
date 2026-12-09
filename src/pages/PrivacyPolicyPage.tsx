@@ -122,25 +122,26 @@ export const PrivacyPolicyPage: React.FC = () => {
 
           <section className="space-y-2">
             <h2 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-              6. Your Rights &amp; Data Deletion
+              6. Your Rights, Data Deletion &amp; Contact Us
             </h2>
             <p>
               You can clear your saved alerts, notification opt-ins, or vendor listings at any
               time from your Profile or Vendor Dashboard. To request permanent account or data
-              deletion, or to report a privacy concern, contact the EGO OLE team directly:
+              deletion, or to report a privacy concern, contact us at{' '}
+              <strong>hello@egooleapp.com.ng</strong> or on our official WhatsApp:
             </p>
             <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 border border-[#D9A441]/50 space-y-1.5 text-xs">
               <p>
                 <strong>Email:</strong>{' '}
                 <a
-                  href="mailto:onuegbustanley37@gmail.com"
+                  href="mailto:hello@egooleapp.com.ng"
                   className="text-[#D9A441] hover:underline font-mono"
                 >
-                  onuegbustanley37@gmail.com
+                  hello@egooleapp.com.ng
                 </a>
               </p>
               <p className="flex items-center gap-1.5">
-                <strong>WhatsApp Support:</strong>{' '}
+                <strong>Official WhatsApp:</strong>{' '}
                 <a
                   href="https://wa.me/2349116586105?text=Hello%20EGO%20OLE%2C%20privacy%20inquiry"
                   target="_blank"

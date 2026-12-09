@@ -1,5 +1,12 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  setPersistence,
+  type Auth,
+  type User,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
 
 function cleanEnv(value: string | undefined): string {
@@ -100,6 +107,7 @@ if (isFirebaseConfigured) {
       ? getFirestore(initializedApp, firestoreDatabaseId)
       : getFirestore(initializedApp);
     initializedAuth = getAuth(initializedApp);
+    void setPersistence(initializedAuth, browserLocalPersistence).catch(() => {});
     initializedGoogleProvider = new GoogleAuthProvider();
     initializedGoogleProvider.setCustomParameters({ prompt: 'select_account' });
   } catch (err) {
@@ -109,6 +117,18 @@ if (isFirebaseConfigured) {
     initializedAuth = null;
     initializedGoogleProvider = null;
   }
+}
+
+export async function waitForAuthenticatedUser(): Promise<User | null> {
+  if (!initializedAuth) return null;
+  try {
+    if (typeof initializedAuth.authStateReady === 'function') {
+      await initializedAuth.authStateReady();
+    }
+  } catch {
+    // ignore
+  }
+  return initializedAuth.currentUser;
 }
 
 export const firebaseConfigError: string | null = null;

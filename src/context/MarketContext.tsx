@@ -44,6 +44,7 @@ import {
   logFirestoreListenerError,
   OperationType,
   testConnection,
+  waitForAuthenticatedUser,
 } from '../lib/firebase';
 import { getMarketDayForDate, isMarketOpenOnDay, MARKET_DAYS } from '../lib/igboCalendar';
 import { MARKET_DAY_META_IDS } from '../lib/trendingMedia';
@@ -326,6 +327,7 @@ interface MarketContextValue {
     name: string;
   }) => Promise<{ token: string; inviteUrl: string; emailSent: boolean }>;
   revokeAdminInvite: (tokenOrId: string) => Promise<void>;
+  deleteAdminInvite: (tokenOrId: string) => Promise<void>;
   removeAdmin: (email: string) => Promise<void>;
   acceptAdminInvite: (payload: {
     token: string;
@@ -1565,31 +1567,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     );
 
-    const unsubAdminInvites = onSnapshot(
-      collection(db, 'admin_invites'),
-      (snap) => {
-        const list: AdminInvite[] = snap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            token: data.token || d.id,
-            email: data.email || '',
-            name: data.name || '',
-            invitedBy: data.invitedBy || SUPER_ADMIN_EMAIL,
-            status: data.status || 'pending',
-            expiresAtMs: Number(data.expiresAtMs) || 0,
-            createdAtMs: Number(data.createdAtMs) || 0,
-            acceptedAtMs: data.acceptedAtMs ? Number(data.acceptedAtMs) : undefined,
-            revokedAtMs: data.revokedAtMs ? Number(data.revokedAtMs) : undefined,
-          };
-        });
-        setAdminInvites(list);
-      },
-      () => {
-        // Fallback gracefully if rules or collection not initialized
-      }
-    );
-
     void (async () => {
       try {
         const lockSnap = await getDoc(doc(db, 'app_meta', 'admin_lock'));
@@ -1614,7 +1591,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubTrendingHero();
       unsubMarketDayPictures.forEach((unsub) => unsub());
       unsubAdminEmailInfo();
-      unsubAdminInvites();
       unsubVendorPlansConfig();
       unsubNotifications();
       unsubAdminNotifSettings();
@@ -1818,6 +1794,46 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       unsubMyAdmin();
     };
   }, [authReady, user]);
+
+  // Gated admin_invites listener: ONLY attach when signed in with verified Firebase Admin/Owner session
+  useEffect(() => {
+    const hasVerifiedFirebaseAdmin = Boolean(
+      user?.emailVerified &&
+        ((user.email && user.email.toLowerCase() === SUPER_ADMIN_EMAIL) ||
+          myAdminRecord?.status === 'active')
+    );
+    if (!authReady || !firebaseInitialized || !db || !hasVerifiedFirebaseAdmin) {
+      setAdminInvites([]);
+      return;
+    }
+
+    const unsubAdminInvites = onSnapshot(
+      collection(db, 'admin_invites'),
+      (snap) => {
+        const list: AdminInvite[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            token: data.token || d.id,
+            email: data.email || '',
+            name: data.name || '',
+            invitedBy: data.invitedBy || SUPER_ADMIN_EMAIL,
+            status: data.status || 'pending',
+            expiresAtMs: Number(data.expiresAtMs) || 0,
+            createdAtMs: Number(data.createdAtMs) || 0,
+            acceptedAtMs: data.acceptedAtMs ? Number(data.acceptedAtMs) : undefined,
+            revokedAtMs: data.revokedAtMs ? Number(data.revokedAtMs) : undefined,
+          };
+        });
+        setAdminInvites(list);
+      },
+      (err) => logFirestoreListenerError(err, OperationType.LIST, 'admin_invites')
+    );
+
+    return () => {
+      unsubAdminInvites();
+    };
+  }, [authReady, user, myAdminRecord]);
 
   // Authenticated private & scoped listeners (stalls & stall_items by activeActorId; user profile/alerts if Firebase User)
   useEffect(() => {
@@ -4178,7 +4194,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!firebaseInitialized || !auth || !googleProvider) {
       throw new Error('Google Sign-In is disabled because Firebase is not configured. Use Phone or Email login instead.');
     }
-    await signInWithPopup(auth, googleProvider);
+    const result = await signInWithPopup(auth, googleProvider);
+    const activeUser = result?.user || (await waitForAuthenticatedUser());
+    if (activeUser) {
+      setUser(activeUser);
+      await activeUser.getIdToken();
+    }
   }, []);
 
   useEffect(() => {
@@ -4287,13 +4308,27 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return list;
   }, [adminEmailInfo.adminEmails, adminProfiles, adminInvites]);
 
+  const ensureVerifiedAdminAuth = useCallback(async () => {
+    if (!firebaseInitialized || !db || !auth) {
+      throw new Error('Admin invite management requires Firebase configuration.');
+    }
+    const authUser = await waitForAuthenticatedUser();
+    if (!authUser || !authUser.uid || !authUser.email || !authUser.emailVerified) {
+      throw new Error(
+        'Your Firebase Google Admin session is not signed in. Click "Sign in with Google" to verify your session before managing admin invites.'
+      );
+    }
+    await authUser.getIdToken();
+    return authUser;
+  }, []);
+
   const createAdminInvite = useCallback(
     async (payload: {
       email: string;
       name: string;
     }): Promise<{ token: string; inviteUrl: string; emailSent: boolean }> => {
-      if (!isAppOwner) {
-        throw new Error('Only the App Owner (Stanley Onuegbu) can invite new administrators.');
+      if (!isAdmin) {
+        throw new Error('Only an authenticated Owner or Admin can invite new administrators.');
       }
       const cleanEmail = normalizeAdminEmail(payload.email);
       const cleanName = (payload.name || 'Admin').trim().slice(0, 80);
@@ -4311,9 +4346,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error(`${cleanEmail} is already registered as an active Admin.`);
       }
 
-      if (!firebaseInitialized || !db) {
-        throw new Error('Admin invite management requires Firebase configuration.');
-      }
+      const authUser = await ensureVerifiedAdminAuth();
       const token = generateInviteToken();
       const inviteRef = doc(db, 'admin_invites', token);
       const nowMs = Date.now();
@@ -4323,7 +4356,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         token,
         email: cleanEmail,
         name: cleanName,
-        invitedBy: user?.email || activeAdminAccount?.email || SUPER_ADMIN_EMAIL,
+        invitedBy: authUser.email?.trim().toLowerCase() || SUPER_ADMIN_EMAIL,
         status: 'pending',
         expiresAtMs,
         createdAtMs: nowMs,
@@ -4334,7 +4367,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         await setDoc(inviteRef, inviteDocData);
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `admin_invites/${token}`);
+        handleFirestoreError(err, OperationType.CREATE, `admin_invites/${token}`);
       }
 
       const emailResult = await sendAdminInviteEmail({
@@ -4349,17 +4382,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         emailSent: emailResult.success,
       };
     },
-    [isAppOwner, adminEmailInfo.adminEmails, user, activeAdminAccount]
+    [isAdmin, adminEmailInfo.adminEmails, ensureVerifiedAdminAuth]
   );
 
   const revokeAdminInvite = useCallback(
     async (tokenOrId: string): Promise<void> => {
-      if (!isAppOwner) {
-        throw new Error('Only the App Owner can revoke invites.');
+      if (!isAdmin) {
+        throw new Error('Only an authenticated Owner or Admin can revoke invites.');
       }
-      if (!firebaseInitialized || !db) {
-        throw new Error('Admin invite management requires Firebase configuration.');
-      }
+      await ensureVerifiedAdminAuth();
       const token = tokenOrId.replace(/^invite_/, '').trim();
       const inviteRef = doc(db, 'admin_invites', token);
       try {
@@ -4369,20 +4400,37 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `admin_invites/${token}`);
+        handleFirestoreError(err, OperationType.UPDATE, `admin_invites/${token}`);
       }
     },
-    [isAppOwner]
+    [isAdmin, ensureVerifiedAdminAuth]
+  );
+
+  const deleteAdminInvite = useCallback(
+    async (tokenOrId: string): Promise<void> => {
+      if (!isAdmin) {
+        throw new Error('Only an authenticated Owner or Admin can delete invites.');
+      }
+      await ensureVerifiedAdminAuth();
+      const token = tokenOrId.replace(/^invite_/, '').trim();
+      const inviteRef = doc(db, 'admin_invites', token);
+      try {
+        await deleteDoc(inviteRef);
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `admin_invites/${token}`);
+      }
+    },
+    [isAdmin, ensureVerifiedAdminAuth]
   );
 
   const removeAdmin = useCallback(
     async (emailToRemove: string): Promise<void> => {
       if (!isAppOwner) {
-        throw new Error('Only the App Owner (Stanley Onuegbu) can remove administrators.');
+        throw new Error('Only the App Owner can remove administrators.');
       }
       const cleanEmail = normalizeAdminEmail(emailToRemove);
       if (cleanEmail === SUPER_ADMIN_EMAIL) {
-        throw new Error('The Owner account (Stanley Onuegbu) cannot be removed.');
+        throw new Error('The Owner account cannot be removed.');
       }
 
       if (!firebaseInitialized || !db) {
@@ -4390,13 +4438,27 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       const accountId = makeAdminAccountDocId(cleanEmail);
       const accountRef = doc(db, 'admin_accounts', accountId);
+      const adminRoleRef = doc(db, 'admins', makeEmailAdminDocId(cleanEmail));
       const infoRef = doc(db, 'app_meta', 'admin_email_info');
 
+      const [existingAccountSnap, existingAdminRoleSnap] = await Promise.all([
+        getDoc(accountRef),
+        getDoc(adminRoleRef).catch(() => null),
+      ]);
+
       const batch = writeBatch(db);
-      batch.update(accountRef, {
-        status: 'revoked',
-        updatedAt: serverTimestamp(),
-      });
+      if (existingAccountSnap.exists()) {
+        batch.update(accountRef, {
+          status: 'revoked',
+          updatedAt: serverTimestamp(),
+        });
+      }
+      if (existingAdminRoleSnap && existingAdminRoleSnap.exists()) {
+        batch.update(adminRoleRef, {
+          status: 'revoked',
+          updatedAt: serverTimestamp(),
+        });
+      }
 
       const nextEmails = adminEmailInfo.adminEmails.filter(
         (e) => normalizeAdminEmail(e) !== cleanEmail
@@ -4434,6 +4496,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     async (token: string): Promise<AdminInvite | null> => {
       const cleanToken = token.trim();
       if (!cleanToken || !firebaseInitialized || !db) return null;
+      const authUser = await waitForAuthenticatedUser();
+      if (!authUser || !authUser.emailVerified || !authUser.email) {
+        throw new Error('AUTH_REQUIRED');
+      }
+      await authUser.getIdToken();
       try {
         const snap = await getDoc(doc(db, 'admin_invites', cleanToken));
         if (!snap.exists()) return null;
@@ -4450,8 +4517,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           acceptedAtMs: data.acceptedAtMs ? Number(data.acceptedAtMs) : undefined,
           revokedAtMs: data.revokedAtMs ? Number(data.revokedAtMs) : undefined,
         };
-      } catch {
-        return null;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+        if (msg.includes('permission') || msg.includes('insufficient')) {
+          throw new Error('PERMISSION_DENIED_INVITE');
+        }
+        throw err;
       }
     },
     []
@@ -4475,8 +4546,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Admin invite acceptance requires Firebase configuration.');
       }
 
-      const inviteSnap = await getDoc(doc(db, 'admin_invites', cleanToken));
-      if (!inviteSnap.exists()) {
+      const authUser = await waitForAuthenticatedUser();
+      if (!authUser || !authUser.uid || !authUser.email || !authUser.emailVerified) {
+        throw new Error('Please sign in with your invited Google email before accepting this invite.');
+      }
+      await authUser.getIdToken();
+
+      let inviteSnap;
+      try {
+        inviteSnap = await getDoc(doc(db, 'admin_invites', cleanToken));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.GET, `admin_invites/${cleanToken}`);
+      }
+      if (!inviteSnap || !inviteSnap.exists()) {
         throw new Error('Invite expired, ask Owner to resend');
       }
 
@@ -4484,9 +4566,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         token: string;
         email: string;
         name: string;
+        invitedBy?: string;
         status: string;
         expiresAtMs: number;
       };
+
+      const cleanEmail = normalizeAdminEmail(inviteData.email);
+      if (authUser.email.trim().toLowerCase() !== cleanEmail) {
+        throw new Error(
+          `Signed in as ${authUser.email}, which does not match the invited email (${cleanEmail}). Please switch Google accounts.`
+        );
+      }
 
       if (inviteData.status === 'revoked') {
         throw new Error('This admin invite has been revoked by the Owner.');
@@ -4498,19 +4588,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Invite expired, ask Owner to resend');
       }
 
-      const cleanEmail = normalizeAdminEmail(inviteData.email);
       const cleanName = (payload.displayName || inviteData.name || 'Admin').trim().slice(0, 80);
       const accountId = makeAdminAccountDocId(cleanEmail);
+      const adminRoleDocId = makeEmailAdminDocId(cleanEmail);
       const accountRef = doc(db, 'admin_accounts', accountId);
+      const adminRoleRef = doc(db, 'admins', adminRoleDocId);
       const inviteRef = doc(db, 'admin_invites', cleanToken);
       const infoRef = doc(db, 'app_meta', 'admin_email_info');
 
       const salt = generatePinSalt();
       const passwordHash = await hashSecretWithSalt(cleanPassword, salt);
 
-      const [existingAccountSnap, existingInfoSnap] = await Promise.all([
+      const [existingAccountSnap, existingInfoSnap, existingAdminRoleSnap] = await Promise.all([
         getDoc(accountRef),
         getDoc(infoRef),
+        getDoc(adminRoleRef),
       ]);
 
       const batch = writeBatch(db);
@@ -4531,6 +4623,30 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           role: 'admin',
           status: 'active',
           ownerId: accountId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (existingAdminRoleSnap.exists()) {
+        batch.update(adminRoleRef, {
+          displayName: cleanName,
+          role: 'admin',
+          status: 'active',
+          addedBy: (inviteData.invitedBy || SUPER_ADMIN_EMAIL).toLowerCase(),
+          ownerId: authUser.uid,
+          inviteToken: cleanToken,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(adminRoleRef, {
+          email: cleanEmail,
+          displayName: cleanName,
+          role: 'admin',
+          status: 'active',
+          addedBy: (inviteData.invitedBy || SUPER_ADMIN_EMAIL).toLowerCase(),
+          ownerId: authUser.uid,
+          inviteToken: cleanToken,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -4573,7 +4689,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       try {
         await batch.commit();
       } catch (err) {
-        handleFirestoreError(err, OperationType.WRITE, `admin_accounts/${accountId}`);
+        handleFirestoreError(err, OperationType.WRITE, `admin_invites/${cleanToken}`);
       }
 
       const session: AdminCredentialSession = {
@@ -10002,6 +10118,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       managedAdmins,
       createAdminInvite,
       revokeAdminInvite,
+      deleteAdminInvite,
       removeAdmin,
       acceptAdminInvite,
       getAdminInviteByToken,
@@ -10173,6 +10290,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       managedAdmins,
       createAdminInvite,
       revokeAdminInvite,
+      deleteAdminInvite,
       removeAdmin,
       acceptAdminInvite,
       getAdminInviteByToken,

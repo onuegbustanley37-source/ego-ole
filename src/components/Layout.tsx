@@ -417,7 +417,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </Link>
           </div>
 
-          <div className="flex flex-col items-center gap-1.5">
+          <div className="flex flex-wrap items-center justify-center gap-3">
             <a
               href="https://wa.me/2349116586105?text=Hello%20EGO%20OLE%2C%20I%20need%20help"
               target="_blank"
@@ -426,6 +426,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             >
               <MessageCircle className="h-4 w-4 shrink-0" />
               <span>Chat on WhatsApp - 0911 658 6105</span>
+            </a>
+            <a
+              href="mailto:hello@egooleapp.com.ng"
+              className="inline-flex items-center justify-center rounded-lg border border-[#D9A441]/50 px-3.5 py-2 text-xs font-semibold text-[#D9A441] hover:bg-[#D9A441]/10 transition-colors"
+            >
+              hello@egooleapp.com.ng
             </a>
           </div>
         </div>
