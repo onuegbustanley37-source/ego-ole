@@ -1435,7 +1435,7 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if false;
-      allow create: if (
+      allow create: if isAppOwner() || (
         isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
@@ -1453,7 +1453,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
       );
-      allow update: if (
+      allow update: if isAppOwner() || (
         isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
@@ -1477,7 +1477,7 @@ service cloud.firestore {
           'displayName', 'status', 'addedBy', 'updatedAt'
         ])
       );
-      allow delete: if isAdmin() && isValidId(userId);
+      allow delete: if isAppOwner() || (isAdmin() && isValidId(userId));
 
       match /alerts/{alertId} {
         allow get: if isValidId(userId) && isValidId(alertId) && (isOwner(userId) || isAdmin());
