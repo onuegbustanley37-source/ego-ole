@@ -192,7 +192,7 @@ service cloud.firestore {
       ])
         && data.keys().hasOnly([
           'brandName', 'phone', 'role', 'status', 'pinResetCount',
-          'currentPlan', 'planExpiresAt', 'productLimit', 'ownerId', 'createdAt', 'updatedAt'
+          'currentPlan', 'planExpiresAt', 'productLimit', 'addedBy', 'ownerId', 'createdAt', 'updatedAt'
         ])
         && data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 100
         && isValidNigerianPhone(data.phone)
@@ -202,6 +202,7 @@ service cloud.firestore {
         && (!('currentPlan' in data) || (isValidId(data.currentPlan) && data.currentPlan.size() <= 64))
         && (!('planExpiresAt' in data) || ((data.planExpiresAt is int || data.planExpiresAt is float) && data.planExpiresAt >= 0 && data.planExpiresAt <= 9999999999999))
         && (!('productLimit' in data) || ((data.productLimit is int || data.productLimit is float) && data.productLimit >= -1 && data.productLimit <= 100000))
+        && (!('addedBy' in data) || isValidId(data.addedBy))
         && isValidVendorId(data.ownerId)
         && data.ownerId == ('vnd_' + data.phone)
         && data.createdAt is timestamp
@@ -466,6 +467,31 @@ service cloud.firestore {
         && data.subscribedMarketDays is list && data.subscribedMarketDays.size() <= 4
         && data.subscribedMarketDays.hasOnly(['Eke', 'Orie', 'Afor', 'Nkwo'])
         && (data.notifyHour is int || data.notifyHour is float) && data.notifyHour >= 0 && data.notifyHour <= 23
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPhoneAdminUser(data) {
+      return data.keys().hasAll([
+        'ownerId', 'displayName', 'phone', 'role', 'status', 'addedBy', 'createdAt', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'phone', 'role', 'status', 'addedBy',
+          'selectedState', 'selectedLga', 'favorites', 'subscribedMarketDays', 'notifyHour',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidVendorId(data.ownerId)
+        && data.displayName is string && data.displayName.size() >= 2 && data.displayName.size() <= 80
+        && isValidNigerianPhone(data.phone)
+        && data.ownerId == ('vnd_' + data.phone)
+        && data.role == 'admin'
+        && data.status in ['active', 'revoked']
+        && isValidId(data.addedBy)
+        && (!('selectedState' in data) || (data.selectedState is string && data.selectedState.size() >= 2 && data.selectedState.size() <= 30))
+        && (!('selectedLga' in data) || (data.selectedLga is string && data.selectedLga.size() >= 2 && data.selectedLga.size() <= 80))
+        && (!('favorites' in data) || (data.favorites is list && data.favorites.size() <= 50))
+        && (!('subscribedMarketDays' in data) || (data.subscribedMarketDays is list && data.subscribedMarketDays.size() <= 4 && data.subscribedMarketDays.hasOnly(['Eke', 'Orie', 'Afor', 'Nkwo'])))
+        && (!('notifyHour' in data) || ((data.notifyHour is int || data.notifyHour is float) && data.notifyHour >= 0 && data.notifyHour <= 23))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -1073,6 +1099,12 @@ service cloud.firestore {
             incoming().role == 'admin' && (
               isAdmin() ||
               (
+                ('addedBy' in incoming())
+                && isAnyAdminId(incoming().addedBy)
+                && existsAfter(/databases/$(database)/documents/vendor_auth/$(vendorId))
+                && existsAfter(/databases/$(database)/documents/users/$(vendorId))
+              ) ||
+              (
                 !exists(/databases/$(database)/documents/app_meta/admin_lock)
                 && existsAfter(/databases/$(database)/documents/app_meta/admin_lock)
                 && existsAfter(/databases/$(database)/documents/vendor_auth/$(vendorId))
@@ -1086,10 +1118,19 @@ service cloud.firestore {
         && incoming().ownerId == existing().ownerId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'brandName', 'status', 'role', 'pinResetCount',
-          'currentPlan', 'planExpiresAt', 'productLimit', 'updatedAt'
-        ]);
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'brandName', 'status', 'pinResetCount',
+            'currentPlan', 'planExpiresAt', 'productLimit', 'updatedAt'
+          ]) ||
+          (
+            (isAdmin() || (('addedBy' in incoming()) && isAnyAdminId(incoming().addedBy)))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'brandName', 'status', 'role', 'addedBy', 'pinResetCount',
+              'currentPlan', 'planExpiresAt', 'productLimit', 'updatedAt'
+            ])
+          )
+        );
       allow delete: if false;
 
       match /private/{docId} {
@@ -1394,14 +1435,26 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if false;
-      allow create: if isVerifiedUser()
+      allow create: if (
+        isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming())
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser()
+        && incoming().updatedAt == request.time
+      ) || (
+        isValidVendorId(userId)
+        && isValidPhoneAdminUser(incoming())
+        && incoming().ownerId == userId
+        && (isAdmin() || isAnyAdminId(incoming().addedBy))
+        && existsAfter(/databases/$(database)/documents/vendors/$(userId))
+        && existsAfter(/databases/$(database)/documents/vendor_auth/$(userId))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+      );
+      allow update: if (
+        isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUserProfile(incoming())
@@ -1411,7 +1464,19 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName', 'selectedState', 'selectedLga', 'favorites',
           'subscribedMarketDays', 'notifyHour', 'updatedAt'
-        ]);
+        ])
+      ) || (
+        isValidVendorId(userId)
+        && isValidPhoneAdminUser(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().phone == existing().phone
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || isAnyAdminId(incoming().addedBy))
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'status', 'addedBy', 'updatedAt'
+        ])
+      );
       allow delete: if isAdmin() && isValidId(userId);
 
       match /alerts/{alertId} {

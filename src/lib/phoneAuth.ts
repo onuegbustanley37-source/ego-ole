@@ -57,6 +57,14 @@ export function isValidPin(pin: string): boolean {
   return /^[0-9]{4}$/.test(pin.trim());
 }
 
+/**
+ * Validates a Phone Admin password or PIN (4 to 64 characters).
+ */
+export function isValidPhoneAdminSecret(secret: string): boolean {
+  const trimmed = (secret || '').trim();
+  return trimmed.length >= 4 && trimmed.length <= 64;
+}
+
 export function makeVendorDocId(phone: string): string {
   const clean = normalizeVendorPhone(phone);
   return `vnd_${clean}`;

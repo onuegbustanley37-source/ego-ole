@@ -55,6 +55,7 @@ import {
   isValidAdminEmail,
   isValidAdminPassword,
   isValidNigerianPhone,
+  isValidPhoneAdminSecret,
   isValidPin,
   isValidTenPlusPhone,
   makeAdminAccountDocId,
@@ -326,6 +327,12 @@ interface MarketContextValue {
     email: string;
     name: string;
   }) => Promise<{ token: string; inviteUrl: string; emailSent: boolean }>;
+  createAdminByPhone: (payload: {
+    fullName: string;
+    phone: string;
+    password: string;
+    role?: 'admin';
+  }) => Promise<VendorAccount>;
   revokeAdminInvite: (tokenOrId: string) => Promise<void>;
   deleteAdminInvite: (tokenOrId: string) => Promise<void>;
   removeAdmin: (email: string) => Promise<void>;
@@ -3770,13 +3777,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       pin: string;
       requireAdmin?: boolean;
     }): Promise<VendorAccount> => {
-      const cleanPhone = normalizeNigerianPhone(payload.phone);
+      const cleanPhone = normalizeVendorPhone(payload.phone);
       const cleanPin = payload.pin.trim();
 
       if (!isValidNigerianPhone(cleanPhone)) {
         throw new Error('Phone number must be 11 digits starting with 0 (e.g. 08012345678).');
       }
-      if (!isValidPin(cleanPin)) {
+      if (payload.requireAdmin) {
+        if (!isValidPhoneAdminSecret(cleanPin)) {
+          throw new Error('Password or PIN must be 4 to 64 characters.');
+        }
+      } else if (!isValidPin(cleanPin)) {
         throw new Error('PIN must be 4 digits.');
       }
 
@@ -3792,9 +3803,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (localV.status === 'suspended') {
           throw new Error('This account is suspended. Please call Admin on 0911 658 6105.');
         }
-        const ok = await verifyPinHash(cleanPin, localA.pinSalt, localA.pinHash);
+        const ok = await verifySecretHash(cleanPin, localA.pinSalt, localA.pinHash);
         if (!ok) {
-          throw new Error('Incorrect 4-digit PIN. Try again or tap Forgot PIN? to reset.');
+          throw new Error(
+            payload.requireAdmin
+              ? 'Incorrect phone number or password/PIN. Try again.'
+              : 'Incorrect 4-digit PIN. Try again or tap Forgot PIN? to reset.'
+          );
         }
         if (payload.requireAdmin && localV.role !== 'admin') {
           throw new Error('This phone number is a Vendor account, not an Admin account.');
@@ -3820,9 +3835,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('This account is suspended. Please call Admin on 0911 658 6105.');
       }
 
-      const ok = await verifyPinHash(cleanPin, aData.pinSalt, aData.pinHash);
+      const ok = await verifySecretHash(cleanPin, aData.pinSalt, aData.pinHash);
       if (!ok) {
-        throw new Error('Incorrect 4-digit PIN. Try again or tap Forgot PIN? to reset.');
+        throw new Error(
+          payload.requireAdmin
+            ? 'Incorrect phone number or password/PIN. Try again.'
+            : 'Incorrect 4-digit PIN. Try again or tap Forgot PIN? to reset.'
+        );
       }
 
       if (payload.requireAdmin && vData.role !== 'admin') {
@@ -4192,13 +4211,30 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const signInWithGoogleAdmin = useCallback(async () => {
     if (!firebaseInitialized || !auth || !googleProvider) {
-      throw new Error('Google Sign-In is disabled because Firebase is not configured. Use Phone or Email login instead.');
+      throw new Error(
+        'Firebase Auth is not active. Set valid VITE_FIREBASE_API_KEY, VITE_FIREBASE_AUTH_DOMAIN, and VITE_FIREBASE_PROJECT_ID in your deployment Environment Variables and redeploy.'
+      );
     }
-    const result = await signInWithPopup(auth, googleProvider);
-    const activeUser = result?.user || (await waitForAuthenticatedUser());
-    if (activeUser) {
-      setUser(activeUser);
-      await activeUser.getIdToken();
+    try {
+      const result = await signInWithPopup(auth, googleProvider);
+      const activeUser = result?.user || (await waitForAuthenticatedUser());
+      if (activeUser) {
+        setUser(activeUser);
+        await activeUser.getIdToken();
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('api-key-not-valid')) {
+        throw new Error(
+          'Firebase API key (VITE_FIREBASE_API_KEY) is invalid or outdated. Copy the Web app apiKey (starts with AIza...) from Firebase Console → Project Settings into your Environment Variables / Secrets, then redeploy.'
+        );
+      }
+      if (msg.includes('unauthorized-domain')) {
+        throw new Error(
+          'This domain is not authorized for Google Sign-In yet. Add it under Firebase Console → Authentication → Settings → Authorized domains.'
+        );
+      }
+      throw err;
     }
   }, []);
 
@@ -4305,8 +4341,27 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     });
 
+    // 4. Phone Admins created via "Add Admin by Phone" or first-time Phone Admin setup
+    vendors.forEach((v) => {
+      if (v.role !== 'admin') return;
+      if (list.some((item) => item.id === v.id)) return;
+      list.push({
+        id: v.id,
+        email: v.phone,
+        displayName: v.brandName || 'Phone Admin',
+        role: 'admin',
+        status: v.status === 'suspended' ? 'revoked' : 'active',
+        dateAdded: 'Phone Admin',
+        createdAtMs: 2,
+        isOwner: false,
+        phone: v.phone,
+        accountType: 'phone',
+        vendorStatus: v.status,
+      });
+    });
+
     return list;
-  }, [adminEmailInfo.adminEmails, adminProfiles, adminInvites]);
+  }, [adminEmailInfo.adminEmails, adminProfiles, adminInvites, vendors]);
 
   const ensureVerifiedAdminAuth = useCallback(async () => {
     if (!firebaseInitialized || !db || !auth) {
@@ -4490,6 +4545,178 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }));
     },
     [isAppOwner, adminEmailInfo]
+  );
+
+  const createAdminByPhone = useCallback(
+    async (payload: {
+      fullName: string;
+      phone: string;
+      password: string;
+      role?: 'admin';
+    }): Promise<VendorAccount> => {
+      if (!isAdmin) {
+        throw new Error('Only an Owner or Admin can add a Phone Admin.');
+      }
+      const cleanName = payload.fullName.trim().slice(0, 80);
+      const cleanPhone = normalizeVendorPhone(payload.phone);
+      const cleanSecret = (payload.password || '').trim();
+
+      if (cleanName.length < 2) {
+        throw new Error('Please enter Full Name (at least 2 characters).');
+      }
+      if (!isValidNigerianPhone(cleanPhone)) {
+        throw new Error('Phone number must be 11 digits starting with 0 (e.g. 08012345678).');
+      }
+      if (!isValidPhoneAdminSecret(cleanSecret)) {
+        throw new Error('Password or PIN must be 4 to 64 characters.');
+      }
+
+      const vendorId = makeVendorDocId(cleanPhone);
+      const salt = generatePinSalt();
+      const secretHash = await hashSecretWithSalt(cleanSecret, salt);
+
+      const rawActorId =
+        activeAdminAccount?.id ||
+        (currentVendor?.role === 'admin' ? currentVendor.id : '') ||
+        user?.uid ||
+        'admin_portal';
+      const actorId = rawActorId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128) || 'admin_portal';
+
+      if (!firebaseInitialized || !db) {
+        const localVendors = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
+        const existingLocal = localVendors.find((v) => v.id === vendorId);
+        if (existingLocal && existingLocal.role === 'admin' && existingLocal.status === 'active') {
+          throw new Error(`An active Admin with phone ${cleanPhone} already exists.`);
+        }
+        const createdLocal: VendorAccount = {
+          id: vendorId,
+          brandName: cleanName,
+          phone: cleanPhone,
+          role: 'admin',
+          status: 'active',
+          ownerId: vendorId,
+          pinResetCount: existingLocal?.pinResetCount || 0,
+        };
+        const authMap = readLocalJson<
+          Record<string, { phone: string; pinSalt: string; pinHash: string; role: string }>
+        >(LOCAL_VENDOR_AUTH_KEY, {});
+        authMap[vendorId] = { phone: cleanPhone, pinSalt: salt, pinHash: secretHash, role: 'admin' };
+        writeLocalJson(LOCAL_VENDOR_AUTH_KEY, authMap);
+        const nextLocal = [createdLocal, ...localVendors.filter((v) => v.id !== vendorId)];
+        writeLocalJson(LOCAL_VENDORS_KEY, nextLocal);
+        setVendors(nextLocal);
+        setAdminLockClaimed(true);
+        return createdLocal;
+      }
+
+      const vendorRef = doc(db, 'vendors', vendorId);
+      const authRef = doc(db, 'vendor_auth', vendorId);
+      const userRef = doc(db, 'users', vendorId);
+
+      const [vendorSnap, authSnap, existingUserSnap] = await Promise.all([
+        getDoc(vendorRef),
+        getDoc(authRef),
+        user?.emailVerified ? getDoc(userRef).catch(() => null) : Promise.resolve(null),
+      ]);
+
+      const existingVendorData = vendorSnap.exists()
+        ? (vendorSnap.data() as Partial<VendorAccount> & { addedBy?: string })
+        : null;
+
+      if (
+        existingVendorData &&
+        existingVendorData.role === 'admin' &&
+        existingVendorData.status === 'active'
+      ) {
+        throw new Error(`An active Admin with phone ${cleanPhone} already exists.`);
+      }
+
+      const hasExistingUserDoc = existingUserSnap
+        ? existingUserSnap.exists()
+        : Boolean(existingVendorData?.role === 'admin' && existingVendorData?.addedBy);
+
+      const batch = writeBatch(db);
+      if (vendorSnap.exists()) {
+        batch.update(vendorRef, {
+          brandName: cleanName,
+          role: 'admin',
+          status: 'active',
+          addedBy: actorId,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(vendorRef, {
+          brandName: cleanName,
+          phone: cleanPhone,
+          role: 'admin',
+          status: 'active',
+          pinResetCount: 0,
+          addedBy: actorId,
+          ownerId: vendorId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (authSnap.exists()) {
+        batch.update(authRef, {
+          pinSalt: salt,
+          pinHash: secretHash,
+          role: 'admin',
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(authRef, {
+          phone: cleanPhone,
+          pinSalt: salt,
+          pinHash: secretHash,
+          role: 'admin',
+          ownerId: vendorId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      if (hasExistingUserDoc) {
+        batch.update(userRef, {
+          displayName: cleanName,
+          status: 'active',
+          addedBy: actorId,
+          updatedAt: serverTimestamp(),
+        });
+      } else {
+        batch.set(userRef, {
+          ownerId: vendorId,
+          displayName: cleanName,
+          phone: cleanPhone,
+          role: 'admin',
+          status: 'active',
+          addedBy: actorId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.WRITE, `users/${vendorId}`);
+      }
+
+      const createdAccount: VendorAccount = {
+        id: vendorId,
+        brandName: cleanName,
+        phone: cleanPhone,
+        role: 'admin',
+        status: 'active',
+        ownerId: vendorId,
+        pinResetCount: existingVendorData?.pinResetCount || 0,
+      };
+      setVendors((prev) => [createdAccount, ...prev.filter((v) => v.id !== vendorId)]);
+      setAdminLockClaimed(true);
+      return createdAccount;
+    },
+    [isAdmin, activeAdminAccount, currentVendor, user]
   );
 
   const getAdminInviteByToken = useCallback(
@@ -10117,6 +10344,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       adminInvites,
       managedAdmins,
       createAdminInvite,
+      createAdminByPhone,
       revokeAdminInvite,
       deleteAdminInvite,
       removeAdmin,
@@ -10289,6 +10517,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       adminInvites,
       managedAdmins,
       createAdminInvite,
+      createAdminByPhone,
       revokeAdminInvite,
       deleteAdminInvite,
       removeAdmin,

@@ -74,8 +74,10 @@ import {
   isValidAdminEmail,
   isValidAdminPassword,
   isValidNigerianPhone,
+  isValidPhoneAdminSecret,
   isValidPin,
   maskNigerianPhone,
+  normalizeVendorPhone,
 } from '../lib/phoneAuth';
 import {
   addDaysToYmd,
@@ -167,6 +169,7 @@ export const AdminDashboardPage: React.FC = () => {
     managedAdmins,
     adminInvites,
     createAdminInvite,
+    createAdminByPhone,
     revokeAdminInvite,
     deleteAdminInvite,
     removeAdmin,
@@ -250,6 +253,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const [adminLoginPhone, setAdminLoginPhone] = useState('');
   const [adminLoginPin, setAdminLoginPin] = useState('');
+  const [showLoginPhonePassword, setShowLoginPhonePassword] = useState(false);
   const [showFirstTimeSetup, setShowFirstTimeSetup] = useState(false);
   const [setupName, setSetupName] = useState('');
   const [setupPhone, setSetupPhone] = useState('');
@@ -289,6 +293,21 @@ export const AdminDashboardPage: React.FC = () => {
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [inviteDeleteBusyToken, setInviteDeleteBusyToken] = useState<string | null>(null);
   const [googleVerifyBusy, setGoogleVerifyBusy] = useState(false);
+
+  // Add Admin by Phone State
+  const [showPhoneAdminModal, setShowPhoneAdminModal] = useState(false);
+  const [phoneAdminName, setPhoneAdminName] = useState('');
+  const [phoneAdminPhone, setPhoneAdminPhone] = useState('');
+  const [phoneAdminSecret, setPhoneAdminSecret] = useState('');
+  const [showPhoneAdminSecret, setShowPhoneAdminSecret] = useState(false);
+  const [phoneAdminRole, setPhoneAdminRole] = useState<'admin'>('admin');
+  const [phoneAdminBusy, setPhoneAdminBusy] = useState(false);
+  const [phoneAdminError, setPhoneAdminError] = useState<string | null>(null);
+  const [phoneAdminSuccess, setPhoneAdminSuccess] = useState<{
+    fullName: string;
+    phone: string;
+  } | null>(null);
+  const [phoneAdminActionBusyId, setPhoneAdminActionBusyId] = useState<string | null>(null);
 
   const hasVerifiedFirebaseAuth = Boolean(user?.uid && user?.email && user?.emailVerified);
 
@@ -1215,23 +1234,93 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
+  const handleCreatePhoneAdmin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPhoneAdminError(null);
+    if (!isAdmin) {
+      setPhoneAdminError('Only an Owner or Admin can add a Phone Admin.');
+      return;
+    }
+    const cleanName = phoneAdminName.trim();
+    const cleanPhone = normalizeVendorPhone(phoneAdminPhone);
+    const cleanSecret = phoneAdminSecret.trim();
+
+    if (cleanName.length < 2) {
+      setPhoneAdminError('Please enter Full Name (at least 2 characters).');
+      return;
+    }
+    if (!isValidNigerianPhone(cleanPhone)) {
+      setPhoneAdminError('Phone number must be 11 digits starting with 0 (e.g. 08012345678).');
+      return;
+    }
+    if (!isValidPhoneAdminSecret(cleanSecret)) {
+      setPhoneAdminError('Password / PIN must be 4 to 64 characters.');
+      return;
+    }
+
+    setPhoneAdminBusy(true);
+    try {
+      const created = await createAdminByPhone({
+        fullName: cleanName,
+        phone: cleanPhone,
+        password: cleanSecret,
+        role: phoneAdminRole,
+      });
+      setPhoneAdminSuccess({
+        fullName: created.brandName,
+        phone: created.phone,
+      });
+      setPhoneAdminName('');
+      setPhoneAdminPhone('');
+      setPhoneAdminSecret('');
+      setAdminAcctError(null);
+      setAdminAcctMsg(
+        `Phone Admin "${created.brandName}" (${created.phone}) saved! They can now log in on /admin using Phone & Password.`
+      );
+    } catch (err) {
+      setPhoneAdminError(err instanceof Error ? err.message : 'Unable to create Phone Admin.');
+    } finally {
+      setPhoneAdminBusy(false);
+    }
+  };
+
+  const handleTogglePhoneAdminStatus = async (admin: ManagedAdminItem) => {
+    if (!isAdmin) return;
+    const nextStatus = admin.status === 'active' ? 'suspended' : 'active';
+    setAdminAcctError(null);
+    setAdminAcctMsg(null);
+    setPhoneAdminActionBusyId(admin.id);
+    try {
+      await adminSetVendorStatus(admin.id, nextStatus);
+      setAdminAcctMsg(
+        nextStatus === 'suspended'
+          ? `Phone Admin "${admin.displayName}" (${admin.phone || admin.email}) has been suspended.`
+          : `Phone Admin "${admin.displayName}" (${admin.phone || admin.email}) has been reactivated.`
+      );
+    } catch (err) {
+      setAdminAcctError(err instanceof Error ? err.message : 'Unable to update Phone Admin status.');
+    } finally {
+      setPhoneAdminActionBusyId(null);
+    }
+  };
+
   const handleAdminPhoneLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
-    const cleanPhone = cleanDigits(adminLoginPhone);
+    const cleanPhone = normalizeVendorPhone(adminLoginPhone);
     if (!isValidNigerianPhone(cleanPhone)) {
       setLoginError('Phone number must be 11 digits starting with 0 (e.g. 08012345678).');
       return;
     }
-    if (!isValidPin(adminLoginPin)) {
-      setLoginError('PIN must be 4 digits.');
+    if (!isValidPhoneAdminSecret(adminLoginPin)) {
+      setLoginError('Password or PIN must be at least 4 characters.');
       return;
     }
     setLoginBusy(true);
     try {
       await signInWithPhonePin({
         phone: cleanPhone,
-        pin: adminLoginPin,
+        pin: adminLoginPin.trim(),
         requireAdmin: true,
       });
       setAdminLoginPhone('');
@@ -2441,7 +2530,7 @@ export const AdminDashboardPage: React.FC = () => {
                   }`}
                 >
                   <Phone className="h-4 w-4" />
-                  Phone &amp; PIN
+                  Phone &amp; Password
                 </button>
               </div>
 
@@ -2782,35 +2871,44 @@ export const AdminDashboardPage: React.FC = () => {
                       <div className="space-y-1.5">
                         <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
                           <Phone className="h-4 w-4 text-[#D9A441]" />
-                          Enter your phone number
+                          Phone Number
                         </label>
                         <Input
                           required
                           type="tel"
-                          inputMode="numeric"
-                          maxLength={11}
+                          inputMode="tel"
+                          maxLength={15}
                           value={adminLoginPhone}
-                          onChange={(e) => setAdminLoginPhone(cleanDigits(e.target.value).slice(0, 11))}
-                          placeholder="09116586105 (11 digits)"
+                          onChange={(e) => setAdminLoginPhone(e.target.value)}
+                          placeholder="08012345678 or +2348012345678"
                           className="h-12 text-base font-mono tracking-wide bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
                         />
                       </div>
 
                       <div className="space-y-1.5">
                         <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                          <Shield className="h-4 w-4 text-[#D9A441]" />
-                          Enter your 4-digit PIN
+                          <Lock className="h-4 w-4 text-[#D9A441]" />
+                          Password or PIN
                         </label>
-                        <Input
-                          required
-                          type="password"
-                          inputMode="numeric"
-                          maxLength={4}
-                          value={adminLoginPin}
-                          onChange={(e) => setAdminLoginPin(cleanDigits(e.target.value).slice(0, 4))}
-                          placeholder="••••"
-                          className="h-12 text-xl font-mono tracking-[0.5em] bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
-                        />
+                        <div className="relative">
+                          <Input
+                            required
+                            type={showLoginPhonePassword ? 'text' : 'password'}
+                            maxLength={64}
+                            value={adminLoginPin}
+                            onChange={(e) => setAdminLoginPin(e.target.value)}
+                            placeholder="Enter your password or 4-digit PIN"
+                            className="h-12 pr-12 text-base bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowLoginPhonePassword((v) => !v)}
+                            aria-label={showLoginPhonePassword ? 'Hide password' : 'Show password'}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-[#333333] hover:text-[#0A0A0A] cursor-pointer"
+                          >
+                            {showLoginPhonePassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
                       </div>
 
                       {loginError && (
@@ -7681,39 +7779,68 @@ export const AdminDashboardPage: React.FC = () => {
                   Manage Admins
                 </h2>
                 <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
-                  View active administrators and 24-hour invitations. Authenticated Owner/Admins can create, view, revoke, or delete invites.
+                  Add admins instantly by Phone Number + Password (works even without Google Auth or Email Invite), or send a 24-hour Email Invite.
                 </p>
               </div>
 
               {isAdmin ? (
-                <Button
-                  type="button"
-                  onClick={() => {
-                    setInviteSuccessData(null);
-                    setInviteError(null);
-                    setShowInviteModal(true);
-                  }}
-                  className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 h-10 px-4 shrink-0"
-                >
-                  <UserPlus className="h-4 w-4 mr-1.5" />
-                  Invite Admin
-                </Button>
+                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      setPhoneAdminSuccess(null);
+                      setPhoneAdminError(null);
+                      setShowPhoneAdminModal(true);
+                    }}
+                    className="bg-[#0A0A0A] text-[#D9A441] border-2 border-[#D9A441] font-extrabold hover:bg-[#0A0A0A]/90 h-10 px-4 shrink-0"
+                  >
+                    <Phone className="h-4 w-4 mr-1.5" />
+                    Add Admin by Phone
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      setInviteSuccessData(null);
+                      setInviteError(null);
+                      setShowInviteModal(true);
+                    }}
+                    className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 h-10 px-4 shrink-0"
+                  >
+                    <UserPlus className="h-4 w-4 mr-1.5" />
+                    Invite by Email
+                  </Button>
+                </div>
               ) : (
                 <div className="rounded-lg bg-[#333333]/10 dark:bg-[#333333]/30 px-3 py-1.5 text-xs font-semibold text-[#666666] dark:text-[#AAAAAA] flex items-center gap-1.5">
                   <Shield className="h-3.5 w-3.5 text-[#D9A441]" />
-                  <span>Only Owner/Admin can invite admins</span>
+                  <span>Only Owner/Admin can add or invite admins</span>
                 </div>
               )}
             </div>
+
+            {adminAcctError && (
+              <div
+                role="alert"
+                className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-xs sm:text-sm font-bold text-[#DC2626]"
+              >
+                {adminAcctError}
+              </div>
+            )}
+            {adminAcctMsg && (
+              <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-xs sm:text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                <Check className="h-4 w-4 text-[#D9A441] shrink-0" />
+                <span>{adminAcctMsg}</span>
+              </div>
+            )}
 
             {!hasVerifiedFirebaseAuth && (
               <div className="rounded-xl border-2 border-[#D9A441] bg-[#D9A441]/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="space-y-1">
                   <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    Google Auth Session Required for Admin Invites
+                    Phone Admin Works Immediately (Email Invites Need Google Sign-In)
                   </p>
                   <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80">
-                    You signed in via Email/Phone. Connect your verified Google Admin/Owner account so Firestore sends your authenticated session with invite writes.
+                    Use <strong>Add Admin by Phone</strong> right away without Google sign-in, or click below to verify your Google session for 24h email invite links.
                   </p>
                 </div>
                 <Button
@@ -7731,8 +7858,8 @@ export const AdminDashboardPage: React.FC = () => {
             {/* List of Admins & Invites */}
             <div className="space-y-3">
               <div className="hidden sm:grid sm:grid-cols-12 gap-3 px-4 py-2 text-[11px] font-extrabold uppercase tracking-wider text-[#666666] dark:text-[#AAAAAA] bg-[#F5F5F5] dark:bg-[#1C1C1C] rounded-lg">
-                <div className="sm:col-span-4">Administrator / Email</div>
-                <div className="sm:col-span-3">Date Added / Sent</div>
+                <div className="sm:col-span-4">Administrator / Contact</div>
+                <div className="sm:col-span-3">Type / Date Added</div>
                 <div className="sm:col-span-2">Status</div>
                 <div className="sm:col-span-3 text-right">Actions</div>
               </div>
@@ -7742,13 +7869,15 @@ export const AdminDashboardPage: React.FC = () => {
                   const isOwnerAccount = admin.isOwner || admin.email.toLowerCase() === SUPER_ADMIN_EMAIL;
                   const isPending = admin.status === 'pending';
                   const isExpired = admin.status === 'expired';
+                  const isPhoneAdminRow = admin.accountType === 'phone';
+                  const isCurrentPhoneSession = isPhoneAdminRow && currentVendor?.id === admin.id;
 
                   return (
                     <div
                       key={admin.id}
                       className="py-3 px-3 sm:px-4 rounded-xl flex flex-col sm:grid sm:grid-cols-12 gap-3 items-start sm:items-center hover:bg-[#F9F9F9] dark:hover:bg-[#161616] transition-colors"
                     >
-                      {/* Name & Email */}
+                      {/* Name & Email/Phone */}
                       <div className="sm:col-span-4 min-w-0 w-full">
                         <div className="flex items-center gap-2 flex-wrap">
                           <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
@@ -7759,15 +7888,24 @@ export const AdminDashboardPage: React.FC = () => {
                               Owner
                             </span>
                           )}
+                          {isPhoneAdminRow && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441]/60 shrink-0">
+                              Phone Admin
+                            </span>
+                          )}
                         </div>
                         <p className="text-xs text-[#666666] dark:text-[#AAAAAA] font-mono truncate">
-                          {admin.email}
+                          {isPhoneAdminRow ? admin.phone || admin.email : admin.email}
                         </p>
                       </div>
 
                       {/* Date */}
                       <div className="sm:col-span-3 text-xs text-[#333333] dark:text-[#F5F5F5]/80 flex items-center gap-1.5">
-                        <Clock className="h-3.5 w-3.5 text-[#D9A441] shrink-0" />
+                        {isPhoneAdminRow ? (
+                          <Phone className="h-3.5 w-3.5 text-[#D9A441] shrink-0" />
+                        ) : (
+                          <Clock className="h-3.5 w-3.5 text-[#D9A441] shrink-0" />
+                        )}
                         <span>{admin.dateAdded}</span>
                       </div>
 
@@ -7789,8 +7927,8 @@ export const AdminDashboardPage: React.FC = () => {
                           </span>
                         )}
                         {admin.status === 'revoked' && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#666666]/15 text-[#666666] border border-[#666666]/30">
-                            Revoked
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#DC2626]/15 text-[#DC2626] border border-[#DC2626]/30">
+                            {isPhoneAdminRow ? 'Suspended' : 'Revoked'}
                           </span>
                         )}
                       </div>
@@ -7801,6 +7939,32 @@ export const AdminDashboardPage: React.FC = () => {
                           <span className="text-xs font-semibold text-[#888888] italic">
                             Owner Account
                           </span>
+                        ) : isPhoneAdminRow ? (
+                          isCurrentPhoneSession ? (
+                            <span className="text-xs font-semibold text-[#25D366]">
+                              Current Session
+                            </span>
+                          ) : isAdmin ? (
+                            <Button
+                              type="button"
+                              disabled={phoneAdminActionBusyId === admin.id}
+                              onClick={() => handleTogglePhoneAdminStatus(admin)}
+                              variant="outline"
+                              className={
+                                admin.status === 'active'
+                                  ? 'border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold h-8 px-3'
+                                  : 'border-[#25D366] text-[#25D366] hover:bg-[#25D366]/10 text-xs font-extrabold h-8 px-3'
+                              }
+                            >
+                              {phoneAdminActionBusyId === admin.id
+                                ? 'Saving...'
+                                : admin.status === 'active'
+                                  ? 'Suspend'
+                                  : 'Reactivate'}
+                            </Button>
+                          ) : (
+                            <span className="text-xs text-[#888888]">Protected</span>
+                          )
                         ) : isPending || isExpired ? (
                           <>
                             {admin.inviteToken && (
@@ -8407,6 +8571,169 @@ export const AdminDashboardPage: React.FC = () => {
                     className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90"
                   >
                     {inviteBusy ? 'Generating Invite...' : 'Generate & Send Invite'}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Add Admin by Phone Modal */}
+      <Dialog
+        open={showPhoneAdminModal}
+        onOpenChange={(open) => {
+          setShowPhoneAdminModal(open);
+          if (!open) {
+            setPhoneAdminError(null);
+            setPhoneAdminSuccess(null);
+          }
+        }}
+      >
+        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#D9A441] max-w-md">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#D9A441]">
+            <DialogHeader>
+              <DialogTitle className="text-base font-extrabold text-[#FFFFFF] flex items-center gap-2">
+                <Phone className="h-5 w-5 text-[#D9A441]" />
+                Add Admin by Phone
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#F5F5F5]/80">
+                Create an admin login with Phone Number + Password/PIN (no email needed).
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+
+          <div className="p-6 space-y-4">
+            {phoneAdminError && (
+              <div
+                role="alert"
+                className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-xs font-bold text-[#DC2626]"
+              >
+                {phoneAdminError}
+              </div>
+            )}
+
+            {phoneAdminSuccess ? (
+              <div className="space-y-4">
+                <div className="rounded-xl border-2 border-[#25D366] bg-[#25D366]/10 p-4 space-y-2">
+                  <div className="flex items-center gap-2 text-[#25D366] font-extrabold text-sm">
+                    <Check className="h-4 w-4" />
+                    Phone Admin Created
+                  </div>
+                  <p className="text-xs text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
+                    <strong>{phoneAdminSuccess.fullName}</strong> can now sign in at <strong>/admin</strong> using the <strong>Phone &amp; Password</strong> tab with phone number{' '}
+                    <span className="font-mono font-bold">{phoneAdminSuccess.phone}</span> and the password/PIN you set.
+                  </p>
+                </div>
+
+                <div className="flex items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setPhoneAdminSuccess(null);
+                      setPhoneAdminError(null);
+                    }}
+                    className="font-bold"
+                  >
+                    Add Another
+                  </Button>
+                  <Button
+                    type="button"
+                    onClick={() => setShowPhoneAdminModal(false)}
+                    className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90"
+                  >
+                    Done
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleCreatePhoneAdmin} className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    Full Name
+                  </label>
+                  <Input
+                    required
+                    value={phoneAdminName}
+                    onChange={(e) => setPhoneAdminName(e.target.value)}
+                    placeholder="e.g. Chinedu Okafor"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    Phone Number
+                  </label>
+                  <Input
+                    required
+                    type="tel"
+                    inputMode="tel"
+                    maxLength={15}
+                    value={phoneAdminPhone}
+                    onChange={(e) => setPhoneAdminPhone(e.target.value)}
+                    placeholder="08012345678 or +2348012345678"
+                    className="font-mono"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    Password / PIN
+                  </label>
+                  <div className="relative">
+                    <Input
+                      required
+                      type={showPhoneAdminSecret ? 'text' : 'password'}
+                      minLength={4}
+                      maxLength={64}
+                      value={phoneAdminSecret}
+                      onChange={(e) => setPhoneAdminSecret(e.target.value)}
+                      placeholder="Enter password or 4-digit PIN"
+                      className="pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPhoneAdminSecret((v) => !v)}
+                      aria-label={showPhoneAdminSecret ? 'Hide password' : 'Show password'}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#333333] hover:text-[#0A0A0A] dark:text-[#F5F5F5] cursor-pointer"
+                    >
+                      {showPhoneAdminSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-[#666666] dark:text-[#AAAAAA]">
+                    Minimum 4 characters (supports both 4-digit PINs and full passwords).
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                    Role
+                  </label>
+                  <select
+                    value={phoneAdminRole}
+                    onChange={(e) => setPhoneAdminRole(e.target.value as 'admin')}
+                    className="w-full h-10 rounded-md border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#111111] px-3 text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                  >
+                    <option value="admin">Admin</option>
+                  </select>
+                </div>
+
+                <div className="pt-2 flex items-center justify-end gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setShowPhoneAdminModal(false)}
+                    className="font-bold"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    type="submit"
+                    disabled={phoneAdminBusy}
+                    className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90"
+                  >
+                    {phoneAdminBusy ? 'Saving Admin...' : 'Save Phone Admin'}
                   </Button>
                 </div>
               </form>

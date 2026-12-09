@@ -10,7 +10,15 @@ import {
 import { doc, getDocFromServer, getFirestore, type Firestore } from 'firebase/firestore';
 
 function cleanEnv(value: string | undefined): string {
-  return typeof value === 'string' ? value.trim() : '';
+  if (typeof value !== 'string') return '';
+  return value
+    .trim()
+    .replace(/^[`"'(\s]+|[`"'),;\s]+$/g, '')
+    .trim();
+}
+
+function isValidFirebaseApiKey(key: string): boolean {
+  return /^AIza[0-9A-Za-z_-]{20,}$/.test(key);
 }
 
 function normalizeFirebaseProjectId(raw: string): string {
@@ -81,7 +89,9 @@ const { databaseURL, firestoreDatabaseId } = parseFirebaseDatabaseEnv(
   import.meta.env?.VITE_FIREBASE_DATABASE_ID || rawProcessEnv?.VITE_FIREBASE_DATABASE_ID || ''
 );
 
-const isFirebaseConfigured = Boolean(apiKey && authDomain && projectId);
+const isFirebaseConfigured = Boolean(
+  isValidFirebaseApiKey(apiKey) && authDomain && projectId
+);
 
 export const firebaseVapidKey = vapidKey;
 

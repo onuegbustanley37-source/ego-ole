@@ -9,6 +9,7 @@
 6. **Strict Schema & Bounded Arrays**: All strings have `.size()` ceilings, numeric prices must be `> 0` and `<= 100000000`, and arrays (`categories`, `availableDays`, `favorites`, `subscribedMarketDays`) are strictly size-bounded.
 7. **Terminal Status Lock**: Once a document's `status` transitions to `'archived'`, subsequent non-admin updates are blocked.
 8. **Admin Invite Isolation**: Only authenticated active Admins / Owner (`isAdmin()`) can list, create, revoke, or delete `admin_invites/{inviteId}`. Invited verified users (`isVerifiedUser()`) may only `get` or accept (`pending -> accepted`) their own invite matching `request.auth.token.email.lower()`. Accepting atomically writes their `admins/{adminEmailDocId}` record via `getAfter`.
+9. **Phone Admin Role Integrity**: Buyers cannot self-assign `role: "admin"` on `users/{uid}` or `vendors/{vendorId}`. Only an active Admin/Owner (`isAdmin()` or `isAnyAdminId(addedBy)`) can atomically provision a Phone Admin across `users/{vnd_<phone>}`, `vendors/{vnd_<phone>}`, and `vendor_auth/{vnd_<phone>}` via `existsAfter`.
 
 ## 2. Dirty Dozen Attack Payloads (Must All Return PERMISSION_DENIED)
 1. **Identity Spoofing on Stall Create**: Authenticated user `alice` submits `ownerId: "bob"` on `stalls/stall_1`.
@@ -24,3 +25,4 @@
 11. **Backdated Timestamp Spoofing**: User submits `createdAt` set to a client-chosen past timestamp instead of `request.time`.
 12. **Unbounded Array Flood**: User submits 100 entries in `favorites` or `categories`.
 13. **Admin Invite Unauthorized Create/List/Read**: Unauthenticated user or non-invited user attempts `create`, `list`, `get`, `update`, or `delete` on `admin_invites/{inviteId}`.
+14. **Self-Assigned Admin Role Escalation**: A buyer or vendor attempts to write `role: "admin"` to their own `users/{uid}` profile or update `role: "admin"` on `vendors/{vendorId}` without an active Admin reference.

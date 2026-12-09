@@ -223,6 +223,9 @@ export interface ManagedAdminItem {
   isOwner: boolean;
   inviteToken?: string;
   expiresAtMs?: number;
+  phone?: string;
+  accountType?: 'email' | 'phone';
+  vendorStatus?: 'active' | 'suspended';
 }
 
 
