@@ -691,7 +691,7 @@ export const HomePage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 sm:space-y-6 pt-2 pb-4">
+    <div className="space-y-4 sm:space-y-6 pt-2 pb-32">
       {/* Part 1: TOP HEADER - Logo + "Know Before You Buy" + Description Top Left with clear spacing, Sponsored Box + Browse Markets Right */}
       <section className="ego-hero-container mx-auto max-w-7xl px-3 sm:px-6">
         <div className="rounded-[24px] overflow-hidden p-4 sm:p-6 bg-[#111111] border border-[#D9A441] text-[#FFFFFF] shadow-lg">
@@ -805,11 +805,28 @@ export const HomePage: React.FC = () => {
               </Button>
             </div>
           </div>
+
+          {/* Centered Slogan at Bottom of Hero Card */}
+          <div className="mt-4 pt-3 border-t border-[#333333] text-center w-full">
+            <p className="text-xs sm:text-sm font-bold text-[#FFC107]" style={{ fontFamily: 'Tahoma, sans-serif' }}>
+              Shop Safe. Shop Ego Ole.
+            </p>
+          </div>
         </div>
       </section>
 
       {/* Part 2: TRENDING HEADER / BANNER CAROUSEL (with interleaved Sponsored Adverts) - Directly after top header */}
-      <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-5">
+      <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-3">
+        {/* Top Progress Bar */}
+        <div className="w-full bg-[#333333]/30 dark:bg-[#333333] h-1 rounded-full overflow-hidden">
+          <div
+            className="bg-[#D9A441] h-full transition-all duration-300 ease-linear"
+            style={{
+              width: isPaused ? '0%' : `${((activeSlide + 1) / bannerSlides.length) * 100}%`,
+            }}
+          />
+        </div>
+
         <div
           data-testid="hero-banner-card"
           className="ego-banner-card relative w-full mb-5 rounded-[24px] overflow-hidden border border-[#0A0A0A]/20 dark:border-[#333333] bg-[#111111] text-[#FFFFFF] shadow-lg"
@@ -821,60 +838,66 @@ export const HomePage: React.FC = () => {
         >
           <div className="absolute inset-0 overflow-hidden">
             <div
-              className={`flex h-full transition-transform duration-500 ease-out motion-reduce:transition-none ${
+              className={`flex h-full transition-transform duration-700 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none ${
                 SLIDE_TRACK_TRANSFORMS[activeSlide] ?? 'translate-x-0'
               }`}
             >
               {bannerSlides.map((slide) => {
+                const hasTextInImage = slide.isSponsored || slide.id.includes('advert');
                 const slideInner = (
                   <>
                     <img
                       src={slide.imageUrl}
                       alt={slide.imageAlt}
                       referrerPolicy="no-referrer"
-                      className="absolute inset-0 h-full w-full object-cover"
+                      className="absolute inset-0 h-full w-full object-cover transform transition-transform duration-700 hover:scale-105"
                     />
-                    <div
-                      aria-hidden="true"
-                      className="absolute inset-0 bg-[linear-gradient(to_top,rgba(0,0,0,0.8)_0%,rgba(0,0,0,0.65)_18%,rgba(0,0,0,0)_35%)] pointer-events-none"
-                    />
+                    {!hasTextInImage && (
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-[linear-gradient(to_top,rgba(0,0,0,0.85)_0%,rgba(0,0,0,0.65)_22%,rgba(0,0,0,0)_42%)] pointer-events-none"
+                      />
+                    )}
 
-                    <div className="relative z-20 w-full pl-3.5 pr-[92px] pb-2.5 pt-2 sm:pl-5 sm:pr-[108px] sm:pb-4 sm:pt-3 flex flex-col gap-0.5 sm:gap-1">
-                      {slide.isSponsored ? (
-                        <span
-                          data-testid="carousel-sponsored-badge"
-                          className="inline-block w-fit rounded bg-[#F97316] px-1.5 py-0.5 text-[9px] sm:text-[10px] font-mono font-extrabold uppercase tracking-[1px] text-[#FFFFFF] leading-none m-0"
-                        >
-                          SPONSORED AD
-                        </span>
-                      ) : (
-                        <p className="text-[9px] sm:text-[11px] font-mono font-extrabold uppercase tracking-[1px] text-[#D9A441] leading-none m-0">
-                          {slide.kicker}
-                        </p>
-                      )}
-                      <h2 className="text-xs sm:text-xl font-bold text-[#FFFFFF] leading-tight m-0 line-clamp-1">
-                        {slide.headline}
-                      </h2>
-                      <p className="text-[11px] sm:text-[13px] text-[#FFFFFF] leading-tight m-0 line-clamp-1">
-                        {slide.detail}
-                      </p>
-                      <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-[#FFFFFF] leading-none mt-0.5">
-                        {slide.cta}
-                        {slide.isSponsored && slide.externalHref ? (
-                          <ExternalLink className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                    {!hasTextInImage && (
+                      <div className="relative z-20 w-full pl-3.5 pr-[92px] pb-2.5 pt-2 sm:pl-5 sm:pr-[108px] sm:pb-4 sm:pt-3 flex flex-col gap-0.5 sm:gap-1">
+                        {slide.isSponsored ? (
+                          <span
+                            data-testid="carousel-sponsored-badge"
+                            className="inline-block w-fit rounded bg-[#F97316] px-1.5 py-0.5 text-[9px] sm:text-[10px] font-mono font-extrabold uppercase tracking-[1px] text-[#FFFFFF] leading-none m-0"
+                          >
+                            SPONSORED AD
+                          </span>
                         ) : (
-                          <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                          <p className="text-[9px] sm:text-[11px] font-mono font-extrabold uppercase tracking-[1px] text-[#D9A441] leading-none m-0">
+                            {slide.kicker}
+                          </p>
                         )}
-                      </span>
-                    </div>
+                        <h2 className="text-xs sm:text-xl font-bold text-[#FFFFFF] leading-tight m-0 line-clamp-1">
+                          {slide.headline}
+                        </h2>
+                        <p className="text-[11px] sm:text-[13px] text-[#FFFFFF] leading-tight m-0 line-clamp-1">
+                          {slide.detail}
+                        </p>
+                        <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-[#FFFFFF] leading-none mt-0.5">
+                          {slide.cta}
+                          {slide.isSponsored && (slide as any).externalHref ? (
+                            <ExternalLink className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                          ) : (
+                            <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                          )}
+                        </span>
+                      </div>
+                    )}
                   </>
                 );
 
-                if (slide.externalHref) {
+                const extHref = (slide as any).externalHref;
+                if (extHref) {
                   return (
                     <a
                       key={slide.id}
-                      href={slide.externalHref}
+                      href={extHref}
                       target="_blank"
                       rel="noreferrer"
                       onClick={(e) => {
@@ -933,7 +956,7 @@ export const HomePage: React.FC = () => {
             </button>
           </div>
           <div
-            className="absolute top-[12px] right-[12px] z-30 flex items-center gap-1"
+            className="absolute top-[12px] right-[12px] z-30 flex items-center gap-1.5 bg-[#0A0A0A]/60 backdrop-blur-sm px-2 py-1 rounded-full"
             role="tablist"
             aria-label="Trending slides"
           >
@@ -945,11 +968,11 @@ export const HomePage: React.FC = () => {
                 aria-selected={index === activeSlide}
                 aria-label={`Slide ${index + 1}`}
                 onClick={() => setActiveSlide(index)}
-                className="p-1 cursor-pointer"
+                className="p-0.5 cursor-pointer"
               >
                 <span
-                  className={`block h-1.5 rounded-full transition-all ${
-                    index === activeSlide ? 'w-4 bg-[#D9A441]' : 'w-1.5 bg-[#FFFFFF]/45'
+                  className={`block h-2 rounded-full transition-all duration-300 ${
+                    index === activeSlide ? 'w-6 bg-[#D9A441]' : 'w-2 bg-[#FFFFFF]/50'
                   }`}
                 />
               </button>
