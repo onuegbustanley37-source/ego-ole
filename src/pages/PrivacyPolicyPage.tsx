@@ -114,7 +114,7 @@ export const PrivacyPolicyPage: React.FC = () => {
             </h2>
             <p>
               We do not sell, rent, or trade personal data to third-party advertisers. All data
-              transits over encrypted HTTPS and is secured via Firebase Firestore security rules.
+              transits over encrypted HTTPS and is secured via Supabase Row-Level Security policies.
               Order details are shared only between the buyer, the relevant stall vendor, and EGO
               OLE Safe Pay escrow verification when you initiate an order or WhatsApp checkout.
             </p>

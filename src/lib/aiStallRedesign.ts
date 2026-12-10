@@ -96,7 +96,7 @@ function applyFallbackPixelEnhancement(
 
 /**
  * Brightens, cleans white-balance/contrast, and crops the raw product photo into
- * a crisp 1:1 square stall card JPEG under Firestore's payload size limits.
+ * a crisp 1:1 square stall card JPEG within safe upload payload size limits.
  */
 export async function renderEnhancedSquareStallCard(
   rawPhotoDataUrl: string,

@@ -196,7 +196,7 @@ export const AdminPushSettingsCard: React.FC = () => {
               [
                 { id: 'auto', label: 'Auto (All Ready)' },
                 { id: 'onesignal', label: 'OneSignal' },
-                { id: 'fcm', label: 'Firebase (FCM)' },
+                { id: 'fcm', label: 'Custom VAPID' },
                 { id: 'webpush', label: 'Built-in Web Push' },
               ] as const
             ).map((opt) => (
@@ -251,12 +251,12 @@ export const AdminPushSettingsCard: React.FC = () => {
 
         <div className="space-y-1.5">
           <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-            Firebase Cloud Messaging (FCM) Web Push Certificate / VAPID Public Key (Optional)
+            Custom Web Push Certificate / VAPID Public Key (Optional)
           </label>
           <Input
             value={fcmVapidKey}
             onChange={(e) => setFcmVapidKey(e.target.value)}
-            placeholder="B... (from Firebase Console > Project Settings > Cloud Messaging > Web Push certificates)"
+            placeholder="B... (Optional VAPID Public Key)"
             className="font-mono text-xs"
           />
         </div>

@@ -8,6 +8,7 @@ import {
   SEState,
   Stall,
   StallItem,
+  VendorAccount,
 } from '../types/market';
 
 export const SE_STATES: SEState[] = ['Anambra', 'Abia', 'Enugu', 'Imo', 'Ebonyi'];
@@ -571,6 +572,18 @@ export const SEED_MARKETS: Market[] = [
     location: 'Enugu-Abakaliki Expressway, Abakaliki',
     status: 'active',
   },
+  {
+    id: 'mkt_eke_afikpo',
+    name: 'Eke Afikpo Market',
+    city: 'Abakaliki',
+    state: 'Ebonyi',
+    lga: 'Afikpo North',
+    marketDay: 'Eke',
+    marketDays: ['Eke'],
+    isDaily: false,
+    location: 'Eke Market Square, Afikpo, Ebonyi',
+    status: 'active',
+  },
 ];
 
 const MARKET_CITY_BY_ID: Record<string, SECity> = Object.fromEntries(
@@ -676,7 +689,8 @@ export function resolveMarketCity(input: {
     hay.includes('abakaliki') ||
     hay.includes('abakpa') ||
     hay.includes('kpirikpiri') ||
-    hay.includes('imoha')
+    hay.includes('imoha') ||
+    hay.includes('afikpo')
   ) {
     return 'Abakaliki';
   }
@@ -2119,3 +2133,65 @@ export const SEED_PRICES: PriceEntry[] = SEED_STALL_ITEMS.map((si) => {
     ownerId: si.ownerId,
   };
 });
+
+export const TWELVE_STAPLE_PRODUCT_IDS = [
+  'si_tomatoes_onitsha',
+  'si_garri_y_awka',
+  'si_yam_amenyi_awka',
+  'si_rice_abakaliki',
+  'si_onions_relief_owerri',
+  'si_ose_nsukka_enugu',
+  'si_palm_oil_enugu',
+  'si_beans_awka',
+  'si_egusi_owerri',
+  'si_stockfish_owerri',
+  'si_crayfish_umuahia',
+  'si_ugu_onitsha',
+] as const;
+
+export const SEED_TWELVE_PRODUCTS: StallItem[] = TWELVE_STAPLE_PRODUCT_IDS.map((id) =>
+  SEED_STALL_ITEMS.find((item) => item.id === id)
+).filter((item): item is StallItem => Boolean(item));
+
+export function buildAutoSeedStallsForVendors(
+  existingVendors: VendorAccount[],
+  existingStalls: Stall[]
+): Stall[] {
+  if (existingStalls.length > 0) return existingStalls;
+  const activeVendors = existingVendors.filter((v) => v.role !== 'admin' && v.status === 'active');
+  if (activeVendors.length === 0) {
+    return SEED_STALLS;
+  }
+
+  return activeVendors.map((vendor, index) => {
+    const template = SEED_STALLS[index % SEED_STALLS.length];
+    return {
+      ...template,
+      id: `stall_${vendor.id}`,
+      vendorId: vendor.id,
+      ownerId: vendor.id,
+      vendorName: vendor.brandName || template.vendorName,
+      stallName: vendor.brandName || template.stallName,
+      phone: vendor.phone || template.phone,
+      status: 'active',
+      approvalStatus: 'approved',
+    };
+  });
+}
+
+export function buildTwelveSeedProductsForStalls(targetStalls: Stall[]): StallItem[] {
+  const pool = targetStalls.length > 0 ? targetStalls : SEED_STALLS;
+  return SEED_TWELVE_PRODUCTS.map((template, idx) => {
+    const stall = pool[idx % pool.length];
+    return {
+      ...template,
+      id: `seed_prod_${idx + 1}`,
+      stallId: stall.id,
+      marketId: stall.marketId,
+      marketName: stall.marketName,
+      state: stall.state,
+      ownerId: stall.ownerId,
+    };
+  });
+}
+

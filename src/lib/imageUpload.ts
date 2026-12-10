@@ -136,7 +136,7 @@ export async function processStallImageFile(
               ? 760
               : 720;
 
-    // Target sizes strictly <= 500KB binary and safely within Firestore 1MB doc ceiling
+    // Target sizes strictly <= 500KB binary for fast upload and smooth database storage
     const maxDataUrlChars =
       kind === 'cover' || kind === 'advert'
         ? 435000 // ~325KB binary
@@ -204,7 +204,7 @@ export function formatUploadErrorMessage(err: unknown): string {
 
   let rawMsg = err instanceof Error ? err.message : String(err || '');
 
-  // Unwrap structured FirestoreErrorInfo JSON if thrown by handleFirestoreError
+  // Unwrap structured JSON error payload if present
   if (rawMsg.trim().startsWith('{')) {
     try {
       const parsed = JSON.parse(rawMsg) as { error?: string };

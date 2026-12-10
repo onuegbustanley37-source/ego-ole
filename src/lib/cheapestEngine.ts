@@ -80,6 +80,7 @@ export function rankCheapestItems(
     city?: SECityFilter;
     state?: SEState | 'All';
     lga?: string;
+    marketId?: string;
     marketDay?: MarketDay | 'All';
     category?: ItemCategory | 'All';
     resolveCategory?: (raw: string) => string;
@@ -131,6 +132,7 @@ export function rankCheapestItems(
     if (filters?.city && filters.city !== 'All SE' && offerCity !== filters.city) return;
     if (filters?.state && filters.state !== 'All' && offer.state !== filters.state) return;
     if (filters?.lga && filters.lga !== 'All' && offer.lga !== filters.lga) return;
+    if (filters?.marketId && filters.marketId !== 'All' && offer.marketId !== filters.marketId) return;
     if (filters?.marketDay && filters.marketDay !== 'All') {
       const days =
         offer.availableDays && offer.availableDays.length > 0

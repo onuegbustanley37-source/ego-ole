@@ -146,7 +146,7 @@ const serverPushConfig: {
   pushProvider: 'auto',
   onesignalAppId: (process.env.VITE_ONESIGNAL_APP_ID || '').trim(),
   onesignalRestApiKey: (process.env.ONESIGNAL_REST_API_KEY || '').trim(),
-  fcmVapidKey: (process.env.VITE_FIREBASE_VAPID_KEY || '').trim(),
+  fcmVapidKey: (process.env.VITE_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY || '').trim(),
 };
 
 const pushSubscribers = new Map<string, RegisteredPushSubscriber>();

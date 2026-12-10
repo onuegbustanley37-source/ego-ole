@@ -117,6 +117,7 @@ import {
   type SEState,
   type Stall,
   type StallItem,
+  type VendorAccount,
   type VendorOnboardingRequest,
   type ManagedAdminItem,
 } from '../types/market';
@@ -183,6 +184,7 @@ export const AdminDashboardPage: React.FC = () => {
     adminBulkResetVendorPins,
     adminCreateVendorAccount,
     adminSetVendorStatus,
+    adminDeleteVendor,
     signOutUser,
     markets,
     pendingMarkets,
@@ -309,7 +311,7 @@ export const AdminDashboardPage: React.FC = () => {
   } | null>(null);
   const [phoneAdminActionBusyId, setPhoneAdminActionBusyId] = useState<string | null>(null);
 
-  const hasVerifiedFirebaseAuth = Boolean(user?.uid && user?.email && user?.emailVerified);
+  const hasVerifiedSupabaseGoogle = Boolean(user?.uid && user?.email);
 
   // Stall viewer & moderation state
   const [queryText, setQueryText] = useState('');
@@ -325,6 +327,8 @@ export const AdminDashboardPage: React.FC = () => {
   const [deleteProductBusy, setDeleteProductBusy] = useState(false);
   const [deleteTargetStall, setDeleteTargetStall] = useState<Stall | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteTargetVendor, setDeleteTargetVendor] = useState<VendorAccount | null>(null);
+  const [deleteVendorBusy, setDeleteVendorBusy] = useState(false);
   const [modBusy, setModBusy] = useState(false);
   const [modMsg, setModMsg] = useState<string | null>(null);
   const [modError, setModError] = useState<string | null>(null);
@@ -1120,7 +1124,7 @@ export const AdminDashboardPage: React.FC = () => {
     setGoogleVerifyBusy(true);
     try {
       await signInWithGoogleAdmin();
-      setAdminAcctMsg('Google Firebase Auth session verified! You can now create, view, revoke, and delete admin invites.');
+      setAdminAcctMsg('Google session verified! You can now manage admin accounts and invites.');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
       setInviteError(msg);
@@ -1188,7 +1192,7 @@ export const AdminDashboardPage: React.FC = () => {
     setInviteDeleteBusyToken(token);
     try {
       await deleteAdminInvite(token);
-      setAdminAcctMsg(`Invite for ${email} deleted from Firestore.`);
+      setAdminAcctMsg(`Invite for ${email} deleted.`);
     } catch (err) {
       setAdminAcctError(err instanceof Error ? err.message : 'Unable to delete admin invite.');
     } finally {
@@ -1262,16 +1266,16 @@ export const AdminDashboardPage: React.FC = () => {
         password: cleanSecret,
         role: phoneAdminRole,
       });
-      setPhoneAdminSuccess({
-        fullName: created.brandName,
-        phone: created.phone,
-      });
       setPhoneAdminName('');
       setPhoneAdminPhone('');
       setPhoneAdminSecret('');
+      setShowPhoneAdminSecret(false);
+      setPhoneAdminError(null);
+      setPhoneAdminSuccess(null);
       setAdminAcctError(null);
+      setShowPhoneAdminModal(false);
       setAdminAcctMsg(
-        `Phone Admin "${created.brandName}" (${created.phone}) saved! They can now log in on /admin using Phone & Password.`
+        `Admin created — Phone can now login with Phone + PIN (${created.brandName} · ${created.phone})`
       );
     } catch (err) {
       setPhoneAdminError(err instanceof Error ? err.message : 'Unable to create Phone Admin.');
@@ -1453,6 +1457,23 @@ export const AdminDashboardPage: React.FC = () => {
       setVendorError(msg);
     } finally {
       setDeleteBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteVendor = async () => {
+    if (!deleteTargetVendor) return;
+    const targetVendor = deleteTargetVendor;
+    setVendorError(null);
+    setVendorMsg(null);
+    setDeleteVendorBusy(true);
+    try {
+      await adminDeleteVendor(targetVendor.id);
+      setDeleteTargetVendor(null);
+      setVendorMsg(`Vendor "${targetVendor.brandName}" (${targetVendor.phone}) and their stalls have been deleted.`);
+    } catch (err) {
+      setVendorError(err instanceof Error ? err.message : 'Unable to delete vendor.');
+    } finally {
+      setDeleteVendorBusy(false);
     }
   };
 
@@ -5430,20 +5451,31 @@ export const AdminDashboardPage: React.FC = () => {
                                 Reset PIN
                               </Button>
                               {!isSelf && (
-                                <button
-                                  type="button"
-                                  disabled={vendorBusy}
-                                  onClick={() =>
-                                    handleToggleVendorStatus(v.id, v.status, v.brandName)
-                                  }
-                                  className={`inline-flex items-center gap-1 h-9 px-3 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50 ${
-                                    v.status === 'active'
-                                      ? 'border border-[#DC2626] text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10'
-                                      : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441]'
-                                  }`}
-                                >
-                                  {v.status === 'active' ? 'Suspend Account' : 'Reactivate Account'}
-                                </button>
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={vendorBusy || deleteVendorBusy}
+                                    onClick={() =>
+                                      handleToggleVendorStatus(v.id, v.status, v.brandName)
+                                    }
+                                    className={`inline-flex items-center gap-1 h-9 px-3 rounded-lg text-xs font-bold cursor-pointer disabled:opacity-50 ${
+                                      v.status === 'active'
+                                        ? 'border border-[#DC2626] text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10'
+                                        : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441]'
+                                    }`}
+                                  >
+                                    {v.status === 'active' ? 'Suspend Account' : 'Reactivate Account'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={vendorBusy || deleteVendorBusy}
+                                    onClick={() => setDeleteTargetVendor(v)}
+                                    className="inline-flex items-center gap-1 h-9 px-3 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    Delete Vendor
+                                  </button>
+                                </>
                               )}
                             </>
                           )}
@@ -7780,7 +7812,7 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
 
               {isAdmin ? (
-                <div className="flex items-center gap-2 flex-wrap shrink-0">
+                <div className="grid grid-cols-1 sm:flex sm:items-center gap-2.5 w-full sm:w-auto shrink-0">
                   <Button
                     type="button"
                     onClick={() => {
@@ -7788,7 +7820,7 @@ export const AdminDashboardPage: React.FC = () => {
                       setPhoneAdminError(null);
                       setShowPhoneAdminModal(true);
                     }}
-                    className="bg-[#0A0A0A] text-[#D9A441] border-2 border-[#D9A441] font-extrabold hover:bg-[#0A0A0A]/90 h-10 px-4 shrink-0"
+                    className="w-full sm:w-auto min-h-[44px] h-11 px-4 bg-[#0A0A0A] text-[#D9A441] border-2 border-[#D9A441] font-extrabold hover:bg-[#0A0A0A]/90 shrink-0 text-sm"
                   >
                     <Phone className="h-4 w-4 mr-1.5" />
                     Add Admin by Phone
@@ -7800,7 +7832,7 @@ export const AdminDashboardPage: React.FC = () => {
                       setInviteError(null);
                       setShowInviteModal(true);
                     }}
-                    className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 h-10 px-4 shrink-0"
+                    className="w-full sm:w-auto min-h-[44px] h-11 px-4 bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 shrink-0 text-sm"
                   >
                     <UserPlus className="h-4 w-4 mr-1.5" />
                     Invite by Email
@@ -7823,27 +7855,30 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
             )}
             {adminAcctMsg && (
-              <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-xs sm:text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+              <div
+                role="status"
+                className="rounded-xl border-2 border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-xs sm:text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2"
+              >
                 <Check className="h-4 w-4 text-[#D9A441] shrink-0" />
                 <span>{adminAcctMsg}</span>
               </div>
             )}
 
-            {!hasVerifiedFirebaseAuth && (
-              <div className="rounded-xl border-2 border-[#D9A441] bg-[#D9A441]/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="space-y-1">
+            {!hasVerifiedSupabaseGoogle && (
+              <div className="rounded-xl border border-[#D9A441]/60 bg-[#D9A441]/10 p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
                   <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    Phone Admin Works Immediately (Email Invites Need Google Sign-In)
+                    Phone, Email &amp; Invite Admin Actions Ready
                   </p>
                   <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80">
-                    Use <strong>Add Admin by Phone</strong> right away without Google sign-in, or click below to verify your Google session for 24h email invite links.
+                    Optionally link or switch to your Google Owner session below.
                   </p>
                 </div>
                 <Button
                   type="button"
                   disabled={googleVerifyBusy}
                   onClick={handleVerifyGoogleSession}
-                  className="bg-[#0A0A0A] text-[#D9A441] hover:bg-[#0A0A0A]/90 font-extrabold text-xs h-10 px-4 shrink-0 border border-[#D9A441]"
+                  className="bg-[#0A0A0A] text-[#D9A441] hover:bg-[#0A0A0A]/90 font-extrabold text-xs h-9 px-4 shrink-0 border border-[#D9A441]"
                 >
                   <ShieldCheck className="h-4 w-4 mr-1.5" />
                   {googleVerifyBusy ? 'Signing in...' : 'Sign in with Google'}
@@ -8347,6 +8382,56 @@ export const AdminDashboardPage: React.FC = () => {
         </DialogContent>
       </Dialog>
 
+      {/* Delete Vendor Warning Popup */}
+      <Dialog
+        open={Boolean(deleteTargetVendor)}
+        onOpenChange={(open) => {
+          if (!open && !deleteVendorBusy) setDeleteTargetVendor(null);
+        }}
+      >
+        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#DC2626]">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#D9A441]">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-[#FFFFFF] text-lg font-extrabold">
+                <AlertTriangle className="h-5 w-5 text-[#DC2626]" />
+                Delete Vendor Account
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#FFFFFF]/80">
+                Permanent Admin Action
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+
+          <div className="p-6 space-y-5 bg-[#FFFFFF] dark:bg-[#0A0A0A]">
+            <p className="text-sm sm:text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
+              {deleteTargetVendor
+                ? `Are you sure you want to delete vendor "${deleteTargetVendor.brandName}" (${deleteTargetVendor.phone})? This will permanently delete their account, stalls, and products.`
+                : ''}
+            </p>
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+              <button
+                type="button"
+                disabled={deleteVendorBusy}
+                onClick={() => setDeleteTargetVendor(null)}
+                className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#E5E5E5] hover:bg-[#D4D4D4] text-[#0A0A0A] text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleteVendorBusy}
+                onClick={handleConfirmDeleteVendor}
+                className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-sm font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                {deleteVendorBusy ? 'Deleting...' : 'Yes, Delete Vendor'}
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {/* Delete Price Plan Confirmation Popup */}
       <Dialog
         open={Boolean(deleteTargetPlan)}
@@ -8408,11 +8493,11 @@ export const AdminDashboardPage: React.FC = () => {
           }
         }}
       >
-        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#D9A441] max-w-lg">
-          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#D9A441]">
+        <DialogContent className="flex flex-col p-0 gap-0 overflow-hidden left-[50%] translate-x-[-50%] top-[5dvh] translate-y-0 sm:top-[50%] sm:translate-y-[-50%] w-[calc(100vw-0.5rem)] max-w-full sm:w-full sm:max-w-[500px] h-[90dvh] max-h-[90dvh] sm:h-auto sm:max-h-[85vh] bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#D9A441] rounded-2xl">
+          <div className="shrink-0 bg-[#0A0A0A] text-[#FFFFFF] px-4 py-3.5 sm:px-6 sm:py-4 pr-14 border-b border-[#D9A441]">
             <DialogHeader>
               <DialogTitle className="text-base font-extrabold text-[#FFFFFF] flex items-center gap-2">
-                <UserPlus className="h-5 w-5 text-[#D9A441]" />
+                <UserPlus className="h-5 w-5 text-[#D9A441] shrink-0" />
                 Invite New Administrator
               </DialogTitle>
               <DialogDescription className="text-xs text-[#F5F5F5]/80">
@@ -8421,41 +8506,12 @@ export const AdminDashboardPage: React.FC = () => {
             </DialogHeader>
           </div>
 
-          <div className="p-6 space-y-4">
-            {!hasVerifiedFirebaseAuth && (
-              <div className="rounded-xl border-2 border-[#D9A441] bg-[#D9A441]/10 p-3.5 space-y-2.5">
-                <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  Step 1: Verify Google Firebase Auth Session
-                </p>
-                <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80">
-                  Your authenticated Google session must be active so Firestore permits creating this invite.
-                </p>
-                <Button
-                  type="button"
-                  disabled={googleVerifyBusy}
-                  onClick={handleVerifyGoogleSession}
-                  className="w-full bg-[#0A0A0A] text-[#D9A441] hover:bg-[#0A0A0A]/90 font-extrabold text-xs h-10 border border-[#D9A441]"
-                >
-                  <ShieldCheck className="h-4 w-4 mr-1.5" />
-                  {googleVerifyBusy ? 'Signing in...' : 'Sign in with Google'}
-                </Button>
-              </div>
-            )}
-
-            {inviteError && (
-              <div
-                role="alert"
-                className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-xs font-bold text-[#DC2626]"
-              >
-                {inviteError}
-              </div>
-            )}
-
-            {inviteSuccessData ? (
-              <div className="space-y-4">
+          {inviteSuccessData ? (
+            <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-6 space-y-4">
                 <div className="rounded-xl border border-[#25D366] bg-[#25D366]/10 p-4 space-y-2">
                   <div className="flex items-center gap-2 text-[#25D366] font-extrabold text-sm">
-                    <Check className="h-4 w-4" />
+                    <Check className="h-4 w-4 shrink-0" />
                     <span>Invite Link Created Successfully!</span>
                   </div>
                   <p className="text-xs text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -8470,16 +8526,16 @@ export const AdminDashboardPage: React.FC = () => {
                   <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
                     Invite Link
                   </label>
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <Input
                       readOnly
                       value={inviteSuccessData.inviteUrl}
-                      className="font-mono text-xs bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      className="font-mono text-xs bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#0A0A0A] dark:text-[#FFFFFF] min-h-[44px]"
                     />
                     <Button
                       type="button"
                       onClick={() => handleCopyInviteLink(inviteSuccessData.token)}
-                      className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 shrink-0 h-10 px-4"
+                      className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 shrink-0 min-h-[44px] px-4"
                     >
                       {copiedInviteToken === inviteSuccessData.token ? (
                         <>
@@ -8495,36 +8551,64 @@ export const AdminDashboardPage: React.FC = () => {
                     </Button>
                   </div>
                 </div>
-
-                <div className="pt-2 flex flex-col sm:flex-row items-center gap-2">
-                  <a
-                    href={buildAdminInviteWhatsAppUrl({
-                      name: inviteSuccessData.name,
-                      email: inviteSuccessData.email,
-                      token: inviteSuccessData.token,
-                    })}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-extrabold hover:bg-[#25D366]/90 transition-colors"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    Send on WhatsApp
-                  </a>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setShowInviteModal(false);
-                      setInviteSuccessData(null);
-                    }}
-                    className="w-full sm:w-auto font-bold h-11"
-                  >
-                    Done
-                  </Button>
-                </div>
               </div>
-            ) : (
-              <form onSubmit={handleSendInvite} className="space-y-4">
+
+              <div className="sticky bottom-0 shrink-0 z-20 border-t border-[#D9A441]/40 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-4 py-3 sm:px-6 sm:py-4 flex flex-col-reverse sm:flex-row items-stretch sm:items-center justify-end gap-2.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setShowInviteModal(false);
+                    setInviteSuccessData(null);
+                  }}
+                  className="w-full sm:w-auto min-h-[44px] font-bold"
+                >
+                  Done
+                </Button>
+                <a
+                  href={buildAdminInviteWhatsAppUrl({
+                    name: inviteSuccessData.name,
+                    email: inviteSuccessData.email,
+                    token: inviteSuccessData.token,
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full sm:flex-1 inline-flex items-center justify-center gap-2 min-h-[44px] px-4 rounded-lg bg-[#25D366] text-[#FFFFFF] text-sm font-extrabold hover:bg-[#25D366]/90 transition-colors"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  Send on WhatsApp
+                </a>
+              </div>
+            </div>
+          ) : (
+            <form onSubmit={handleSendInvite} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-6 space-y-4">
+                {!hasVerifiedSupabaseGoogle && (
+                  <div className="rounded-xl border border-[#D9A441]/50 bg-[#D9A441]/10 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/85 font-semibold">
+                      Signed in via Email/Phone — ready to create 24h invite links.
+                    </p>
+                    <Button
+                      type="button"
+                      disabled={googleVerifyBusy}
+                      onClick={handleVerifyGoogleSession}
+                      className="bg-[#0A0A0A] text-[#D9A441] hover:bg-[#0A0A0A]/90 font-extrabold text-xs min-h-[38px] px-3 shrink-0 border border-[#D9A441]"
+                    >
+                      <ShieldCheck className="h-3.5 w-3.5 mr-1" />
+                      {googleVerifyBusy ? 'Signing in...' : 'Google Sign-In'}
+                    </Button>
+                  </div>
+                )}
+
+                {inviteError && (
+                  <div
+                    role="alert"
+                    className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-xs font-bold text-[#DC2626]"
+                  >
+                    {inviteError}
+                  </div>
+                )}
+
                 <div className="space-y-1.5">
                   <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
                     Admin Full Name
@@ -8536,6 +8620,7 @@ export const AdminDashboardPage: React.FC = () => {
                     value={inviteName}
                     onChange={(e) => setInviteName(e.target.value)}
                     placeholder="e.g. Chinedu Eze"
+                    className="min-h-[44px]"
                   />
                 </div>
 
@@ -8549,29 +8634,30 @@ export const AdminDashboardPage: React.FC = () => {
                     value={inviteEmail}
                     onChange={(e) => setInviteEmail(e.target.value)}
                     placeholder="e.g. chinedu@example.com"
+                    className="min-h-[44px]"
                   />
                 </div>
+              </div>
 
-                <div className="pt-2 flex items-center justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setShowInviteModal(false)}
-                    className="font-bold"
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={inviteBusy || !hasVerifiedFirebaseAuth}
-                    className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90"
-                  >
-                    {inviteBusy ? 'Generating Invite...' : 'Generate & Send Invite'}
-                  </Button>
-                </div>
-              </form>
-            )}
-          </div>
+              <div className="sticky bottom-0 shrink-0 z-20 border-t border-[#D9A441]/40 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-4 py-3 sm:px-6 sm:py-4 flex items-center justify-end gap-2.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setShowInviteModal(false)}
+                  className="flex-1 sm:flex-initial min-h-[44px] px-5 font-bold"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={inviteBusy}
+                  className="flex-1 sm:flex-initial min-h-[44px] px-5 bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90"
+                >
+                  {inviteBusy ? 'Generating Invite...' : 'Generate & Send Invite'}
+                </Button>
+              </div>
+            </form>
+          )}
         </DialogContent>
       </Dialog>
 
@@ -8586,11 +8672,11 @@ export const AdminDashboardPage: React.FC = () => {
           }
         }}
       >
-        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#D9A441] max-w-md">
-          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#D9A441]">
+        <DialogContent className="flex flex-col p-0 gap-0 overflow-hidden left-[50%] translate-x-[-50%] top-[5dvh] translate-y-0 sm:top-[50%] sm:translate-y-[-50%] w-[calc(100vw-0.5rem)] max-w-full sm:w-full sm:max-w-[500px] h-[90dvh] max-h-[90dvh] sm:h-auto sm:max-h-[85vh] bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#D9A441] rounded-2xl">
+          <div className="shrink-0 bg-[#0A0A0A] text-[#FFFFFF] px-4 py-3.5 sm:px-6 sm:py-4 pr-14 border-b border-[#D9A441]">
             <DialogHeader>
               <DialogTitle className="text-base font-extrabold text-[#FFFFFF] flex items-center gap-2">
-                <Phone className="h-5 w-5 text-[#D9A441]" />
+                <Phone className="h-5 w-5 text-[#D9A441] shrink-0" />
                 Add Admin by Phone
               </DialogTitle>
               <DialogDescription className="text-xs text-[#F5F5F5]/80">
@@ -8599,142 +8685,107 @@ export const AdminDashboardPage: React.FC = () => {
             </DialogHeader>
           </div>
 
-          <div className="p-6 space-y-4">
-            {phoneAdminError && (
-              <div
-                role="alert"
-                className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-xs font-bold text-[#DC2626]"
+          <form onSubmit={handleCreatePhoneAdmin} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+            <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y p-4 sm:p-6 space-y-4">
+              {phoneAdminError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-xs font-bold text-[#DC2626]"
+                >
+                  {phoneAdminError}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                  Full Name
+                </label>
+                <Input
+                  required
+                  value={phoneAdminName}
+                  onChange={(e) => setPhoneAdminName(e.target.value)}
+                  placeholder="e.g. Chinedu Okafor"
+                  className="min-h-[44px]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                  Phone Number
+                </label>
+                <Input
+                  required
+                  type="tel"
+                  inputMode="tel"
+                  maxLength={15}
+                  value={phoneAdminPhone}
+                  onChange={(e) => setPhoneAdminPhone(e.target.value)}
+                  placeholder="08012345678 or +2348012345678"
+                  className="font-mono min-h-[44px]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                  Password / PIN
+                </label>
+                <div className="relative">
+                  <Input
+                    required
+                    type={showPhoneAdminSecret ? 'text' : 'password'}
+                    minLength={4}
+                    maxLength={64}
+                    value={phoneAdminSecret}
+                    onChange={(e) => setPhoneAdminSecret(e.target.value)}
+                    placeholder="Enter password or 4-digit PIN"
+                    className="pr-11 min-h-[44px]"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPhoneAdminSecret((v) => !v)}
+                    aria-label={showPhoneAdminSecret ? 'Hide password' : 'Show password'}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[#333333] hover:text-[#0A0A0A] dark:text-[#F5F5F5] cursor-pointer min-h-[36px] min-w-[36px] flex items-center justify-center"
+                  >
+                    {showPhoneAdminSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                <p className="text-[11px] text-[#666666] dark:text-[#AAAAAA]">
+                  Minimum 4 characters (supports both 4-digit PINs and full passwords).
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                  Role
+                </label>
+                <select
+                  value={phoneAdminRole}
+                  onChange={(e) => setPhoneAdminRole(e.target.value as 'admin')}
+                  className="w-full min-h-[44px] rounded-md border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#111111] px-3 text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                >
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="sticky bottom-0 shrink-0 z-20 border-t border-[#D9A441]/40 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-4 py-3 sm:px-6 sm:py-4 flex items-center justify-end gap-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setShowPhoneAdminModal(false)}
+                className="flex-1 sm:flex-initial min-h-[44px] px-5 font-bold"
               >
-                {phoneAdminError}
-              </div>
-            )}
-
-            {phoneAdminSuccess ? (
-              <div className="space-y-4">
-                <div className="rounded-xl border-2 border-[#25D366] bg-[#25D366]/10 p-4 space-y-2">
-                  <div className="flex items-center gap-2 text-[#25D366] font-extrabold text-sm">
-                    <Check className="h-4 w-4" />
-                    Phone Admin Created
-                  </div>
-                  <p className="text-xs text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
-                    <strong>{phoneAdminSuccess.fullName}</strong> can now sign in at <strong>/admin</strong> using the <strong>Phone &amp; Password</strong> tab with phone number{' '}
-                    <span className="font-mono font-bold">{phoneAdminSuccess.phone}</span> and the password/PIN you set.
-                  </p>
-                </div>
-
-                <div className="flex items-center justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setPhoneAdminSuccess(null);
-                      setPhoneAdminError(null);
-                    }}
-                    className="font-bold"
-                  >
-                    Add Another
-                  </Button>
-                  <Button
-                    type="button"
-                    onClick={() => setShowPhoneAdminModal(false)}
-                    className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90"
-                  >
-                    Done
-                  </Button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleCreatePhoneAdmin} className="space-y-4">
-                <div className="space-y-1.5">
-                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                    Full Name
-                  </label>
-                  <Input
-                    required
-                    value={phoneAdminName}
-                    onChange={(e) => setPhoneAdminName(e.target.value)}
-                    placeholder="e.g. Chinedu Okafor"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                    Phone Number
-                  </label>
-                  <Input
-                    required
-                    type="tel"
-                    inputMode="tel"
-                    maxLength={15}
-                    value={phoneAdminPhone}
-                    onChange={(e) => setPhoneAdminPhone(e.target.value)}
-                    placeholder="08012345678 or +2348012345678"
-                    className="font-mono"
-                  />
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                    Password / PIN
-                  </label>
-                  <div className="relative">
-                    <Input
-                      required
-                      type={showPhoneAdminSecret ? 'text' : 'password'}
-                      minLength={4}
-                      maxLength={64}
-                      value={phoneAdminSecret}
-                      onChange={(e) => setPhoneAdminSecret(e.target.value)}
-                      placeholder="Enter password or 4-digit PIN"
-                      className="pr-10"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowPhoneAdminSecret((v) => !v)}
-                      aria-label={showPhoneAdminSecret ? 'Hide password' : 'Show password'}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#333333] hover:text-[#0A0A0A] dark:text-[#F5F5F5] cursor-pointer"
-                    >
-                      {showPhoneAdminSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-[#666666] dark:text-[#AAAAAA]">
-                    Minimum 4 characters (supports both 4-digit PINs and full passwords).
-                  </p>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                    Role
-                  </label>
-                  <select
-                    value={phoneAdminRole}
-                    onChange={(e) => setPhoneAdminRole(e.target.value as 'admin')}
-                    className="w-full h-10 rounded-md border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#111111] px-3 text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
-                  >
-                    <option value="admin">Admin</option>
-                  </select>
-                </div>
-
-                <div className="pt-2 flex items-center justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setShowPhoneAdminModal(false)}
-                    className="font-bold"
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={phoneAdminBusy}
-                    className="bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90"
-                  >
-                    {phoneAdminBusy ? 'Saving Admin...' : 'Save Phone Admin'}
-                  </Button>
-                </div>
-              </form>
-            )}
-          </div>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={phoneAdminBusy}
+                className="flex-1 sm:flex-initial min-h-[44px] px-5 bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90"
+              >
+                {phoneAdminBusy ? 'Creating Admin...' : 'Create Admin'}
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
 

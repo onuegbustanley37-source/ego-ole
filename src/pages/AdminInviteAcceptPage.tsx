@@ -57,15 +57,6 @@ export function AdminInviteAcceptPage() {
         setLoading(false);
         return;
       }
-      if (!user || !user.emailVerified) {
-        setAuthRequired(true);
-        setWrongEmailNotice(null);
-        setErrorMessage(null);
-        setInvite(null);
-        setLoading(false);
-        return;
-      }
-
       setAuthRequired(false);
       setWrongEmailNotice(null);
       setErrorMessage(null);
@@ -99,6 +90,15 @@ export function AdminInviteAcceptPage() {
           return;
         }
 
+        if (
+          user?.email &&
+          user.email.trim().toLowerCase() !== inv.email.trim().toLowerCase()
+        ) {
+          setWrongEmailNotice(
+            `Signed in as ${user.email}, which does not match invited email ${inv.email}. Sign out or switch to the invited Google account, or proceed with password setup.`
+          );
+        }
+
         setInvite(inv);
         setDisplayName(inv.name || '');
         setLoading(false);
@@ -107,10 +107,6 @@ export function AdminInviteAcceptPage() {
           const msg = err instanceof Error ? err.message : '';
           if (msg === 'AUTH_REQUIRED') {
             setAuthRequired(true);
-          } else if (msg === 'PERMISSION_DENIED_INVITE') {
-            setWrongEmailNotice(
-              `Signed in as ${user.email}. Only the invited email address (or an Admin/Owner) can read this invitation.`
-            );
           } else {
             setErrorMessage('Invite expired, ask Owner to resend');
           }
@@ -232,7 +228,7 @@ export function AdminInviteAcceptPage() {
                   Verify Your Invited Email
                 </h1>
                 <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80 leading-relaxed">
-                  For security, only the invited Google email address can open and accept this admin invitation link.
+                  Optionally sign in with your invited email account to verify your identity, or activate via your invite link.
                 </p>
               </div>
               {wrongEmailNotice && (

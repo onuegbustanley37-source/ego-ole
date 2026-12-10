@@ -32,7 +32,8 @@ import {
   isAdvertCurrentlyActive,
 } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
-import { VENDOR_WHATSAPP_ONBOARDING_URL, type StallLocationType } from '../types/market';
+import { SE_STATES } from '../data/igboMarkets';
+import { VENDOR_WHATSAPP_ONBOARDING_URL, type SEState, type StallLocationType } from '../types/market';
 import { rankCheapestItems } from '../lib/cheapestEngine';
 import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
 import {
@@ -65,6 +66,7 @@ export const HomePage: React.FC = () => {
     selectedCity,
     setSelectedCity,
     selectedState,
+    setSelectedState,
     selectedLga,
     markets,
     stalls,
@@ -82,6 +84,7 @@ export const HomePage: React.FC = () => {
     vendorPlanDefinitions,
   } = useMarket();
 
+  const [selectedMarketId, setSelectedMarketId] = useState<string>('All');
   const [stallLocationFilter, setStallLocationFilter] = useState<'all' | StallLocationType>('all');
   const [now, setNow] = useState(() => new Date());
   const [activeSlide, setActiveSlide] = useState(0);
@@ -162,8 +165,22 @@ export const HomePage: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [isAdPaused, activeHeroAdverts.length, safeAdIndex]);
 
+  const availableMarketsForDropdown = useMemo(() => {
+    const active = markets.filter((m) => m.status === 'active');
+    if (selectedState !== 'All') {
+      return active.filter((m) => m.state === selectedState);
+    }
+    if (selectedCity !== 'All SE') {
+      return active.filter((m) => resolveMarketCity(m) === selectedCity);
+    }
+    return active;
+  }, [markets, selectedState, selectedCity]);
+
   const cityMarkets = useMemo(() => {
     const active = markets.filter((m) => m.status === 'active');
+    if (selectedMarketId !== 'All') {
+      return active.filter((m) => m.id === selectedMarketId);
+    }
     if (selectedCity !== 'All SE') {
       return active.filter((m) => resolveMarketCity(m) === selectedCity);
     }
@@ -176,12 +193,18 @@ export const HomePage: React.FC = () => {
       return active.filter((m) => m.state === selectedState);
     }
     return active;
-  }, [markets, selectedCity, selectedState, selectedLga]);
+  }, [markets, selectedMarketId, selectedCity, selectedState, selectedLga]);
 
   const openMarketsInfo = useMemo(() => {
     const activeToday = markets.filter(
       (m) => m.status === 'active' && isMarketOpenOnDay(m, todayMarketDay)
     );
+
+    if (selectedMarketId !== 'All') {
+      const target = markets.find((m) => m.id === selectedMarketId);
+      const marketMatches = activeToday.filter((m) => m.id === selectedMarketId);
+      return { list: marketMatches, scope: target?.name || 'Selected Market' };
+    }
 
     if (selectedCity !== 'All SE') {
       const cityMatches = activeToday.filter((m) => resolveMarketCity(m) === selectedCity);
@@ -195,7 +218,7 @@ export const HomePage: React.FC = () => {
           (selectedState === 'All' || m.state === selectedState)
       );
       if (lgaMatches.length > 0) {
-        return { list: lgaMatches, scope: selectedLga };
+        return { list: lgaMatches, scope: lgaMatches[0]?.lga || selectedLga };
       }
     }
 
@@ -215,18 +238,18 @@ export const HomePage: React.FC = () => {
             ? `${selectedState} Across South East`
             : 'Across South East',
     };
-  }, [markets, todayMarketDay, selectedCity, selectedState, selectedLga]);
+  }, [markets, todayMarketDay, selectedMarketId, selectedCity, selectedState, selectedLga]);
 
   const marketsOpenToday = openMarketsInfo.list;
 
-  // Show 1 featured market on Home respecting active South East city filter (Today OR DAILY)
+  // Show 1 featured market on Home respecting active South East filter (Today OR DAILY)
   const featuredTodayMarket = useMemo(() => {
-    if (selectedCity !== 'All SE') {
+    if (selectedMarketId !== 'All' || selectedCity !== 'All SE' || selectedState !== 'All') {
       return marketsOpenToday[0] || cityMarkets[0] || null;
     }
     const ekeAwkaOpen = marketsOpenToday.find((m) => m.id === 'mkt_eke_awka');
     return ekeAwkaOpen || marketsOpenToday[0] || null;
-  }, [selectedCity, marketsOpenToday, cityMarkets]);
+  }, [selectedMarketId, selectedCity, selectedState, marketsOpenToday, cityMarkets]);
 
   const rankedAll = useMemo(
     () => rankCheapestItems(stallItems, stalls, markets, prices),
@@ -238,20 +261,23 @@ export const HomePage: React.FC = () => {
       city: selectedCity,
       state: selectedState,
       lga: selectedLga,
+      marketId: selectedMarketId,
     });
-    if (selectedCity !== 'All SE') {
+    if (selectedMarketId !== 'All' || selectedCity !== 'All SE' || selectedState !== 'All') {
       return regional;
     }
     return regional.length > 0 ? regional : rankedAll;
-  }, [stallItems, stalls, markets, prices, selectedCity, selectedState, selectedLga, rankedAll]);
+  }, [stallItems, stalls, markets, prices, selectedCity, selectedState, selectedLga, selectedMarketId, rankedAll]);
 
   const garriDeal = useMemo(
     () =>
       rankedForRegion.find((r) => r.itemId === 'item_garri_white') ||
       rankedForRegion.find((r) => r.itemId.includes('garri')) ||
       rankedForRegion[0] ||
-      (selectedCity === 'All SE' ? rankedAll[0] : undefined),
-    [rankedForRegion, rankedAll, selectedCity]
+      (selectedCity === 'All SE' && selectedState === 'All' && selectedMarketId === 'All'
+        ? rankedAll[0]
+        : undefined),
+    [rankedForRegion, rankedAll, selectedCity, selectedState, selectedMarketId]
   );
 
   const { trendingDrop, secondaryTrendingDrop } = useMemo(() => {
@@ -271,6 +297,12 @@ export const HomePage: React.FC = () => {
           si.previousPrice <= si.price ||
           !activeStallIds.has(si.stallId)
         ) {
+          return false;
+        }
+        if (selectedMarketId !== 'All' && si.marketId !== selectedMarketId) {
+          return false;
+        }
+        if (selectedState !== 'All' && si.state !== selectedState) {
           return false;
         }
         if (selectedCity !== 'All SE') {
@@ -356,7 +388,7 @@ export const HomePage: React.FC = () => {
     const secondary = secondaryRaw ? formatDropEntry(secondaryRaw) : null;
 
     return { trendingDrop: primary, secondaryTrendingDrop: secondary };
-  }, [stallItems, stalls, rankedForRegion, rankedAll, selectedCity]);
+  }, [stallItems, stalls, rankedForRegion, rankedAll, selectedCity, selectedState, selectedMarketId]);
 
   // ONLY 6 products on Home
   const priceDropsToday = useMemo(() => rankedForRegion.slice(0, 6), [rankedForRegion]);
@@ -373,19 +405,23 @@ export const HomePage: React.FC = () => {
   );
 
   const cityVisibleStalls = useMemo(() => {
-    if (selectedCity === 'All SE') return visibleStalls;
-    return visibleStalls.filter(
-      (s) =>
-        resolveMarketCity({
+    return visibleStalls.filter((s) => {
+      if (selectedMarketId !== 'All' && s.marketId !== selectedMarketId) return false;
+      if (selectedState !== 'All' && s.state !== selectedState) return false;
+      if (selectedCity !== 'All SE') {
+        const city = resolveMarketCity({
           id: s.marketId,
           marketName: s.marketName,
           lga: s.lga,
           state: s.state,
           areaName: s.areaName,
           landmark: s.landmark,
-        }) === selectedCity
-    );
-  }, [visibleStalls, selectedCity]);
+        });
+        if (city !== selectedCity) return false;
+      }
+      return true;
+    });
+  }, [visibleStalls, selectedCity, selectedState, selectedMarketId]);
 
   const newVendorsThisWeek = useMemo(() => {
     const customVendorCount = cityVisibleStalls.filter((s) => !s.id.startsWith('stall_')).length;
@@ -671,7 +707,10 @@ export const HomePage: React.FC = () => {
                 key={city}
                 type="button"
                 aria-pressed={isSelected}
-                onClick={() => setSelectedCity(city)}
+                onClick={() => {
+                  setSelectedCity(city);
+                  setSelectedMarketId('All');
+                }}
                 className={`px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
                   isSelected
                     ? 'bg-[#D9A441] text-[#0A0A0A] border-[#D9A441] shadow-sm'
@@ -682,6 +721,49 @@ export const HomePage: React.FC = () => {
               </button>
             );
           })}
+        </div>
+
+        {/* Live State -> Market Filter Bar */}
+        <div
+          data-testid="state-market-filter-bar"
+          className="grid grid-cols-1 sm:grid-cols-2 gap-2"
+        >
+          <select
+            aria-label="Filter by South East State"
+            value={selectedState}
+            onChange={(e) => {
+              const nextState = e.target.value as SEState | 'All';
+              setSelectedCity('All SE');
+              setSelectedState(nextState);
+              setSelectedMarketId('All');
+            }}
+            className="h-9 rounded-xl border border-[#333333]/30 dark:border-[#D9A441]/40 bg-[#FFFFFF] dark:bg-[#111111] px-3 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:border-[#D9A441]"
+          >
+            <option value="All">All 5 South East States</option>
+            {SE_STATES.map((st) => (
+              <option key={st} value={st}>
+                {st} State
+              </option>
+            ))}
+          </select>
+
+          <select
+            aria-label="Filter by Market"
+            value={selectedMarketId}
+            onChange={(e) => setSelectedMarketId(e.target.value)}
+            className="h-9 rounded-xl border border-[#333333]/30 dark:border-[#D9A441]/40 bg-[#FFFFFF] dark:bg-[#111111] px-3 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:border-[#D9A441]"
+          >
+            <option value="All">
+              {selectedState === 'All'
+                ? `All Markets (${availableMarketsForDropdown.length})`
+                : `All ${selectedState} Markets (${availableMarketsForDropdown.length})`}
+            </option>
+            {availableMarketsForDropdown.map((mkt) => (
+              <option key={mkt.id} value={mkt.id}>
+                {mkt.name} ({mkt.marketDay})
+              </option>
+            ))}
+          </select>
         </div>
 
         {selectedCity !== 'All SE' && cityMarkets.length > 0 && (

@@ -1,6 +1,3 @@
-import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
-import { getMessaging, getToken, isSupported } from 'firebase/messaging';
-import { db, firebaseInitialized, firebaseVapidKey } from './firebase';
 import { buildPublicAppUrl } from './notifications';
 import { PushProviderMode } from '../types/market';
 
@@ -44,11 +41,6 @@ interface OneSignalInstance {
 
 let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
 let cachedPublicPushConfig: PublicPushConfig | null = null;
-
-function sanitizeTokenDocId(raw: string): string {
-  const clean = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 110);
-  return clean || `tok_${Date.now().toString(36)}`;
-}
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -182,57 +174,6 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
   }
 }
 
-async function tryGetFcmToken(
-  reg: ServiceWorkerRegistration | null,
-  effectiveFcmKey: string
-): Promise<string> {
-  if (!firebaseInitialized || !effectiveFcmKey || !reg) return '';
-  try {
-    const supported = await isSupported();
-    if (!supported) return '';
-    const messaging = getMessaging(db.app);
-    const token = await getToken(messaging, {
-      vapidKey: effectiveFcmKey,
-      serviceWorkerRegistration: reg,
-    });
-    return (token || '').trim();
-  } catch {
-    return '';
-  }
-}
-
-async function persistPushTokenToFirestore(params: {
-  subscriberId: string;
-  ownerId: string;
-  provider: 'webpush' | 'fcm' | 'onesignal';
-  token: string;
-  subscriptionJson?: string;
-  role: 'buyer' | 'vendor' | 'admin';
-  enabled: boolean;
-}) {
-  if (!firebaseInitialized) return;
-  try {
-    const docId = sanitizeTokenDocId(`pt_${params.subscriberId}_${params.provider}`);
-    await setDoc(
-      doc(db, 'push_tokens', docId),
-      {
-        subscriberId: params.subscriberId.slice(0, 128),
-        ownerId: params.ownerId.slice(0, 128),
-        provider: params.provider,
-        token: params.token.slice(0, 4000),
-        subscriptionJson: (params.subscriptionJson || '').slice(0, 4000),
-        role: params.role,
-        enabled: params.enabled,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-  } catch {
-    // Server memory + subscriber prefsJson already hold token state safely
-  }
-}
-
 export async function subscribeToWebPushAndSave(params: {
   subscriberId: string;
   ownerId: string;
@@ -276,14 +217,6 @@ export async function subscribeToWebPushAndSave(params: {
   const subscriptionObj = subscription ? subscription.toJSON() : undefined;
   const subscriptionJson = subscriptionObj ? JSON.stringify(subscriptionObj) : '';
 
-  const effectiveFcmKey = (
-    params.overrideFcmVapidKey ||
-    publicCfg?.fcmVapidKey ||
-    firebaseVapidKey ||
-    ''
-  ).trim();
-  const fcmToken = await tryGetFcmToken(reg, effectiveFcmKey);
-
   const effectiveOneSignalAppId = (
     params.overrideOneSignalAppId ||
     publicCfg?.onesignalAppId ||
@@ -296,11 +229,9 @@ export async function subscribeToWebPushAndSave(params: {
 
   const provider: 'webpush' | 'fcm' | 'onesignal' = oneSignalToken
     ? 'onesignal'
-    : fcmToken
-      ? 'fcm'
-      : 'webpush';
+    : 'webpush';
   const primaryToken =
-    oneSignalToken || fcmToken || subscriptionObj?.endpoint || `web_${params.subscriberId}`;
+    oneSignalToken || subscriptionObj?.endpoint || `web_${params.subscriberId}`;
 
   // Register on server push dispatch registry
   try {
@@ -337,16 +268,6 @@ export async function subscribeToWebPushAndSave(params: {
     // Non-blocking
   }
 
-  await persistPushTokenToFirestore({
-    subscriberId: params.subscriberId,
-    ownerId: params.ownerId,
-    provider,
-    token: primaryToken,
-    subscriptionJson,
-    role: params.role,
-    enabled: true,
-  });
-
   return {
     granted: true,
     token: primaryToken,
@@ -380,18 +301,6 @@ export async function togglePushSubscriptionEnabled(params: {
     });
   } catch {
     // ignore
-  }
-
-  if (firebaseInitialized && params.token) {
-    try {
-      const docId = sanitizeTokenDocId(`pt_${params.subscriberId}_${params.provider}`);
-      await updateDoc(doc(db, 'push_tokens', docId), {
-        enabled: params.enabled,
-        updatedAt: serverTimestamp(),
-      });
-    } catch {
-      // ignore if doc wasn't created yet
-    }
   }
 }
 
