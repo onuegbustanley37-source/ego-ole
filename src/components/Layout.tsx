@@ -153,14 +153,14 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           {/* Brand Logo */}
           <Link
             to="/"
-            aria-label="EGO OLE? Home"
+            aria-label="EGO OLE Home"
             className="flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9A441] rounded-full"
           >
             {location.pathname !== '/' && (
               <BrandLogo sizeClass="h-8 w-8 sm:h-9 sm:w-9 shrink-0" />
             )}
             <span className="text-xs sm:text-sm font-extrabold tracking-tight text-[#FFFFFF] whitespace-nowrap">
-              EGO OLE?
+              EGO OLE
             </span>
           </Link>
 

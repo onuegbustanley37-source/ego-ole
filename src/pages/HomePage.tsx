@@ -647,32 +647,258 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="space-y-4 sm:space-y-6 pt-2 pb-4">
-      {/* Part 1: HERO - Space + Curvy */}
+      {/* Part 1: TOP HEADER - Logo + "Know Before You Buy" + Description Top Left, Compact Advert Card Opposite at Top Right */}
       <section className="ego-hero-container mx-auto max-w-7xl px-3 sm:px-6">
+        <div className="rounded-[24px] overflow-hidden p-3 sm:p-4 bg-[#111111] border border-[#D9A441] text-[#FFFFFF] shadow-lg">
+          <div className="flex flex-row items-start justify-between gap-2.5 sm:gap-5">
+            {/* Top Left: Bold Compact Logo + EGO OLE + "Know Before You Buy" + Description */}
+            <div className="flex-1 min-w-0 flex flex-col items-start text-left">
+              <div className="w-[68px] h-[68px] sm:w-[84px] sm:h-[84px] rounded-full overflow-hidden bg-[#FFFFFF] border-2 border-[#D9A441] flex items-center justify-center p-1 shadow-md shrink-0">
+                <BrandLogo sizeClass="w-full h-full object-cover rounded-full" />
+              </div>
+              <h1 className="text-base sm:text-2xl font-extrabold leading-tight text-[#FFFFFF] mt-1.5">
+                EGO OLE
+              </h1>
+              <p className="text-[11px] sm:text-sm font-extrabold text-[#D9A441] leading-tight">
+                Know Before You Buy
+              </p>
+              <p className="text-[11px] sm:text-xs font-medium text-[#FFFFFF] leading-[1.45] mt-1.5 max-w-xl">
+                Live market prices for Eke, Orie, Afor, Nkwo across Awka, Onitsha, Enugu, Owerri, Aba, Abakaliki, Umuahia &amp; all South East. Shop Fresh. Shop Safe. Shop Ego Ole.
+              </p>
+              <div className="mt-2">
+                <Button asChild className="h-auto py-1.5 px-4 sm:py-2 sm:px-5 rounded-full bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-[11px] sm:text-xs">
+                  <Link to="/markets">Browse Markets</Link>
+                </Button>
+              </div>
+            </div>
+
+            {/* Top Right: Compact Advertise Here Card aligned to Logo Area Height */}
+            {currentAdvert && (
+              <div className="w-[156px] sm:w-[290px] md:w-[320px] shrink-0 flex flex-col items-end">
+                <div className="w-full rounded-xl sm:rounded-2xl bg-[#0A0A0A] border border-[#D9A441]/60 p-2 sm:p-2.5 flex items-center justify-between gap-2 sm:gap-2.5 shadow">
+                  <div className="min-w-0 flex-1 text-left space-y-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="inline-block rounded bg-[#0A0A0A] border border-[#D9A441] px-1.5 py-0.5 text-[8px] sm:text-[9px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                        Sponsored
+                      </span>
+                      {activeHeroAdverts.length > 1 && (
+                        <div className="flex items-center gap-0.5 sm:gap-1">
+                          <button
+                            type="button"
+                            aria-label="Previous header advert"
+                            onClick={() =>
+                              setActiveAdIndex(
+                                (prev) =>
+                                  (prev - 1 + activeHeroAdverts.length) %
+                                  activeHeroAdverts.length
+                              )
+                            }
+                            className="h-4 w-4 sm:h-5 sm:w-5 inline-flex items-center justify-center rounded border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer"
+                          >
+                            <ChevronLeft className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label="Next header advert"
+                            onClick={() =>
+                              setActiveAdIndex(
+                                (prev) => (prev + 1) % activeHeroAdverts.length
+                              )
+                            }
+                            className="h-4 w-4 sm:h-5 sm:w-5 inline-flex items-center justify-center rounded border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer"
+                          >
+                            <ChevronRight className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <p className="text-[11px] sm:text-xs font-bold text-[#FFFFFF] leading-tight line-clamp-1 m-0">
+                      {currentAdvert.advertiserName}
+                    </p>
+
+                    {currentAdvertHref && (
+                      <a
+                        href={currentAdvertHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#D9A441] px-2 py-0.5 sm:px-2.5 sm:py-1 text-[9px] sm:text-[11px] font-extrabold text-[#0A0A0A] hover:bg-[#D9A441]/90 transition-colors"
+                      >
+                        <span>{hasActiveAdverts ? "I'm Interested" : 'Advertise Here'}</span>
+                        <ExternalLink className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" />
+                      </a>
+                    )}
+                  </div>
+
+                  {currentAdvertHref ? (
+                    <a
+                      href={currentAdvertHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      aria-label={`Sponsored advert by ${currentAdvert.advertiserName}`}
+                      className="w-11 h-11 sm:w-14 sm:h-14 rounded-lg sm:rounded-xl overflow-hidden bg-[#161616] border border-[#333333] shrink-0 block"
+                    >
+                      <img
+                        src={currentAdvert.imageUrl}
+                        alt={currentAdvert.advertiserName}
+                        className="w-full h-full object-cover"
+                      />
+                    </a>
+                  ) : (
+                    <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-lg sm:rounded-xl overflow-hidden bg-[#161616] border border-[#333333] shrink-0">
+                      <img
+                        src={currentAdvert.imageUrl}
+                        alt={currentAdvert.advertiserName}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* Part 2: TRENDING HEADER / BANNER CAROUSEL - Directly after top header */}
+      <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-5">
         <div
-          className="rounded-[28px] overflow-hidden p-[28px_20px_32px_20px] m-[12px_16px_20px_16px] text-center bg-[#111111] border border-[#D9A441] text-[#FFFFFF] flex flex-col items-center shadow-lg"
+          data-testid="hero-banner-card"
+          className="ego-banner-card relative w-[calc(100%-32px)] max-w-4xl mx-auto mb-5 rounded-[24px] overflow-hidden border border-[#0A0A0A]/20 dark:border-[#333333] bg-[#111111] text-[#FFFFFF] shadow-lg"
+          style={{ aspectRatio: '16 / 9' }}
+          onMouseEnter={() => setIsPaused(true)}
+          onMouseLeave={() => setIsPaused(false)}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
         >
-          <div className="w-[88px] h-[88px] rounded-full overflow-hidden bg-[#FFFFFF] border-2 border-[#D9A441] flex items-center justify-center p-1 shadow-md mb-[14px] mx-auto">
-            <BrandLogo sizeClass="w-full h-full object-cover rounded-full" />
+          <div className="absolute inset-0 overflow-hidden">
+            <div
+              className={`flex h-full transition-transform duration-500 ease-out motion-reduce:transition-none ${
+                SLIDE_TRACK_TRANSFORMS[activeSlide] ?? 'translate-x-0'
+              }`}
+            >
+              {bannerSlides.map((slide) => (
+                <Link
+                  key={slide.id}
+                  to={slide.to}
+                  onClick={(e) => {
+                    if (didSwipeRef.current) {
+                      e.preventDefault();
+                      didSwipeRef.current = false;
+                    }
+                  }}
+                  className="relative w-full h-full shrink-0 flex items-end group"
+                >
+                  <img
+                    src={slide.imageUrl}
+                    alt={slide.imageAlt}
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 h-full w-full object-cover"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-[linear-gradient(to_top,rgba(0,0,0,0.75)_0%,rgba(0,0,0,0.75)_38%,rgba(0,0,0,0)_80%)]"
+                  />
+
+                  <div className="relative z-20 w-full p-[16px_16px_48px_16px] sm:p-[20px_20px_56px_20px] flex flex-col gap-[4px] sm:gap-[6px]">
+                    <p className="text-[11px] font-mono font-extrabold uppercase tracking-[1px] text-[#D9A441] m-0">
+                      {slide.kicker}
+                    </p>
+                    <h2 className="text-base sm:text-xl font-bold text-[#FFFFFF] leading-[1.3] m-0 line-clamp-2">
+                      {slide.headline}
+                    </h2>
+                    <p className="text-xs sm:text-[13px] text-[#FFFFFF] leading-[1.45] m-0 line-clamp-2">
+                      {slide.detail}
+                    </p>
+                    <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#FFFFFF] mt-0.5 sm:mt-1">
+                      {slide.cta}
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
+                </Link>
+              ))}
+            </div>
           </div>
 
-          <h1 className="text-[32px] font-extrabold leading-[1.2] text-[#FFFFFF] mb-[8px]">
-            EGO OLE
-          </h1>
-
-          <p className="text-sm sm:text-base font-extrabold text-[#D9A441] mb-[10px]">
-            Know Before You Buy
-          </p>
-
-          <p className="text-xs sm:text-sm font-medium text-[#F5F5F5]/95 max-w-xl leading-[1.6] mb-[20px] px-[8px]">
-            Live market prices for Eke, Orie, Afor, Nkwo across Awka, Onitsha, Enugu, Owerri, Aba, Abakaliki, Umuahia &amp; all South East. Shop Fresh. Shop Safe. Shop Ego Ole.
-          </p>
-
-          <div>
-            <Button asChild className="h-auto py-[12px] px-[28px] rounded-full bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-sm">
-              <Link to="/markets">Browse Markets</Link>
-            </Button>
+          {/* Carousel Controls */}
+          <div className="absolute bottom-[12px] right-[12px] z-30 flex items-center gap-[8px]">
+            <button
+              type="button"
+              aria-label="Previous slide"
+              onClick={() =>
+                setActiveSlide(
+                  (prev) => (prev - 1 + bannerSlides.length) % bannerSlides.length
+                )
+              }
+              className="w-[32px] h-[32px] rounded-full bg-[rgba(0,0,0,0.5)] border border-[#FFFFFF]/30 text-[#FFFFFF] flex items-center justify-center hover:bg-[rgba(0,0,0,0.8)] cursor-pointer"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Next slide"
+              onClick={() => setActiveSlide((prev) => (prev + 1) % bannerSlides.length)}
+              className="w-[32px] h-[32px] rounded-full bg-[rgba(0,0,0,0.5)] border border-[#FFFFFF]/30 text-[#FFFFFF] flex items-center justify-center hover:bg-[rgba(0,0,0,0.8)] cursor-pointer"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
           </div>
+          <div
+            className="absolute top-[12px] right-[12px] z-30 flex items-center gap-1"
+            role="tablist"
+            aria-label="Trending slides"
+          >
+            {bannerSlides.map((slide, index) => (
+              <button
+                key={slide.id}
+                type="button"
+                role="tab"
+                aria-selected={index === activeSlide}
+                aria-label={`Slide ${index + 1}`}
+                onClick={() => setActiveSlide(index)}
+                className="p-1 cursor-pointer"
+              >
+                <span
+                  className={`block h-1.5 rounded-full transition-all ${
+                    index === activeSlide ? 'w-4 bg-[#D9A441]' : 'w-1.5 bg-[#FFFFFF]/45'
+                  }`}
+                />
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Single Horizontal Quick Action Row (with 20px gap) */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5 mt-[20px]">
+          <Link
+            to="/markets"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#D9A441] text-[#0A0A0A] text-xs font-extrabold whitespace-nowrap shrink-0"
+          >
+            <Calendar className="h-3.5 w-3.5" />
+            Markets
+          </Link>
+          <button
+            type="button"
+            onClick={() => setAlertsDrawerOpen(true)}
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#161616] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Bell className="h-3.5 w-3.5 text-[#D9A441]" />
+            Set Alerts
+          </button>
+          <Link
+            to="/vendor/dashboard"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#161616] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-bold whitespace-nowrap shrink-0"
+          >
+            <Store className="h-3.5 w-3.5 text-[#D9A441]" />
+            My Stall
+          </Link>
+          <a
+            href="#become-a-vendor"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-gradient-to-r from-[#EA580C] to-[#16A34A] text-[#FFFFFF] text-xs font-extrabold whitespace-nowrap shrink-0"
+          >
+            <Store className="h-3.5 w-3.5" />
+            Open Stall
+          </a>
         </div>
       </section>
 
@@ -782,148 +1008,6 @@ export const HomePage: React.FC = () => {
             ))}
           </div>
         )}
-      </section>
-
-      {/* Part 2: BANNER CAROUSEL - No Overlap, Space, Curvy */}
-      <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-5">
-        <div
-          data-testid="hero-banner-card"
-          className="ego-banner-card relative w-[calc(100%-32px)] max-w-4xl mx-auto mb-5 rounded-[24px] overflow-hidden border border-[#0A0A0A]/20 dark:border-[#333333] bg-[#111111] text-[#FFFFFF] shadow-lg"
-          style={{ aspectRatio: '16 / 9' }}
-          onMouseEnter={() => setIsPaused(true)}
-          onMouseLeave={() => setIsPaused(false)}
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-        >
-          <div className="absolute inset-0 overflow-hidden">
-            <div
-              className={`flex h-full transition-transform duration-500 ease-out motion-reduce:transition-none ${
-                SLIDE_TRACK_TRANSFORMS[activeSlide] ?? 'translate-x-0'
-              }`}
-            >
-              {bannerSlides.map((slide) => (
-                <Link
-                  key={slide.id}
-                  to={slide.to}
-                  onClick={(e) => {
-                    if (didSwipeRef.current) {
-                      e.preventDefault();
-                      didSwipeRef.current = false;
-                    }
-                  }}
-                  className="relative w-full h-full shrink-0 flex items-end group"
-                >
-                  <img
-                    src={slide.imageUrl}
-                    alt={slide.imageAlt}
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-t from-[rgba(0,0,0,0.85)] via-[rgba(0,0,0,0.45)] to-[rgba(0,0,0,0.15)]"
-                  />
-
-                  <div className="relative z-20 w-full p-[20px_20px_56px_20px] flex flex-col gap-[6px]">
-                    <p className="text-[11px] font-mono font-extrabold uppercase tracking-[1px] text-[#D9A441] m-0">
-                      {slide.kicker}
-                    </p>
-                    <h2 className="text-lg sm:text-xl font-bold text-[#FFFFFF] leading-[1.3] m-0 line-clamp-2">
-                      {slide.headline}
-                    </h2>
-                    <p className="text-xs sm:text-[13px] text-[#E5E5E5] leading-[1.5] m-0 line-clamp-2">
-                      {slide.detail}
-                    </p>
-                    <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#D9A441] mt-1">
-                      {slide.cta}
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </span>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          </div>
-
-          {/* Carousel Controls */}
-          <div className="absolute bottom-[12px] right-[12px] z-30 flex items-center gap-[8px]">
-            <button
-              type="button"
-              aria-label="Previous slide"
-              onClick={() =>
-                setActiveSlide(
-                  (prev) => (prev - 1 + bannerSlides.length) % bannerSlides.length
-                )
-              }
-              className="w-[32px] h-[32px] rounded-full bg-[rgba(0,0,0,0.5)] border border-[#FFFFFF]/30 text-[#FFFFFF] flex items-center justify-center hover:bg-[rgba(0,0,0,0.8)] cursor-pointer"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Next slide"
-              onClick={() => setActiveSlide((prev) => (prev + 1) % bannerSlides.length)}
-              className="w-[32px] h-[32px] rounded-full bg-[rgba(0,0,0,0.5)] border border-[#FFFFFF]/30 text-[#FFFFFF] flex items-center justify-center hover:bg-[rgba(0,0,0,0.8)] cursor-pointer"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
-          <div
-            className="absolute top-[12px] right-[12px] z-30 flex items-center gap-1"
-            role="tablist"
-            aria-label="Trending slides"
-          >
-            {bannerSlides.map((slide, index) => (
-              <button
-                key={slide.id}
-                type="button"
-                role="tab"
-                aria-selected={index === activeSlide}
-                aria-label={`Slide ${index + 1}`}
-                onClick={() => setActiveSlide(index)}
-                className="p-1 cursor-pointer"
-              >
-                <span
-                  className={`block h-1.5 rounded-full transition-all ${
-                    index === activeSlide ? 'w-4 bg-[#D9A441]' : 'w-1.5 bg-[#FFFFFF]/45'
-                  }`}
-                />
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Single Horizontal Quick Action Row (with 20px gap) */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-0.5 mt-[20px]">
-          <Link
-            to="/markets"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#D9A441] text-[#0A0A0A] text-xs font-extrabold whitespace-nowrap shrink-0"
-          >
-            <Calendar className="h-3.5 w-3.5" />
-            Markets
-          </Link>
-          <button
-            type="button"
-            onClick={() => setAlertsDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#161616] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Bell className="h-3.5 w-3.5 text-[#D9A441]" />
-            Set Alerts
-          </button>
-          <Link
-            to="/vendor/dashboard"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#161616] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-bold whitespace-nowrap shrink-0"
-          >
-            <Store className="h-3.5 w-3.5 text-[#D9A441]" />
-            My Stall
-          </Link>
-          <a
-            href="#become-a-vendor"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-gradient-to-r from-[#EA580C] to-[#16A34A] text-[#FFFFFF] text-xs font-extrabold whitespace-nowrap shrink-0"
-          >
-            <Store className="h-3.5 w-3.5" />
-            Open Stall
-          </a>
-        </div>
       </section>
 
       {/* Part 3: ADVERT COLUMN - 4:3 + Curvy + Space */}

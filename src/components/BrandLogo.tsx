@@ -50,7 +50,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
   return (
     <img
       src="/logo.png"
-      alt="EGO OLE?"
+      alt="EGO OLE"
       onClick={handleLogoClick}
       onError={() => setMissing(true)}
       className={cn('object-contain shrink-0 block cursor-pointer', sizeClass, className)}
