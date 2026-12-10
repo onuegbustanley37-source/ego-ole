@@ -58,6 +58,16 @@ const SLIDE_TRACK_TRANSFORMS = [
   '-translate-x-[300%]',
   '-translate-x-[400%]',
   '-translate-x-[500%]',
+  '-translate-x-[600%]',
+  '-translate-x-[700%]',
+  '-translate-x-[800%]',
+  '-translate-x-[900%]',
+  '-translate-x-[1000%]',
+  '-translate-x-[1100%]',
+  '-translate-x-[1200%]',
+  '-translate-x-[1300%]',
+  '-translate-x-[1400%]',
+  '-translate-x-[1500%]',
 ] as const;
 
 export const HomePage: React.FC = () => {
@@ -90,13 +100,10 @@ export const HomePage: React.FC = () => {
   const [activeSlide, setActiveSlide] = useState(0);
   const [activeAdIndex, setActiveAdIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
-  const [isAdPaused, setIsAdPaused] = useState(false);
   const [lastUpdatedMs, setLastUpdatedMs] = useState(() => Date.now() - 2 * 60 * 1000);
   const mountTimeRef = useRef<number>(Date.now());
   const touchStartXRef = useRef<number | null>(null);
   const didSwipeRef = useRef(false);
-  const adTouchStartXRef = useRef<number | null>(null);
-  const didAdSwipeRef = useRef(false);
 
   const todayYmd = getLocalYmdDate(now);
   const activeHeroAdverts = useMemo(
@@ -137,16 +144,6 @@ export const HomePage: React.FC = () => {
     }
   }, [markets.length, stallItems.length, prices.length, stalls.length]);
 
-  const trendingSlideCount = 5;
-
-  useEffect(() => {
-    if (isPaused) return;
-    const timer = window.setInterval(() => {
-      setActiveSlide((prev) => (prev + 1) % trendingSlideCount);
-    }, 5000);
-    return () => window.clearInterval(timer);
-  }, [isPaused, activeSlide, trendingSlideCount]);
-
   useEffect(() => {
     if (activeHeroAdverts.length === 0) {
       setActiveAdIndex(0);
@@ -158,12 +155,12 @@ export const HomePage: React.FC = () => {
   }, [activeHeroAdverts.length, activeAdIndex]);
 
   useEffect(() => {
-    if (isAdPaused || activeHeroAdverts.length <= 1) return;
+    if (activeHeroAdverts.length <= 1) return;
     const timer = window.setInterval(() => {
       setActiveAdIndex((prev) => (prev + 1) % activeHeroAdverts.length);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [isAdPaused, activeHeroAdverts.length, safeAdIndex]);
+  }, [activeHeroAdverts.length, safeAdIndex]);
 
   const availableMarketsForDropdown = useMemo(() => {
     const active = markets.filter((m) => m.status === 'active');
@@ -519,19 +516,22 @@ export const HomePage: React.FC = () => {
         ? topVendors[0].image
         : '/src/assets/images/stall_foodstuff_grains_1796057905689.jpg';
 
-    return [
+    const marketSlides = [
       {
         id: 'trending-drop',
+        isSponsored: false as const,
         kicker: 'TRENDING PRICE DROP',
         headline: primaryTrendingTitle,
         detail: primaryTrendingDetail,
         cta: 'See live prices',
         to: '/prices',
+        externalHref: null as string | null,
         imageUrl: primaryTrendingImage,
         imageAlt: primaryTrendingTitle,
       },
       {
         id: 'market-day',
+        isSponsored: false as const,
         kicker: `TODAY IS ${todayMarketDay.toUpperCase()}`,
         headline: `${marketsOpenToday.length} ${
           marketsOpenToday.length === 1 ? 'Market' : 'Markets'
@@ -545,11 +545,13 @@ export const HomePage: React.FC = () => {
             : 'See active markets trading Across South East today.',
         cta: "See today's markets",
         to: `/markets?day=${todayMarketDay}`,
+        externalHref: null as string | null,
         imageUrl: DEFAULT_TRENDING_MARKET_IMAGE,
         imageAlt: `${todayMarketDay} market day stalls Across South East`,
       },
       {
         id: 'cheapest-today',
+        isSponsored: false as const,
         kicker: 'CHEAPEST TODAY',
         headline: garriDeal
           ? `${garriDeal.itemName.split(' (')[0]} ${formatNaira(
@@ -561,30 +563,77 @@ export const HomePage: React.FC = () => {
           : 'Compare verified trader prices Across South East.',
         cta: 'Compare prices',
         to: '/prices',
+        externalHref: null as string | null,
         imageUrl: garriImage,
         imageAlt: garriDeal?.itemName || 'Market foodstuff prices Across South East',
       },
       {
         id: 'trending-drop-more',
+        isSponsored: false as const,
         kicker: 'PRICE WATCH',
         headline: secondaryTitle,
         detail: secondaryDetail,
         cta: 'See price trends',
         to: '/prices',
+        externalHref: null as string | null,
         imageUrl: secondaryImage,
         imageAlt: secondaryTitle,
       },
       {
         id: 'new-stalls',
+        isSponsored: false as const,
         kicker: 'ONLINE STALLS',
         headline: `${newVendorsThisWeek} active vendors ${selectedCity !== 'All SE' ? `in ${selectedCity}` : 'joined'}`,
         detail: `${cityVisibleStalls.length} verified stalls open for WhatsApp orders.`,
         cta: 'Meet vendors',
         to: '/stalls',
+        externalHref: null as string | null,
         imageUrl: stallHeroImage,
         imageAlt: 'Verified online Nigerian market stalls on EGO OLE',
       },
     ];
+
+    const buildAdvertSlide = (
+      ad: typeof currentAdvert,
+      slotIndex: number,
+      isPaidAd: boolean
+    ) => ({
+      id: `sponsored-ad-${ad.id}-slot-${slotIndex}`,
+      isSponsored: true as const,
+      kicker: 'SPONSORED AD',
+      headline: ad.advertiserName,
+      detail: isPaidAd
+        ? 'Featured partner across EGO OLE South East markets.'
+        : 'Promote your stall, products or business across all 5 South East states.',
+      cta: isPaidAd ? "I'm Interested" : 'Advertise Here',
+      to: '/vendor/dashboard',
+      externalHref: formatAdvertHref(ad.linkOrWhatsapp),
+      imageUrl: ad.imageUrl,
+      imageAlt: ad.advertiserName,
+    });
+
+    const advertPool = hasActiveAdverts ? activeHeroAdverts : [currentAdvert];
+    const combinedSlides: Array<
+      typeof marketSlides[number] | ReturnType<typeof buildAdvertSlide>
+    > = [];
+    let adCursor = 0;
+
+    marketSlides.forEach((slide, idx) => {
+      combinedSlides.push(slide);
+      if ((idx + 1) % 2 === 0 && advertPool.length > 0) {
+        const ad = advertPool[adCursor % advertPool.length];
+        adCursor += 1;
+        combinedSlides.push(buildAdvertSlide(ad, adCursor, hasActiveAdverts));
+      }
+    });
+
+    while (hasActiveAdverts && adCursor < activeHeroAdverts.length) {
+      const ad = activeHeroAdverts[adCursor];
+      adCursor += 1;
+      combinedSlides.push(buildAdvertSlide(ad, adCursor, true));
+    }
+
+    return combinedSlides;
   }, [
     todayMarketDay,
     marketsOpenToday,
@@ -597,7 +646,26 @@ export const HomePage: React.FC = () => {
     newVendorsThisWeek,
     cityVisibleStalls.length,
     topVendors,
+    hasActiveAdverts,
+    activeHeroAdverts,
+    currentAdvert,
   ]);
+
+  const trendingSlideCount = bannerSlides.length;
+
+  useEffect(() => {
+    if (activeSlide >= trendingSlideCount && trendingSlideCount > 0) {
+      setActiveSlide(0);
+    }
+  }, [activeSlide, trendingSlideCount]);
+
+  useEffect(() => {
+    if (isPaused || trendingSlideCount <= 1) return;
+    const timer = window.setInterval(() => {
+      setActiveSlide((prev) => (prev + 1) % trendingSlideCount);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [isPaused, activeSlide, trendingSlideCount]);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartXRef.current = e.touches[0]?.clientX ?? null;
@@ -622,59 +690,35 @@ export const HomePage: React.FC = () => {
     }
   };
 
-  const handleAdTouchStart = (e: React.TouchEvent) => {
-    adTouchStartXRef.current = e.touches[0]?.clientX ?? null;
-    didAdSwipeRef.current = false;
-    setIsAdPaused(true);
-  };
-
-  const handleAdTouchEnd = (e: React.TouchEvent) => {
-    const startX = adTouchStartXRef.current;
-    const endX = e.changedTouches[0]?.clientX ?? null;
-    adTouchStartXRef.current = null;
-    setIsAdPaused(false);
-    if (startX === null || endX === null) return;
-    const delta = startX - endX;
-    if (Math.abs(delta) > 40 && activeHeroAdverts.length > 1) {
-      didAdSwipeRef.current = true;
-      setActiveAdIndex((prev) =>
-        delta > 0
-          ? (prev + 1) % activeHeroAdverts.length
-          : (prev - 1 + activeHeroAdverts.length) % activeHeroAdverts.length
-      );
-    }
-  };
-
   return (
     <div className="space-y-4 sm:space-y-6 pt-2 pb-4">
-      {/* Part 1: TOP HEADER - Logo + "Know Before You Buy" + Description Top Left, Compact Advert Card Opposite at Top Right */}
+      {/* Part 1: TOP HEADER - Logo + "Know Before You Buy" + Description Top Left with clear spacing, Sponsored Box + Browse Markets Right */}
       <section className="ego-hero-container mx-auto max-w-7xl px-3 sm:px-6">
-        <div className="rounded-[24px] overflow-hidden p-3 sm:p-4 bg-[#111111] border border-[#D9A441] text-[#FFFFFF] shadow-lg">
-          <div className="flex flex-row items-start justify-between gap-2.5 sm:gap-5">
-            {/* Top Left: Bold Compact Logo + EGO OLE + "Know Before You Buy" + Description */}
+        <div className="rounded-[24px] overflow-hidden p-4 sm:p-6 bg-[#111111] border border-[#D9A441] text-[#FFFFFF] shadow-lg">
+          <div className="flex flex-row items-start justify-between gap-4 sm:gap-6">
+            {/* Top Left: Logo on top, clear gap to EGO OLE / "Know Before You Buy", clear gap to single description */}
             <div className="flex-1 min-w-0 flex flex-col items-start text-left">
               <div className="w-[68px] h-[68px] sm:w-[84px] sm:h-[84px] rounded-full overflow-hidden bg-[#FFFFFF] border-2 border-[#D9A441] flex items-center justify-center p-1 shadow-md shrink-0">
                 <BrandLogo sizeClass="w-full h-full object-cover rounded-full" />
               </div>
-              <h1 className="text-base sm:text-2xl font-extrabold leading-tight text-[#FFFFFF] mt-1.5">
-                EGO OLE
-              </h1>
-              <p className="text-[11px] sm:text-sm font-extrabold text-[#D9A441] leading-tight">
-                Know Before You Buy
-              </p>
-              <p className="text-[11px] sm:text-xs font-medium text-[#FFFFFF] leading-[1.45] mt-1.5 max-w-xl">
+
+              <div className="mt-3 sm:mt-4 space-y-1">
+                <h1 className="text-base sm:text-2xl font-extrabold leading-tight text-[#FFFFFF]">
+                  EGO OLE
+                </h1>
+                <p className="text-[11px] sm:text-sm font-extrabold text-[#D9A441] leading-tight">
+                  Know Before You Buy
+                </p>
+              </div>
+
+              <p className="text-[11px] sm:text-xs font-medium text-[#FFFFFF] leading-[1.55] mt-3 sm:mt-4 max-w-xl">
                 Live market prices for Eke, Orie, Afor, Nkwo across Awka, Onitsha, Enugu, Owerri, Aba, Abakaliki, Umuahia &amp; all South East. Shop Fresh. Shop Safe. Shop Ego Ole.
               </p>
-              <div className="mt-2">
-                <Button asChild className="h-auto py-1.5 px-4 sm:py-2 sm:px-5 rounded-full bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-[11px] sm:text-xs">
-                  <Link to="/markets">Browse Markets</Link>
-                </Button>
-              </div>
             </div>
 
-            {/* Top Right: Compact Advertise Here Card aligned to Logo Area Height */}
-            {currentAdvert && (
-              <div className="w-[156px] sm:w-[290px] md:w-[320px] shrink-0 flex flex-col items-end">
+            {/* Top Right: Sponsored Box + Browse Markets directly below aligned right */}
+            <div className="w-[156px] sm:w-[290px] md:w-[320px] shrink-0 flex flex-col items-end gap-3">
+              {currentAdvert && (
                 <div className="w-full rounded-xl sm:rounded-2xl bg-[#0A0A0A] border border-[#D9A441]/60 p-2 sm:p-2.5 flex items-center justify-between gap-2 sm:gap-2.5 shadow">
                   <div className="min-w-0 flex-1 text-left space-y-1">
                     <div className="flex items-center justify-between gap-1">
@@ -754,17 +798,21 @@ export const HomePage: React.FC = () => {
                     </div>
                   )}
                 </div>
-              </div>
-            )}
+              )}
+
+              <Button asChild className="h-auto py-1.5 px-4 sm:py-2 sm:px-5 rounded-full bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-[11px] sm:text-xs self-end">
+                <Link to="/markets">Browse Markets</Link>
+              </Button>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Part 2: TRENDING HEADER / BANNER CAROUSEL - Directly after top header */}
+      {/* Part 2: TRENDING HEADER / BANNER CAROUSEL (with interleaved Sponsored Adverts) - Directly after top header */}
       <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-5">
         <div
           data-testid="hero-banner-card"
-          className="ego-banner-card relative w-[calc(100%-32px)] max-w-4xl mx-auto mb-5 rounded-[24px] overflow-hidden border border-[#0A0A0A]/20 dark:border-[#333333] bg-[#111111] text-[#FFFFFF] shadow-lg"
+          className="ego-banner-card relative w-full mb-5 rounded-[24px] overflow-hidden border border-[#0A0A0A]/20 dark:border-[#333333] bg-[#111111] text-[#FFFFFF] shadow-lg"
           style={{ aspectRatio: '16 / 9' }}
           onMouseEnter={() => setIsPaused(true)}
           onMouseLeave={() => setIsPaused(false)}
@@ -777,46 +825,87 @@ export const HomePage: React.FC = () => {
                 SLIDE_TRACK_TRANSFORMS[activeSlide] ?? 'translate-x-0'
               }`}
             >
-              {bannerSlides.map((slide) => (
-                <Link
-                  key={slide.id}
-                  to={slide.to}
-                  onClick={(e) => {
-                    if (didSwipeRef.current) {
-                      e.preventDefault();
-                      didSwipeRef.current = false;
-                    }
-                  }}
-                  className="relative w-full h-full shrink-0 flex items-end group"
-                >
-                  <img
-                    src={slide.imageUrl}
-                    alt={slide.imageAlt}
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 h-full w-full object-cover"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 bg-[linear-gradient(to_top,rgba(0,0,0,0.75)_0%,rgba(0,0,0,0.75)_38%,rgba(0,0,0,0)_80%)]"
-                  />
+              {bannerSlides.map((slide) => {
+                const slideInner = (
+                  <>
+                    <img
+                      src={slide.imageUrl}
+                      alt={slide.imageAlt}
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 h-full w-full object-cover"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-[linear-gradient(to_top,rgba(0,0,0,0.8)_0%,rgba(0,0,0,0.65)_18%,rgba(0,0,0,0)_35%)] pointer-events-none"
+                    />
 
-                  <div className="relative z-20 w-full p-[16px_16px_48px_16px] sm:p-[20px_20px_56px_20px] flex flex-col gap-[4px] sm:gap-[6px]">
-                    <p className="text-[11px] font-mono font-extrabold uppercase tracking-[1px] text-[#D9A441] m-0">
-                      {slide.kicker}
-                    </p>
-                    <h2 className="text-base sm:text-xl font-bold text-[#FFFFFF] leading-[1.3] m-0 line-clamp-2">
-                      {slide.headline}
-                    </h2>
-                    <p className="text-xs sm:text-[13px] text-[#FFFFFF] leading-[1.45] m-0 line-clamp-2">
-                      {slide.detail}
-                    </p>
-                    <span className="inline-flex items-center gap-1 text-xs font-extrabold text-[#FFFFFF] mt-0.5 sm:mt-1">
-                      {slide.cta}
-                      <ArrowRight className="h-3.5 w-3.5" />
-                    </span>
-                  </div>
-                </Link>
-              ))}
+                    <div className="relative z-20 w-full pl-3.5 pr-[92px] pb-2.5 pt-2 sm:pl-5 sm:pr-[108px] sm:pb-4 sm:pt-3 flex flex-col gap-0.5 sm:gap-1">
+                      {slide.isSponsored ? (
+                        <span
+                          data-testid="carousel-sponsored-badge"
+                          className="inline-block w-fit rounded bg-[#F97316] px-1.5 py-0.5 text-[9px] sm:text-[10px] font-mono font-extrabold uppercase tracking-[1px] text-[#FFFFFF] leading-none m-0"
+                        >
+                          SPONSORED AD
+                        </span>
+                      ) : (
+                        <p className="text-[9px] sm:text-[11px] font-mono font-extrabold uppercase tracking-[1px] text-[#D9A441] leading-none m-0">
+                          {slide.kicker}
+                        </p>
+                      )}
+                      <h2 className="text-xs sm:text-xl font-bold text-[#FFFFFF] leading-tight m-0 line-clamp-1">
+                        {slide.headline}
+                      </h2>
+                      <p className="text-[11px] sm:text-[13px] text-[#FFFFFF] leading-tight m-0 line-clamp-1">
+                        {slide.detail}
+                      </p>
+                      <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-extrabold text-[#FFFFFF] leading-none mt-0.5">
+                        {slide.cta}
+                        {slide.isSponsored && slide.externalHref ? (
+                          <ExternalLink className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                        ) : (
+                          <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
+                        )}
+                      </span>
+                    </div>
+                  </>
+                );
+
+                if (slide.externalHref) {
+                  return (
+                    <a
+                      key={slide.id}
+                      href={slide.externalHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => {
+                        if (didSwipeRef.current) {
+                          e.preventDefault();
+                          didSwipeRef.current = false;
+                        }
+                      }}
+                      className="relative w-full h-full shrink-0 flex items-end group"
+                    >
+                      {slideInner}
+                    </a>
+                  );
+                }
+
+                return (
+                  <Link
+                    key={slide.id}
+                    to={slide.to}
+                    onClick={(e) => {
+                      if (didSwipeRef.current) {
+                        e.preventDefault();
+                        didSwipeRef.current = false;
+                      }
+                    }}
+                    className="relative w-full h-full shrink-0 flex items-end group"
+                  >
+                    {slideInner}
+                  </Link>
+                );
+              })}
             </div>
           </div>
 
@@ -1009,122 +1098,6 @@ export const HomePage: React.FC = () => {
           </div>
         )}
       </section>
-
-      {/* Part 3: ADVERT COLUMN - 4:3 + Curvy + Space */}
-      {currentAdvert && (
-        <section
-          data-testid="home-advert-section"
-          className="mx-auto max-w-7xl px-3 sm:px-6 mt-[16px]"
-          onMouseEnter={() => setIsAdPaused(true)}
-          onMouseLeave={() => setIsAdPaused(false)}
-          onTouchStart={handleAdTouchStart}
-          onTouchEnd={handleAdTouchEnd}
-        >
-          <div
-            className="ego-ad-card relative w-[calc(100%-32px)] max-w-3xl mx-auto mb-5 rounded-[24px] overflow-hidden border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#111111] flex flex-col shadow-lg"
-            style={{ aspectRatio: '4 / 3' }}
-          >
-            {/* Smart-Fit Blurred Background Fill */}
-            <div className="absolute inset-0 overflow-hidden pointer-events-none">
-              <img
-                src={currentAdvert.imageUrl}
-                alt=""
-                className="w-full h-full object-cover filter blur-[30px] scale-125 opacity-60"
-              />
-            </div>
-
-            {/* Flyer Image (top) */}
-            <div className="relative flex-1 min-h-0 w-full h-full overflow-hidden flex items-center justify-center p-2 z-10">
-              {currentAdvertHref ? (
-                <a
-                  href={currentAdvertHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  data-testid="advert-slide-link"
-                  onClick={(e) => {
-                    if (didAdSwipeRef.current) {
-                      e.preventDefault();
-                      didAdSwipeRef.current = false;
-                    }
-                  }}
-                  aria-label={`Sponsored advert by ${currentAdvert.advertiserName}`}
-                  className="w-full h-full min-h-0 cursor-pointer flex items-center justify-center"
-                >
-                  <img
-                    src={currentAdvert.imageUrl}
-                    alt={currentAdvert.advertiserName}
-                    className="ego-ad-image max-w-full max-h-full object-contain rounded-xl shadow-md"
-                  />
-                </a>
-              ) : (
-                <img
-                  src={currentAdvert.imageUrl}
-                  alt={currentAdvert.advertiserName}
-                  className="ego-ad-image max-w-full max-h-full object-contain rounded-xl shadow-md"
-                />
-              )}
-            </div>
-
-            {/* Text & CTA Footer (bottom inside card) */}
-            <div className="ego-ad-footer relative z-20 shrink-0 bg-[#0A0A0A]/95 backdrop-blur-md px-4 py-3 flex items-center justify-between gap-3 border-t border-[#333333]">
-              <div className="space-y-0.5 min-w-0 flex-1">
-                <span
-                  data-testid="advert-sponsored-badge"
-                  className="ego-ad-badge inline-block rounded bg-[#0A0A0A] border border-[#D9A441] px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#D9A441]"
-                >
-                  Sponsored
-                </span>
-                <p className="ego-ad-title text-xs sm:text-sm font-bold text-[#FFFFFF] whitespace-normal break-words line-clamp-2 m-0">
-                  {currentAdvert.advertiserName}
-                </p>
-              </div>
-
-              {currentAdvertHref ? (
-                <a
-                  href={currentAdvertHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="ego-ad-cta shrink-0 inline-flex items-center gap-1.5 rounded-xl bg-[#D9A441] px-3.5 py-2 text-xs font-extrabold text-[#0A0A0A] hover:bg-[#D9A441]/90 transition-colors shadow"
-                >
-                  <span>{hasActiveAdverts ? "I'm Interested" : 'Advertise Here'}</span>
-                  <ExternalLink className="h-3.5 w-3.5 shrink-0" />
-                </a>
-              ) : null}
-            </div>
-          </div>
-
-          {activeHeroAdverts.length > 1 && (
-            <div className="flex items-center justify-end gap-1.5 mt-2 max-w-3xl mx-auto px-4">
-              <button
-                type="button"
-                aria-label="Previous advert slide"
-                onClick={() =>
-                  setActiveAdIndex(
-                    (prev) =>
-                      (prev - 1 + activeHeroAdverts.length) %
-                      activeHeroAdverts.length
-                  )
-                }
-                className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#0A0A0A]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                aria-label="Next advert slide"
-                onClick={() =>
-                  setActiveAdIndex(
-                    (prev) => (prev + 1) % activeHeroAdverts.length
-                  )
-                }
-                className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#0A0A0A]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          )}
-        </section>
-      )}
 
       {/* 2. Markets: 4 Small Cards in 1 Horizontal Scroll Row (Eke, Orie, Afor, Nkwo) */}
       <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2.5">
