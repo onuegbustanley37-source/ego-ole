@@ -794,118 +794,60 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="space-y-4 sm:space-y-6 pt-2 pb-16 sm:pb-20">
-      {/* Part 1: TOP HEADER - Big Centered Glowing Logo Hero Showcase */}
+      {/* Part 1: TOP HEADER - Compact Glowing Logo Hero Showcase */}
       <section className="ego-hero-container mx-auto max-w-7xl px-3 sm:px-6">
-        <div className="rounded-[28px] overflow-hidden p-5 sm:p-8 bg-[#111111] border-2 border-[#D9A441] text-[#FFFFFF] shadow-2xl flex flex-col items-center text-center">
-          {/* Row 1: Big Centered Logo with Soft Golden Glow */}
-          <div className="w-[120px] h-[120px] sm:w-[160px] sm:h-[160px] rounded-full overflow-hidden bg-[#FFFFFF] border-4 border-[#D9A441] ring-4 ring-[#D9A441]/40 shadow-2xl flex items-center justify-center p-2 shrink-0">
+        <div className="rounded-2xl overflow-hidden p-3.5 sm:p-5 bg-[#111111] border-2 border-[#D9A441] text-[#FFFFFF] shadow-xl flex flex-col items-center text-center">
+          {/* Row 1: Compact Logo */}
+          <div className="w-[80px] h-[80px] sm:w-[100px] sm:h-[100px] rounded-full overflow-hidden bg-[#FFFFFF] border-3 border-[#D9A441] ring-2 ring-[#D9A441]/40 shadow-lg flex items-center justify-center p-1.5 shrink-0">
             <BrandLogo sizeClass="w-full h-full object-cover rounded-full" />
           </div>
 
-          {/* Row 2: "EGO OLE" in big bold white letters */}
-          <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-[#FFFFFF] mt-4">
-            EGO OLE
-          </h1>
+          {/* Row 2: Title, Subtitle, and small Browse Markets Button aligned */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-center gap-2 mt-2.5">
+            <div className="text-center sm:text-left">
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#FFFFFF] inline-block">
+                EGO OLE
+              </h1>
+              <span className="text-xs sm:text-sm font-extrabold text-[#D9A441] ml-2">
+                Know Before You Buy
+              </span>
+            </div>
+            <Button asChild size="sm" className="h-7 px-3 rounded-md bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-xs shrink-0 mx-auto sm:mx-0">
+              <Link to="/markets">Browse Markets →</Link>
+            </Button>
+          </div>
 
-          {/* Row 3: "Know Before You Buy" in yellow */}
-          <p className="text-sm sm:text-base font-extrabold text-[#D9A441] tracking-wide mt-1">
-            Know Before You Buy
-          </p>
-
-          {/* Row 4: Paragraph "Live market prices..." centered, max-width 600px */}
-          <p className="text-xs sm:text-sm font-medium text-[#F5F5F5] leading-relaxed max-w-xl mx-auto mt-3">
+          {/* Row 3: Paragraph */}
+          <p className="text-[11px] sm:text-xs font-medium text-[#F5F5F5] leading-relaxed max-w-xl mx-auto mt-1.5">
             Live market prices for Eke, Orie, Afor, Nkwo across Awka, Onitsha, Enugu, Owerri, Aba, Abakaliki, Umuahia &amp; all South East.
           </p>
 
-          {/* Row 5: "Shop Safe. Shop Ego Ole." bold yellow Tahoma, centered */}
-          <p className="text-xs sm:text-sm font-bold text-[#FFC107] mt-2" style={{ fontFamily: 'Tahoma, sans-serif' }}>
+          {/* Row 4: Slogan */}
+          <p className="text-xs font-bold text-[#FFC107] mt-1" style={{ fontFamily: 'Tahoma, sans-serif' }}>
             Shop Safe. Shop Ego Ole.
           </p>
 
-          {/* Bottom Row: Sponsored Advert Box & Browse Markets button separated cleanly below */}
-          <div className="w-full mt-6 pt-5 border-t border-[#333333] flex flex-col sm:flex-row items-center justify-between gap-4">
-            {currentAdvert && (
-              <div className="w-full sm:max-w-md rounded-2xl bg-[#0A0A0A] border border-[#D9A441]/60 p-3 flex items-center justify-between gap-3 shadow">
-                <div className="min-w-0 flex-1 text-left space-y-1">
-                  <div className="flex items-center justify-between gap-1">
-                    <span className="inline-block rounded bg-[#0A0A0A] border border-[#D9A441] px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#D9A441]">
-                      Sponsored
-                    </span>
-                    {activeHeroAdverts.length > 1 && (
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          aria-label="Previous header advert"
-                          onClick={() =>
-                            setActiveAdIndex(
-                              (prev) =>
-                                (prev - 1 + activeHeroAdverts.length) %
-                                activeHeroAdverts.length
-                            )
-                          }
-                          className="h-5 w-5 inline-flex items-center justify-center rounded border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer"
-                        >
-                          <ChevronLeft className="h-3 w-3" />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="Next header advert"
-                          onClick={() =>
-                            setActiveAdIndex(
-                              (prev) => (prev + 1) % activeHeroAdverts.length
-                            )
-                          }
-                          className="h-5 w-5 inline-flex items-center justify-center rounded border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer"
-                        >
-                          <ChevronRight className="h-3 w-3" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                  <p className="text-xs sm:text-sm font-bold text-[#FFFFFF] leading-snug line-clamp-1 m-0">
-                    {currentAdvert.advertiserName}
-                  </p>
-                  {currentAdvertHref && (
-                    <a
-                      href={currentAdvertHref}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg bg-[#D9A441] px-2.5 py-1 text-[10px] sm:text-xs font-extrabold text-[#0A0A0A] hover:bg-[#D9A441]/90 transition-colors"
-                    >
-                      <span>{hasActiveAdverts ? "I'm Interested" : 'Advertise Here'}</span>
-                      <ExternalLink className="h-3 w-3 shrink-0" />
-                    </a>
-                  )}
-                </div>
-                {currentAdvertHref ? (
-                  <a
-                    href={currentAdvertHref}
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={`Sponsored advert by ${currentAdvert.advertiserName}`}
-                    className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-[#161616] border border-[#333333] shrink-0 block"
-                  >
-                    <img
-                      src={currentAdvert.imageUrl}
-                      alt={currentAdvert.advertiserName}
-                      className="w-full h-full object-cover"
-                    />
-                  </a>
-                ) : (
-                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-[#161616] border border-[#333333] shrink-0">
-                    <img
-                      src={currentAdvert.imageUrl}
-                      alt={currentAdvert.advertiserName}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                )}
-              </div>
+          {/* Row 5: Thin 1-line Sponsored Banner */}
+          <div className="w-full mt-3 pt-2.5 border-t border-[#333333] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="rounded bg-[#D9A441] text-[#0A0A0A] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider shrink-0">
+                SPONSORED
+              </span>
+              <span className="text-[#FFFFFF] truncate text-[11px] sm:text-xs font-semibold">
+                {currentAdvert.advertiserName}
+              </span>
+            </div>
+            {currentAdvertHref && (
+              <a
+                href={currentAdvertHref}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded bg-[#D9A441] px-2.5 py-1 text-[10px] font-extrabold text-[#0A0A0A] hover:brightness-110 shrink-0"
+              >
+                <span>{hasActiveAdverts ? "I'm Interested" : 'Advertise Here'}</span>
+                <ExternalLink className="h-3 w-3" />
+              </a>
             )}
-
-            <Button asChild className="h-auto py-2.5 px-6 rounded-full bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-xs sm:text-sm shrink-0">
-              <Link to="/markets">Browse Markets →</Link>
-            </Button>
           </div>
         </div>
       </section>
