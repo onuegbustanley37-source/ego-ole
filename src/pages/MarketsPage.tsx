@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Bell, CalendarDays, Check, MapPin, Search } from 'lucide-react';
+import { Bell, CalendarDays, Camera, Check, Lock, MapPin, Search } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { ONLY_ADMIN_CAN_CHANGE_MSG } from '../lib/picturePermissions';
 import { resolveMarketCity, SE_CITY_FILTERS } from '../data/igboMarkets';
 import {
   getMarketScheduleSummary,
@@ -22,6 +23,7 @@ export const MarketsPage: React.FC = () => {
     stalls,
     stallItems,
     todayMarketDay,
+    isAdmin,
     selectedCity,
     setSelectedCity,
     selectedState,
@@ -44,6 +46,7 @@ export const MarketsPage: React.FC = () => {
   const [queryText, setQueryText] = useState('');
   const [showFullCalendar, setShowFullCalendar] = useState(false);
   const [showAllMarkets, setShowAllMarkets] = useState(false);
+  const [lockedMarketNoticeId, setLockedMarketNoticeId] = useState<string | null>(null);
 
   useEffect(() => {
     const cityParam = searchParams.get('city');
@@ -356,31 +359,65 @@ export const MarketsPage: React.FC = () => {
                         </p>
                       </div>
 
-                      <div className="pt-3 border-t border-[#F5F5F5] dark:border-[#333333] flex items-center justify-between gap-2 text-xs">
-                        {!sched.isOpenToday ? (
-                          <button
-                            type="button"
-                            onClick={() => void toggleMarketNotifyMe(mkt.id, mkt.marketDay)}
-                            className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
-                              isNotifying
-                                ? 'bg-[#25D366] text-[#FFFFFF]'
-                                : 'border border-[#D4AF37] text-[#8A6213] dark:text-[#D4AF37] hover:bg-[#D4AF37]/15'
-                            }`}
+                      <div className="pt-3 border-t border-[#F5F5F5] dark:border-[#333333] space-y-2 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          {!sched.isOpenToday ? (
+                            <button
+                              type="button"
+                              onClick={() => void toggleMarketNotifyMe(mkt.id, mkt.marketDay)}
+                              className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                                isNotifying
+                                  ? 'bg-[#25D366] text-[#FFFFFF]'
+                                  : 'border border-[#D4AF37] text-[#8A6213] dark:text-[#D4AF37] hover:bg-[#D4AF37]/15'
+                              }`}
+                            >
+                              <Bell className="h-3 w-3" />
+                              <span>{isNotifying ? 'Notifying' : 'Notify Me'}</span>
+                            </button>
+                          ) : (
+                            <span className="text-[11px] font-bold text-[#16A34A] dark:text-emerald-400">
+                              Trading Today
+                            </span>
+                          )}
+                          <div className="flex items-center gap-2">
+                            {isAdmin ? (
+                              <Link
+                                to="/ego-ole-owner-2026?tab=markets"
+                                title="Edit Market Cover (Admin)"
+                                className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-[#D4AF37]/60 text-[10px] font-extrabold text-[#8A6213] dark:text-[#D4AF37] hover:bg-[#D4AF37]/15"
+                              >
+                                <Camera className="h-3 w-3" />
+                                Cover
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setLockedMarketNoticeId(mkt.id)}
+                                title={ONLY_ADMIN_CAN_CHANGE_MSG}
+                                aria-label={`Market cover lock for ${mkt.name}`}
+                                className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-[#333333]/25 dark:border-[#333333] text-[10px] font-bold text-[#666666] dark:text-[#F5F5F5]/75 hover:border-[#D4AF37] cursor-pointer"
+                              >
+                                <Lock className="h-3 w-3 text-[#D4AF37]" />
+                                Cover
+                              </button>
+                            )}
+                            <Link
+                              to={`/market/${mkt.id}`}
+                              className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D4AF37]"
+                            >
+                              See Market →
+                            </Link>
+                          </div>
+                        </div>
+                        {lockedMarketNoticeId === mkt.id && !isAdmin && (
+                          <p
+                            role="alert"
+                            className="rounded-md border border-[#DC2626]/60 bg-[#DC2626]/10 px-2.5 py-1 text-[11px] font-extrabold text-[#DC2626] dark:text-[#F87171] flex items-center gap-1.5"
                           >
-                            <Bell className="h-3 w-3" />
-                            <span>{isNotifying ? 'Notifying' : 'Notify Me'}</span>
-                          </button>
-                        ) : (
-                          <span className="text-[11px] font-bold text-[#16A34A] dark:text-emerald-400">
-                            Trading Today
-                          </span>
+                            <Lock className="h-3 w-3 shrink-0" />
+                            <span>{ONLY_ADMIN_CAN_CHANGE_MSG}</span>
+                          </p>
                         )}
-                        <Link
-                          to={`/market/${mkt.id}`}
-                          className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D4AF37]"
-                        >
-                          See Market →
-                        </Link>
                       </div>
                     </div>
                   </Card>

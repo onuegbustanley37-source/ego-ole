@@ -23,6 +23,7 @@ import {
   compressImageForStorageUpload,
   formatUploadErrorMessage,
 } from '../lib/imageUpload';
+import { BUYER_CANNOT_CHANGE_PICTURE_MSG, isPureBuyerSession } from '../lib/picturePermissions';
 import { uploadStallImageToStorage } from '../lib/supabase';
 import { cleanDigits, isValidPin } from '../lib/phoneAuth';
 import {
@@ -57,11 +58,21 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
 }) => {
   const {
     currentVendor,
+    currentBuyer,
+    activeActorId,
+    isAdmin,
     markets,
     selectedCity,
     selectedState,
     submitVendorOnboardingRequest,
   } = useMarket();
+
+  const isPureBuyer = isPureBuyerSession({
+    isAdmin,
+    currentVendor,
+    currentBuyer,
+    activeActorId,
+  });
 
   const STATE_DEFAULT_CITY: Record<SEState, SECity> = {
     Anambra: 'Awka',
@@ -229,6 +240,10 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
+    if (isPureBuyer) {
+      setError(BUYER_CANNOT_CHANGE_PICTURE_MSG);
+      return;
+    }
     if (!file) return;
     setError(null);
     setPendingCropFile(file);
@@ -238,6 +253,10 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   const handleCropComplete = async (croppedFile: File) => {
     setCropModalOpen(false);
     setPendingCropFile(null);
+    if (isPureBuyer) {
+      setError(BUYER_CANNOT_CHANGE_PICTURE_MSG);
+      return;
+    }
     setProcessingImg(true);
     setError(null);
     try {
@@ -771,6 +790,17 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                   {/* STEP 4: Upload Stall Picture + Submit */}
                   {step === 4 && (
                     <div className="space-y-4">
+                      {isPureBuyer && (
+                        <div
+                          role="alert"
+                          className="rounded-lg border border-[#DC2626] bg-[#DC2626]/10 px-3 py-2 text-xs font-extrabold text-[#DC2626] flex items-center gap-2"
+                        >
+                          <Lock className="h-4 w-4 shrink-0" />
+                          <span>
+                            {BUYER_CANNOT_CHANGE_PICTURE_MSG} Sign out of Buyer or enter your Seller account first to upload a stall picture.
+                          </span>
+                        </div>
+                      )}
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
                           <p className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
@@ -830,7 +860,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                             <Button
                               type="button"
                               variant="outline"
-                              disabled={processingImg || submitting}
+                              disabled={isPureBuyer || processingImg || submitting}
                               onClick={() => fileInputRef.current?.click()}
                               className="h-11 px-4 border-2 border-[#0A0A0A] text-[#0A0A0A] font-extrabold"
                             >

@@ -20,6 +20,12 @@ import {
   compressImageForStorageUpload,
   formatUploadErrorMessage,
 } from '../lib/imageUpload';
+import {
+  BUYER_CANNOT_CHANGE_PICTURE_MSG,
+  canVendorOrAdminEditStall,
+  isPureBuyerSession,
+  VENDOR_OWN_STALL_ONLY_MSG,
+} from '../lib/picturePermissions';
 import { uploadProductImageToStorage } from '../lib/supabase';
 import {
   formatProductPriceDisplay,
@@ -151,18 +157,29 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     markets.find((m) => m.status === 'active' && m.state === initialVendorState) ||
     markets[0];
 
+  const isPureBuyer = useMemo(
+    () => isPureBuyerSession({ isAdmin, currentVendor, currentBuyer, activeActorId }),
+    [isAdmin, currentVendor, currentBuyer, activeActorId]
+  );
+
+  const canManageVendorPictures = Boolean(isAdmin || (currentVendor && !isPureBuyer));
+
   const myStall = useMemo(
-    () =>
-      activeActorId
-        ? stalls.find(
-            (s) =>
-              s.ownerId === activeActorId ||
-              s.vendorId === activeActorId ||
-              (Boolean(currentVendor?.phone) &&
-                normalizeVendorPhone(s.phone) === normalizeVendorPhone(currentVendor?.phone || ''))
-          )
-        : undefined,
-    [activeActorId, currentVendor?.phone, stalls]
+    () => {
+      if (!activeActorId || isPureBuyer || (!currentVendor && !isAdmin)) {
+        return undefined;
+      }
+      return stalls.find((s) =>
+        canVendorOrAdminEditStall({
+          isAdmin,
+          currentVendor,
+          currentBuyer,
+          activeActorId,
+          stall: s,
+        }).allowed
+      );
+    },
+    [activeActorId, isPureBuyer, currentVendor, currentBuyer, isAdmin, stalls]
   );
 
   const myItems = useMemo(
@@ -702,6 +719,14 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const handleProductPhotoSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
+    if (isPureBuyer || !canManageVendorPictures) {
+      setProductPhotoError(BUYER_CANNOT_CHANGE_PICTURE_MSG);
+      return;
+    }
+    if (!myStall && !isAdmin) {
+      setProductPhotoError(VENDOR_OWN_STALL_ONLY_MSG);
+      return;
+    }
     if (!file) return;
     setProductPhotoError(null);
     setFormError(null);
@@ -730,6 +755,14 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   ) => {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
+    if (isPureBuyer || !canManageVendorPictures) {
+      setProductPhotoError(BUYER_CANNOT_CHANGE_PICTURE_MSG);
+      return;
+    }
+    if (!myStall && !isAdmin) {
+      setProductPhotoError(VENDOR_OWN_STALL_ONLY_MSG);
+      return;
+    }
     if (files.length === 0) return;
     setProductPhotoError(null);
 
@@ -806,6 +839,14 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
+    if (isPureBuyer || !canManageVendorPictures) {
+      setFormError(BUYER_CANNOT_CHANGE_PICTURE_MSG);
+      return;
+    }
+    if (!isAdmin && (!myStall || si.stallId !== myStall.id)) {
+      setFormError(VENDOR_OWN_STALL_ONLY_MSG);
+      return;
+    }
     if (!file) return;
     setFormError(null);
     setInventoryMsg(null);
@@ -1435,7 +1476,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     );
   }
 
-  if (!activeActorId || (currentBuyer && !currentVendor && !isAdmin && !user)) {
+  if (!activeActorId || (!currentVendor && !isAdmin)) {
     return (
       <div className="space-y-12 py-8 sm:py-10">
         <div className="mx-auto max-w-lg px-4 sm:px-6">
@@ -1455,6 +1496,17 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
             {/* White #FFFFFF Body */}
             <div className="p-5 sm:p-6 space-y-5 bg-[#FFFFFF] text-[#0A0A0A]">
+              {isPureBuyer && (
+                <div
+                  role="alert"
+                  className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-3.5 py-2.5 text-xs sm:text-sm font-bold text-[#DC2626] flex items-center gap-2"
+                >
+                  <Lock className="h-4 w-4 shrink-0" />
+                  <span>
+                    {BUYER_CANNOT_CHANGE_PICTURE_MSG} Sign in with your Vendor phone number below to manage your own stall &amp; product pictures.
+                  </span>
+                </div>
+              )}
               <form onSubmit={handleVendorAuthSubmit} className="space-y-4">
                 <div className="space-y-1.5">
                   <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
@@ -1788,6 +1840,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             savedCoverImage={myStall?.image || ''}
             savedProfileImage={myStall?.profileImage || ''}
             pictureHidden={Boolean(myStall?.pictureHidden)}
+            canEdit={canManageVendorPictures}
+            lockedMessage={BUYER_CANNOT_CHANGE_PICTURE_MSG}
             onChangeCover={setImage}
             onChangeProfile={setProfileImage}
             onSavePictures={

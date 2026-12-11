@@ -51,6 +51,13 @@ import {
 import { getMarketDayForDate, isMarketOpenOnDay, MARKET_DAYS } from '../lib/igboCalendar';
 import { MARKET_DAY_META_IDS } from '../lib/trendingMedia';
 import {
+  BUYER_CANNOT_CHANGE_PICTURE_MSG,
+  canVendorOrAdminEditStall,
+  isPureBuyerSession,
+  ONLY_ADMIN_CAN_CHANGE_MSG,
+  VENDOR_OWN_STALL_ONLY_MSG,
+} from '../lib/picturePermissions';
+import {
   generatePinSalt,
   hashPinWithSalt,
   hashSecretWithSalt,
@@ -3584,14 +3591,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       categories: ItemCategory[];
     }): Promise<string> => {
       if (!activeActorId) throw new Error('Please log in first to save your stall.');
+      if (isPureBuyerSession({ isAdmin, currentVendor, currentBuyer, activeActorId })) {
+        throw new Error(BUYER_CANNOT_CHANGE_PICTURE_MSG);
+      }
 
       let marketId = payload.marketId;
       let marketObj = markets.find((m) => m.id === marketId);
 
-      // Handle unlisted market creation as pending/active market
+      // Handle unlisted market creation as pending/active market (never modifies existing market cover pictures)
       if (payload.unlistedMarket && payload.unlistedMarket.name.trim()) {
         const um = payload.unlistedMarket;
-        const newMktId = `mkt_${makeSafeId(um.name)}_${Date.now().toString(36).slice(-4)}`;
+        const candidateId = `mkt_${makeSafeId(um.name)}_${Date.now().toString(36).slice(-4)}`;
+        const newMktId = markets.some((m) => m.id === candidateId)
+          ? `${candidateId}_${Math.random().toString(36).slice(2, 5)}`
+          : candidateId;
         const newMkt: Market = {
           id: newMktId,
           name: um.name.trim(),
@@ -3624,6 +3637,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         payload.stallId ||
         `stall_${makeSafeId(payload.stallName || payload.vendorName)}_${Date.now().toString(36).slice(-4)}`;
       const existing = stalls.find((s) => s.id === stallId);
+      if (existing) {
+        const perm = canVendorOrAdminEditStall({
+          isAdmin,
+          currentVendor,
+          currentBuyer,
+          activeActorId,
+          stall: existing,
+        });
+        if (!perm.allowed) {
+          throw new Error(perm.reason || VENDOR_OWN_STALL_ONLY_MSG);
+        }
+      }
 
       const cleanStall: Stall = {
         id: stallId,
@@ -3732,19 +3757,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       return confirmedStall.id;
     },
-    [activeActorId, markets, isAdmin, stalls, currentVendor, categoryDirectory, emitAppNotification, refreshStallsFromSupabase]
+    [activeActorId, markets, isAdmin, stalls, currentVendor, currentBuyer, categoryDirectory, emitAppNotification, refreshStallsFromSupabase]
   );
 
   const updateStallPictures = useCallback(
     async (payload: { stallId: string; image: string; profileImage: string }) => {
       if (!activeActorId) throw new Error('Please log in first.');
+      if (isPureBuyerSession({ isAdmin, currentVendor, currentBuyer, activeActorId })) {
+        throw new Error(BUYER_CANNOT_CHANGE_PICTURE_MSG);
+      }
       const target = stalls.find((s) => s.id === payload.stallId);
       if (!target) throw new Error('Stall not found.');
-      const matchesPhone =
-        Boolean(currentVendor?.phone) &&
-        normalizeVendorPhone(target.phone) === normalizeVendorPhone(currentVendor?.phone || '');
-      if (target.ownerId !== activeActorId && target.vendorId !== activeActorId && !matchesPhone && !isAdmin) {
-        throw new Error('Only the stall owner or Admin can update stall photos.');
+      const perm = canVendorOrAdminEditStall({
+        isAdmin,
+        currentVendor,
+        currentBuyer,
+        activeActorId,
+        stall: target,
+      });
+      if (!perm.allowed) {
+        throw new Error(perm.reason || VENDOR_OWN_STALL_ONLY_MSG);
       }
       const nextImage = (payload.image || target.image || '').trim();
       const nextProfile = (payload.profileImage || target.profileImage || '').trim();
@@ -3775,7 +3807,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setFsStalls((prev) => prev.map((s) => (s.id === target.id ? nextStall : s)));
       }
     },
-    [activeActorId, stalls, currentVendor, isAdmin, refreshStallsFromSupabase]
+    [activeActorId, stalls, currentVendor, currentBuyer, isAdmin, refreshStallsFromSupabase]
   );
 
   const approvePendingMarket = useCallback(
@@ -3793,7 +3825,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         gallery?: string[];
       }
     ) => {
-      if (!isAdmin) throw new Error('Admin access required.');
+      if (!isAdmin) throw new Error(ONLY_ADMIN_CAN_CHANGE_MSG);
       const existing = fsMarkets.find((m) => m.id === marketId) || markets.find((m) => m.id === marketId);
       if (!existing) throw new Error('Market not found.');
       const updated: Market = {
@@ -3822,7 +3854,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         gallery?: string[];
       }
     ): Promise<Market> => {
-      if (!isAdmin) throw new Error('Admin access required.');
+      if (!isAdmin) throw new Error(ONLY_ADMIN_CAN_CHANGE_MSG);
       const existing = markets.find((m) => m.id === marketId) || fsMarkets.find((m) => m.id === marketId);
       const nextImage =
         updates.image !== undefined ? updates.image.trim() : (existing?.image || '').trim();
@@ -3872,7 +3904,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const rejectPendingMarket = useCallback(
     async (marketId: string) => {
-      if (!isAdmin) throw new Error('Admin access required.');
+      if (!isAdmin) throw new Error(ONLY_ADMIN_CAN_CHANGE_MSG);
       await deleteResilient('markets', marketId);
       setFsMarkets((prev) => prev.filter((m) => m.id !== marketId));
     },
@@ -3909,15 +3941,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       aiRedesigned?: boolean;
     }) => {
       if (!activeActorId) throw new Error('Please log in first to add or edit products.');
+      if (isPureBuyerSession({ isAdmin, currentVendor, currentBuyer, activeActorId })) {
+        throw new Error(BUYER_CANNOT_CHANGE_PICTURE_MSG);
+      }
       const targetStall = stalls.find((s) => s.id === payload.stallId);
       if (!targetStall) throw new Error('Target stall not found.');
-      const matchesPhone =
-        Boolean(currentVendor?.phone) &&
-        normalizeVendorPhone(targetStall.phone) === normalizeVendorPhone(currentVendor?.phone || '');
-      const isStallOwner =
-        targetStall.ownerId === activeActorId || targetStall.vendorId === activeActorId || matchesPhone;
-      if (!isStallOwner && !isAdmin) {
-        throw new Error('Only the stall owner or Admin can modify products in this stall.');
+      const perm = canVendorOrAdminEditStall({
+        isAdmin,
+        currentVendor,
+        currentBuyer,
+        activeActorId,
+        stall: targetStall,
+      });
+      if (!perm.allowed) {
+        throw new Error(perm.reason || VENDOR_OWN_STALL_ONLY_MSG);
       }
 
       const cleanName = (payload.itemName || '').trim().slice(0, 120);
@@ -4046,21 +4083,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
       }
     },
-    [activeActorId, stalls, currentVendor, isAdmin, categoryDirectory, stallItems, emitAppNotification, refreshProductsFromSupabase]
+    [activeActorId, stalls, currentVendor, currentBuyer, isAdmin, categoryDirectory, stallItems, emitAppNotification, refreshProductsFromSupabase]
   );
 
   const deleteVendorStallItem = useCallback(
     async (stallItemId: string) => {
       if (!activeActorId) throw new Error('Please log in first.');
+      if (isPureBuyerSession({ isAdmin, currentVendor, currentBuyer, activeActorId })) {
+        throw new Error(BUYER_CANNOT_CHANGE_PICTURE_MSG);
+      }
       const target = stallItems.find((si) => si.id === stallItemId);
       const targetStall = target ? stalls.find((s) => s.id === target.stallId) : undefined;
-      const matchesPhone =
-        Boolean(currentVendor?.phone) &&
-        Boolean(targetStall?.phone) &&
-        normalizeVendorPhone(targetStall?.phone || '') === normalizeVendorPhone(currentVendor?.phone || '');
-      const isItemOwner = Boolean(target && (target.ownerId === activeActorId || matchesPhone));
-      if (!isItemOwner && !isAdmin) {
-        throw new Error('Only the stall vendor or Admin can delete this product.');
+      const perm = canVendorOrAdminEditStall({
+        isAdmin,
+        currentVendor,
+        currentBuyer,
+        activeActorId,
+        stall: targetStall,
+      });
+      if (!perm.allowed) {
+        throw new Error(perm.reason || VENDOR_OWN_STALL_ONLY_MSG);
       }
 
       await deleteResilient('products', stallItemId);
@@ -4071,21 +4113,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return next;
       });
     },
-    [activeActorId, stallItems, stalls, currentVendor, isAdmin]
+    [activeActorId, stallItems, stalls, currentVendor, currentBuyer, isAdmin]
   );
 
   const updateProductPhoto = useCallback(
     async (stallItemId: string, photo: string, extraPhotos?: string[]) => {
       if (!activeActorId) throw new Error('Please log in first.');
+      if (isPureBuyerSession({ isAdmin, currentVendor, currentBuyer, activeActorId })) {
+        throw new Error(BUYER_CANNOT_CHANGE_PICTURE_MSG);
+      }
       const targetItem = stallItems.find((si) => si.id === stallItemId);
       const targetStall = targetItem ? stalls.find((s) => s.id === targetItem.stallId) : undefined;
-      const matchesPhone =
-        Boolean(currentVendor?.phone) &&
-        Boolean(targetStall?.phone) &&
-        normalizeVendorPhone(targetStall?.phone || '') === normalizeVendorPhone(currentVendor?.phone || '');
-      const isItemOwner = Boolean(targetItem && (targetItem.ownerId === activeActorId || matchesPhone));
-      if (!isItemOwner && !isAdmin) {
-        throw new Error('Only the stall vendor or Admin can change this product picture.');
+      const perm = canVendorOrAdminEditStall({
+        isAdmin,
+        currentVendor,
+        currentBuyer,
+        activeActorId,
+        stall: targetStall,
+      });
+      if (!perm.allowed) {
+        throw new Error(perm.reason || VENDOR_OWN_STALL_ONLY_MSG);
       }
       const safePhoto = (photo || '').trim();
       if (safePhoto.length > 480000) {
@@ -4139,12 +4186,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         prev.map((ci) => (ci.stallItemId === stallItemId ? { ...ci, photo: safePhoto } : ci))
       );
     },
-    [activeActorId, stallItems, stalls, currentVendor, isAdmin, refreshProductsFromSupabase]
+    [activeActorId, stallItems, stalls, currentVendor, currentBuyer, isAdmin, refreshProductsFromSupabase]
   );
 
   const adminUpdateProductPhoto = useCallback(
     async (stallItemId: string, photo: string) => {
-      if (!activeActorId || !isAdmin) throw new Error('Admin access required.');
+      if (!activeActorId || !isAdmin) throw new Error(ONLY_ADMIN_CAN_CHANGE_MSG);
       await updateProductPhoto(stallItemId, photo);
     },
     [activeActorId, isAdmin, updateProductPhoto]
@@ -5082,7 +5129,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const updateTrendingHero = useCallback(
     async (payload: TrendingHeroConfig): Promise<TrendingHeroConfig> => {
-      if (!isAdmin) throw new Error('Admin access required.');
+      if (!isAdmin) throw new Error(ONLY_ADMIN_CAN_CHANGE_MSG);
       const saved: TrendingHeroConfig = {
         title: (payload.title || '').trim().slice(0, 120),
         description: (payload.description || '').trim().slice(0, 320),
@@ -5096,7 +5143,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const updateMarketDayPicture = useCallback(
     async (day: MarketDay, imageUrl: string): Promise<string> => {
-      if (!isAdmin) throw new Error('Admin access required.');
+      if (!isAdmin) throw new Error(ONLY_ADMIN_CAN_CHANGE_MSG);
       void MARKET_DAY_META_IDS[day];
       const cleanImage = (imageUrl || '').trim().slice(0, 480000);
       setMarketDayPictures((prev) => ({ ...prev, [day]: cleanImage }));

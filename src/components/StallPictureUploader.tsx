@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Camera, Check, ImagePlus, Link2, Loader2, RefreshCw, Save } from 'lucide-react';
+import { AlertCircle, Camera, Check, ImagePlus, Link2, Loader2, Lock, RefreshCw, Save } from 'lucide-react';
 import {
   compressImageForStorageUpload,
   formatUploadErrorMessage,
 } from '../lib/imageUpload';
+import { BUYER_CANNOT_CHANGE_PICTURE_MSG } from '../lib/picturePermissions';
 import {
   uploadProfileImageToStorage,
   uploadStallImageToStorage,
@@ -19,6 +20,8 @@ interface StallPictureUploaderProps {
   savedCoverImage?: string;
   savedProfileImage?: string;
   pictureHidden?: boolean;
+  canEdit?: boolean;
+  lockedMessage?: string;
   onChangeCover: (nextCover: string) => void;
   onChangeProfile: (nextProfile: string) => void;
   onSavePictures?: (cover: string, profile: string) => Promise<void>;
@@ -43,6 +46,8 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
   savedCoverImage = '',
   savedProfileImage = '',
   pictureHidden,
+  canEdit = true,
+  lockedMessage = BUYER_CANNOT_CHANGE_PICTURE_MSG,
   onChangeCover,
   onChangeProfile,
   onSavePictures,
@@ -83,6 +88,10 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
   ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
+    if (!canEdit) {
+      setErrorMsg(lockedMessage);
+      return;
+    }
     if (!file) return;
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -158,6 +167,10 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
   };
 
   const handlePasteLinkSave = async (kind: 'cover' | 'profile') => {
+    if (!canEdit) {
+      setErrorMsg(lockedMessage);
+      return;
+    }
     const raw = (kind === 'cover' ? coverUrlDraft : profileUrlDraft).trim();
     setErrorMsg(null);
     setStatusMessage(null);
@@ -212,6 +225,10 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
   };
 
   const handleSaveClick = async () => {
+    if (!canEdit) {
+      setErrorMsg(lockedMessage);
+      return;
+    }
     if (!onSavePictures) {
       setErrorMsg(null);
       setStatusMessage(
@@ -262,6 +279,15 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
 
   return (
     <div className="w-full min-w-0 space-y-4">
+      {!canEdit && (
+        <div
+          role="alert"
+          className="rounded-lg border border-[#DC2626] bg-[#DC2626]/10 px-3 py-2 text-xs font-extrabold text-[#DC2626] dark:text-[#F87171] flex items-center gap-2"
+        >
+          <Lock className="h-4 w-4 shrink-0" />
+          <span>{lockedMessage}</span>
+        </div>
+      )}
       {pictureHidden && (
         <div className="rounded-lg border border-[#DC2626] bg-[#DC2626]/10 px-3 py-2 text-xs font-bold text-[#DC2626] dark:text-[#F87171]">
           Your previous picture was hidden by Admin. Please upload a clear stall picture.
@@ -329,11 +355,15 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
       {/* ALWAYS VISIBLE 2 BIG FULL-WIDTH STACKED BUTTONS */}
       <div className="w-full flex flex-col gap-3">
         {/* 1. [ Upload Cover Picture ] */}
-        <label className="w-full min-h-[48px] px-4 py-3 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 active:scale-[0.99] text-[#0A0A0A] text-sm font-bold flex items-center justify-center gap-2 text-center cursor-pointer transition-all select-none">
+        <label
+          className={`w-full min-h-[48px] px-4 py-3 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 active:scale-[0.99] text-[#0A0A0A] text-sm font-bold flex items-center justify-center gap-2 text-center transition-all select-none ${
+            !canEdit || processingKind !== null || saving ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+          }`}
+        >
           <input
             type="file"
             accept="image/jpeg,image/png,image/heic,image/heif,image/*"
-            disabled={processingKind !== null || saving}
+            disabled={!canEdit || processingKind !== null || saving}
             onChange={(e) => handleFileSelected(e, 'cover')}
             className="sr-only"
           />
@@ -350,11 +380,15 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
         </label>
 
         {/* 2. [ Upload Profile Picture ] */}
-        <label className="w-full min-h-[48px] px-4 py-3 rounded-lg bg-[#FFFFFF] hover:bg-[#F5F5F5] active:scale-[0.99] text-[#0A0A0A] border-2 border-[#0A0A0A] dark:border-[#D4AF37] text-sm font-bold flex items-center justify-center gap-2 text-center cursor-pointer transition-all select-none">
+        <label
+          className={`w-full min-h-[48px] px-4 py-3 rounded-lg bg-[#FFFFFF] hover:bg-[#F5F5F5] active:scale-[0.99] text-[#0A0A0A] border-2 border-[#0A0A0A] dark:border-[#D4AF37] text-sm font-bold flex items-center justify-center gap-2 text-center transition-all select-none ${
+            !canEdit || processingKind !== null || saving ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
+          }`}
+        >
           <input
             type="file"
             accept="image/jpeg,image/png,image/heic,image/heif,image/*"
-            disabled={processingKind !== null || saving}
+            disabled={!canEdit || processingKind !== null || saving}
             onChange={(e) => handleFileSelected(e, 'profile')}
             className="sr-only"
           />
@@ -381,13 +415,14 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
               type="url"
               value={coverUrlDraft}
               onChange={(e) => setCoverUrlDraft(e.target.value)}
+              disabled={!canEdit || saving || processingKind !== null}
               placeholder="Paste Cover Image Link (https://...)"
               className="flex-1 h-9 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
             />
             <Button
               type="button"
               size="sm"
-              disabled={saving || processingKind !== null || !coverUrlDraft.trim()}
+              disabled={!canEdit || saving || processingKind !== null || !coverUrlDraft.trim()}
               onClick={() => handlePasteLinkSave('cover')}
               className="h-9 px-3 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold text-xs shrink-0"
             >
@@ -399,13 +434,14 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
               type="url"
               value={profileUrlDraft}
               onChange={(e) => setProfileUrlDraft(e.target.value)}
+              disabled={!canEdit || saving || processingKind !== null}
               placeholder="Paste Profile Image Link (https://...)"
               className="flex-1 h-9 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
             />
             <Button
               type="button"
               size="sm"
-              disabled={saving || processingKind !== null || !profileUrlDraft.trim()}
+              disabled={!canEdit || saving || processingKind !== null || !profileUrlDraft.trim()}
               onClick={() => handlePasteLinkSave('profile')}
               className="h-9 px-3 bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] hover:bg-[#0A0A0A]/90 font-extrabold text-xs shrink-0"
             >

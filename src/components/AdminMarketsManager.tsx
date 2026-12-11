@@ -7,6 +7,7 @@ import {
   ImagePlus,
   Link2,
   Loader2,
+  Lock,
   MapPin,
   Pencil,
   RefreshCw,
@@ -16,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { ONLY_ADMIN_CAN_CHANGE_MSG } from '../lib/picturePermissions';
 import {
   resolveMarketCity,
   SE_CITY_FILTERS,
@@ -64,7 +66,7 @@ function isValidHttpImageLink(raw: string): boolean {
 }
 
 export const AdminMarketsManager: React.FC = () => {
-  const { markets, updateAdminMarket, refreshMarketsFromSupabase } = useMarket();
+  const { markets, isAdmin, updateAdminMarket, refreshMarketsFromSupabase } = useMarket();
 
   const [cityFilter, setCityFilter] = useState<SECityFilter>('All SE');
   const [searchQuery, setSearchQuery] = useState('');
@@ -164,6 +166,10 @@ export const AdminMarketsManager: React.FC = () => {
   const triggerFilePick = (target: CropTarget) => {
     setErrMsg(null);
     setMsg(null);
+    if (!isAdmin) {
+      setErrMsg(ONLY_ADMIN_CAN_CHANGE_MSG);
+      return;
+    }
     setCropTarget(target);
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
@@ -172,6 +178,11 @@ export const AdminMarketsManager: React.FC = () => {
   };
 
   const handleFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!isAdmin) {
+      e.target.value = '';
+      setErrMsg(ONLY_ADMIN_CAN_CHANGE_MSG);
+      return;
+    }
     const file = e.target.files?.[0];
     if (!file || !cropTarget) return;
     setPendingCropFile(file);
@@ -182,6 +193,10 @@ export const AdminMarketsManager: React.FC = () => {
     const target = cropTarget;
     setCropModalOpen(false);
     setPendingCropFile(null);
+    if (!isAdmin) {
+      setErrMsg(ONLY_ADMIN_CAN_CHANGE_MSG);
+      return;
+    }
     if (!target || !editingMarketId) return;
 
     const currentMarket = markets.find((m) => m.id === editingMarketId);
@@ -263,6 +278,10 @@ export const AdminMarketsManager: React.FC = () => {
   };
 
   const handleSavePastedLink = async (m: Market) => {
+    if (!isAdmin) {
+      setErrMsg(ONLY_ADMIN_CAN_CHANGE_MSG);
+      return;
+    }
     const cleanLink = draftImageLink.trim();
     if (!isValidHttpImageLink(cleanLink)) {
       setErrMsg(
@@ -334,6 +353,10 @@ export const AdminMarketsManager: React.FC = () => {
   };
 
   const handleSaveMarket = async (m: Market) => {
+    if (!isAdmin) {
+      setErrMsg(ONLY_ADMIN_CAN_CHANGE_MSG);
+      return;
+    }
     const pastedTrimmed = draftImageLink.trim();
     if (pastedTrimmed && pastedTrimmed !== draftImage.trim() && !isValidHttpImageLink(pastedTrimmed)) {
       setErrMsg(
@@ -391,6 +414,15 @@ export const AdminMarketsManager: React.FC = () => {
 
   return (
     <Card className="p-4 sm:p-6 space-y-4">
+      {!isAdmin && (
+        <div
+          role="alert"
+          className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-xs sm:text-sm font-extrabold text-[#DC2626] flex items-center gap-2"
+        >
+          <Lock className="h-4 w-4 shrink-0" />
+          <span>{ONLY_ADMIN_CAN_CHANGE_MSG}</span>
+        </div>
+      )}
       {/* Hidden shared file input for Phone Gallery / Camera */}
       <input
         ref={fileInputRef}

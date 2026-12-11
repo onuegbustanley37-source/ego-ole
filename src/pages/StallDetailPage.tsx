@@ -35,6 +35,12 @@ import {
   compressImageForStorageUpload,
   formatUploadErrorMessage,
 } from '../lib/imageUpload';
+import {
+  BUYER_CANNOT_CHANGE_PICTURE_MSG,
+  canVendorOrAdminEditStall,
+  isPureBuyerSession,
+  VENDOR_OWN_STALL_ONLY_MSG,
+} from '../lib/picturePermissions';
 import { uploadProductImageToStorage } from '../lib/supabase';
 import {
   getDisplayCoordinates,
@@ -80,6 +86,8 @@ export const StallDetailPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const {
     activeActorId,
+    currentVendor,
+    currentBuyer,
     isAdmin,
     stalls,
     stallItems,
@@ -158,8 +166,24 @@ export const StallDetailPage: React.FC = () => {
     }
   }, [stall?.id, recordAnalyticsEvent]);
 
+  const isPureBuyer = isPureBuyerSession({
+    isAdmin,
+    currentVendor,
+    currentBuyer,
+    activeActorId,
+  });
+
   const isStallOwner = Boolean(
-    stall && activeActorId && (stall.ownerId === activeActorId || stall.vendorId === activeActorId)
+    stall &&
+      !isAdmin &&
+      !isPureBuyer &&
+      canVendorOrAdminEditStall({
+        isAdmin,
+        currentVendor,
+        currentBuyer,
+        activeActorId,
+        stall,
+      }).allowed
   );
   const ownerVendor = stall
     ? vendors.find((v) => v.id === (stall.vendorId || stall.ownerId))
@@ -169,7 +193,7 @@ export const StallDetailPage: React.FC = () => {
     : null;
   const isExpiredForPublic = Boolean(ownerPlanStatus?.isExpired && !isStallOwner && !isAdmin);
   const canViewRejected = Boolean(stall) && (isAdmin || isStallOwner);
-  const canManageProducts = Boolean(isAdmin || isStallOwner);
+  const canManageProducts = Boolean(!isPureBuyer && (isAdmin || isStallOwner));
   const isHiddenStall =
     !stall ||
     isExpiredForPublic ||
@@ -332,6 +356,16 @@ export const StallDetailPage: React.FC = () => {
   ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
+    if (!canManageProducts) {
+      setItemFeedback((prev) => ({
+        ...prev,
+        [stallItemId]: {
+          type: 'err',
+          text: isPureBuyer ? BUYER_CANNOT_CHANGE_PICTURE_MSG : VENDOR_OWN_STALL_ONLY_MSG,
+        },
+      }));
+      return;
+    }
     if (!file) return;
     setBusyItemId(stallItemId);
     setItemFeedback((prev) => {
