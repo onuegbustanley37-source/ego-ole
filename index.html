@@ -74,6 +74,78 @@
       }
     </script>
 
+    <!-- Benign Vite HMR WebSocket Handler & Error Filter in Sandbox Iframe -->
+    <script>
+      (function () {
+        if (typeof window !== 'undefined') {
+          if (window.WebSocket) {
+            var OrigWS = window.WebSocket;
+            var BenignWS = function (url, protocols) {
+              if (
+                protocols === 'vite-hmr' ||
+                (Array.isArray(protocols) && protocols.indexOf('vite-hmr') !== -1)
+              ) {
+                var dummy = new EventTarget();
+                dummy.binaryType = 'blob';
+                dummy.readyState = 0; // CONNECTING
+                dummy.bufferedAmount = 0;
+                dummy.extensions = '';
+                dummy.protocol = 'vite-hmr';
+                dummy.url = String(url);
+                dummy.send = function () {};
+                dummy.close = function () {};
+                Object.setPrototypeOf(dummy, OrigWS.prototype);
+                return dummy;
+              }
+              return new OrigWS(url, protocols);
+            };
+            BenignWS.prototype = OrigWS.prototype;
+            BenignWS.CONNECTING = 0;
+            BenignWS.OPEN = 1;
+            BenignWS.CLOSING = 2;
+            BenignWS.CLOSED = 3;
+            window.WebSocket = BenignWS;
+          }
+
+          window.addEventListener(
+            'error',
+            function (e) {
+              var msg = (e && e.message) || (e && e.error && e.error.message) || '';
+              if (
+                msg.indexOf('WebSocket') !== -1 ||
+                msg.indexOf('websocket') !== -1 ||
+                (e && e.filename && e.filename.indexOf('@vite/client') !== -1)
+              ) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (typeof e.stopImmediatePropagation === 'function') {
+                  e.stopImmediatePropagation();
+                }
+                return true;
+              }
+            },
+            true
+          );
+          window.addEventListener(
+            'unhandledrejection',
+            function (e) {
+              var reason = e && e.reason;
+              var msg =
+                (typeof reason === 'string' ? reason : (reason && reason.message) || '') + '';
+              if (msg.indexOf('WebSocket') !== -1 || msg.indexOf('websocket') !== -1) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (typeof e.stopImmediatePropagation === 'function') {
+                  e.stopImmediatePropagation();
+                }
+              }
+            },
+            true
+          );
+        }
+      })();
+    </script>
+
     <!-- Early capture of browser PWA install prompt -->
     <script>
       window.__egoOleDeferredPrompt = null;

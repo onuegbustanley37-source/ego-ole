@@ -26,6 +26,7 @@ import { getDefaultCategoryImage, isVendorUploadedPhoto, resolveProductImage } f
 import { formatNaira, getEffectiveStallLocationType, getStallLocationBadgeText } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
 import { MarketCoverVisual, MarketImage, StallProfileAvatar } from '../components/MarketImage';
+import { LivePriceCarousel } from '../components/LivePriceCarousel';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 
@@ -461,129 +462,54 @@ export const MarketDetailPage: React.FC = () => {
         </div>
       )}
 
-      {/* Live Prices & Products Section */}
+      {/* Live Prices & Products Section - 6s Auto-scroll, 1s smooth slide, 10s pause on touch/hover */}
       <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-lg sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-              <Tag className="h-5 w-5 text-[#D4AF37]" />
-              Live Prices & Products in {market.name}
-            </h2>
-            <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80">
-              Verified vendor prices updated across South East Nigeria
-            </p>
-          </div>
-          <Link
-            to={`/prices?q=${encodeURIComponent(market.name)}`}
-            className="text-xs font-extrabold text-[#D4AF37] hover:underline"
-          >
-            Compare All Prices →
-          </Link>
-        </div>
-
-        {marketProducts.length === 0 ? (
-          <Card className="p-6 sm:p-8 border-2 border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-center space-y-4">
-            <div className="mx-auto h-12 w-12 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37] flex items-center justify-center">
-              <Store className="h-6 w-6 text-[#D4AF37]" />
-            </div>
-            <div className="space-y-1.5">
-              <p className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                Price Coming Soon - Be First Vendor to Add Price
-              </p>
-              <p className="text-xs sm:text-sm text-[#333333] dark:text-[#F5F5F5]/80 max-w-lg mx-auto">
-                Do you sell at {market.name} in {city}? Open your stall in minutes and let buyers across {city} and South East see your live prices.
-              </p>
-            </div>
-            <div className="pt-1">
-              <Button
-                asChild
-                className="h-11 px-6 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold text-sm rounded-xl"
-              >
-                <Link to={openStallUrl}>
-                  <PlusCircle className="h-4 w-4" />
-                  Add Price / Open Stall
-                </Link>
-              </Button>
-            </div>
-          </Card>
-        ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-            {marketProducts.map((prod) => (
-              <Card
-                key={prod.key}
-                className="overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]/70 transition-colors"
-              >
-                <div className="relative h-28 sm:h-36 w-full overflow-hidden bg-[#0A0A0A]">
-                  <MarketImage
-                    src={prod.photo}
-                    fallbackSrc={getDefaultCategoryImage(prod.category)}
-                    alt={prod.itemName}
-                    fallbackLabel={prod.category}
-                    className="w-full h-full"
-                  />
-                  {prod.pctChange < 0 && (
-                    <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/85 border border-[#25D366] px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#25D366]">
-                      <ArrowDownRight className="h-3 w-3" />
-                      {prod.pctChange}%
-                    </span>
-                  )}
-                  {prod.pctChange > 0 && (
-                    <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/85 border border-[#D4AF37] px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#D4AF37]">
-                      <ArrowUpRight className="h-3 w-3" />
-                      +{prod.pctChange}%
-                    </span>
-                  )}
+        <LivePriceCarousel
+          idPrefix={`mkt-${market.id}`}
+          items={marketProducts}
+          title={`Live Prices & Products in ${market.name}`}
+          subtitle={`Verified vendor prices updated across ${city} and South East Nigeria`}
+          seeAllLink={`/prices?q=${encodeURIComponent(market.name)}`}
+          emptyState={
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                    <Tag className="h-5 w-5 text-[#D4AF37]" />
+                    Live Prices & Products in {market.name}
+                  </h2>
+                  <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80">
+                    Verified vendor prices updated across South East Nigeria
+                  </p>
                 </div>
-
-                <div className="flex-1 p-3 sm:p-4 flex flex-col justify-between gap-2 min-w-0">
-                  <div className="space-y-1 min-w-0">
-                    <p className="text-[10px] text-[#333333] dark:text-[#F5F5F5]/75 truncate">
-                      {prod.category} · {prod.unit}
-                    </p>
-                    <h3 className="text-xs sm:text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-1">
-                      {prod.itemName}
-                    </h3>
-
-                    <div className="flex flex-wrap items-baseline gap-1.5 pt-0.5">
-                      <span className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-[#D4AF37]">
-                        {prod.priceDisplay.headline}
-                      </span>
-                      {prod.previousPrice > 0 &&
-                        prod.previousPrice !== prod.minPrice &&
-                        prod.priceDisplay.mode === 'single' && (
-                          <span className="font-mono tabular-nums text-[10px] line-through text-[#333333] dark:text-[#F5F5F5]/60">
-                            {formatNaira(prod.previousPrice)}
-                          </span>
-                        )}
-                    </div>
-
-                    {prod.priceDisplay.variants.length > 0 && (
-                      <p className="text-[10px] font-semibold text-[#333333] dark:text-[#F5F5F5]/85 truncate">
-                        {prod.priceDisplay.variants
-                          .slice(0, 2)
-                          .map((v) => `${v.label}: ${formatNaira(v.price)}`)
-                          .join(' · ')}
-                      </p>
-                    )}
-
-                    <p className="text-[11px] font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] truncate pt-0.5">
-                      {prod.stallName}
-                    </p>
-                  </div>
-
-                  <div className="pt-2 border-t border-[#F5F5F5] dark:border-[#333333] flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-semibold text-[#333333] dark:text-[#F5F5F5]/75 truncate">
-                      {prod.vendorName}
-                    </span>
-                    <Button asChild size="sm" className="h-7 px-3 text-[11px] font-bold shrink-0">
-                      <Link to={`/stall/${prod.stallSlug}`}>Visit Stall</Link>
-                    </Button>
-                  </div>
+              </div>
+              <Card className="p-6 sm:p-8 border-2 border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-center space-y-4">
+                <div className="mx-auto h-12 w-12 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37] flex items-center justify-center">
+                  <Store className="h-6 w-6 text-[#D4AF37]" />
+                </div>
+                <div className="space-y-1.5">
+                  <p className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Price Coming Soon - Be First Vendor to Add Price
+                  </p>
+                  <p className="text-xs sm:text-sm text-[#333333] dark:text-[#F5F5F5]/80 max-w-lg mx-auto">
+                    Do you sell at {market.name} in {city}? Open your stall in minutes and let buyers across {city} and South East see your live prices.
+                  </p>
+                </div>
+                <div className="pt-1">
+                  <Button
+                    asChild
+                    className="h-11 px-6 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold text-sm rounded-xl"
+                  >
+                    <Link to={openStallUrl}>
+                      <PlusCircle className="h-4 w-4" />
+                      Add Price / Open Stall
+                    </Link>
+                  </Button>
                 </div>
               </Card>
-            ))}
-          </div>
-        )}
+            </div>
+          }
+        />
       </section>
 
       {/* Vendors Section */}

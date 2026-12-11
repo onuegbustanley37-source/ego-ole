@@ -13,6 +13,8 @@ import {
   ExternalLink,
   MapPin,
   MessageCircle,
+  Pause,
+  Play,
   RotateCw,
   Sparkles,
   Store,
@@ -49,6 +51,7 @@ import {
 import { BrandLogo } from '../components/BrandLogo';
 import { InstallAppPrimaryButton, InstallAppSection } from '../components/InstallAppSection';
 import { MarketCoverVisual, MarketImage, StallProfileAvatar } from '../components/MarketImage';
+import { LivePriceCarousel } from '../components/LivePriceCarousel';
 import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
@@ -129,6 +132,7 @@ export const HomePage: React.FC = () => {
   const mountTimeRef = useRef<number>(Date.now());
   const touchStartXRef = useRef<number | null>(null);
   const didSwipeRef = useRef(false);
+  const bannerResumeTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   const todayYmd = getLocalYmdDate(now);
   const activeHeroAdverts = useMemo(
@@ -183,7 +187,7 @@ export const HomePage: React.FC = () => {
     if (activeHeroAdverts.length <= 1) return;
     const timer = window.setInterval(() => {
       setActiveAdIndex((prev) => (prev + 1) % activeHeroAdverts.length);
-    }, 5000);
+    }, 6000);
     return () => window.clearInterval(timer);
   }, [activeHeroAdverts.length, safeAdIndex]);
 
@@ -448,7 +452,7 @@ export const HomePage: React.FC = () => {
     });
 
     scoredDeals.sort((a, b) => b.score - a.score);
-    const chosenDeals = scoredDeals.slice(0, 6);
+    const chosenDeals = scoredDeals.slice(0, 12);
 
     const tierPriority: Record<VendorPlanTier, number> = {
       platinum: 4,
@@ -464,6 +468,49 @@ export const HomePage: React.FC = () => {
 
     return chosenDeals.map((c) => c.deal);
   }, [rankedForRegion, stalls, vendors, rotationTick]);
+
+  const carouselPriceDeals = useMemo(() => {
+    return priceDropsToday.map((deal) => {
+      const matchStall = stalls.find(
+        (s) => s.id === deal.cheapestStallId || deal.offers?.some((o) => o.stallId === s.id)
+      );
+      const matchVendor = matchStall
+        ? vendors.find((v) => v.id === (matchStall.vendorId || matchStall.ownerId))
+        : null;
+      const dealTier = getVendorPlanTier(matchVendor || matchStall);
+      const dealPhoto = pickOfferProductImage(deal.itemName, deal.category, deal.offers);
+      const dealPriceDisplay = formatProductPriceDisplay({
+        price: deal.cheapestPrice,
+        previousPrice: deal.previousPrice,
+        pricingMode: deal.cheapestPricingMode,
+        minPrice: deal.cheapestPrice,
+        maxPrice: deal.cheapestMaxPrice,
+        priceRangeNote: deal.cheapestPriceRangeNote,
+        priceVariants: deal.cheapestPriceVariants,
+        priceVaries: deal.cheapestPriceVaries,
+        unit: deal.unit,
+      });
+
+      return {
+        key: deal.itemId,
+        itemName: deal.itemName,
+        category: deal.category,
+        unit: deal.unit,
+        stallId: deal.cheapestStallId,
+        stallSlug: matchStall?.slug || deal.cheapestStallId,
+        stallName: matchStall?.stallName || deal.cheapestMarketName,
+        vendorName: matchVendor?.brandName || matchStall?.vendorName || deal.cheapestVendorName,
+        photo: dealPhoto,
+        priceDisplay: dealPriceDisplay,
+        previousPrice: deal.previousPrice,
+        minPrice: deal.cheapestPrice,
+        pctChange: deal.trend === 'down' && deal.trendPercent > 0 ? -deal.trendPercent : 0,
+        marketName: deal.cheapestMarketName,
+        tier: dealTier,
+        stallPhone: matchStall?.phone || matchVendor?.phone,
+      };
+    });
+  }, [priceDropsToday, stalls, vendors]);
 
   const visibleStalls = useMemo(
     () =>
@@ -764,25 +811,51 @@ export const HomePage: React.FC = () => {
     }
   }, [activeSlide, trendingSlideCount]);
 
+  const handleBannerInteractionStart = () => {
+    if (bannerResumeTimerRef.current) {
+      clearTimeout(bannerResumeTimerRef.current);
+      bannerResumeTimerRef.current = null;
+    }
+    setIsPaused(true);
+  };
+
+  const handleBannerInteractionEnd = () => {
+    if (bannerResumeTimerRef.current) {
+      clearTimeout(bannerResumeTimerRef.current);
+    }
+    bannerResumeTimerRef.current = setTimeout(() => {
+      setIsPaused(false);
+      bannerResumeTimerRef.current = null;
+    }, 10000);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (bannerResumeTimerRef.current) {
+        clearTimeout(bannerResumeTimerRef.current);
+      }
+    };
+  }, []);
+
   useEffect(() => {
     if (isPaused || trendingSlideCount <= 1) return;
     const timer = window.setInterval(() => {
       setActiveSlide((prev) => (prev + 1) % trendingSlideCount);
-    }, 5000);
+    }, 6000);
     return () => window.clearInterval(timer);
   }, [isPaused, activeSlide, trendingSlideCount]);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     touchStartXRef.current = e.touches[0]?.clientX ?? null;
     didSwipeRef.current = false;
-    setIsPaused(true);
+    handleBannerInteractionStart();
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
     const startX = touchStartXRef.current;
     const endX = e.changedTouches[0]?.clientX ?? null;
     touchStartXRef.current = null;
-    setIsPaused(false);
+    handleBannerInteractionEnd();
     if (startX === null || endX === null) return;
     const delta = startX - endX;
     if (Math.abs(delta) > 40) {
@@ -876,14 +949,14 @@ export const HomePage: React.FC = () => {
           data-testid="hero-banner-card"
           className="ego-banner-card relative w-full mb-5 rounded-[24px] overflow-hidden border border-[#0A0A0A]/20 dark:border-[#333333] bg-[#111111] text-[#FFFFFF] shadow-lg"
           style={{ aspectRatio: '16 / 9' }}
-          onMouseEnter={() => setIsPaused(true)}
-          onMouseLeave={() => setIsPaused(false)}
+          onMouseEnter={handleBannerInteractionStart}
+          onMouseLeave={handleBannerInteractionEnd}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
           <div className="absolute inset-0 overflow-hidden">
             <div
-              className={`flex h-full transition-transform duration-700 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none ${
+              className={`flex h-full transition-transform duration-1000 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none ${
                 SLIDE_TRACK_TRANSFORMS[activeSlide] ?? 'translate-x-0'
               }`}
             >
@@ -981,12 +1054,42 @@ export const HomePage: React.FC = () => {
           <div className="absolute bottom-[12px] right-[12px] z-30 flex items-center gap-[8px]">
             <button
               type="button"
+              aria-label={isPaused ? 'Resume auto-scroll' : 'Pause auto-scroll'}
+              onClick={() => {
+                if (isPaused) {
+                  setIsPaused(false);
+                  if (bannerResumeTimerRef.current) {
+                    clearTimeout(bannerResumeTimerRef.current);
+                    bannerResumeTimerRef.current = null;
+                  }
+                } else {
+                  handleBannerInteractionStart();
+                }
+              }}
+              className="h-[32px] px-2.5 rounded-full bg-[rgba(0,0,0,0.65)] border border-[#FFFFFF]/40 text-[#FFFFFF] flex items-center gap-1 hover:bg-[rgba(0,0,0,0.85)] cursor-pointer text-[11px] font-bold"
+            >
+              {isPaused ? (
+                <>
+                  <Play className="h-3 w-3 text-[#25D366] fill-[#25D366]" />
+                  <span>Play</span>
+                </>
+              ) : (
+                <>
+                  <Pause className="h-3 w-3 text-[#D4AF37]" />
+                  <span>Pause</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
               aria-label="Previous slide"
-              onClick={() =>
+              onClick={() => {
+                handleBannerInteractionStart();
                 setActiveSlide(
                   (prev) => (prev - 1 + bannerSlides.length) % bannerSlides.length
-                )
-              }
+                );
+                handleBannerInteractionEnd();
+              }}
               className="w-[32px] h-[32px] rounded-full bg-[rgba(0,0,0,0.5)] border border-[#FFFFFF]/30 text-[#FFFFFF] flex items-center justify-center hover:bg-[rgba(0,0,0,0.8)] cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -994,7 +1097,11 @@ export const HomePage: React.FC = () => {
             <button
               type="button"
               aria-label="Next slide"
-              onClick={() => setActiveSlide((prev) => (prev + 1) % bannerSlides.length)}
+              onClick={() => {
+                handleBannerInteractionStart();
+                setActiveSlide((prev) => (prev + 1) % bannerSlides.length);
+                handleBannerInteractionEnd();
+              }}
               className="w-[32px] h-[32px] rounded-full bg-[rgba(0,0,0,0.5)] border border-[#FFFFFF]/30 text-[#FFFFFF] flex items-center justify-center hover:bg-[rgba(0,0,0,0.8)] cursor-pointer"
             >
               <ChevronRight className="h-4 w-4" />
@@ -1555,120 +1662,21 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
-      {/* 4. Price Drops Today: ONLY 6 products, 2 per row on phone, compact card height */}
+      {/* 4. Live Prices & Price Drops Today - 6s Auto-scroll, 1s smooth slide, 10s pause on touch/hover */}
       <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
-              {selectedCity !== 'All SE' ? `Live Prices in ${selectedCity}` : 'Price Drops Today'}
-            </h2>
-            <p className="text-[11px] sm:text-xs text-[#333333] dark:text-[#F5F5F5]">
-              {selectedCity !== 'All SE'
-                ? `Verified vendor prices across ${selectedCity}`
-                : 'Lowest verified vendor prices Across South East'}
-            </p>
-          </div>
-          <Button asChild size="sm" className="h-8 px-3 text-xs font-extrabold shrink-0">
-            <Link to="/prices">See All ({rankedForRegion.length})</Link>
-          </Button>
-        </div>
-
-        <div
-          key={`pricedrops-rot-${rotationTick}`}
-          className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3.5 animate-rotate-in"
-        >
-          {priceDropsToday.map((deal) => {
-            const matchStall = stalls.find(
-              (s) => s.id === deal.cheapestStallId || deal.offers?.some((o) => o.stallId === s.id)
-            );
-            const matchVendor = matchStall
-              ? vendors.find((v) => v.id === (matchStall.vendorId || matchStall.ownerId))
-              : null;
-            const dealTier = getVendorPlanTier(matchVendor || matchStall);
-
-            const dealPhoto = pickOfferProductImage(deal.itemName, deal.category, deal.offers);
-            const dealPriceDisplay = formatProductPriceDisplay({
-              price: deal.cheapestPrice,
-              previousPrice: deal.previousPrice,
-              pricingMode: deal.cheapestPricingMode,
-              minPrice: deal.cheapestPrice,
-              maxPrice: deal.cheapestMaxPrice,
-              priceRangeNote: deal.cheapestPriceRangeNote,
-              priceVariants: deal.cheapestPriceVariants,
-              priceVaries: deal.cheapestPriceVaries,
-              unit: deal.unit,
-            });
-
-            return (
-              <Card
-                key={deal.itemId}
-                className="overflow-hidden flex flex-col justify-between hover:border-[#D4AF37] transition-colors"
-              >
-                <div className="relative h-24 sm:h-28 w-full bg-[#0A0A0A] overflow-hidden">
-                  <MarketImage
-                    src={dealPhoto}
-                    fallbackSrc={getDefaultCategoryImage(deal.category)}
-                    alt={deal.itemName}
-                    fallbackLabel={deal.category}
-                    className="w-full h-full"
-                  />
-                  {dealTier !== 'free' && (
-                    <span
-                      className={`absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wider z-10 shadow-sm ${
-                        dealTier === 'platinum'
-                          ? 'bg-gradient-to-r from-slate-100 via-sky-100 to-indigo-100 text-slate-950 border border-white/80'
-                          : dealTier === 'gold'
-                          ? 'bg-[#D4AF37] text-slate-950 border border-amber-200 font-extrabold'
-                          : 'bg-slate-300 text-slate-900 border border-slate-200'
-                      }`}
-                    >
-                      <Sparkles className="h-2 w-2" />
-                      {dealTier.toUpperCase()}
-                    </span>
-                  )}
-                  {deal.trend === 'down' && deal.trendPercent > 0 && (
-                    <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/85 border border-[#D4AF37] px-1.5 py-0.5 text-[10px] font-mono font-extrabold text-[#D4AF37]">
-                      <ArrowDownRight className="h-3 w-3" />
-                      -{deal.trendPercent}%
-                    </span>
-                  )}
-                </div>
-
-                <div className="p-2.5 sm:p-3 flex-1 flex flex-col justify-between gap-1.5">
-                  <div className="space-y-0.5 min-w-0">
-                    <h3 className="text-xs sm:text-sm font-bold leading-snug text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-1">
-                      {deal.itemName}
-                    </h3>
-                    <div className="flex flex-wrap items-baseline gap-1">
-                      <span className="font-mono text-sm sm:text-base font-extrabold text-[#D4AF37]">
-                        {dealPriceDisplay.headline}
-                      </span>
-                      {dealPriceDisplay.mode === 'single' &&
-                        deal.previousPrice > deal.cheapestPrice && (
-                          <span className="font-mono text-[10px] line-through text-[#333333] dark:text-[#F5F5F5]/60">
-                            {formatNaira(deal.previousPrice)}
-                          </span>
-                        )}
-                    </div>
-                    {dealPriceDisplay.tagLabel && (
-                      <span className="inline-block rounded bg-[#0A0A0A] dark:bg-[#FFFFFF]/15 px-1 py-0.5 text-[9px] font-bold text-[#FFFFFF]">
-                        {dealPriceDisplay.tagLabel}
-                      </span>
-                    )}
-                    <p className="text-[10px] sm:text-[11px] text-[#333333] dark:text-[#F5F5F5]/85 truncate">
-                      {deal.cheapestMarketName} · {deal.unit}
-                    </p>
-                  </div>
-
-                  <Button asChild size="sm" className="w-full h-7 text-[11px] font-bold mt-1">
-                    <Link to={`/stall/${deal.cheapestStallId}`}>Visit Stall</Link>
-                  </Button>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
+        <LivePriceCarousel
+          idPrefix="home-deals"
+          items={carouselPriceDeals}
+          title={selectedCity !== 'All SE' ? `Live Prices in ${selectedCity}` : 'Price Drops Today'}
+          subtitle={
+            selectedCity !== 'All SE'
+              ? `Verified vendor prices across ${selectedCity}`
+              : 'Lowest verified vendor prices Across South East'
+          }
+          seeAllLink="/prices"
+        />
       </section>
+
 
       {/* 5. How to Install EGO OLE App (3 Steps + Free Gold Install CTA) */}
       <InstallAppSection variant="homepage" />
