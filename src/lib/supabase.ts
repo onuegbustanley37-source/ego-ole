@@ -102,7 +102,8 @@ export type SupabaseTableName =
   | 'products'
   | 'riders'
   | 'deliveries'
-  | 'adverts';
+  | 'adverts'
+  | 'admins';
 
 const tableColumnsCache = new Map<SupabaseTableName, Set<string>>();
 
@@ -496,6 +497,7 @@ export function serializeMarketRow(m: Market): Record<string, unknown> {
 export function normalizeVendorRow(row: Record<string, unknown>): VendorAccount {
   const rawRole = str(row.role, 'vendor').toLowerCase();
   const rawStatus = str(row.status, 'active').toLowerCase();
+  const rawPlan = str(row.plan ?? row.currentPlan ?? row.current_plan, 'free').toLowerCase();
   return {
     id: str(row.id) || `vnd_${Date.now()}`,
     brandName: str(row.brandName ?? row.brand_name ?? row.name ?? row.full_name) || 'Market Vendor',
@@ -504,7 +506,8 @@ export function normalizeVendorRow(row: Record<string, unknown>): VendorAccount 
     status: rawStatus === 'suspended' ? 'suspended' : 'active',
     ownerId: str(row.ownerId ?? row.owner_id) || str(row.id),
     pinResetCount: num(row.pinResetCount ?? row.pin_reset_count, 0),
-    currentPlan: (str(row.currentPlan ?? row.current_plan) || undefined) as VendorAccount['currentPlan'],
+    currentPlan: rawPlan,
+    plan: rawPlan,
     planExpiresAt: row.planExpiresAt != null || row.plan_expires_at != null ? num(row.planExpiresAt ?? row.plan_expires_at) : undefined,
     productLimit: row.productLimit != null || row.product_limit != null ? num(row.productLimit ?? row.product_limit) : undefined,
   };
@@ -513,6 +516,7 @@ export function normalizeVendorRow(row: Record<string, unknown>): VendorAccount 
 export function serializeVendorRow(
   v: VendorAccount & { pinSalt?: string; pinHash?: string; email?: string; addedBy?: string }
 ): Record<string, unknown> {
+  const planVal = (v.plan || v.currentPlan || 'free').toLowerCase();
   return {
     id: v.id,
     brandName: v.brandName,
@@ -523,9 +527,11 @@ export function serializeVendorRow(
     status: v.status,
     ownerId: v.ownerId || v.id,
     owner_id: v.ownerId || v.id,
+    plan: planVal,
+    currentPlan: planVal,
+    current_plan: planVal,
     pinResetCount: v.pinResetCount ?? 0,
     pin_reset_count: v.pinResetCount ?? 0,
-    ...(v.currentPlan ? { currentPlan: v.currentPlan, current_plan: v.currentPlan } : {}),
     ...(v.planExpiresAt ? { planExpiresAt: v.planExpiresAt, plan_expires_at: v.planExpiresAt } : {}),
     ...(v.productLimit ? { productLimit: v.productLimit, product_limit: v.productLimit } : {}),
     ...(v.pinSalt ? { pinSalt: v.pinSalt, pin_salt: v.pinSalt } : {}),

@@ -31,6 +31,7 @@ import { BrandLogo } from './BrandLogo';
 import { ImageCropModal } from './ImageCropModal';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
+import { VendorPricingSection } from './VendorPricingSection';
 
 interface VendorOnboardingCardProps {
   compact?: boolean;
@@ -903,6 +904,10 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                   </div>
                 </form>
               )}
+
+              <div className="pt-4 mt-4 border-t border-[#E5E5E5]">
+                <VendorPricingSection collapsible />
+              </div>
             </div>
           </div>
         </div>

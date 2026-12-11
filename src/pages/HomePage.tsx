@@ -13,6 +13,8 @@ import {
   ExternalLink,
   MapPin,
   MessageCircle,
+  RotateCw,
+  Sparkles,
   Store,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
@@ -47,7 +49,6 @@ import {
 import { BrandLogo } from '../components/BrandLogo';
 import { MarketCoverVisual, MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
-import { VendorPricingSection } from '../components/VendorPricingSection';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 
@@ -69,6 +70,27 @@ const SLIDE_TRACK_TRANSFORMS = [
   '-translate-x-[1400%]',
   '-translate-x-[1500%]',
 ] as const;
+
+export type VendorPlanTier = 'platinum' | 'gold' | 'silver' | 'free';
+
+export const PLAN_WEIGHTS: Record<VendorPlanTier, number> = {
+  platinum: 50,
+  gold: 30,
+  silver: 15,
+  free: 5,
+};
+
+export const getVendorPlanTier = (
+  entity?: unknown
+): VendorPlanTier => {
+  if (!entity || typeof entity !== 'object') return 'free';
+  const rec = entity as Record<string, unknown>;
+  const raw = String(rec.plan ?? rec.currentPlan ?? rec.current_plan ?? '').toLowerCase().trim();
+  if (raw === 'platinum' || raw.includes('platinum')) return 'platinum';
+  if (raw === 'gold' || raw.includes('gold')) return 'gold';
+  if (raw === 'silver' || raw.includes('silver')) return 'silver';
+  return 'free';
+};
 
 export const HomePage: React.FC = () => {
   const {
@@ -101,6 +123,8 @@ export const HomePage: React.FC = () => {
   const [activeAdIndex, setActiveAdIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [lastUpdatedMs, setLastUpdatedMs] = useState(() => Date.now() - 2 * 60 * 1000);
+  const [rotationTick, setRotationTick] = useState(0);
+  const [isShuffling, setIsShuffling] = useState(false);
   const mountTimeRef = useRef<number>(Date.now());
   const touchStartXRef = useRef<number | null>(null);
   const didSwipeRef = useRef(false);
@@ -161,6 +185,20 @@ export const HomePage: React.FC = () => {
     }, 5000);
     return () => window.clearInterval(timer);
   }, [activeHeroAdverts.length, safeAdIndex]);
+
+  // Plan-Based Featured Rotation: Auto-rotate featured vendors and price drops every 15 seconds
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setRotationTick((prev) => prev + 1);
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const handleManualShuffle = () => {
+    setIsShuffling(true);
+    setRotationTick((prev) => prev + 1);
+    window.setTimeout(() => setIsShuffling(false), 600);
+  };
 
   const availableMarketsForDropdown = useMemo(() => {
     const active = markets.filter((m) => m.status === 'active');
@@ -387,8 +425,44 @@ export const HomePage: React.FC = () => {
     return { trendingDrop: primary, secondaryTrendingDrop: secondary };
   }, [stallItems, stalls, rankedForRegion, rankedAll, selectedCity, selectedState, selectedMarketId]);
 
-  // ONLY 6 products on Home
-  const priceDropsToday = useMemo(() => rankedForRegion.slice(0, 6), [rankedForRegion]);
+  // Dynamic Plan-Based Featured Rotation: ONLY 6 products on Home
+  const priceDropsToday = useMemo(() => {
+    void rotationTick;
+    if (rankedForRegion.length === 0) return [];
+
+    // Weighted sampling for price drops based on vendor plan:
+    // Platinum stalls (weight 50) show most often, Gold (30), Silver (15), Free (5)
+    const scoredDeals = rankedForRegion.map((deal) => {
+      const matchStall = stalls.find(
+        (s) => s.id === deal.cheapestStallId || deal.offers?.some((o) => o.stallId === s.id)
+      );
+      const matchVendor = matchStall
+        ? vendors.find((v) => v.id === (matchStall.vendorId || matchStall.ownerId))
+        : null;
+      const tier = getVendorPlanTier(matchVendor || matchStall);
+      const weight = PLAN_WEIGHTS[tier] || 5;
+      const u = Math.max(0.0001, Math.random());
+      const score = Math.pow(u, 1 / weight);
+      return { deal, tier, weight, score };
+    });
+
+    scoredDeals.sort((a, b) => b.score - a.score);
+    const chosenDeals = scoredDeals.slice(0, 6);
+
+    const tierPriority: Record<VendorPlanTier, number> = {
+      platinum: 4,
+      gold: 3,
+      silver: 2,
+      free: 1,
+    };
+    chosenDeals.sort((a, b) => {
+      const diff = tierPriority[b.tier] - tierPriority[a.tier];
+      if (diff !== 0) return diff;
+      return b.score - a.score;
+    });
+
+    return chosenDeals.map((c) => c.deal);
+  }, [rankedForRegion, stalls, vendors, rotationTick]);
 
   const visibleStalls = useMemo(
     () =>
@@ -426,8 +500,9 @@ export const HomePage: React.FC = () => {
     return Math.max(baseWeeklyCount, customVendorCount + baseWeeklyCount);
   }, [cityVisibleStalls]);
 
-  // ONLY 6 top vendors on Home (strictly scoped to selectedCity when active)
+  // Dynamic Plan-Based Featured Rotation: ONLY 6 top vendors on Home
   const topVendors = useMemo(() => {
+    void rotationTick;
     const baseStalls = cityVisibleStalls;
     const byLocationType =
       stallLocationFilter === 'all'
@@ -442,11 +517,6 @@ export const HomePage: React.FC = () => {
       return true;
     });
 
-    const isPrem = (s: typeof baseStalls[number]) => {
-      const v = vendors.find((vn) => vn.id === (s.vendorId || s.ownerId));
-      return Boolean(v && computeVendorPlanStatus(v, null, Date.now(), vendorPlanDefinitions).isVerifiedPremium);
-    };
-
     const pool =
       selectedCity !== 'All SE'
         ? matching
@@ -456,8 +526,40 @@ export const HomePage: React.FC = () => {
             ? matching
             : baseStalls;
 
-    return [...pool].sort((a, b) => Number(isPrem(b)) - Number(isPrem(a))).slice(0, 6);
-  }, [cityVisibleStalls, vendors, stallLocationFilter, selectedCity, selectedState, selectedLga, vendorPlanDefinitions]);
+    if (pool.length === 0) return [];
+
+    // Weighted random lottery based on vendor plan:
+    // Platinum: 50 (top position, 5x-10x more frequent than Free)
+    // Gold: 30 (middle position, frequent)
+    // Silver: 15 (sometimes)
+    // Free: 5 (bottom position, rare)
+    const scoredStalls = pool.map((s) => {
+      const v = vendors.find((vn) => vn.id === (s.vendorId || s.ownerId));
+      const tier = getVendorPlanTier(v || s);
+      const weight = PLAN_WEIGHTS[tier] || 5;
+      const u = Math.max(0.0001, Math.random());
+      const score = Math.pow(u, 1 / weight);
+      return { stall: s, tier, weight, score };
+    });
+
+    scoredStalls.sort((a, b) => b.score - a.score);
+    const chosenStalls = scoredStalls.slice(0, 6);
+
+    // Arrange: Platinum always top position, Gold middle, Silver next, Free bottom
+    const tierPriority: Record<VendorPlanTier, number> = {
+      platinum: 4,
+      gold: 3,
+      silver: 2,
+      free: 1,
+    };
+    chosenStalls.sort((a, b) => {
+      const diff = tierPriority[b.tier] - tierPriority[a.tier];
+      if (diff !== 0) return diff;
+      return b.score - a.score;
+    });
+
+    return chosenStalls.map((c) => c.stall);
+  }, [cityVisibleStalls, vendors, stallLocationFilter, selectedCity, selectedState, selectedLga, rotationTick]);
 
   const updatedAgoLabel = useMemo(() => {
     const diffMins = Math.max(0, Math.floor((now.getTime() - lastUpdatedMs) / 60000));
@@ -691,126 +793,119 @@ export const HomePage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 sm:space-y-6 pt-2 pb-32">
-      {/* Part 1: TOP HEADER - Logo + "Know Before You Buy" + Description Top Left with clear spacing, Sponsored Box + Browse Markets Right */}
+    <div className="space-y-4 sm:space-y-6 pt-2 pb-16 sm:pb-20">
+      {/* Part 1: TOP HEADER - Big Centered Glowing Logo Hero Showcase */}
       <section className="ego-hero-container mx-auto max-w-7xl px-3 sm:px-6">
-        <div className="rounded-[24px] overflow-hidden p-4 sm:p-6 bg-[#111111] border border-[#D9A441] text-[#FFFFFF] shadow-lg">
-          <div className="flex flex-row items-start justify-between gap-4 sm:gap-6">
-            {/* Top Left: Logo on top, clear gap to EGO OLE / "Know Before You Buy", clear gap to single description */}
-            <div className="flex-1 min-w-0 flex flex-col items-start text-left">
-              <div className="w-[68px] h-[68px] sm:w-[84px] sm:h-[84px] rounded-full overflow-hidden bg-[#FFFFFF] border-2 border-[#D9A441] flex items-center justify-center p-1 shadow-md shrink-0">
-                <BrandLogo sizeClass="w-full h-full object-cover rounded-full" />
-              </div>
+        <div className="rounded-[28px] overflow-hidden p-5 sm:p-8 bg-[#111111] border-2 border-[#D9A441] text-[#FFFFFF] shadow-2xl flex flex-col items-center text-center">
+          {/* Row 1: Big Centered Logo with Soft Golden Glow */}
+          <div className="w-[120px] h-[120px] sm:w-[160px] sm:h-[160px] rounded-full overflow-hidden bg-[#FFFFFF] border-4 border-[#D9A441] ring-4 ring-[#D9A441]/40 shadow-2xl flex items-center justify-center p-2 shrink-0">
+            <BrandLogo sizeClass="w-full h-full object-cover rounded-full" />
+          </div>
 
-              <div className="mt-3 sm:mt-4 space-y-1">
-                <h1 className="text-base sm:text-2xl font-extrabold leading-tight text-[#FFFFFF]">
-                  EGO OLE
-                </h1>
-                <p className="text-[11px] sm:text-sm font-extrabold text-[#D9A441] leading-tight">
-                  Know Before You Buy
-                </p>
-              </div>
+          {/* Row 2: "EGO OLE" in big bold white letters */}
+          <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-[#FFFFFF] mt-4">
+            EGO OLE
+          </h1>
 
-              <p className="text-[11px] sm:text-xs font-medium text-[#FFFFFF] leading-[1.55] mt-3 sm:mt-4 max-w-xl">
-                Live market prices for Eke, Orie, Afor, Nkwo across Awka, Onitsha, Enugu, Owerri, Aba, Abakaliki, Umuahia &amp; all South East. Shop Fresh. Shop Safe. Shop Ego Ole.
-              </p>
-            </div>
+          {/* Row 3: "Know Before You Buy" in yellow */}
+          <p className="text-sm sm:text-base font-extrabold text-[#D9A441] tracking-wide mt-1">
+            Know Before You Buy
+          </p>
 
-            {/* Top Right: Sponsored Box + Browse Markets directly below aligned right */}
-            <div className="w-[156px] sm:w-[290px] md:w-[320px] shrink-0 flex flex-col items-end gap-3">
-              {currentAdvert && (
-                <div className="w-full rounded-xl sm:rounded-2xl bg-[#0A0A0A] border border-[#D9A441]/60 p-2 sm:p-2.5 flex items-center justify-between gap-2 sm:gap-2.5 shadow">
-                  <div className="min-w-0 flex-1 text-left space-y-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="inline-block rounded bg-[#0A0A0A] border border-[#D9A441] px-1.5 py-0.5 text-[8px] sm:text-[9px] font-extrabold uppercase tracking-wider text-[#D9A441]">
-                        Sponsored
-                      </span>
-                      {activeHeroAdverts.length > 1 && (
-                        <div className="flex items-center gap-0.5 sm:gap-1">
-                          <button
-                            type="button"
-                            aria-label="Previous header advert"
-                            onClick={() =>
-                              setActiveAdIndex(
-                                (prev) =>
-                                  (prev - 1 + activeHeroAdverts.length) %
-                                  activeHeroAdverts.length
-                              )
-                            }
-                            className="h-4 w-4 sm:h-5 sm:w-5 inline-flex items-center justify-center rounded border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer"
-                          >
-                            <ChevronLeft className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
-                          </button>
-                          <button
-                            type="button"
-                            aria-label="Next header advert"
-                            onClick={() =>
-                              setActiveAdIndex(
-                                (prev) => (prev + 1) % activeHeroAdverts.length
-                              )
-                            }
-                            className="h-4 w-4 sm:h-5 sm:w-5 inline-flex items-center justify-center rounded border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer"
-                          >
-                            <ChevronRight className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
+          {/* Row 4: Paragraph "Live market prices..." centered, max-width 600px */}
+          <p className="text-xs sm:text-sm font-medium text-[#F5F5F5] leading-relaxed max-w-xl mx-auto mt-3">
+            Live market prices for Eke, Orie, Afor, Nkwo across Awka, Onitsha, Enugu, Owerri, Aba, Abakaliki, Umuahia &amp; all South East.
+          </p>
 
-                    <p className="text-[11px] sm:text-xs font-bold text-[#FFFFFF] leading-tight line-clamp-1 m-0">
-                      {currentAdvert.advertiserName}
-                    </p>
+          {/* Row 5: "Shop Safe. Shop Ego Ole." bold yellow Tahoma, centered */}
+          <p className="text-xs sm:text-sm font-bold text-[#FFC107] mt-2" style={{ fontFamily: 'Tahoma, sans-serif' }}>
+            Shop Safe. Shop Ego Ole.
+          </p>
 
-                    {currentAdvertHref && (
-                      <a
-                        href={currentAdvertHref}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#D9A441] px-2 py-0.5 sm:px-2.5 sm:py-1 text-[9px] sm:text-[11px] font-extrabold text-[#0A0A0A] hover:bg-[#D9A441]/90 transition-colors"
-                      >
-                        <span>{hasActiveAdverts ? "I'm Interested" : 'Advertise Here'}</span>
-                        <ExternalLink className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" />
-                      </a>
+          {/* Bottom Row: Sponsored Advert Box & Browse Markets button separated cleanly below */}
+          <div className="w-full mt-6 pt-5 border-t border-[#333333] flex flex-col sm:flex-row items-center justify-between gap-4">
+            {currentAdvert && (
+              <div className="w-full sm:max-w-md rounded-2xl bg-[#0A0A0A] border border-[#D9A441]/60 p-3 flex items-center justify-between gap-3 shadow">
+                <div className="min-w-0 flex-1 text-left space-y-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="inline-block rounded bg-[#0A0A0A] border border-[#D9A441] px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                      Sponsored
+                    </span>
+                    {activeHeroAdverts.length > 1 && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          aria-label="Previous header advert"
+                          onClick={() =>
+                            setActiveAdIndex(
+                              (prev) =>
+                                (prev - 1 + activeHeroAdverts.length) %
+                                activeHeroAdverts.length
+                            )
+                          }
+                          className="h-5 w-5 inline-flex items-center justify-center rounded border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer"
+                        >
+                          <ChevronLeft className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Next header advert"
+                          onClick={() =>
+                            setActiveAdIndex(
+                              (prev) => (prev + 1) % activeHeroAdverts.length
+                            )
+                          }
+                          className="h-5 w-5 inline-flex items-center justify-center rounded border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer"
+                        >
+                          <ChevronRight className="h-3 w-3" />
+                        </button>
+                      </div>
                     )}
                   </div>
-
-                  {currentAdvertHref ? (
+                  <p className="text-xs sm:text-sm font-bold text-[#FFFFFF] leading-snug line-clamp-1 m-0">
+                    {currentAdvert.advertiserName}
+                  </p>
+                  {currentAdvertHref && (
                     <a
                       href={currentAdvertHref}
                       target="_blank"
                       rel="noreferrer"
-                      aria-label={`Sponsored advert by ${currentAdvert.advertiserName}`}
-                      className="w-11 h-11 sm:w-14 sm:h-14 rounded-lg sm:rounded-xl overflow-hidden bg-[#161616] border border-[#333333] shrink-0 block"
+                      className="inline-flex items-center gap-1 rounded-lg bg-[#D9A441] px-2.5 py-1 text-[10px] sm:text-xs font-extrabold text-[#0A0A0A] hover:bg-[#D9A441]/90 transition-colors"
                     >
-                      <img
-                        src={currentAdvert.imageUrl}
-                        alt={currentAdvert.advertiserName}
-                        className="w-full h-full object-cover"
-                      />
+                      <span>{hasActiveAdverts ? "I'm Interested" : 'Advertise Here'}</span>
+                      <ExternalLink className="h-3 w-3 shrink-0" />
                     </a>
-                  ) : (
-                    <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-lg sm:rounded-xl overflow-hidden bg-[#161616] border border-[#333333] shrink-0">
-                      <img
-                        src={currentAdvert.imageUrl}
-                        alt={currentAdvert.advertiserName}
-                        className="w-full h-full object-cover"
-                      />
-                    </div>
                   )}
                 </div>
-              )}
+                {currentAdvertHref ? (
+                  <a
+                    href={currentAdvertHref}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Sponsored advert by ${currentAdvert.advertiserName}`}
+                    className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-[#161616] border border-[#333333] shrink-0 block"
+                  >
+                    <img
+                      src={currentAdvert.imageUrl}
+                      alt={currentAdvert.advertiserName}
+                      className="w-full h-full object-cover"
+                    />
+                  </a>
+                ) : (
+                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden bg-[#161616] border border-[#333333] shrink-0">
+                    <img
+                      src={currentAdvert.imageUrl}
+                      alt={currentAdvert.advertiserName}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+              </div>
+            )}
 
-              <Button asChild className="h-auto py-1.5 px-4 sm:py-2 sm:px-5 rounded-full bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-[11px] sm:text-xs self-end">
-                <Link to="/markets">Browse Markets</Link>
-              </Button>
-            </div>
-          </div>
-
-          {/* Centered Slogan at Bottom of Hero Card */}
-          <div className="mt-4 pt-3 border-t border-[#333333] text-center w-full">
-            <p className="text-xs sm:text-sm font-bold text-[#FFC107]" style={{ fontFamily: 'Tahoma, sans-serif' }}>
-              Shop Safe. Shop Ego Ole.
-            </p>
+            <Button asChild className="h-auto py-2.5 px-6 rounded-full bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-xs sm:text-sm shrink-0">
+              <Link to="/markets">Browse Markets →</Link>
+            </Button>
           </div>
         </div>
       </section>
@@ -980,11 +1075,11 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Single Horizontal Quick Action Row (with 20px gap) */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-0.5 mt-[20px]">
+        {/* Quick Action Row: 2x2 grid on mobile, horizontal row on sm+ */}
+        <div className="grid grid-cols-2 sm:flex sm:flex-row items-center gap-2 mt-[20px]">
           <Link
             to="/markets"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#D9A441] text-[#0A0A0A] text-xs font-extrabold whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg bg-[#D9A441] text-[#0A0A0A] text-xs font-extrabold whitespace-nowrap shrink-0 w-full sm:w-auto"
           >
             <Calendar className="h-3.5 w-3.5" />
             Markets
@@ -992,21 +1087,21 @@ export const HomePage: React.FC = () => {
           <button
             type="button"
             onClick={() => setAlertsDrawerOpen(true)}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#161616] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#161616] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer w-full sm:w-auto"
           >
             <Bell className="h-3.5 w-3.5 text-[#D9A441]" />
             Set Alerts
           </button>
           <Link
             to="/vendor/dashboard"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#161616] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-bold whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#161616] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-bold whitespace-nowrap shrink-0 w-full sm:w-auto"
           >
             <Store className="h-3.5 w-3.5 text-[#D9A441]" />
             My Stall
           </Link>
           <a
             href="#become-a-vendor"
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-gradient-to-r from-[#EA580C] to-[#16A34A] text-[#FFFFFF] text-xs font-extrabold whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg bg-gradient-to-r from-[#EA580C] to-[#16A34A] text-[#FFFFFF] text-xs font-extrabold whitespace-nowrap shrink-0 w-full sm:w-auto"
           >
             <Store className="h-3.5 w-3.5" />
             Open Stall
@@ -1033,10 +1128,9 @@ export const HomePage: React.FC = () => {
             All {markets.filter((m) => m.status === 'active').length} Markets →
           </Link>
         </div>
-
         <div
           data-testid="se-city-filter-bar"
-          className="flex items-center gap-1.5 overflow-x-auto pb-1"
+          className="flex items-center gap-1.5 overflow-x-auto pb-1 -mx-3 px-3 sm:mx-0 sm:px-0 scrollbar-none"
         >
           {SE_CITY_FILTERS.map((city) => {
             const isSelected = selectedCity === city;
@@ -1339,6 +1433,167 @@ export const HomePage: React.FC = () => {
         </section>
       )}
 
+      {/* 5. Top Vendors: ONLY 6 vendors in Horizontal Scroll */}
+      <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
+                {selectedCity !== 'All SE' ? `Vendors in ${selectedCity}` : 'Top Vendors Across South East'}
+              </h2>
+              <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[#D9A441]/10 px-2 py-0.5 text-[10px] font-bold text-[#D9A441] border border-[#D9A441]/30">
+                <Clock className="h-2.5 w-2.5" />
+                Rotates 15s
+              </span>
+            </div>
+            <p className="text-[11px] sm:text-xs text-[#333333] dark:text-[#F5F5F5]">
+              Featured & verified stalls with direct WhatsApp order
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleManualShuffle}
+              title="Shuffle featured rotation"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-extrabold bg-[#D9A441]/15 hover:bg-[#D9A441]/25 border border-[#D9A441]/40 text-[#D9A441] transition-all cursor-pointer active:scale-95"
+            >
+              <RotateCw className={`h-3.5 w-3.5 ${isShuffling ? 'animate-spin' : ''}`} />
+              <span className="hidden xs:inline">Shuffle</span>
+            </button>
+            <Button asChild size="sm" className="h-8 px-3 text-xs font-extrabold shrink-0">
+              <Link to="/stalls">See All ({cityVisibleStalls.length})</Link>
+            </Button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {(
+            [
+              { value: 'all', label: 'All' },
+              { value: 'in_market', label: 'In Market' },
+              { value: 'home_shop', label: 'Home Shop' },
+              { value: 'online_only', label: 'Online Only' },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              onClick={() => setStallLocationFilter(opt.value)}
+              className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
+                stallLocationFilter === opt.value
+                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+
+        {topVendors.length === 0 ? (
+          <Card className="p-4 text-center space-y-2">
+            <p className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+              No stalls listed in this shop type yet.
+            </p>
+            <Button size="sm" onClick={() => setStallLocationFilter('all')}>
+              Show All Stalls
+            </Button>
+          </Card>
+        ) : (
+          <div
+            key={`vendors-rot-${rotationTick}`}
+            className="flex overflow-x-auto snap-x snap-mandatory gap-2.5 pb-1 lg:grid lg:grid-cols-6 lg:gap-3 lg:overflow-visible animate-rotate-in"
+          >
+            {topVendors.map((stall) => {
+              const count = stallItems.filter(
+                (si) => si.stallId === stall.id && si.status === 'active' && !si.hiddenByAdmin
+              ).length;
+              const safeCover = stall.pictureHidden ? '' : stall.image;
+              const safeProfile = stall.pictureHidden ? '' : stall.profileImage;
+              const locBadge = getStallLocationBadgeText(stall);
+              const locType = getEffectiveStallLocationType(stall);
+              const ownerVendor = vendors.find((v) => v.id === (stall.vendorId || stall.ownerId));
+              const stallTier = getVendorPlanTier(ownerVendor || stall);
+              const ownerPlanStatus = ownerVendor
+                ? computeVendorPlanStatus(ownerVendor, null, Date.now(), vendorPlanDefinitions)
+                : null;
+
+              return (
+                <Card
+                  key={stall.id}
+                  className="min-w-[158px] w-[44vw] max-w-[190px] lg:w-auto lg:min-w-0 lg:max-w-none shrink-0 snap-start overflow-hidden flex flex-col justify-between"
+                >
+                  <div>
+                    <div className="relative h-24 w-full overflow-hidden bg-[#0A0A0A]">
+                      <MarketImage
+                        src={safeCover}
+                        alt={stall.stallName}
+                        fallbackLabel="No Picture Yet"
+                        className="w-full h-full"
+                      />
+                      {safeProfile && (
+                        <div className="absolute bottom-1.5 left-1.5">
+                          <StallProfileAvatar
+                            src={safeProfile}
+                            alt={`${stall.stallName} profile`}
+                            sizeClass="h-8 w-8"
+                          />
+                        </div>
+                      )}
+                      {stallTier !== 'free' ? (
+                        <span
+                          className={`absolute top-1.5 left-1.5 inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider shadow-md ${
+                            stallTier === 'platinum'
+                              ? 'bg-gradient-to-r from-slate-100 via-sky-100 to-indigo-100 text-slate-950 border border-white/80 ring-1 ring-white/50'
+                              : stallTier === 'gold'
+                              ? 'bg-gradient-to-r from-amber-300 via-yellow-400 to-[#FFC107] text-slate-950 border border-amber-200'
+                              : 'bg-slate-300 text-slate-900 border border-slate-200'
+                          }`}
+                        >
+                          <Sparkles className="h-2.5 w-2.5" />
+                          {stallTier.toUpperCase()}
+                        </span>
+                      ) : ownerPlanStatus?.isVerifiedPremium ? (
+                        <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded bg-[#D9A441] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#0A0A0A]">
+                          <BadgeCheck className="h-2.5 w-2.5" />
+                          Verified
+                        </span>
+                      ) : null}
+                      <span
+                        className={`absolute top-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${
+                          locType === 'in_market'
+                            ? 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D9A441]'
+                            : 'bg-[#D9A441] text-[#0A0A0A]'
+                        }`}
+                      >
+                        {locBadge}
+                      </span>
+                    </div>
+                    <div className="p-2.5 space-y-0.5">
+                      <h3 className="text-xs font-extrabold leading-snug line-clamp-1 text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        {stall.stallName}
+                      </h3>
+                      <p className="text-[10px] text-[#333333] dark:text-[#F5F5F5] truncate">
+                        {stall.marketName} · {stall.state}
+                      </p>
+                      <p className="text-[10px] font-mono text-[#D9A441] font-bold">
+                        {count} items
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="px-2.5 pb-2.5 flex items-center gap-1.5">
+                    <Button asChild size="sm" className="h-7 flex-1 text-[11px] font-bold px-2">
+                      <Link to={`/stall/${stall.slug || stall.id}`}>Open</Link>
+                    </Button>
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       {/* 4. Price Drops Today: ONLY 6 products, 2 per row on phone, compact card height */}
       <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -1357,8 +1612,19 @@ export const HomePage: React.FC = () => {
           </Button>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3.5">
+        <div
+          key={`pricedrops-rot-${rotationTick}`}
+          className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-3.5 animate-rotate-in"
+        >
           {priceDropsToday.map((deal) => {
+            const matchStall = stalls.find(
+              (s) => s.id === deal.cheapestStallId || deal.offers?.some((o) => o.stallId === s.id)
+            );
+            const matchVendor = matchStall
+              ? vendors.find((v) => v.id === (matchStall.vendorId || matchStall.ownerId))
+              : null;
+            const dealTier = getVendorPlanTier(matchVendor || matchStall);
+
             const dealPhoto = pickOfferProductImage(deal.itemName, deal.category, deal.offers);
             const dealPriceDisplay = formatProductPriceDisplay({
               price: deal.cheapestPrice,
@@ -1385,6 +1651,20 @@ export const HomePage: React.FC = () => {
                     fallbackLabel={deal.category}
                     className="w-full h-full"
                   />
+                  {dealTier !== 'free' && (
+                    <span
+                      className={`absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[8px] font-black uppercase tracking-wider z-10 shadow-sm ${
+                        dealTier === 'platinum'
+                          ? 'bg-gradient-to-r from-slate-100 via-sky-100 to-indigo-100 text-slate-950 border border-white/80'
+                          : dealTier === 'gold'
+                          ? 'bg-[#FFC107] text-slate-950 border border-amber-200 font-extrabold'
+                          : 'bg-slate-300 text-slate-900 border border-slate-200'
+                      }`}
+                    >
+                      <Sparkles className="h-2 w-2" />
+                      {dealTier.toUpperCase()}
+                    </span>
+                  )}
                   {deal.trend === 'down' && deal.trendPercent > 0 && (
                     <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/85 border border-[#D9A441] px-1.5 py-0.5 text-[10px] font-mono font-extrabold text-[#D9A441]">
                       <ArrowDownRight className="h-3 w-3" />
@@ -1429,137 +1709,8 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* 5. Top Vendors: ONLY 6 vendors in Horizontal Scroll */}
-      <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
-              {selectedCity !== 'All SE' ? `Vendors in ${selectedCity}` : 'Top Vendors Across South East'}
-            </h2>
-            <p className="text-[11px] sm:text-xs text-[#333333] dark:text-[#F5F5F5]">
-              Verified stalls with direct WhatsApp order
-            </p>
-          </div>
-          <Button asChild size="sm" className="h-8 px-3 text-xs font-extrabold shrink-0">
-            <Link to="/stalls">See All ({cityVisibleStalls.length})</Link>
-          </Button>
-        </div>
-
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
-          {(
-            [
-              { value: 'all', label: 'All' },
-              { value: 'in_market', label: 'In Market' },
-              { value: 'home_shop', label: 'Home Shop' },
-              { value: 'online_only', label: 'Online Only' },
-            ] as const
-          ).map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => setStallLocationFilter(opt.value)}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
-                stallLocationFilter === opt.value
-                  ? 'bg-[#D9A441] text-[#0A0A0A]'
-                  : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
-        </div>
-
-        {topVendors.length === 0 ? (
-          <Card className="p-4 text-center space-y-2">
-            <p className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-              No stalls listed in this shop type yet.
-            </p>
-            <Button size="sm" onClick={() => setStallLocationFilter('all')}>
-              Show All Stalls
-            </Button>
-          </Card>
-        ) : (
-          <div className="flex overflow-x-auto snap-x snap-mandatory gap-2.5 pb-1 lg:grid lg:grid-cols-6 lg:gap-3 lg:overflow-visible">
-            {topVendors.map((stall) => {
-              const count = stallItems.filter(
-                (si) => si.stallId === stall.id && si.status === 'active' && !si.hiddenByAdmin
-              ).length;
-              const safeCover = stall.pictureHidden ? '' : stall.image;
-              const safeProfile = stall.pictureHidden ? '' : stall.profileImage;
-              const locBadge = getStallLocationBadgeText(stall);
-              const locType = getEffectiveStallLocationType(stall);
-              const ownerVendor = vendors.find((v) => v.id === (stall.vendorId || stall.ownerId));
-              const ownerPlanStatus = ownerVendor
-                ? computeVendorPlanStatus(ownerVendor, null, Date.now(), vendorPlanDefinitions)
-                : null;
-
-              return (
-                <Card
-                  key={stall.id}
-                  className="min-w-[158px] w-[44vw] max-w-[190px] lg:w-auto lg:min-w-0 lg:max-w-none shrink-0 snap-start overflow-hidden flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="relative h-24 w-full overflow-hidden bg-[#0A0A0A]">
-                      <MarketImage
-                        src={safeCover}
-                        alt={stall.stallName}
-                        fallbackLabel="No Picture Yet"
-                        className="w-full h-full"
-                      />
-                      {safeProfile && (
-                        <div className="absolute bottom-1.5 left-1.5">
-                          <StallProfileAvatar
-                            src={safeProfile}
-                            alt={`${stall.stallName} profile`}
-                            sizeClass="h-8 w-8"
-                          />
-                        </div>
-                      )}
-                      {ownerPlanStatus?.isVerifiedPremium && (
-                        <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded bg-[#D9A441] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#0A0A0A]">
-                          <BadgeCheck className="h-2.5 w-2.5" />
-                          Verified
-                        </span>
-                      )}
-                      <span
-                        className={`absolute top-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${
-                          locType === 'in_market'
-                            ? 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D9A441]'
-                            : 'bg-[#D9A441] text-[#0A0A0A]'
-                        }`}
-                      >
-                        {locBadge}
-                      </span>
-                    </div>
-                    <div className="p-2.5 space-y-0.5">
-                      <h3 className="text-xs font-extrabold leading-snug line-clamp-1 text-[#0A0A0A] dark:text-[#FFFFFF]">
-                        {stall.stallName}
-                      </h3>
-                      <p className="text-[10px] text-[#333333] dark:text-[#F5F5F5] truncate">
-                        {stall.marketName} · {stall.state}
-                      </p>
-                      <p className="text-[10px] font-mono text-[#D9A441] font-bold">
-                        {count} items
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="px-2.5 pb-2.5 flex items-center gap-1.5">
-                    <Button asChild size="sm" className="h-7 flex-1 text-[11px] font-bold px-2">
-                      <Link to={`/stall/${stall.slug || stall.id}`}>Open</Link>
-                    </Button>
-                  </div>
-                </Card>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      {/* 6. Collapsed Vendor Onboarding & Collapsible Vendor Pricing */}
+      {/* 5. Become a Vendor Onboarding Card */}
       <VendorOnboardingCard />
-
-      <VendorPricingSection redirectToDashboard collapsible />
     </div>
   );
 };

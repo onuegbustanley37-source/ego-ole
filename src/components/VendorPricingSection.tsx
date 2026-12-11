@@ -92,13 +92,19 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
   }
 
   return (
-    <section className="mx-auto max-w-7xl px-4 sm:px-6 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className={`mx-auto max-w-7xl ${expanded ? 'space-y-4 px-4 sm:px-6 py-4' : 'px-4 sm:px-6 py-1'}`}>
+      <div
+        className={`flex flex-wrap items-center justify-between gap-2 transition-all ${
+          !expanded && collapsible
+            ? 'rounded-xl border border-[#D9A441]/40 bg-[#0A0A0A] p-3 sm:p-4 text-[#FFFFFF]'
+            : 'pb-1'
+        }`}
+      >
         <div>
-          <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
+          <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
             Stall &amp; Vendor Pricing
           </h2>
-          <p className="text-xs sm:text-sm text-[#333333] dark:text-[#F5F5F5]">
+          <p className="text-xs sm:text-sm text-[#333333] dark:text-[#CCCCCC]">
             {visiblePlans.length} {visiblePlans.length === 1 ? 'plan' : 'plans'} from{' '}
             {firstFreePlan?.priceDisplay || '₦0'} · Bank Transfer or Paystack
           </p>
@@ -114,9 +120,9 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
               type="button"
               size="sm"
               onClick={() => setExpanded((prev) => !prev)}
-              className="h-8 px-3 text-xs font-extrabold"
+              className="h-8 px-3 text-xs font-extrabold bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A]"
             >
-              {expanded ? 'Hide Plans' : 'See All Plans'}
+              {expanded ? 'Hide Plans' : 'View Plans'}
             </Button>
           )}
         </div>

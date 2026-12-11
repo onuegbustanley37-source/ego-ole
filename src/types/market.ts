@@ -238,6 +238,7 @@ export interface VendorAccount {
   ownerId: string;
   pinResetCount?: number;
   currentPlan?: VendorPlanId;
+  plan?: 'platinum' | 'gold' | 'silver' | 'free' | string;
   planExpiresAt?: number;
   productLimit?: number;
 }

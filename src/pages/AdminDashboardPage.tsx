@@ -184,6 +184,7 @@ export const AdminDashboardPage: React.FC = () => {
     adminBulkResetVendorPins,
     adminCreateVendorAccount,
     adminSetVendorStatus,
+    adminSetVendorPlan,
     adminDeleteVendor,
     signOutUser,
     markets,
@@ -5355,6 +5356,14 @@ export const AdminDashboardPage: React.FC = () => {
                     : v.currentPlan
                       ? getPlanFromCatalog(vendorPlanDefinitions, v.currentPlan).name
                       : null;
+                  const currentPlanTier = ((v.plan || v.currentPlan || activePlan?.planName || 'free') as string).toLowerCase().trim();
+                  const normalizedTier: 'platinum' | 'gold' | 'silver' | 'free' = currentPlanTier.includes('platinum')
+                    ? 'platinum'
+                    : currentPlanTier.includes('gold')
+                    ? 'gold'
+                    : currentPlanTier.includes('silver')
+                    ? 'silver'
+                    : 'free';
                   return (
                     <div key={v.id} className="py-4 space-y-3">
                       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -5402,6 +5411,60 @@ export const AdminDashboardPage: React.FC = () => {
                               ? ` · PIN reset ${v.pinResetCount}x`
                               : ''}
                           </p>
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <span className="text-[11px] font-bold text-[#666666] dark:text-[#A3A3A3]">
+                              Rotation Plan:
+                            </span>
+                            <select
+                              value={normalizedTier}
+                              disabled={vendorBusy}
+                              onChange={async (e) => {
+                                const nextPlan = e.target.value as 'platinum' | 'gold' | 'silver' | 'free';
+                                setVendorError(null);
+                                setVendorMsg(null);
+                                setVendorBusy(true);
+                                try {
+                                  await adminSetVendorPlan(v.id, nextPlan);
+                                  const weightLabel =
+                                    nextPlan === 'platinum'
+                                      ? '50 (Always Top Position)'
+                                      : nextPlan === 'gold'
+                                      ? '30 (Middle Position)'
+                                      : nextPlan === 'silver'
+                                      ? '15 (Sometimes)'
+                                      : '5 (Rarely / Bottom)';
+                                  setVendorMsg(
+                                    `Updated "${v.brandName}" plan to ${nextPlan.toUpperCase()} — Weight ${weightLabel}. Saved to Supabase.`
+                                  );
+                                } catch (err) {
+                                  setVendorError(
+                                    err instanceof Error ? err.message : 'Unable to change vendor plan.'
+                                  );
+                                } finally {
+                                  setVendorBusy(false);
+                                }
+                              }}
+                              className="h-7 text-xs font-bold rounded-md bg-[#F5F5F5] dark:bg-[#1A1A1A] border border-[#D9A441]/50 px-2 text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer"
+                            >
+                              <option value="platinum">Platinum (weight 50 - top position)</option>
+                              <option value="gold">Gold (weight 30 - middle position)</option>
+                              <option value="silver">Silver (weight 15 - sometimes)</option>
+                              <option value="free">Free / Basic (weight 5 - rarely)</option>
+                            </select>
+                            <span
+                              className={`rounded px-2 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                                normalizedTier === 'platinum'
+                                  ? 'bg-gradient-to-r from-slate-200 to-indigo-100 text-slate-900 border border-slate-300'
+                                  : normalizedTier === 'gold'
+                                  ? 'bg-gradient-to-r from-amber-300 to-[#FFC107] text-slate-950 font-black'
+                                  : normalizedTier === 'silver'
+                                  ? 'bg-slate-300 text-slate-900 font-extrabold'
+                                  : 'bg-zinc-200 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300'
+                              }`}
+                            >
+                              {normalizedTier.toUpperCase()}
+                            </span>
+                          </div>
                         </div>
                         </div>
 

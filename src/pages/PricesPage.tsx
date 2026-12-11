@@ -18,7 +18,6 @@ import { MarketImage } from '../components/MarketImage';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { Input } from '../components/ui/input';
-import { VendorPricingSection } from '../components/VendorPricingSection';
 
 export const PricesPage: React.FC = () => {
   const {
@@ -528,10 +527,6 @@ export const PricesPage: React.FC = () => {
           )}
         </div>
       )}
-
-      <div className="pt-2">
-        <VendorPricingSection collapsible />
-      </div>
     </div>
   );
 };

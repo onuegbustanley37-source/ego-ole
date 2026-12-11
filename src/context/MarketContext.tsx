@@ -363,6 +363,10 @@ interface MarketContextValue {
     pin: string;
   }) => Promise<VendorAccount>;
   adminSetVendorStatus: (vendorId: string, status: 'active' | 'suspended') => Promise<void>;
+  adminSetVendorPlan: (
+    vendorId: string,
+    plan: 'platinum' | 'gold' | 'silver' | 'free' | string
+  ) => Promise<void>;
   adminDeleteVendor: (vendorId: string) => Promise<void>;
   signOutUser: () => Promise<void>;
 
@@ -1225,7 +1229,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // 2. Load Supabase Data & Auto-Seed When Empty + Realtime Subscriptions
   const refreshAllSupabaseTables = useCallback(async (allowSeed = false) => {
-    const [marketsRes, vendorsRes, stallsRes, productsRes, deliveriesRes, advertsRes] =
+    const [marketsRes, vendorsRes, stallsRes, productsRes, deliveriesRes, advertsRes, adminsRes] =
       await Promise.all([
         fetchTableRows('markets'),
         fetchTableRows('vendors'),
@@ -1233,7 +1237,34 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         fetchTableRows('products'),
         fetchTableRows('deliveries'),
         fetchTableRows('adverts'),
+        fetchTableRows('admins'),
       ]);
+
+    // Extract admin auth secrets if stored on Supabase admins rows
+    if (!adminsRes.missingTable && adminsRes.rows.length > 0) {
+      const localAuth = readLocalJson<Record<string, StoredVendorAuth>>(LOCAL_VENDOR_AUTH_KEY, {});
+      let authChanged = false;
+      for (const row of adminsRes.rows) {
+        const vid = String(row.id || '');
+        const salt = String(row.pinSalt ?? row.pin_salt ?? '');
+        const hash = String(row.pinHash ?? row.pin_hash ?? '');
+        const phone = normalizeVendorPhone(String(row.phone ?? row.phone_number ?? ''));
+        const keyId = vid.startsWith('vnd_') ? vid : phone ? makeVendorDocId(phone) : vid;
+        if (keyId && salt && hash && !localAuth[keyId]) {
+          localAuth[keyId] = {
+            pinSalt: salt,
+            pinHash: hash,
+            role: 'admin',
+            brandName: String(row.fullName ?? row.full_name ?? row.name ?? ''),
+            phone,
+          };
+          authChanged = true;
+        }
+      }
+      if (authChanged) {
+        writeLocalJson(LOCAL_VENDOR_AUTH_KEY, localAuth);
+      }
+    }
 
     // Extract vendor auth secrets if stored on Supabase vendors rows
     if (!vendorsRes.missingTable && vendorsRes.rows.length > 0) {
@@ -1276,16 +1307,28 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setFsMarkets(SEED_MARKETS);
     }
 
-    // Vendors
+    // Vendors & Admins from Supabase tables
     let resolvedVendors: VendorAccount[] = [];
-    if (!vendorsRes.missingTable && !vendorsRes.error) {
-      const normalizedRemote = vendorsRes.rows.map(normalizeVendorRow);
-      resolvedVendors = normalizedRemote;
-      setVendors(normalizedRemote);
-      writeLocalJson(LOCAL_VENDORS_KEY, normalizedRemote);
-    } else {
-      resolvedVendors = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
+    const remoteVendors = !vendorsRes.missingTable && !vendorsRes.error ? vendorsRes.rows.map(normalizeVendorRow) : [];
+    const remoteAdmins: VendorAccount[] = !adminsRes.missingTable && !adminsRes.error
+      ? adminsRes.rows.map((row) => ({
+          id: String(row.id || makeVendorDocId(String(row.phone || ''))),
+          brandName: String(row.fullName ?? row.full_name ?? row.name ?? 'Admin'),
+          phone: normalizeVendorPhone(String(row.phone ?? '')),
+          role: 'admin' as const,
+          status: 'active' as const,
+          ownerId: 'admin',
+        }))
+      : [];
+
+    const localSavedVendors = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
+    const mergedMap = new Map<string, VendorAccount>();
+    for (const v of [...localSavedVendors, ...remoteVendors, ...remoteAdmins]) {
+      if (v.id) mergedMap.set(v.id, v);
     }
+    resolvedVendors = Array.from(mergedMap.values());
+    setVendors(resolvedVendors);
+    writeLocalJson(LOCAL_VENDORS_KEY, resolvedVendors);
 
     // Stalls (Auto-seed 1 stall per vendor if empty on initial boot)
     let resolvedStalls: Stall[] = [];
@@ -2518,16 +2561,28 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
       writeLocalJson(LOCAL_VENDOR_AUTH_KEY, localAuth);
 
-      // Save online to Supabase vendors table
-      await upsertResilient(
-        'vendors',
-        serializeVendorRow({
-          ...adminVendor,
+      // Save online to Supabase admins and vendors tables
+      await Promise.all([
+        upsertResilient('admins', {
+          id: toDeterministicUuid(vendorId),
+          full_name: cleanName,
+          phone: cleanPhone,
+          role: 'admin',
+          market: 'All Markets',
+          created_at: new Date().toISOString(),
           pinSalt,
           pinHash,
-          addedBy: userEmailLower || activeAdminEmailLower || SUPER_ADMIN_EMAIL,
-        })
-      );
+        }),
+        upsertResilient(
+          'vendors',
+          serializeVendorRow({
+            ...adminVendor,
+            pinSalt,
+            pinHash,
+            addedBy: userEmailLower || activeAdminEmailLower || SUPER_ADMIN_EMAIL,
+          })
+        ),
+      ]);
 
       setVendors((prev) => {
         const filtered = prev.filter(
@@ -2956,6 +3011,31 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         } else {
           setCurrentVendor((prev) => (prev ? { ...prev, status } : prev));
         }
+      }
+    },
+    [isAdmin, currentVendor]
+  );
+
+  const adminSetVendorPlan = useCallback(
+    async (vendorId: string, plan: 'platinum' | 'gold' | 'silver' | 'free' | string) => {
+      if (!isAdmin) throw new Error('Admin access required.');
+      const normalizedPlan = (plan || 'free').toLowerCase();
+      await updateResilient('vendors', vendorId, {
+        plan: normalizedPlan,
+        currentPlan: normalizedPlan,
+        current_plan: normalizedPlan,
+      });
+      setVendors((prev) =>
+        prev.map((v) =>
+          v.id === vendorId
+            ? { ...v, plan: normalizedPlan, currentPlan: normalizedPlan }
+            : v
+        )
+      );
+      if (currentVendor?.id === vendorId) {
+        setCurrentVendor((prev) =>
+          prev ? { ...prev, plan: normalizedPlan, currentPlan: normalizedPlan } : prev
+        );
       }
     },
     [isAdmin, currentVendor]
@@ -4910,6 +4990,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       resetPinWithNameCode,
       adminCreateVendorAccount,
       adminSetVendorStatus,
+      adminSetVendorPlan,
       adminDeleteVendor,
       signOutUser,
       saveVendorStall,
@@ -5082,6 +5163,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       resetPinWithNameCode,
       adminCreateVendorAccount,
       adminSetVendorStatus,
+      adminSetVendorPlan,
       adminDeleteVendor,
       signOutUser,
       saveVendorStall,
