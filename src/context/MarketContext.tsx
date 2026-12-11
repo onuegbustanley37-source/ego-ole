@@ -25,6 +25,7 @@ import {
   AppUser,
   deleteByColumnResilient,
   deleteResilient,
+  ensureBestEffortSupabaseSession,
   fetchTableRows,
   mapSupabaseUserToAppUser,
   normalizeAdvertRow,
@@ -33,6 +34,8 @@ import {
   normalizeProductRow,
   normalizeStallRow,
   normalizeVendorRow,
+  registerMarketDbRowId,
+  saveMarketRecordToSupabase,
   serializeAdvertRow,
   serializeDeliveryRow,
   serializeMarketRow,
@@ -40,6 +43,7 @@ import {
   serializeStallRow,
   serializeVendorRow,
   supabase,
+  syncProfileToSupabase,
   toDeterministicUuid,
   updateResilient,
   upsertResilient,
@@ -229,9 +233,19 @@ interface StoredVendorAuth {
   phone?: string;
 }
 
+export interface BuyerSession {
+  id: string;
+  name: string;
+  phone: string;
+  role: 'buyer';
+  whatsappOptIn?: boolean;
+  signedInAtMs: number;
+}
+
 interface MarketContextValue {
   user: AppUser | null;
   currentVendor: VendorAccount | null;
+  currentBuyer: BuyerSession | null;
   activeAdminAccount: AdminCredentialSession | null;
   adminEmailInfo: AdminEmailInfo;
   adminResetNotice: string | null;
@@ -247,6 +261,15 @@ interface MarketContextValue {
   adminPhoneClaimed: boolean;
   authModalOpen: boolean;
   setAuthModalOpen: (open: boolean) => void;
+  authModalTab: 'buyer' | 'vendor';
+  setAuthModalTab: (tab: 'buyer' | 'vendor') => void;
+  openBuyerSignIn: () => void;
+  openVendorLogin: () => void;
+  signInBuyer: (payload: {
+    name: string;
+    phone: string;
+    whatsappOptIn?: boolean;
+  }) => Promise<BuyerSession>;
   theme: ThemeMode;
   toggleTheme: () => void;
 
@@ -435,6 +458,7 @@ interface MarketContextValue {
       gallery?: string[];
     }
   ) => Promise<Market>;
+  refreshMarketsFromSupabase: () => Promise<Market[]>;
   rejectPendingMarket: (marketId: string) => Promise<void>;
 
   vendorPlan: VendorPlanSubscription | null;
@@ -666,6 +690,7 @@ const PENDING_VENDOR_PLAN_KEY = 'ego_ole_pending_vendor_plan_v1';
 const PENDING_PLAN_MODAL_KEY = 'ego_ole_pending_plan_modal_v1';
 const SELECTED_VENDOR_PLAN_KEY = 'ego_ole_vendor_plan_v1';
 const VENDOR_SESSION_KEY = 'ego_ole_vendor_session_v1';
+const BUYER_SESSION_KEY = 'ego_ole_buyer_session_v1';
 const ADMIN_SESSION_KEY = 'ego_ole_admin_session_v1';
 const VENDOR_EXPIRY_ALERT_READ_KEY = 'ego_ole_expiry_alert_read_v1';
 const LOCAL_VENDOR_PLANS_CONFIG_KEY = 'ego_ole_vendor_plan_definitions_v1';
@@ -802,6 +827,36 @@ function readPersistedAdminSession(): AdminCredentialSession | null {
   return null;
 }
 
+function readPersistedBuyerSession(): BuyerSession | null {
+  try {
+    const raw = localStorage.getItem(BUYER_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<BuyerSession>;
+    if (
+      parsed &&
+      typeof parsed.id === 'string' &&
+      parsed.id.length >= 4 &&
+      typeof parsed.phone === 'string' &&
+      parsed.phone.length >= 10
+    ) {
+      return {
+        id: parsed.id,
+        name:
+          typeof parsed.name === 'string' && parsed.name.trim()
+            ? parsed.name.trim()
+            : `Buyer ${parsed.phone.slice(-4)}`,
+        phone: parsed.phone,
+        role: 'buyer',
+        whatsappOptIn: Boolean(parsed.whatsappOptIn),
+        signedInAtMs: Number(parsed.signedInAtMs) || Date.now(),
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 const DEFAULT_SEED_ANALYTICS: AnalyticsEvent[] = [
   { id: 'ev_1', type: 'stall_view', title: 'Mama Nkechi Grains & Oil', marketName: 'Eke Awka Market', marketDay: 'Eke', ownerName: 'Nkechi Okafor', status: 'approved', timestamp: Date.now() - 3 * 60 * 1000 },
   { id: 'ev_2', type: 'whatsapp_click', title: 'Mama Nkechi Grains & Oil', marketName: 'Eke Awka Market', marketDay: 'Eke', ownerName: 'Nkechi Okafor', status: 'approved', timestamp: Date.now() - 5 * 60 * 1000 },
@@ -815,6 +870,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [user, setUser] = useState<AppUser | null>(null);
   const [currentVendor, setCurrentVendor] = useState<VendorAccount | null>(() =>
     readPersistedVendorSession()
+  );
+  const [currentBuyer, setCurrentBuyer] = useState<BuyerSession | null>(() =>
+    readPersistedBuyerSession()
   );
   const [expiryCheckTick, setExpiryCheckTick] = useState<number>(0);
   const [readExpiryAlertSignature, setReadExpiryAlertSignature] = useState<string>(() => {
@@ -849,6 +907,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [adminViewMode, setAdminViewMode] = useState<'admin' | 'buyer' | 'vendor'>('admin');
   const [authReady, setAuthReady] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalTab, setAuthModalTab] = useState<'buyer' | 'vendor'>('buyer');
   const [alertsDrawerOpen, setAlertsDrawerOpen] = useState(false);
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
 
@@ -1136,8 +1195,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const activeActorId = useMemo(
-    () => user?.uid || activeAdminAccount?.id || currentVendor?.id || null,
-    [user, activeAdminAccount, currentVendor]
+    () => user?.uid || activeAdminAccount?.id || currentVendor?.id || currentBuyer?.id || null,
+    [user, activeAdminAccount, currentVendor, currentBuyer]
   );
 
   const myAdminRecord = useMemo<AdminRoleRecord | null>(() => {
@@ -1227,15 +1286,201 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, []);
 
+  const normalizeFetchedMarketList = useCallback((rows: Record<string, unknown>[]): Market[] => {
+    const seedIdSet = new Set(SEED_MARKETS.map((s) => s.id));
+    const uuidToSeedId = new Map<string, string>();
+    const nameStateToSeedId = new Map<string, string>();
+    for (const s of SEED_MARKETS) {
+      uuidToSeedId.set(toDeterministicUuid(s.id), s.id);
+      nameStateToSeedId.set(`${s.name.toLowerCase().trim()}::${s.state.toLowerCase().trim()}`, s.id);
+      nameStateToSeedId.set(s.name.toLowerCase().trim(), s.id);
+    }
+
+    return rows.map((row) => {
+      const normalized = normalizeMarketRow(row);
+      const rawId = normalized.id;
+      const nameLower = normalized.name.toLowerCase().trim();
+      const nameStateKey = `${nameLower}::${normalized.state.toLowerCase().trim()}`;
+      const canonicalId = seedIdSet.has(rawId)
+        ? rawId
+        : uuidToSeedId.get(rawId) ||
+          nameStateToSeedId.get(nameStateKey) ||
+          nameStateToSeedId.get(nameLower) ||
+          rawId;
+      registerMarketDbRowId(canonicalId, rawId);
+      const seedMatch = SEED_MARKETS.find((s) => s.id === canonicalId);
+      const resolvedImg = normalized.image || seedMatch?.image;
+      return {
+        ...(seedMatch || {}),
+        ...normalized,
+        id: canonicalId,
+        city: normalized.city || seedMatch?.city,
+        state: row.state ? normalized.state : (seedMatch?.state || normalized.state),
+        lga: row.lga ? normalized.lga : (seedMatch?.lga || normalized.lga),
+        marketDay:
+          row.marketDay || row.market_day
+            ? normalized.marketDay
+            : (seedMatch?.marketDay || normalized.marketDay),
+        marketDays:
+          row.marketDays || row.market_days
+            ? normalized.marketDays
+            : (seedMatch?.marketDays || normalized.marketDays),
+        isDaily:
+          row.isDaily !== undefined || row.is_daily !== undefined
+            ? normalized.isDaily
+            : (seedMatch?.isDaily ?? normalized.isDaily),
+        gallery:
+          Array.isArray(normalized.gallery) && normalized.gallery.length > 0
+            ? normalized.gallery
+            : (seedMatch?.gallery || []),
+        image: resolvedImg,
+        imageUrl: resolvedImg,
+        coverImage: resolvedImg,
+      };
+    });
+  }, []);
+
+  const mergeFetchedStalls = useCallback((rows: Record<string, unknown>[]): Stall[] => {
+    const cachedList = readLocalJson<Stall[]>(LOCAL_STALLS_KEY, []);
+    const cachedById = new Map<string, Stall>(cachedList.map((s) => [s.id, s]));
+    return rows.map((row) => {
+      const norm = normalizeStallRow(row);
+      const prev = cachedById.get(norm.id);
+      if (!prev) return norm;
+      return {
+        ...prev,
+        ...norm,
+        slug: row.slug ? norm.slug : prev.slug,
+        vendorId: row.vendorId || row.vendor_id ? norm.vendorId : prev.vendorId,
+        marketId: row.marketId || row.market_id ? norm.marketId : prev.marketId,
+        state: row.state ? norm.state : prev.state,
+        lga: row.lga ? norm.lga : prev.lga,
+        marketDay: row.marketDay || row.market_day ? norm.marketDay : prev.marketDay,
+        ownerId:
+          row.ownerId || row.owner_id || row.vendorId || row.vendor_id
+            ? norm.ownerId
+            : prev.ownerId,
+        image: norm.image || prev.image,
+        profileImage: norm.profileImage ?? prev.profileImage,
+      };
+    });
+  }, []);
+
+  const mergeFetchedProducts = useCallback(
+    (rows: Record<string, unknown>[], currentStalls: Stall[]): StallItem[] => {
+      const cachedList = readLocalJson<StallItem[]>(LOCAL_STALL_ITEMS_KEY, []);
+      const cachedById = new Map<string, StallItem>(cachedList.map((p) => [p.id, p]));
+      const stallById = new Map<string, Stall>(currentStalls.map((s) => [s.id, s]));
+      return rows.map((row) => {
+        const norm = normalizeProductRow(row);
+        const prev = cachedById.get(norm.id);
+        const parentStall = stallById.get(norm.stallId);
+        return {
+          ...(prev || {}),
+          ...norm,
+          category: row.category ? norm.category : prev?.category || norm.category,
+          unit: row.unit ? norm.unit : prev?.unit || norm.unit,
+          previousPrice:
+            row.previousPrice != null || row.previous_price != null
+              ? norm.previousPrice
+              : prev?.previousPrice ?? norm.price,
+          pricingMode:
+            row.pricingMode || row.pricing_mode
+              ? norm.pricingMode
+              : prev?.pricingMode || norm.pricingMode,
+          priceVariants:
+            row.priceVariants || row.price_variants
+              ? norm.priceVariants
+              : prev?.priceVariants,
+          qty:
+            row.qty != null || row.quantity != null || row.stock != null
+              ? norm.qty
+              : prev?.qty ?? norm.qty,
+          extraPhotos:
+            row.extraPhotos || row.extra_photos
+              ? norm.extraPhotos
+              : prev?.extraPhotos || [],
+          tags: row.tags ? norm.tags : prev?.tags || [],
+          marketId:
+            row.marketId || row.market_id
+              ? norm.marketId
+              : prev?.marketId || parentStall?.marketId || norm.marketId,
+          marketName:
+            row.marketName || row.market_name
+              ? norm.marketName
+              : prev?.marketName || parentStall?.marketName || norm.marketName,
+          state: row.state ? norm.state : prev?.state || parentStall?.state || norm.state,
+          availableDays:
+            row.availableDays || row.available_days
+              ? norm.availableDays
+              : prev?.availableDays || norm.availableDays,
+          ownerId:
+            row.ownerId || row.owner_id
+              ? norm.ownerId
+              : prev?.ownerId || parentStall?.ownerId || norm.ownerId,
+          photo: norm.photo || prev?.photo || '',
+        };
+      });
+    },
+    []
+  );
+
+  const refreshMarketsFromSupabase = useCallback(async (): Promise<Market[]> => {
+    const marketsRes = await fetchTableRows('markets');
+    if (marketsRes.error) {
+      throw new Error(marketsRes.error);
+    }
+    if (marketsRes.missingTable) {
+      return fsMarkets;
+    }
+    const freshMarkets = normalizeFetchedMarketList(marketsRes.rows);
+    setFsMarkets(freshMarkets);
+    writeLocalJson(LOCAL_MARKETS_KEY, freshMarkets);
+    return freshMarkets;
+  }, [fsMarkets, normalizeFetchedMarketList]);
+
+  const refreshStallsFromSupabase = useCallback(async (): Promise<Stall[]> => {
+    const stallsRes = await fetchTableRows('stalls');
+    if (stallsRes.error) {
+      throw new Error(stallsRes.error);
+    }
+    if (stallsRes.missingTable) {
+      return fsStalls;
+    }
+    const freshStalls = mergeFetchedStalls(stallsRes.rows);
+    setFsStalls(freshStalls);
+    writeLocalJson(LOCAL_STALLS_KEY, freshStalls);
+    return freshStalls;
+  }, [fsStalls, mergeFetchedStalls]);
+
+  const refreshProductsFromSupabase = useCallback(async (): Promise<StallItem[]> => {
+    const productsRes = await fetchTableRows('products');
+    if (productsRes.error) {
+      throw new Error(productsRes.error);
+    }
+    if (productsRes.missingTable) {
+      return fsStallItems;
+    }
+    const cachedStalls = readLocalJson<Stall[]>(LOCAL_STALLS_KEY, []);
+    const freshProducts = mergeFetchedProducts(
+      productsRes.rows,
+      fsStalls.length > 0 ? fsStalls : cachedStalls
+    );
+    setFsStallItems(freshProducts);
+    writeLocalJson(LOCAL_STALL_ITEMS_KEY, freshProducts);
+    return freshProducts;
+  }, [fsStallItems, fsStalls, mergeFetchedProducts]);
+
   // 2. Load Supabase Data & Auto-Seed When Empty + Realtime Subscriptions
   const refreshAllSupabaseTables = useCallback(async (allowSeed = false) => {
-    const [marketsRes, vendorsRes, stallsRes, productsRes, deliveriesRes, advertsRes, adminsRes] =
+    const [marketsRes, vendorsRes, stallsRes, productsRes, deliveriesRes, ordersRes, advertsRes, adminsRes] =
       await Promise.all([
         fetchTableRows('markets'),
         fetchTableRows('vendors'),
         fetchTableRows('stalls'),
         fetchTableRows('products'),
         fetchTableRows('deliveries'),
+        fetchTableRows('orders'),
         fetchTableRows('adverts'),
         fetchTableRows('admins'),
       ]);
@@ -1294,9 +1539,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     // Markets
     let resolvedMarkets: Market[] = [];
-    if (!marketsRes.missingTable && marketsRes.rows.length > 0) {
-      resolvedMarkets = marketsRes.rows.map(normalizeMarketRow);
+    if (!marketsRes.missingTable && !marketsRes.error && marketsRes.rows.length > 0) {
+      resolvedMarkets = normalizeFetchedMarketList(marketsRes.rows);
       setFsMarkets(resolvedMarkets);
+      writeLocalJson(LOCAL_MARKETS_KEY, resolvedMarkets);
     } else if (allowSeed && !marketsRes.missingTable && marketsRes.rows.length === 0) {
       try {
         await upsertResilient('markets', SEED_MARKETS.map(serializeMarketRow));
@@ -1334,8 +1580,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let resolvedStalls: Stall[] = [];
     if (!stallsRes.missingTable && !stallsRes.error) {
       if (stallsRes.rows.length > 0 || !allowSeed) {
-        resolvedStalls = stallsRes.rows.map(normalizeStallRow);
+        resolvedStalls = mergeFetchedStalls(stallsRes.rows);
         setFsStalls(resolvedStalls);
+        writeLocalJson(LOCAL_STALLS_KEY, resolvedStalls);
       } else {
         const autoStalls = buildAutoSeedStallsForVendors(resolvedVendors, []);
         try {
@@ -1345,13 +1592,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         resolvedStalls = autoStalls;
         setFsStalls(autoStalls);
+        writeLocalJson(LOCAL_STALLS_KEY, autoStalls);
       }
     }
 
     // Products (Auto-seed 12 staple products if empty on initial boot)
     if (!productsRes.missingTable && !productsRes.error) {
       if (productsRes.rows.length > 0 || !allowSeed) {
-        setFsStallItems(productsRes.rows.map(normalizeProductRow));
+        const loadedProducts = mergeFetchedProducts(productsRes.rows, resolvedStalls);
+        setFsStallItems(loadedProducts);
+        writeLocalJson(LOCAL_STALL_ITEMS_KEY, loadedProducts);
       } else {
         const targetStalls = resolvedStalls.length > 0 ? resolvedStalls : SEED_STALLS;
         const twelveProducts = buildTwelveSeedProductsForStalls(targetStalls);
@@ -1361,12 +1611,22 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           // ignore if anon insert disallowed
         }
         setFsStallItems(twelveProducts);
+        writeLocalJson(LOCAL_STALL_ITEMS_KEY, twelveProducts);
       }
     }
 
     // Deliveries / Orders
-    if (!deliveriesRes.missingTable && deliveriesRes.rows.length > 0) {
-      setFsOrders(deliveriesRes.rows.map(normalizeDeliveryRow));
+    const combinedOrderRows = [
+      ...(!deliveriesRes.missingTable ? deliveriesRes.rows : []),
+      ...(!ordersRes.missingTable ? ordersRes.rows : []),
+    ];
+    if (combinedOrderRows.length > 0) {
+      const orderMap = new Map<string, Order>();
+      for (const r of combinedOrderRows) {
+        const normalized = normalizeDeliveryRow(r);
+        orderMap.set(normalized.id, normalized);
+      }
+      setFsOrders(Array.from(orderMap.values()));
     }
 
     // Adverts (Never auto-seed fake adverts — keep empty if table is empty)
@@ -1385,7 +1645,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       writeLocalJson(VENDOR_SESSION_KEY, matched);
       return matched;
     });
-  }, []);
+  }, [normalizeFetchedMarketList, mergeFetchedStalls, mergeFetchedProducts]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -1415,10 +1675,39 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
       .subscribe();
 
+    const handleVisibilityRefresh = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void Promise.allSettled([
+          refreshMarketsFromSupabase(),
+          refreshStallsFromSupabase(),
+          refreshProductsFromSupabase(),
+        ]);
+      }
+    };
+    const handleFocusRefresh = () => {
+      void Promise.allSettled([
+        refreshMarketsFromSupabase(),
+        refreshStallsFromSupabase(),
+        refreshProductsFromSupabase(),
+      ]);
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityRefresh);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('focus', handleFocusRefresh);
+    }
+
     return () => {
       void supabase.removeChannel(channel);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityRefresh);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('focus', handleFocusRefresh);
+      }
     };
-  }, [authReady, refreshAllSupabaseTables]);
+  }, [authReady, refreshAllSupabaseTables, refreshMarketsFromSupabase, refreshStallsFromSupabase, refreshProductsFromSupabase]);
 
   // Periodic vendor expiry check tick
   useEffect(() => {
@@ -2347,11 +2636,78 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setUser(null);
   }, [currentVendor]);
 
+  const openBuyerSignIn = useCallback(() => {
+    setAuthModalTab('buyer');
+    setAuthModalOpen(true);
+  }, []);
+
+  const openVendorLogin = useCallback(() => {
+    setAuthModalTab('vendor');
+    setAuthModalOpen(true);
+  }, []);
+
+  const signInBuyer = useCallback(
+    async (payload: {
+      name: string;
+      phone: string;
+      whatsappOptIn?: boolean;
+    }): Promise<BuyerSession> => {
+      const cleanPhone = normalizeVendorPhone(payload.phone);
+      if (!isValidTenPlusPhone(cleanPhone)) {
+        throw new Error('Please enter a valid 10-15 digit phone number.');
+      }
+      const cleanName = (payload.name || '').trim().slice(0, 80) || `Buyer ${cleanPhone.slice(-4)}`;
+      const buyerId = `buy_${cleanPhone.replace(/\D/g, '')}`;
+      const session: BuyerSession = {
+        id: buyerId,
+        name: cleanName,
+        phone: cleanPhone,
+        role: 'buyer',
+        whatsappOptIn: payload.whatsappOptIn !== false,
+        signedInAtMs: Date.now(),
+      };
+      setCurrentVendor(null);
+      setCurrentBuyer(session);
+      try {
+        localStorage.removeItem(VENDOR_SESSION_KEY);
+      } catch {
+        // ignore
+      }
+      writeLocalJson(BUYER_SESSION_KEY, session);
+      setUserNotificationPrefs((prev) => {
+        const next = {
+          ...prev,
+          displayName: cleanName,
+          whatsappNumber: cleanPhone,
+          whatsappOptIn: payload.whatsappOptIn !== false,
+        };
+        writeLocalJson(LOCAL_USER_NOTIF_PREFS_KEY, next);
+        return next;
+      });
+      void syncProfileToSupabase({
+        id: buyerId,
+        role: 'buyer',
+        name: cleanName,
+        phone: cleanPhone,
+      });
+      void ensureBestEffortSupabaseSession({
+        role: 'buyer',
+        phone: cleanPhone,
+        name: cleanName,
+        actorId: buyerId,
+      });
+      return session;
+    },
+    []
+  );
+
   const signOutUser = useCallback(async () => {
     setCurrentVendor(null);
+    setCurrentBuyer(null);
     setActiveAdminAccount(null);
     try {
       localStorage.removeItem(VENDOR_SESSION_KEY);
+      localStorage.removeItem(BUYER_SESSION_KEY);
       localStorage.removeItem(ADMIN_SESSION_KEY);
     } catch {
       // ignore
@@ -2717,8 +3073,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         vendor,
         ...prev.filter((v) => v.id !== vendorId && normalizeVendorPhone(v.phone) !== cleanPhone),
       ]);
+      setCurrentBuyer(null);
+      try {
+        localStorage.removeItem(BUYER_SESSION_KEY);
+      } catch {
+        // ignore
+      }
       setCurrentVendor(vendor);
       writeLocalJson(VENDOR_SESSION_KEY, vendor);
+      void syncProfileToSupabase({
+        id: vendor.id,
+        role: 'vendor',
+        name: vendor.brandName,
+        phone: vendor.phone,
+      });
+      void ensureBestEffortSupabaseSession({
+        role: 'vendor',
+        phone: vendor.phone,
+        name: vendor.brandName,
+        actorId: vendor.id,
+      });
       return vendor;
     },
     []
@@ -2777,8 +3151,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
+      setCurrentBuyer(null);
+      try {
+        localStorage.removeItem(BUYER_SESSION_KEY);
+      } catch {
+        // ignore
+      }
       setCurrentVendor(matchedVendor);
       writeLocalJson(VENDOR_SESSION_KEY, matchedVendor);
+      void syncProfileToSupabase({
+        id: matchedVendor.id,
+        role: matchedVendor.role === 'admin' ? 'admin' : 'vendor',
+        name: matchedVendor.brandName,
+        phone: matchedVendor.phone,
+      });
+      void ensureBestEffortSupabaseSession({
+        role: matchedVendor.role === 'admin' ? 'admin' : 'vendor',
+        phone: matchedVendor.phone,
+        name: matchedVendor.brandName,
+        actorId: matchedVendor.id,
+      });
       return matchedVendor;
     },
     [vendors]
@@ -2796,8 +3188,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
       if (existing) {
         if (existing.status === 'suspended') throw new Error('Account is suspended.');
+        setCurrentBuyer(null);
+        try {
+          localStorage.removeItem(BUYER_SESSION_KEY);
+        } catch {
+          // ignore
+        }
         setCurrentVendor(existing);
         writeLocalJson(VENDOR_SESSION_KEY, existing);
+        void syncProfileToSupabase({
+          id: existing.id,
+          role: existing.role === 'admin' ? 'admin' : 'vendor',
+          name: existing.brandName,
+          phone: existing.phone,
+        });
+        void ensureBestEffortSupabaseSession({
+          role: existing.role === 'admin' ? 'admin' : 'vendor',
+          phone: existing.phone,
+          name: existing.brandName,
+          actorId: existing.id,
+        });
         return { vendor: existing, isNew: false };
       }
 
@@ -2812,8 +3222,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
       await upsertResilient('vendors', serializeVendorRow(created));
       setVendors((prev) => [created, ...prev]);
+      setCurrentBuyer(null);
+      try {
+        localStorage.removeItem(BUYER_SESSION_KEY);
+      } catch {
+        // ignore
+      }
       setCurrentVendor(created);
       writeLocalJson(VENDOR_SESSION_KEY, created);
+      void syncProfileToSupabase({
+        id: created.id,
+        role: 'vendor',
+        name: created.brandName,
+        phone: created.phone,
+      });
+      void ensureBestEffortSupabaseSession({
+        role: 'vendor',
+        phone: created.phone,
+        name: created.brandName,
+        actorId: created.id,
+      });
       return { vendor: created, isNew: true };
     },
     [vendors]
@@ -3239,34 +3667,72 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ownerId: existing?.ownerId || activeActorId,
       };
 
-      await upsertResilient('stalls', serializeStallRow(cleanStall));
-      setFsStalls((prev) =>
-        prev.some((s) => s.id === stallId)
-          ? prev.map((s) => (s.id === stallId ? cleanStall : s))
-          : [cleanStall, ...prev]
-      );
+      // Cache full rich Stall metadata locally before/after Supabase sync so core SQL columns never wipe rich client fields
+      setFsStalls((prev) => {
+        const next = prev.some((s) => s.id === cleanStall.id)
+          ? prev.map((s) => (s.id === cleanStall.id ? cleanStall : s))
+          : [cleanStall, ...prev];
+        writeLocalJson(LOCAL_STALLS_KEY, next);
+        return next;
+      });
+
+      const savedRows = await upsertResilient('stalls', serializeStallRow(cleanStall));
+      if (savedRows.length === 0) {
+        throw new Error('Supabase did not confirm saving your stall. Check "stalls" table columns and RLS policy.');
+      }
+      const confirmedStall = {
+        ...cleanStall,
+        ...normalizeStallRow(savedRows[0]),
+        slug: cleanStall.slug,
+        vendorId: cleanStall.vendorId,
+        marketId: cleanStall.marketId,
+        state: cleanStall.state,
+        lga: cleanStall.lga,
+        marketDay: cleanStall.marketDay,
+        ownerId: cleanStall.ownerId,
+      };
+      if (payload.image?.trim() && (confirmedStall.image || '').trim() !== payload.image.trim()) {
+        throw new Error(
+          'Stall row saved, but cover image column (cover_image_url / image_url) did not persist in Supabase.'
+        );
+      }
+      if (payload.profileImage?.trim() && (confirmedStall.profileImage || '').trim() !== payload.profileImage.trim()) {
+        throw new Error(
+          'Stall row saved, but profile image column (profile_image_url) did not persist in Supabase.'
+        );
+      }
+
+      try {
+        await refreshStallsFromSupabase();
+      } catch {
+        setFsStalls((prev) =>
+          prev.some((s) => s.id === confirmedStall.id)
+            ? prev.map((s) => (s.id === confirmedStall.id ? confirmedStall : s))
+            : [confirmedStall, ...prev]
+        );
+      }
 
       if (!existing) {
         emitAppNotification({
           type: 'new_vendor',
-          title: `New Vendor: ${cleanStall.stallName}`,
-          message: `Now open at ${cleanStall.marketName}, ${cleanStall.state}.`,
-          vendorId: cleanStall.vendorId,
-          vendorName: cleanStall.stallName,
-          vendorPhoto: cleanStall.profileImage || cleanStall.image,
-          vendorPhone: cleanStall.phone,
-          stallId: cleanStall.id,
-          stallSlug: cleanStall.slug,
-          stallLocation: formatStallLocationLabel(cleanStall),
-          marketId: cleanStall.marketId,
-          marketName: cleanStall.marketName,
-          marketDay: cleanStall.marketDay,
+          title: `New Vendor: ${confirmedStall.stallName}`,
+          message: `Now open at ${confirmedStall.marketName}, ${confirmedStall.state}.`,
+          vendorId: confirmedStall.vendorId,
+          vendorName: confirmedStall.stallName,
+          vendorPhoto: confirmedStall.profileImage || confirmedStall.image,
+          vendorPhone: confirmedStall.phone,
+          stallId: confirmedStall.id,
+          stallSlug: confirmedStall.slug,
+          stallLocation: formatStallLocationLabel(confirmedStall),
+          marketId: confirmedStall.marketId,
+          marketName: confirmedStall.marketName,
+          marketDay: confirmedStall.marketDay,
         });
       }
 
-      return stallId;
+      return confirmedStall.id;
     },
-    [activeActorId, markets, isAdmin, stalls, currentVendor, categoryDirectory, emitAppNotification]
+    [activeActorId, markets, isAdmin, stalls, currentVendor, categoryDirectory, emitAppNotification, refreshStallsFromSupabase]
   );
 
   const updateStallPictures = useCallback(
@@ -3274,18 +3740,42 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!activeActorId) throw new Error('Please log in first.');
       const target = stalls.find((s) => s.id === payload.stallId);
       if (!target) throw new Error('Stall not found.');
-      if (target.ownerId !== activeActorId && target.vendorId !== activeActorId && !isAdmin) {
+      const matchesPhone =
+        Boolean(currentVendor?.phone) &&
+        normalizeVendorPhone(target.phone) === normalizeVendorPhone(currentVendor?.phone || '');
+      if (target.ownerId !== activeActorId && target.vendorId !== activeActorId && !matchesPhone && !isAdmin) {
         throw new Error('Only the stall owner or Admin can update stall photos.');
       }
+      const nextImage = (payload.image || target.image || '').trim();
+      const nextProfile = (payload.profileImage || target.profileImage || '').trim();
       const nextStall: Stall = {
         ...target,
-        image: payload.image || target.image,
-        profileImage: payload.profileImage || target.profileImage,
+        image: nextImage,
+        profileImage: nextProfile,
       };
-      await upsertResilient('stalls', serializeStallRow(nextStall));
-      setFsStalls((prev) => prev.map((s) => (s.id === target.id ? nextStall : s)));
+      const savedRows = await upsertResilient('stalls', serializeStallRow(nextStall));
+      if (savedRows.length === 0) {
+        throw new Error('Supabase did not store stall picture. Verify "stalls" table columns and RLS policy.');
+      }
+      const returnedNormalized = normalizeStallRow(savedRows[0]);
+      if (payload.image && (returnedNormalized.image || '').trim() !== payload.image.trim()) {
+        throw new Error(
+          'Supabase saved the stall row, but did not save cover_image_url / image_url. Ensure your Supabase "stalls" table has cover_image_url and image_url columns.'
+        );
+      }
+      if (payload.profileImage && (returnedNormalized.profileImage || '').trim() !== payload.profileImage.trim()) {
+        throw new Error(
+          'Supabase saved the stall row, but did not save profile_image_url. Ensure your Supabase "stalls" table has a profile_image_url column.'
+        );
+      }
+
+      try {
+        await refreshStallsFromSupabase();
+      } catch {
+        setFsStalls((prev) => prev.map((s) => (s.id === target.id ? nextStall : s)));
+      }
     },
-    [activeActorId, stalls, isAdmin]
+    [activeActorId, stalls, currentVendor, isAdmin, refreshStallsFromSupabase]
   );
 
   const approvePendingMarket = useCallback(
@@ -3334,6 +3824,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     ): Promise<Market> => {
       if (!isAdmin) throw new Error('Admin access required.');
       const existing = markets.find((m) => m.id === marketId) || fsMarkets.find((m) => m.id === marketId);
+      const nextImage =
+        updates.image !== undefined ? updates.image.trim() : (existing?.image || '').trim();
       const updated: Market = {
         id: marketId,
         name: updates.name.trim(),
@@ -3344,21 +3836,38 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         marketDays: updates.marketDays.length > 0 ? updates.marketDays : ['Eke'],
         isDaily: updates.isDaily,
         location: updates.location.trim(),
-        image: updates.image !== undefined ? updates.image : existing?.image,
+        image: nextImage || undefined,
+        imageUrl: nextImage || undefined,
+        coverImage: nextImage || undefined,
         gallery: updates.gallery !== undefined ? updates.gallery : existing?.gallery,
         status: 'active',
         ownerId: existing?.ownerId || activeActorId || SUPER_ADMIN_EMAIL,
         updatedBy: activeActorId || SUPER_ADMIN_EMAIL,
       };
-      await upsertResilient('markets', serializeMarketRow(updated));
-      setFsMarkets((prev) =>
-        prev.some((m) => m.id === marketId)
-          ? prev.map((m) => (m.id === marketId ? updated : m))
-          : [updated, ...prev]
-      );
-      return updated;
+
+      const confirmed = await saveMarketRecordToSupabase(updated);
+
+      let resolvedSaved = confirmed;
+      try {
+        const freshMarkets = await refreshMarketsFromSupabase();
+        const freshMatch = freshMarkets.find((m) => m.id === marketId);
+        if (freshMatch) {
+          resolvedSaved = freshMatch;
+        }
+      } catch {
+        // Fallback to confirmed record if secondary list refresh fails transiently
+        setFsMarkets((prev) => {
+          const next = prev.some((m) => m.id === marketId)
+            ? prev.map((m) => (m.id === marketId ? confirmed : m))
+            : [confirmed, ...prev];
+          writeLocalJson(LOCAL_MARKETS_KEY, next);
+          return next;
+        });
+      }
+
+      return resolvedSaved;
     },
-    [isAdmin, markets, fsMarkets, activeActorId]
+    [isAdmin, markets, fsMarkets, activeActorId, refreshMarketsFromSupabase]
   );
 
   const rejectPendingMarket = useCallback(
@@ -3402,8 +3911,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!activeActorId) throw new Error('Please log in first to add or edit products.');
       const targetStall = stalls.find((s) => s.id === payload.stallId);
       if (!targetStall) throw new Error('Target stall not found.');
+      const matchesPhone =
+        Boolean(currentVendor?.phone) &&
+        normalizeVendorPhone(targetStall.phone) === normalizeVendorPhone(currentVendor?.phone || '');
       const isStallOwner =
-        targetStall.ownerId === activeActorId || targetStall.vendorId === activeActorId;
+        targetStall.ownerId === activeActorId || targetStall.vendorId === activeActorId || matchesPhone;
       if (!isStallOwner && !isAdmin) {
         throw new Error('Only the stall owner or Admin can modify products in this stall.');
       }
@@ -3465,13 +3977,30 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ownerId: existing?.ownerId || targetStall.ownerId || activeActorId,
       };
 
-      await upsertResilient('products', serializeProductRow(newRecord));
-
-      setFsStallItems((prev) =>
-        prev.some((si) => si.id === stallItemId)
+      // Preserve full product metadata locally alongside strict Supabase products sync
+      setFsStallItems((prev) => {
+        const next = prev.some((si) => si.id === stallItemId)
           ? prev.map((si) => (si.id === stallItemId ? newRecord : si))
-          : [newRecord, ...prev]
-      );
+          : [newRecord, ...prev];
+        writeLocalJson(LOCAL_STALL_ITEMS_KEY, next);
+        return next;
+      });
+
+      const savedProductRows = await upsertResilient('products', serializeProductRow(newRecord));
+      if (savedProductRows.length > 0 && newRecord.photo) {
+        const normalizedSaved = normalizeProductRow(savedProductRows[0]);
+        if ((normalizedSaved.photo || '').trim() !== newRecord.photo.trim()) {
+          throw new Error(
+            'Supabase saved the product, but did not save image_url. Ensure your Supabase "products" table has an image_url column.'
+          );
+        }
+      }
+
+      try {
+        await refreshProductsFromSupabase();
+      } catch {
+        // already updated optimistically in state & localStorage above
+      }
 
       if (!existing) {
         emitAppNotification({
@@ -3517,14 +4046,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         });
       }
     },
-    [activeActorId, stalls, isAdmin, categoryDirectory, stallItems, emitAppNotification]
+    [activeActorId, stalls, currentVendor, isAdmin, categoryDirectory, stallItems, emitAppNotification, refreshProductsFromSupabase]
   );
 
   const deleteVendorStallItem = useCallback(
     async (stallItemId: string) => {
       if (!activeActorId) throw new Error('Please log in first.');
       const target = stallItems.find((si) => si.id === stallItemId);
-      const isItemOwner = Boolean(target && target.ownerId === activeActorId);
+      const targetStall = target ? stalls.find((s) => s.id === target.stallId) : undefined;
+      const matchesPhone =
+        Boolean(currentVendor?.phone) &&
+        Boolean(targetStall?.phone) &&
+        normalizeVendorPhone(targetStall?.phone || '') === normalizeVendorPhone(currentVendor?.phone || '');
+      const isItemOwner = Boolean(target && (target.ownerId === activeActorId || matchesPhone));
       if (!isItemOwner && !isAdmin) {
         throw new Error('Only the stall vendor or Admin can delete this product.');
       }
@@ -3537,14 +4071,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return next;
       });
     },
-    [activeActorId, stallItems, isAdmin]
+    [activeActorId, stallItems, stalls, currentVendor, isAdmin]
   );
 
   const updateProductPhoto = useCallback(
     async (stallItemId: string, photo: string, extraPhotos?: string[]) => {
       if (!activeActorId) throw new Error('Please log in first.');
       const targetItem = stallItems.find((si) => si.id === stallItemId);
-      const isItemOwner = Boolean(targetItem && targetItem.ownerId === activeActorId);
+      const targetStall = targetItem ? stalls.find((s) => s.id === targetItem.stallId) : undefined;
+      const matchesPhone =
+        Boolean(currentVendor?.phone) &&
+        Boolean(targetStall?.phone) &&
+        normalizeVendorPhone(targetStall?.phone || '') === normalizeVendorPhone(currentVendor?.phone || '');
+      const isItemOwner = Boolean(targetItem && (targetItem.ownerId === activeActorId || matchesPhone));
       if (!isItemOwner && !isAdmin) {
         throw new Error('Only the stall vendor or Admin can change this product picture.');
       }
@@ -3556,29 +4095,51 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? extraPhotos.map((p) => (p || '').trim()).filter((p) => p.length > 0).slice(0, 9)
         : undefined;
 
-      await updateResilient('products', stallItemId, {
-        photo: safePhoto,
+      let updatedRow = await updateResilient('products', stallItemId, {
         image_url: safePhoto,
-        image: safePhoto,
-        ...(safeExtra !== undefined ? { extraPhotos: safeExtra, extra_photos: safeExtra } : {}),
       });
 
-      setFsStallItems((prev) =>
-        prev.map((si) =>
-          si.id === stallItemId
-            ? {
-                ...si,
-                photo: safePhoto,
-                ...(safeExtra !== undefined ? { extraPhotos: safeExtra } : {}),
-              }
-            : si
-        )
-      );
+      if (!updatedRow && targetItem) {
+        const upserted = await upsertResilient(
+          'products',
+          serializeProductRow({
+            ...targetItem,
+            photo: safePhoto,
+            ...(safeExtra !== undefined ? { extraPhotos: safeExtra } : {}),
+          })
+        );
+        updatedRow = upserted[0] ?? null;
+      }
+
+      if (updatedRow && safePhoto) {
+        const normalizedSaved = normalizeProductRow(updatedRow);
+        if ((normalizedSaved.photo || '').trim() !== safePhoto) {
+          throw new Error(
+            'Supabase updated the product row, but did not save image_url. Ensure your Supabase "products" table has an image_url column.'
+          );
+        }
+      }
+
+      try {
+        await refreshProductsFromSupabase();
+      } catch {
+        setFsStallItems((prev) =>
+          prev.map((si) =>
+            si.id === stallItemId
+              ? {
+                  ...si,
+                  photo: safePhoto,
+                  ...(safeExtra !== undefined ? { extraPhotos: safeExtra } : {}),
+                }
+              : si
+          )
+        );
+      }
       setCart((prev) =>
         prev.map((ci) => (ci.stallItemId === stallItemId ? { ...ci, photo: safePhoto } : ci))
       );
     },
-    [activeActorId, stallItems, isAdmin]
+    [activeActorId, stallItems, stalls, currentVendor, isAdmin, refreshProductsFromSupabase]
   );
 
   const adminUpdateProductPhoto = useCallback(
@@ -3876,8 +4437,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ownerId: vendorId,
       };
 
-      await upsertResilient('stalls', serializeStallRow(stall));
-      setFsStalls((prev) => [stall, ...prev.filter((s) => s.id !== stallId)]);
+      const savedOnboardingStallRows = await upsertResilient('stalls', serializeStallRow(stall));
+      const confirmedStall =
+        savedOnboardingStallRows.length > 0 ? normalizeStallRow(savedOnboardingStallRows[0]) : stall;
+      try {
+        await refreshStallsFromSupabase();
+      } catch {
+        setFsStalls((prev) => [confirmedStall, ...prev.filter((s) => s.id !== confirmedStall.id)]);
+      }
 
       const req: VendorOnboardingRequest = {
         id: `vreq_${Date.now().toString(36)}`,
@@ -3892,9 +4459,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
       setVendorRequests((prev) => [req, ...prev]);
 
-      return { request: req, vendor, stall, pinUsed, autoCreatedAccount: true };
+      return { request: req, vendor, stall: confirmedStall, pinUsed, autoCreatedAccount: true };
     },
-    [markets]
+    [markets, refreshStallsFromSupabase]
   );
 
   const approveVendorOnboardingRequest = useCallback(
@@ -3936,9 +4503,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       writeLocalJson(LOCAL_ORDERS_KEY, next);
       return next;
     });
-    await upsertResilient('deliveries', serializeDeliveryRow(order)).catch(() => {
-      // keep order available locally even if deliveries RLS restricts anon write
-    });
+    await Promise.allSettled([
+      upsertResilient('deliveries', serializeDeliveryRow(order)),
+      upsertResilient('orders', serializeDeliveryRow(order)),
+    ]);
   }, []);
 
   const createOrder = useCallback(
@@ -4910,6 +5478,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     () => ({
       user,
       currentVendor,
+      currentBuyer,
       activeAdminAccount,
       adminEmailInfo,
       adminResetNotice,
@@ -4925,6 +5494,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       adminPhoneClaimed,
       authModalOpen,
       setAuthModalOpen,
+      authModalTab,
+      setAuthModalTab,
+      openBuyerSignIn,
+      openVendorLogin,
+      signInBuyer,
       theme,
       toggleTheme,
       selectedCity,
@@ -4996,6 +5570,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       saveVendorStall,
       approvePendingMarket,
       updateAdminMarket,
+      refreshMarketsFromSupabase,
       rejectPendingMarket,
       vendorPlan,
       vendorPlans,
@@ -5090,6 +5665,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [
       user,
       currentVendor,
+      currentBuyer,
       activeAdminAccount,
       adminEmailInfo,
       adminResetNotice,
@@ -5102,6 +5678,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       logoutAdmin,
       adminPhoneClaimed,
       authModalOpen,
+      authModalTab,
+      openBuyerSignIn,
+      openVendorLogin,
+      signInBuyer,
       theme,
       toggleTheme,
       selectedCity,
@@ -5169,6 +5749,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       saveVendorStall,
       approvePendingMarket,
       updateAdminMarket,
+      refreshMarketsFromSupabase,
       rejectPendingMarket,
       vendorPlan,
       vendorPlans,

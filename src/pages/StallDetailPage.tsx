@@ -31,7 +31,11 @@ import {
   getEffectiveVendorTown,
   resolveStallDeliveryConfig,
 } from '../lib/deliveryUtils';
-import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
+import {
+  compressImageForStorageUpload,
+  formatUploadErrorMessage,
+} from '../lib/imageUpload';
+import { uploadProductImageToStorage } from '../lib/supabase';
 import {
   getDisplayCoordinates,
   getGoogleMapsDirectionsUrl,
@@ -338,14 +342,15 @@ export const StallDetailPage: React.FC = () => {
     try {
       setItemFeedback((prev) => ({
         ...prev,
-        [stallItemId]: { type: 'ok', text: 'Compressing & uploading... 50%' },
+        [stallItemId]: { type: 'ok', text: 'Compressing & uploading to Supabase Storage... 50%' },
       }));
-      const processed = await processStallImageFile(file, 'product');
-      await updateProductPhoto(stallItemId, processed);
+      const compressed = await compressImageForStorageUpload(file, 'product');
+      const publicUrl = await uploadProductImageToStorage(compressed.blob, stallItemId, 'main');
+      await updateProductPhoto(stallItemId, publicUrl);
       setActivePhotoIdx((prev) => ({ ...prev, [stallItemId]: 0 }));
       setItemFeedback((prev) => ({
         ...prev,
-        [stallItemId]: { type: 'ok', text: 'Product picture updated.' },
+        [stallItemId]: { type: 'ok', text: 'Saved Successfully' },
       }));
     } catch (err) {
       setItemFeedback((prev) => ({
@@ -1333,7 +1338,7 @@ export const StallDetailPage: React.FC = () => {
                                   )}
                                 </button>
                                 <Link
-                                  to={`/admin?stallId=${stall.id}`}
+                                  to={`/ego-ole-owner-2026?stallId=${stall.id}`}
                                   className="inline-flex items-center h-8 px-2.5 rounded-lg bg-[#FFFFFF] border border-[#0A0A0A]/20 text-[#0A0A0A] text-xs font-bold"
                                 >
                                   Manage in Admin →

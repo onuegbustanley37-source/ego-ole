@@ -271,7 +271,7 @@ export const MarketDetailPage: React.FC = () => {
                   </span>
                 ) : scheduleSummary?.isOpenToday ? (
                   <>
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-[#F97316] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-white">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-[#0A0A0A]">
                       <CalendarDays className="h-3.5 w-3.5" />
                       OPEN TODAY • {todayMarketDay.toUpperCase()}
                     </span>

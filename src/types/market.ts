@@ -37,6 +37,8 @@ export interface Market {
   isDaily?: boolean;
   location: string;
   image?: string;
+  imageUrl?: string;
+  coverImage?: string;
   gallery?: string[];
   status: 'active' | 'pending' | 'archived';
   ownerId?: string;

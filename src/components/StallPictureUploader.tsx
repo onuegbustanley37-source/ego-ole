@@ -1,10 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Camera, Check, ImagePlus, RefreshCw, Save } from 'lucide-react';
-import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
+import { AlertCircle, Camera, Check, ImagePlus, Link2, Loader2, RefreshCw, Save } from 'lucide-react';
+import {
+  compressImageForStorageUpload,
+  formatUploadErrorMessage,
+} from '../lib/imageUpload';
+import {
+  uploadProfileImageToStorage,
+  uploadStallImageToStorage,
+} from '../lib/supabase';
 import { MarketImage, StallProfileAvatar } from './MarketImage';
 import { Button } from './ui/button';
 
 interface StallPictureUploaderProps {
+  stallId?: string;
   stallName: string;
   coverImage: string;
   profileImage: string;
@@ -28,6 +36,7 @@ function getProgressWidthClass(percent: number): string {
 }
 
 export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
+  stallId,
   stallName,
   coverImage,
   profileImage,
@@ -45,6 +54,8 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
   const [hasUnsavedPreview, setHasUnsavedPreview] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [coverUrlDraft, setCoverUrlDraft] = useState('');
+  const [profileUrlDraft, setProfileUrlDraft] = useState('');
   const uploadTimerRef = useRef<number | null>(null);
 
   const coverUnsaved = Boolean(coverImage) && coverImage !== savedCoverImage;
@@ -74,27 +85,69 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
     e.target.value = '';
     if (!file) return;
 
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setErrorMsg('No internet connection. Please connect to upload to Supabase.');
+      return;
+    }
+
     setErrorMsg(null);
     setStatusMessage(null);
     setProcessingKind(kind);
     setProgressPercent(15);
-    setProgressLabel('Preparing picture... 15%');
+    setProgressLabel('Compressing to max 800KB... 15%');
 
     try {
-      const processed = await processStallImageFile(file, kind, (pct, stage) => {
-        setProgressPercent(pct);
-        setProgressLabel(`${stage} ${pct}%`);
-      });
+      const compressed = await compressImageForStorageUpload(
+        file,
+        kind === 'cover' ? 'stall-cover' : 'stall-profile',
+        (pct, stage) => {
+          setProgressPercent(pct);
+          setProgressLabel(`${stage} ${pct}%`);
+        }
+      );
+
+      setProgressPercent(72);
+      setProgressLabel(
+        kind === 'cover'
+          ? 'Uploading to Supabase Storage (stall-images)... 72%'
+          : 'Uploading to Supabase Storage (profile-images)... 72%'
+      );
+
+      const entityKey = (stallId || stallName || 'stall').trim();
+      const publicUrl =
+        kind === 'cover'
+          ? await uploadStallImageToStorage(compressed.blob, entityKey, kind)
+          : await uploadProfileImageToStorage(compressed.blob, entityKey, kind);
+
+      const nextCover = kind === 'cover' ? publicUrl : coverImage;
+      const nextProfile = kind === 'profile' ? publicUrl : profileImage;
 
       if (kind === 'cover') {
-        onChangeCover(processed);
+        onChangeCover(publicUrl);
       } else {
-        onChangeProfile(processed);
+        onChangeProfile(publicUrl);
       }
 
-      setHasUnsavedPreview(true);
-      setProgressPercent(null);
-      setProgressLabel('');
+      if (onSavePictures) {
+        setProgressPercent(88);
+        setProgressLabel('Saving URL to Supabase stalls table... 88%');
+        await onSavePictures(nextCover, nextProfile);
+        setProgressPercent(100);
+        setProgressLabel('Saved Successfully 100%');
+        setHasUnsavedPreview(false);
+        setStatusMessage('Saved Successfully');
+        window.setTimeout(() => {
+          setProgressPercent(null);
+          setProgressLabel('');
+        }, 1200);
+      } else {
+        setHasUnsavedPreview(true);
+        setProgressPercent(null);
+        setProgressLabel('');
+        setStatusMessage(
+          'Uploaded to Supabase Storage! Fill Stall Name, Vendor Name & Phone below, then tap Create Stall to save.'
+        );
+      }
     } catch (err) {
       setProgressPercent(null);
       setProgressLabel('');
@@ -104,17 +157,71 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
     }
   };
 
+  const handlePasteLinkSave = async (kind: 'cover' | 'profile') => {
+    const raw = (kind === 'cover' ? coverUrlDraft : profileUrlDraft).trim();
+    setErrorMsg(null);
+    setStatusMessage(null);
+
+    if (!/^https?:\/\/\S+/i.test(raw)) {
+      setErrorMsg(
+        `Please paste a valid ${kind === 'cover' ? 'Cover' : 'Profile'} Image Link starting with https:// or http://`
+      );
+      return;
+    }
+
+    const nextCover = kind === 'cover' ? raw : coverImage;
+    const nextProfile = kind === 'profile' ? raw : profileImage;
+
+    if (kind === 'cover') {
+      onChangeCover(raw);
+    } else {
+      onChangeProfile(raw);
+    }
+
+    if (onSavePictures) {
+      setSaving(true);
+      setProgressPercent(70);
+      setProgressLabel('Saving image link to Supabase... 70%');
+      try {
+        await onSavePictures(nextCover, nextProfile);
+        setProgressPercent(100);
+        setProgressLabel('Saved Successfully 100%');
+        setHasUnsavedPreview(false);
+        setStatusMessage('Saved Successfully');
+        if (kind === 'cover') setCoverUrlDraft('');
+        else setProfileUrlDraft('');
+        window.setTimeout(() => {
+          setProgressPercent(null);
+          setProgressLabel('');
+        }, 1200);
+      } catch (err) {
+        setProgressPercent(null);
+        setProgressLabel('');
+        setErrorMsg(formatUploadErrorMessage(err));
+      } finally {
+        setSaving(false);
+      }
+    } else {
+      setHasUnsavedPreview(true);
+      setStatusMessage(
+        `${kind === 'cover' ? 'Cover' : 'Profile'} image link attached! Fill Stall Name, Vendor Name & Phone below, then tap Create Stall to save.`
+      );
+      if (kind === 'cover') setCoverUrlDraft('');
+      else setProfileUrlDraft('');
+    }
+  };
+
   const handleSaveClick = async () => {
     if (!onSavePictures) {
       setErrorMsg(null);
       setStatusMessage(
-        'Picture compressed! Enter your Stall Name, Vendor Name & Phone below, then tap Create Stall to upload and save.'
+        'Enter your Stall Name, Vendor Name & Phone below, then tap Create Stall to save.'
       );
       return;
     }
 
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      setErrorMsg('Network weak, try again on WiFi');
+      setErrorMsg('No internet connection. Please connect to save to Supabase.');
       return;
     }
 
@@ -123,26 +230,26 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
     setSaving(true);
     let currentPct = 50;
     setProgressPercent(50);
-    setProgressLabel('Uploading... 50%');
+    setProgressLabel('Saving to Supabase... 50%');
 
     stopUploadTimer();
     uploadTimerRef.current = window.setInterval(() => {
       currentPct = currentPct < 90 ? currentPct + 10 : 90;
       setProgressPercent(currentPct);
-      setProgressLabel(`Uploading... ${currentPct}%`);
+      setProgressLabel(`Saving to Supabase... ${currentPct}%`);
     }, 650);
 
     try {
       await onSavePictures(coverImage, profileImage);
       stopUploadTimer();
       setProgressPercent(100);
-      setProgressLabel('Uploading... 100%');
+      setProgressLabel('Saved Successfully 100%');
       setHasUnsavedPreview(false);
-      setStatusMessage('Picture saved and live on your stall.');
+      setStatusMessage('Saved Successfully');
       window.setTimeout(() => {
         setProgressPercent(null);
         setProgressLabel('');
-      }, 900);
+      }, 1200);
     } catch (err) {
       stopUploadTimer();
       setProgressPercent(null);
@@ -186,13 +293,13 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
               {!coverImage
                 ? 'Cover: No Picture Yet'
                 : coverUnsaved
-                  ? 'Cover: Selected (not saved yet)'
+                  ? 'Cover: Uploaded (tap Save Picture / Save Stall)'
                   : 'Cover: Saved'}{' '}
               ·{' '}
               {!profileImage
                 ? 'Profile: No Picture Yet'
                 : profileUnsaved
-                  ? 'Profile: Selected (not saved yet)'
+                  ? 'Profile: Uploaded (tap Save Picture / Save Stall)'
                   : 'Profile: Saved'}
             </p>
           </div>
@@ -203,7 +310,10 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
       {progressPercent !== null && (
         <div className="rounded-lg border border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-3 space-y-2">
           <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
-            <span className="text-[#D4AF37]">{progressLabel || `Uploading... ${progressPercent}%`}</span>
+            <span className="text-[#D4AF37] flex items-center gap-1.5">
+              <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+              {progressLabel || `Uploading... ${progressPercent}%`}
+            </span>
             <span className="font-mono tabular-nums">{progressPercent}%</span>
           </div>
           <div className="h-2.5 w-full rounded-full bg-[#333333] overflow-hidden">
@@ -216,9 +326,9 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
         </div>
       )}
 
-      {/* ALWAYS VISIBLE 2 BIG FULL-WIDTH STACKED BUTTONS (360px Mobile-First, Zero Overflow) */}
+      {/* ALWAYS VISIBLE 2 BIG FULL-WIDTH STACKED BUTTONS */}
       <div className="w-full flex flex-col gap-3">
-        {/* 1. [ Upload Cover Picture ] - Gold background, black text */}
+        {/* 1. [ Upload Cover Picture ] */}
         <label className="w-full min-h-[48px] px-4 py-3 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 active:scale-[0.99] text-[#0A0A0A] text-sm font-bold flex items-center justify-center gap-2 text-center cursor-pointer transition-all select-none">
           <input
             type="file"
@@ -227,17 +337,19 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
             onChange={(e) => handleFileSelected(e, 'cover')}
             className="sr-only"
           />
-          {coverImage ? (
+          {processingKind === 'cover' ? (
+            <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+          ) : coverImage ? (
             <RefreshCw className="h-4 w-4 shrink-0" />
           ) : (
             <ImagePlus className="h-4 w-4 shrink-0" />
           )}
           <span>
-            {processingKind === 'cover' ? 'Compressing Cover...' : 'Upload Cover Picture'}
+            {processingKind === 'cover' ? 'Uploading Cover...' : 'Upload Cover Picture'}
           </span>
         </label>
 
-        {/* 2. [ Upload Profile Picture ] - White background, black text */}
+        {/* 2. [ Upload Profile Picture ] */}
         <label className="w-full min-h-[48px] px-4 py-3 rounded-lg bg-[#FFFFFF] hover:bg-[#F5F5F5] active:scale-[0.99] text-[#0A0A0A] border-2 border-[#0A0A0A] dark:border-[#D4AF37] text-sm font-bold flex items-center justify-center gap-2 text-center cursor-pointer transition-all select-none">
           <input
             type="file"
@@ -246,30 +358,61 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
             onChange={(e) => handleFileSelected(e, 'profile')}
             className="sr-only"
           />
-          {profileImage ? (
+          {processingKind === 'profile' ? (
+            <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+          ) : profileImage ? (
             <RefreshCw className="h-4 w-4 shrink-0" />
           ) : (
             <Camera className="h-4 w-4 shrink-0" />
           )}
           <span>
-            {processingKind === 'profile' ? 'Compressing Profile...' : 'Upload Profile Picture'}
+            {processingKind === 'profile' ? 'Uploading Profile...' : 'Upload Profile Picture'}
           </span>
         </label>
 
-        {/* Change Picture quick button when a saved picture already exists */}
-        {(coverImage || profileImage) && !anyUnsaved && (
-          <label className="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-xs font-bold flex items-center justify-center gap-2 text-center cursor-pointer transition-all select-none">
+        {/* Backup Paste Image Link Inputs (Cover & Profile) */}
+        <div className="rounded-xl border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#141414] p-3 space-y-2.5">
+          <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#D4AF37] flex items-center gap-1.5">
+            <Link2 className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+            Backup: Paste Image Link (optional)
+          </p>
+          <div className="flex flex-col sm:flex-row gap-2">
             <input
-              type="file"
-              accept="image/jpeg,image/png,image/heic,image/heif,image/*"
-              disabled={processingKind !== null || saving}
-              onChange={(e) => handleFileSelected(e, 'cover')}
-              className="sr-only"
+              type="url"
+              value={coverUrlDraft}
+              onChange={(e) => setCoverUrlDraft(e.target.value)}
+              placeholder="Paste Cover Image Link (https://...)"
+              className="flex-1 h-9 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
             />
-            <RefreshCw className="h-3.5 w-3.5 shrink-0" />
-            <span>Change Picture</span>
-          </label>
-        )}
+            <Button
+              type="button"
+              size="sm"
+              disabled={saving || processingKind !== null || !coverUrlDraft.trim()}
+              onClick={() => handlePasteLinkSave('cover')}
+              className="h-9 px-3 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold text-xs shrink-0"
+            >
+              Save Cover Link
+            </Button>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="url"
+              value={profileUrlDraft}
+              onChange={(e) => setProfileUrlDraft(e.target.value)}
+              placeholder="Paste Profile Image Link (https://...)"
+              className="flex-1 h-9 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
+            />
+            <Button
+              type="button"
+              size="sm"
+              disabled={saving || processingKind !== null || !profileUrlDraft.trim()}
+              onClick={() => handlePasteLinkSave('profile')}
+              className="h-9 px-3 bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] hover:bg-[#0A0A0A]/90 font-extrabold text-xs shrink-0"
+            >
+              Save Profile Link
+            </Button>
+          </div>
+        </div>
 
         {/* Immediate [ Save Picture ] button whenever there is an unsaved picture */}
         {anyUnsaved && (
@@ -280,9 +423,9 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
             onClick={handleSaveClick}
             className="w-full min-h-[48px] font-bold"
           >
-            <Save className="h-4 w-4 shrink-0" />
+            {saving ? <Loader2 className="h-4 w-4 animate-spin shrink-0" /> : <Save className="h-4 w-4 shrink-0" />}
             <span>
-              {saving ? progressLabel || 'Uploading... 50%' : 'Save Picture'}
+              {saving ? progressLabel || 'Saving to Supabase...' : 'Save Picture'}
             </span>
           </Button>
         )}
@@ -291,15 +434,15 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
       {errorMsg && (
         <div
           role="alert"
-          className="flex items-center gap-2 text-xs font-bold text-[#DC2626] dark:text-[#F87171] bg-[#DC2626]/10 rounded-lg border border-[#DC2626] px-3 py-2.5"
+          className="flex items-start gap-2 text-xs font-bold text-[#DC2626] dark:text-[#F87171] bg-[#DC2626]/10 rounded-lg border border-[#DC2626] px-3 py-2.5 break-words"
         >
-          <AlertCircle className="h-4 w-4 shrink-0" />
+          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
           <span>{errorMsg}</span>
         </div>
       )}
 
       {statusMessage && (
-        <p className="text-xs font-bold text-[#D4AF37] flex items-center gap-1.5">
+        <p className="text-xs font-bold text-[#16A34A] dark:text-[#D4AF37] flex items-center gap-1.5">
           <Check className="h-4 w-4 shrink-0" />
           <span>{statusMessage}</span>
         </p>

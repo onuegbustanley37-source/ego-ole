@@ -22,13 +22,13 @@ export const PlanExpiryBanner: React.FC<PlanExpiryBannerProps> = ({
   const containerStyle = isExpired
     ? 'border-2 border-[#DC2626] bg-[#FEE2E2] text-[#7F1D1D] dark:bg-[#450A0A]/85 dark:text-[#FECACA]'
     : isTomorrow
-      ? 'border-2 border-[#F97316] bg-[#FFEDD5] text-[#7C2D12] dark:bg-[#431407]/85 dark:text-[#FED7AA]'
+      ? 'border-2 border-[#D4AF37] bg-[#D4AF37]/15 text-[#0A0A0A] dark:bg-[#1F1A0A] dark:text-[#D4AF37]'
       : 'border-2 border-[#EAB308] bg-[#FEF9C3] text-[#713F12] dark:bg-[#422006]/85 dark:text-[#FEF08A]';
 
   const iconColor = isExpired
     ? 'text-[#DC2626] dark:text-[#FCA5A5]'
     : isTomorrow
-      ? 'text-[#C9A227] dark:text-[#FB923C]'
+      ? 'text-[#D4AF37]'
       : 'text-[#CA8A04] dark:text-[#FACC15]';
 
   return (

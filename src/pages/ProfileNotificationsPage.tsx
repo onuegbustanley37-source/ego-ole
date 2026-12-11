@@ -207,7 +207,7 @@ export const ProfileNotificationsPage: React.FC = () => {
           to="/vendor/dashboard"
           className="flex-1 text-center rounded-lg py-2 px-3 text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D4AF37]/15 transition-colors"
         >
-          {currentVendor ? 'My Stall Dashboard →' : 'My Stall / Vendor Login →'}
+          {currentVendor ? 'My Stall Dashboard →' : 'My Stall / Vendor Login - For Sellers →'}
         </Link>
       </div>
 

@@ -78,7 +78,10 @@ export const MarketImage: React.FC<MarketImageProps> = ({
 };
 
 interface MarketCoverVisualProps {
-  market: Pick<Market, 'id' | 'name' | 'image' | 'city' | 'state' | 'lga' | 'location' | 'marketDay'>;
+  market: Pick<
+    Market,
+    'id' | 'name' | 'image' | 'imageUrl' | 'coverImage' | 'city' | 'state' | 'lga' | 'location' | 'marketDay'
+  >;
   className?: string;
   compact?: boolean;
 }
@@ -93,18 +96,19 @@ export const MarketCoverVisual: React.FC<MarketCoverVisualProps> = ({
   className,
 }) => {
   const [customFailed, setCustomFailed] = useState(false);
+  const rawCustom = (market.image || market.imageUrl || market.coverImage || '').trim();
 
   useEffect(() => {
     setCustomFailed(false);
-  }, [market.image, market.id]);
+  }, [rawCustom, market.id]);
 
-  const cleanCustom = (market.image || '').trim();
-  const hasCustom = Boolean(cleanCustom) && !customFailed;
+  const hasCustom = Boolean(rawCustom) && !customFailed;
   const fallbackSrc = getDefaultMarketImage(market);
-  const activeSrc = hasCustom ? cleanCustom : fallbackSrc;
+  const activeSrc = hasCustom ? rawCustom : fallbackSrc;
 
   return (
     <img
+      key={activeSrc}
       src={activeSrc}
       alt={market.name}
       referrerPolicy="no-referrer"

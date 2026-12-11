@@ -49,18 +49,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     setCartDrawerOpen,
     activeActorId,
     currentVendor,
+    currentBuyer,
     activeAdminAccount,
     isAdmin,
     adminViewMode,
     setAdminViewMode,
-    setAuthModalOpen,
+    openBuyerSignIn,
+    openVendorLogin,
     signOutUser,
   } = useMarket();
 
   const location = useLocation();
   const navigate = useNavigate();
   const availableLgas = selectedState === 'All' ? [] : STATE_LGAS[selectedState];
-  const showAdminAccess = isAdmin;
 
   const [headerQuery, setHeaderQuery] = useState('');
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
@@ -137,7 +138,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             type="button"
             onClick={() => {
               setAdminViewMode('admin');
-              navigate('/admin');
+              navigate('/ego-ole-owner-2026');
             }}
             className="bg-[#0A0A0A] text-[#D4AF37] hover:bg-[#0A0A0A]/90 px-2.5 py-1 rounded text-[11px] font-bold transition-colors cursor-pointer shrink-0"
           >
@@ -149,12 +150,12 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Compact Sticky Header: Search + Location + Cart + Bell always visible on top while scrolling */}
       <header className="sticky top-0 z-40 border-b border-[#333333] bg-[#0A0A0A]/95 backdrop-blur-md text-[#FFFFFF]">
         {/* Primary Row */}
-        <div className="mx-auto flex h-12 sm:h-14 max-w-7xl items-center justify-between gap-2 sm:gap-4 px-3 sm:px-6">
+        <div className="mx-auto flex h-12 sm:h-14 max-w-7xl items-center justify-between gap-1.5 sm:gap-3 px-2.5 sm:px-6">
           {/* Brand Logo */}
           <Link
             to="/"
             aria-label="EGO OLE Home"
-            className="flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-full"
+            className="flex items-center gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-full"
           >
             {location.pathname !== '/' && (
               <BrandLogo sizeClass="h-8 w-8 sm:h-9 sm:w-9 shrink-0" />
@@ -197,18 +198,18 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             />
           </form>
 
-          {/* Right Actions: Location button (compact) + Cart + Bell + Theme + Auth */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          {/* Right Actions: Location + Cart + Bell + Theme + Auth/Role Controls */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setLocationPickerOpen((prev) => !prev)}
               aria-expanded={locationPickerOpen}
               aria-label="Change market location"
-              className="inline-flex items-center gap-1 h-8 sm:h-9 px-2 rounded-lg border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D4AF37] text-[11px] font-bold transition-colors cursor-pointer max-w-[112px]"
+              className="inline-flex items-center gap-1 h-8 sm:h-9 px-1.5 sm:px-2 rounded-lg border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D4AF37] text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer max-w-[78px] sm:max-w-[112px]"
             >
-              <MapPin className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+              <MapPin className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-[#D4AF37] shrink-0" />
               <span className="truncate">{locationShortLabel}</span>
-              <ChevronDown className="h-3 w-3 text-[#FFFFFF]/70 shrink-0" />
+              <ChevronDown className="hidden sm:inline h-3 w-3 text-[#FFFFFF]/70 shrink-0" />
             </button>
 
             <PWAInstallButton />
@@ -217,7 +218,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               type="button"
               onClick={() => setCartDrawerOpen(true)}
               aria-label="Open market cart"
-              className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer"
+              className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer shrink-0"
             >
               <ShoppingCart className="h-4 w-4" />
               {cartCount > 0 && (
@@ -230,7 +231,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <Link
               to="/notifications"
               aria-label={`Open notifications (${totalUnread} unread)`}
-              className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer"
+              className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer shrink-0"
             >
               <Bell className="h-4 w-4" />
               {totalUnread > 0 && (
@@ -244,36 +245,105 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#161616] border border-[#333333] text-[#D4AF37] hover:border-[#D4AF37] transition-colors cursor-pointer"
+              className="hidden xs:flex sm:flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#161616] border border-[#333333] text-[#D4AF37] hover:border-[#D4AF37] transition-colors cursor-pointer shrink-0"
             >
               {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
 
-            {activeActorId ? (
-              <Button
-                size="sm"
-                onClick={signOutUser}
-                title={
-                  activeAdminAccount
-                    ? `Admin (${activeAdminAccount.email})`
-                    : currentVendor
-                      ? `${currentVendor.brandName} (${currentVendor.phone})`
-                      : 'Sign Out'
-                }
-                className="h-8 sm:h-9 px-2 sm:px-2.5 text-xs"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Sign Out</span>
-              </Button>
+            {currentVendor ? (
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <Link
+                  to="/vendor/dashboard"
+                  title={`${currentVendor.brandName} (${currentVendor.phone})`}
+                  className="inline-flex items-center gap-1 h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-[10px] sm:text-xs font-extrabold whitespace-nowrap transition-colors"
+                >
+                  <Store className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                  <span>My Stall</span>
+                </Link>
+                <Link
+                  to="/vendor/dashboard"
+                  className="hidden md:inline-flex items-center gap-1 h-8 sm:h-9 px-2.5 rounded-lg border border-[#D4AF37] bg-[#161616] text-[#D4AF37] hover:bg-[#D4AF37]/15 text-xs font-bold whitespace-nowrap transition-colors"
+                >
+                  <span>Vendor Dashboard</span>
+                </Link>
+                <Button
+                  size="sm"
+                  onClick={signOutUser}
+                  title={`Logout ${currentVendor.brandName}`}
+                  className="h-8 sm:h-9 px-2 sm:px-2.5 text-[10px] sm:text-xs bg-[#161616] text-[#FFFFFF] border border-[#333333] hover:border-[#D4AF37]"
+                >
+                  <LogOut className="h-3.5 w-3.5 shrink-0" />
+                  <span>Logout</span>
+                </Button>
+              </div>
+            ) : isAdmin || activeAdminAccount ? (
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <Link
+                  to="/ego-ole-owner-2026"
+                  className="inline-flex items-center gap-1 h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-[10px] sm:text-xs font-extrabold whitespace-nowrap transition-colors"
+                >
+                  <Shield className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Admin Dashboard</span>
+                  <span className="sm:hidden">Owner</span>
+                </Link>
+                <Button
+                  size="sm"
+                  onClick={signOutUser}
+                  className="h-8 sm:h-9 px-2 sm:px-2.5 text-[10px] sm:text-xs bg-[#161616] text-[#FFFFFF] border border-[#333333] hover:border-[#D4AF37]"
+                >
+                  <LogOut className="h-3.5 w-3.5 shrink-0" />
+                  <span>Logout</span>
+                </Button>
+              </div>
+            ) : currentBuyer || activeActorId ? (
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <Link
+                  to="/profile"
+                  title={currentBuyer ? `${currentBuyer.name} (${currentBuyer.phone})` : 'Buyer Profile'}
+                  className="hidden sm:inline-flex items-center gap-1 h-8 sm:h-9 px-2.5 rounded-lg border border-[#333333] bg-[#161616] text-[#D4AF37] hover:border-[#D4AF37] text-xs font-bold whitespace-nowrap transition-colors"
+                >
+                  <UserCheck className="h-3.5 w-3.5 shrink-0" />
+                  <span className="max-w-[90px] truncate">{currentBuyer?.name || 'Buyer'}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={openVendorLogin}
+                  className="hidden sm:inline-flex items-center gap-1 h-8 sm:h-9 px-2.5 rounded-lg border border-[#D4AF37]/60 bg-[#161616] text-[#FFFFFF] hover:text-[#D4AF37] text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  <Store className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden lg:inline">Vendor Login - For Sellers</span>
+                  <span className="lg:hidden">Vendor Login</span>
+                </button>
+                <Button
+                  size="sm"
+                  onClick={signOutUser}
+                  className="h-8 sm:h-9 px-2 sm:px-2.5 text-[10px] sm:text-xs bg-[#161616] text-[#FFFFFF] border border-[#333333] hover:border-[#D4AF37]"
+                >
+                  <LogOut className="h-3.5 w-3.5 shrink-0" />
+                  <span>Sign Out</span>
+                </Button>
+              </div>
             ) : (
-              <Button
-                size="sm"
-                onClick={() => setAuthModalOpen(true)}
-                className="h-8 sm:h-9 px-2 sm:px-2.5 text-xs"
-              >
-                <LogIn className="h-3.5 w-3.5" />
-                <span className="hidden xs:inline sm:inline">Login</span>
-              </Button>
+              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={openBuyerSignIn}
+                  className="inline-flex items-center gap-1 h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg border border-[#D4AF37]/60 bg-[#161616] text-[#FFFFFF] hover:border-[#D4AF37] hover:text-[#D4AF37] text-[10px] sm:text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  <LogIn className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Buyer Sign In</span>
+                  <span className="sm:hidden">Sign In</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={openVendorLogin}
+                  className="inline-flex items-center gap-1 h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-[10px] sm:text-xs font-extrabold whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  <Store className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                  <span className="hidden md:inline">Vendor Login - For Sellers</span>
+                  <span className="md:hidden">Vendor Login</span>
+                </button>
+              </div>
             )}
           </div>
         </div>
@@ -400,6 +470,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </Link>
             <Link to="/vendor/dashboard" className="hover:text-[#D4AF37] transition-colors">
               My Stall
+            </Link>
+            <Link to="/download" className="hover:text-[#D4AF37] transition-colors font-semibold text-[#D4AF37]">
+              Install App
             </Link>
             <Link to="/privacy-policy" className="hover:text-[#D4AF37] transition-colors">
               Privacy Policy

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -11,25 +11,35 @@ declare global {
   }
 }
 
+export type InstallPromptResult = 'installed' | 'dismissed' | 'unavailable';
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(() =>
     typeof window !== 'undefined' ? window.__egoOleDeferredPrompt ?? null : null
   );
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
+  const [isAndroid, setIsAndroid] = useState(false);
 
   useEffect(() => {
-    const isStandalone =
-      window.matchMedia('(display-mode: standalone)').matches ||
+    const mediaQuery = window.matchMedia('(display-mode: standalone)');
+    const checkStandalone = () =>
+      mediaQuery.matches ||
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
-    setIsInstalled(isStandalone);
+
+    setIsInstalled(checkStandalone());
 
     const userAgent = window.navigator.userAgent.toLowerCase();
     setIsIOS(/iphone|ipad|ipod/.test(userAgent));
+    setIsAndroid(/android/.test(userAgent));
 
     if (window.__egoOleDeferredPrompt) {
       setDeferredPrompt(window.__egoOleDeferredPrompt);
     }
+
+    const handleDisplayModeChange = () => {
+      setIsInstalled(checkStandalone());
+    };
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
@@ -44,33 +54,46 @@ export function usePWAInstall() {
       window.__egoOleDeferredPrompt = null;
     };
 
+    mediaQuery.addEventListener?.('change', handleDisplayModeChange);
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
+      mediaQuery.removeEventListener?.('change', handleDisplayModeChange);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
     };
   }, []);
 
-  const install = async () => {
+  const triggerInstallPrompt = useCallback(async (): Promise<InstallPromptResult> => {
     const promptToUse = deferredPrompt || window.__egoOleDeferredPrompt;
-    if (!promptToUse) return false;
-    await promptToUse.prompt();
-    const { outcome } = await promptToUse.userChoice;
-    if (outcome === 'accepted') {
-      setIsInstalled(true);
-      setDeferredPrompt(null);
-      window.__egoOleDeferredPrompt = null;
-      return true;
+    if (!promptToUse) return 'unavailable';
+    try {
+      await promptToUse.prompt();
+      const { outcome } = await promptToUse.userChoice;
+      if (outcome === 'accepted') {
+        setIsInstalled(true);
+        setDeferredPrompt(null);
+        window.__egoOleDeferredPrompt = null;
+        return 'installed';
+      }
+      return 'dismissed';
+    } catch {
+      return 'unavailable';
     }
-    return false;
-  };
+  }, [deferredPrompt]);
+
+  const install = useCallback(async () => {
+    const result = await triggerInstallPrompt();
+    return result === 'installed';
+  }, [triggerInstallPrompt]);
 
   return {
     isInstallable: Boolean(deferredPrompt),
     isInstalled,
     isIOS,
+    isAndroid,
     install,
+    triggerInstallPrompt,
   };
 }

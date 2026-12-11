@@ -118,7 +118,7 @@ export const MarketsPage: React.FC = () => {
             className={`inline-flex items-center justify-center gap-2 rounded-lg h-9 px-3.5 text-xs font-bold transition-colors cursor-pointer shrink-0 ${
               subscribedMarketDays.includes(activeDay)
                 ? 'bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] dark:bg-[#D4AF37] dark:text-[#0A0A0A]'
-                : 'bg-[#F97316] text-[#FFFFFF] hover:bg-[#C9A227] shadow-xs'
+                : 'bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#C9A227] shadow-xs'
             }`}
           >
             {subscribedMarketDays.includes(activeDay) ? (
@@ -320,7 +320,7 @@ export const MarketsPage: React.FC = () => {
                             </span>
                           ) : sched.isOpenToday ? (
                             <>
-                              <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#F97316] text-white">
+                              <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#D4AF37] text-[#0A0A0A]">
                                 OPEN TODAY • {sched.todayDay.toUpperCase()}
                               </span>
                               <span className="font-mono text-[10px] font-bold text-[#D4AF37]">

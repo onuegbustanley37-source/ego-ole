@@ -47,6 +47,7 @@ import {
   pickOfferProductImage,
 } from '../lib/trendingMedia';
 import { BrandLogo } from '../components/BrandLogo';
+import { InstallAppPrimaryButton, InstallAppSection } from '../components/InstallAppSection';
 import { MarketCoverVisual, MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
 import { Button } from '../components/ui/button';
@@ -648,7 +649,9 @@ export const HomePage: React.FC = () => {
         cta: "See today's markets",
         to: `/markets?day=${todayMarketDay}`,
         externalHref: null as string | null,
-        imageUrl: DEFAULT_TRENDING_MARKET_IMAGE,
+        imageUrl:
+          marketsOpenToday.find((m) => Boolean((m.image || m.imageUrl || '').trim()))?.image ||
+          DEFAULT_TRENDING_MARKET_IMAGE,
         imageAlt: `${todayMarketDay} market day stalls Across South East`,
       },
       {
@@ -906,7 +909,7 @@ export const HomePage: React.FC = () => {
                         {slide.isSponsored ? (
                           <span
                             data-testid="carousel-sponsored-badge"
-                            className="inline-block w-fit rounded bg-[#F97316] px-1.5 py-0.5 text-[9px] sm:text-[10px] font-mono font-extrabold uppercase tracking-[1px] text-[#FFFFFF] leading-none m-0"
+                            className="inline-block w-fit rounded bg-[#D4AF37] px-1.5 py-0.5 text-[9px] sm:text-[10px] font-mono font-extrabold uppercase tracking-[1px] text-[#0A0A0A] leading-none m-0"
                           >
                             SPONSORED AD
                           </span>
@@ -1053,6 +1056,17 @@ export const HomePage: React.FC = () => {
             <Store className="h-3.5 w-3.5" />
             Open Stall
           </a>
+        </div>
+
+        {/* Big Gold PWA Install CTA on Homepage (No APK / No Unknown Source Warning) */}
+        <div className="pt-1 flex flex-col sm:flex-row sm:items-center gap-2">
+          <InstallAppPrimaryButton className="w-full sm:w-auto" />
+          <Link
+            to="/download"
+            className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-xl border border-[#D4AF37]/40 bg-[#0B1D3A] text-xs font-bold text-[#D4AF37] hover:bg-[#0E2447] whitespace-nowrap transition-colors"
+          >
+            How to Install (3 Steps) →
+          </Link>
         </div>
       </section>
 
@@ -1316,7 +1330,7 @@ export const HomePage: React.FC = () => {
                       </div>
                     ) : sched.isOpenToday ? (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center rounded-md bg-[#F97316] px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-white">
+                        <span className="inline-flex items-center rounded-md bg-[#D4AF37] px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-[#0A0A0A]">
                           OPEN TODAY • {sched.todayDay.toUpperCase()} • {mCity} • {featuredTodayMarket.state}
                         </span>
                       </div>
@@ -1656,7 +1670,10 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* 5. Become a Vendor Onboarding Card */}
+      {/* 5. How to Install EGO OLE App (3 Steps + Free Gold Install CTA) */}
+      <InstallAppSection variant="homepage" />
+
+      {/* 6. Become a Vendor Onboarding Card */}
       <VendorOnboardingCard />
     </div>
   );

@@ -19,7 +19,11 @@ import {
 } from 'lucide-react';
 import { ITEM_CATEGORIES, resolveMarketCity, SE_CITIES, SE_CITY_STATE_MAP, SE_STATES } from '../data/igboMarkets';
 import { SubmitVendorOnboardingResult, useMarket } from '../context/MarketContext';
-import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
+import {
+  compressImageForStorageUpload,
+  formatUploadErrorMessage,
+} from '../lib/imageUpload';
+import { uploadStallImageToStorage } from '../lib/supabase';
 import { cleanDigits, isValidPin } from '../lib/phoneAuth';
 import {
   ItemCategory,
@@ -237,8 +241,10 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
     setProcessingImg(true);
     setError(null);
     try {
-      const processed = await processStallImageFile(croppedFile, 'cover');
-      setStallImage(processed);
+      const compressed = await compressImageForStorageUpload(croppedFile, 'stall-cover');
+      const entityKey = (stallName || phone || name || 'onboarding').trim();
+      const publicUrl = await uploadStallImageToStorage(compressed.blob, entityKey, 'cover');
+      setStallImage(publicUrl);
     } catch (err) {
       setError(formatUploadErrorMessage(err));
     } finally {

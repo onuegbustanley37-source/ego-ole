@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, Banknote, Camera, Check, Clock, Copy, ExternalLink, ImagePlus, Lock, LogOut, MessageCircle, Pencil, Phone, PhoneCall, Plus, ShieldCheck, Sparkles, Tag, Trash2, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Banknote, Camera, Check, Clock, Copy, ExternalLink, ImagePlus, Link2, Lock, LogOut, MessageCircle, Pencil, Phone, PhoneCall, Plus, ShieldCheck, Sparkles, Tag, Trash2, X, XCircle } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import {
   formatCategoryDisplay,
@@ -12,10 +12,15 @@ import {
   ADMIN_SUPPORT_PHONE_DISPLAY,
   ADMIN_SUPPORT_TEL,
   cleanDigits,
+  normalizeVendorPhone,
 } from '../lib/phoneAuth';
 import { resolveMarketCity, SE_CITIES, SE_CITY_STATE_MAP, SE_STATES, STATE_LGAS } from '../data/igboMarkets';
 import { MARKET_DAYS } from '../lib/igboCalendar';
-import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
+import {
+  compressImageForStorageUpload,
+  formatUploadErrorMessage,
+} from '../lib/imageUpload';
+import { uploadProductImageToStorage } from '../lib/supabase';
 import {
   formatProductPriceDisplay,
   isLegacyUnpricedProduct,
@@ -37,7 +42,7 @@ import {
   getEffectiveVendorTown,
 } from '../lib/deliveryUtils';
 import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
-import { formatNaira, formatWhatsAppUrl, getEffectiveStallLocationType } from '../lib/utils';
+import { formatNaira, formatWhatsAppUrl, getEffectiveStallLocationType, makeSafeId } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
 import {
   requestAiStallRedesign,
@@ -89,6 +94,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const {
     user,
     currentVendor,
+    currentBuyer,
     activeActorId,
     authReady,
     isAdmin,
@@ -148,9 +154,15 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const myStall = useMemo(
     () =>
       activeActorId
-        ? stalls.find((s) => s.ownerId === activeActorId || s.vendorId === activeActorId)
+        ? stalls.find(
+            (s) =>
+              s.ownerId === activeActorId ||
+              s.vendorId === activeActorId ||
+              (Boolean(currentVendor?.phone) &&
+                normalizeVendorPhone(s.phone) === normalizeVendorPhone(currentVendor?.phone || ''))
+          )
         : undefined,
-    [activeActorId, stalls]
+    [activeActorId, currentVendor?.phone, stalls]
   );
 
   const myItems = useMemo(
@@ -294,6 +306,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const [productPhotoProgress, setProductPhotoProgress] = useState<string | null>(null);
   const [extraUploadingIdx, setExtraUploadingIdx] = useState<number | null>(null);
   const [productPhotoError, setProductPhotoError] = useState<string | null>(null);
+  const [productImageLinkDraft, setProductImageLinkDraft] = useState('');
   const [photoLimitModalOpen, setPhotoLimitModalOpen] = useState(false);
   const [availableDays, setAvailableDays] = useState<MarketDay[]>(['Eke', 'Orie', 'Afor', 'Nkwo']);
   const [itemSaving, setItemSaving] = useState(false);
@@ -632,6 +645,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     setItemPhoto(si.photo || '');
     setExtraPhotos(Array.isArray(si.extraPhotos) ? si.extraPhotos.slice(0, 9) : []);
     setProductPhotoError(null);
+    setProductImageLinkDraft('');
     setItemTags(Array.isArray(si.tags) ? si.tags.slice(0, 5) : []);
     setTagDraft('');
     setItemDescription(si.description || '');
@@ -669,6 +683,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     setItemPhoto('');
     setExtraPhotos([]);
     setProductPhotoError(null);
+    setProductImageLinkDraft('');
     setItemAiRedesigned(false);
   };
 
@@ -691,12 +706,15 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     setProductPhotoError(null);
     setFormError(null);
     setProductPhotoUploading(true);
-    setProductPhotoProgress('Compressing... 25%');
+    setProductPhotoProgress('Compressing to max 800KB... 25%');
     try {
-      const processed = await processStallImageFile(file, 'product', (pct, stage) => {
+      const compressed = await compressImageForStorageUpload(file, 'product', (pct, stage) => {
         setProductPhotoProgress(`${stage} ${pct}%`);
       });
-      setItemPhoto(processed);
+      setProductPhotoProgress('Uploading to Supabase Storage (product-images)... 80%');
+      const entityKey = myStall?.id || editingStallItemId || 'product';
+      const publicUrl = await uploadProductImageToStorage(compressed.blob, entityKey, 'main');
+      setItemPhoto(publicUrl);
       setProductPhotoProgress(null);
     } catch (err) {
       setProductPhotoProgress(null);
@@ -727,13 +745,19 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       }
     }
 
+    const entityKey = myStall?.id || editingStallItemId || 'product';
     setExtraUploadingIdx(slotIdx !== null ? slotIdx : extraPhotos.length);
     try {
       if (isReplacingExisting && slotIdx !== null) {
-        const processed = await processStallImageFile(files[0], 'product-extra');
+        const compressed = await compressImageForStorageUpload(files[0], 'product-extra');
+        const publicUrl = await uploadProductImageToStorage(
+          compressed.blob,
+          entityKey,
+          `extra-${slotIdx + 1}`
+        );
         setExtraPhotos((prev) => {
           const next = [...prev];
-          next[slotIdx] = processed;
+          next[slotIdx] = publicUrl;
           return next.filter(Boolean).slice(0, 9);
         });
       } else {
@@ -744,9 +768,15 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           return;
         }
         const processedList: string[] = [];
-        for (const f of filesToProcess) {
-          const processed = await processStallImageFile(f, 'product-extra');
-          processedList.push(processed);
+        for (let i = 0; i < filesToProcess.length; i++) {
+          const f = filesToProcess[i];
+          const compressed = await compressImageForStorageUpload(f, 'product-extra');
+          const publicUrl = await uploadProductImageToStorage(
+            compressed.blob,
+            entityKey,
+            `extra-${extraPhotos.length + i + 1}`
+          );
+          processedList.push(publicUrl);
         }
         if (!itemPhoto && processedList.length > 0) {
           setItemPhoto(processedList[0]);
@@ -781,11 +811,16 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     setInventoryMsg(null);
     setInventoryBusyId(si.id);
     try {
-      const processed = await processStallImageFile(file, 'product');
-      await updateProductPhoto(si.id, processed);
-      setInventoryMsg(`"${si.itemName}" picture updated.`);
+      const compressed = await compressImageForStorageUpload(file, 'product');
+      const publicUrl = await uploadProductImageToStorage(
+        compressed.blob,
+        si.id || myStall?.id || 'product',
+        'main'
+      );
+      await updateProductPhoto(si.id, publicUrl);
+      setInventoryMsg(`Saved Successfully! "${si.itemName}" picture updated in Supabase.`);
       if (editingStallItemId === si.id) {
-        setItemPhoto(processed);
+        setItemPhoto(publicUrl);
       }
     } catch (err) {
       setFormError(formatUploadErrorMessage(err));
@@ -1400,7 +1435,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     );
   }
 
-  if (!activeActorId) {
+  if (!activeActorId || (currentBuyer && !currentVendor && !isAdmin && !user)) {
     return (
       <div className="space-y-12 py-8 sm:py-10">
         <div className="mx-auto max-w-lg px-4 sm:px-6">
@@ -1410,7 +1445,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               <BrandLogo sizeClass="h-12 w-12" />
               <div>
                 <h1 className="text-xl sm:text-2xl font-extrabold text-[#FFFFFF]">
-                  Vendor Login
+                  Vendor Login - For Sellers
                 </h1>
                 <p className="text-xs sm:text-sm text-[#F5F5F5]">
                   Enter your phone number once — no password, email, or OTP needed.
@@ -1537,7 +1572,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           )}
           {isAdmin && (
             <Button asChild size="sm" className="bg-[#FFFFFF] text-[#0A0A0A] hover:bg-[#F5F5F5] font-bold">
-              <Link to="/admin">Admin Dashboard</Link>
+              <Link to="/ego-ole-owner-2026">Admin Dashboard</Link>
             </Button>
           )}
           {myStall && (
@@ -1746,6 +1781,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           </div>
 
           <StallPictureUploader
+            stallId={myStall?.id || makeSafeId(stallName || phone || vendorName || 'stall')}
             stallName={stallName || myStall?.stallName || 'My Stall'}
             coverImage={image}
             profileImage={profileImage}
@@ -2725,6 +2761,46 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     </div>
                   </div>
                 )}
+
+                {/* Backup: Paste Product Image Link */}
+                <div className="rounded-lg border border-[#333333]/20 bg-[#F5F5F5]/60 p-2.5 space-y-1.5">
+                  <label className="text-[11px] font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
+                    <Link2 className="h-3.5 w-3.5 text-[#D4AF37]" />
+                    Backup: Paste Product Image Link (optional)
+                  </label>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <Input
+                      type="url"
+                      value={productImageLinkDraft}
+                      onChange={(e) => {
+                        setProductImageLinkDraft(e.target.value);
+                        if (productPhotoError) setProductPhotoError(null);
+                      }}
+                      placeholder="https://i.ibb.co/... or https://..."
+                      disabled={!myStall || productPhotoUploading}
+                      className="h-9 text-xs bg-[#FFFFFF] text-[#0A0A0A] border border-[#333333]/30 flex-1"
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={!myStall || productPhotoUploading || !productImageLinkDraft.trim()}
+                      onClick={() => {
+                        const clean = productImageLinkDraft.trim();
+                        if (!/^https?:\/\/\S+/i.test(clean)) {
+                          setProductPhotoError('Please enter a valid image URL starting with http:// or https://');
+                          return;
+                        }
+                        setProductPhotoError(null);
+                        setItemPhoto(clean);
+                        setProductImageLinkDraft('');
+                        setProductPhotoProgress('Picture link applied! Click Save Product below to publish.');
+                      }}
+                      className="h-9 px-3 bg-[#0A0A0A] text-[#FFFFFF] hover:bg-[#333333] text-xs font-bold shrink-0"
+                    >
+                      Use Picture Link
+                    </Button>
+                  </div>
+                </div>
 
                 {/* Additional Product Gallery Pictures (1-10 total depending on plan; downgraded items preserve saved photos) */}
                 <div className="pt-3 border-t border-[#F5F5F5] space-y-3">

@@ -50,7 +50,12 @@ import {
 import { useMarket } from '../context/MarketContext';
 import { SE_STATES, STATE_LGAS } from '../data/igboMarkets';
 import { MARKET_DAYS } from '../lib/igboCalendar';
-import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
+import {
+  compressImageForStorageUpload,
+  formatUploadErrorMessage,
+  processStallImageFile,
+} from '../lib/imageUpload';
+import { uploadProductImageToStorage } from '../lib/supabase';
 import {
   formatProductPriceDisplay,
   getEffectivePriceBounds,
@@ -630,10 +635,8 @@ export const AdminDashboardPage: React.FC = () => {
 
   useEffect(() => {
     if (!authReady) return;
-    if (isAdmin && location.pathname === '/admin/login') {
-      navigate('/admin/dashboard', { replace: true });
-    } else if (!isAdmin && location.pathname === '/admin/dashboard') {
-      navigate('/admin/login', { replace: true });
+    if (location.pathname === '/admin/login' || location.pathname === '/admin/dashboard') {
+      navigate('/ego-ole-owner-2026', { replace: true });
     }
   }, [authReady, isAdmin, location.pathname, navigate]);
 
@@ -1028,7 +1031,10 @@ export const AdminDashboardPage: React.FC = () => {
         password: adminLoginPassword,
       });
       setAdminLoginPassword('');
-      navigate('/admin/dashboard', { replace: true });
+      navigate(
+        location.pathname === '/stanon-owner-0911' ? '/stanon-owner-0911' : '/ego-ole-owner-2026',
+        { replace: true }
+      );
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Unable to log in as Admin.');
     } finally {
@@ -1067,7 +1073,10 @@ export const AdminDashboardPage: React.FC = () => {
       setConfirmNewAdminPassword('');
       setAdminResetNotice('Admin password reset successfully');
       activateAdminSession(created);
-      navigate('/admin/dashboard', { replace: true });
+      navigate(
+        location.pathname === '/stanon-owner-0911' ? '/stanon-owner-0911' : '/ego-ole-owner-2026',
+        { replace: true }
+      );
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Unable to reset Admin password.');
     } finally {
@@ -1081,7 +1090,10 @@ export const AdminDashboardPage: React.FC = () => {
     setLoginBusy(true);
     try {
       await signInWithGoogleAdmin();
-      navigate('/admin/dashboard', { replace: true });
+      navigate(
+        location.pathname === '/stanon-owner-0911' ? '/stanon-owner-0911' : '/ego-ole-owner-2026',
+        { replace: true }
+      );
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Google Admin sign-in failed.');
     } finally {
@@ -1326,7 +1338,10 @@ export const AdminDashboardPage: React.FC = () => {
       });
       setAdminLoginPhone('');
       setAdminLoginPin('');
-      navigate('/admin/dashboard', { replace: true });
+      navigate(
+        location.pathname === '/stanon-owner-0911' ? '/stanon-owner-0911' : '/ego-ole-owner-2026',
+        { replace: true }
+      );
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Unable to log in as Admin.');
     } finally {
@@ -1363,7 +1378,10 @@ export const AdminDashboardPage: React.FC = () => {
         confirmPin: setupConfirmPin,
       });
       setShowFirstTimeSetup(false);
-      navigate('/admin/dashboard', { replace: true });
+      navigate(
+        location.pathname === '/stanon-owner-0911' ? '/stanon-owner-0911' : '/ego-ole-owner-2026',
+        { replace: true }
+      );
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : 'Unable to complete Admin setup.');
     } finally {
@@ -1503,9 +1521,10 @@ export const AdminDashboardPage: React.FC = () => {
     setModMsg(null);
     setModBusy(true);
     try {
-      const processed = await processStallImageFile(file, 'product');
-      await adminUpdateProductPhoto(stallItemId, processed);
-      setModMsg('Product picture updated.');
+      const compressed = await compressImageForStorageUpload(file, 'product');
+      const publicUrl = await uploadProductImageToStorage(compressed.blob, stallItemId, 'main');
+      await adminUpdateProductPhoto(stallItemId, publicUrl);
+      setModMsg('Saved Successfully');
     } catch (err) {
       setModError(formatUploadErrorMessage(err));
     } finally {
@@ -3024,7 +3043,10 @@ export const AdminDashboardPage: React.FC = () => {
             size="sm"
             onClick={async () => {
               await signOutUser();
-              navigate('/admin/login', { replace: true });
+              navigate(
+                location.pathname === '/stanon-owner-0911' ? '/stanon-owner-0911' : '/ego-ole-owner-2026',
+                { replace: true }
+              );
             }}
             className="flex-1 sm:flex-none border border-[#D4AF37] bg-transparent text-[#FFFFFF] hover:bg-[#FFFFFF]/10 font-extrabold min-h-[40px]"
           >

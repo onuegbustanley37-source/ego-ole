@@ -69,8 +69,9 @@ export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistrati
       if (existing?.active) {
         const activeUrl = existing.active.scriptURL || '';
         if (
-          (import.meta.env.PROD && activeUrl.endsWith('/sw.js')) ||
-          (!import.meta.env.PROD && activeUrl.endsWith('/sw-push.js'))
+          activeUrl.endsWith('/sw.js') ||
+          activeUrl.includes('dev-sw.js') ||
+          activeUrl.endsWith('/sw-push.js')
         ) {
           return existing;
         }

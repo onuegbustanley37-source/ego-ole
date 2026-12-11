@@ -11,6 +11,7 @@ import { MarketProvider, useMarket } from './context/MarketContext';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AdminInviteAcceptPage } from './pages/AdminInviteAcceptPage';
 import { CheckoutPage } from './pages/CheckoutPage';
+import { DownloadPage } from './pages/DownloadPage';
 import { HomePage } from './pages/HomePage';
 import { MarketDetailPage } from './pages/MarketDetailPage';
 import { MarketsPage } from './pages/MarketsPage';
@@ -23,7 +24,7 @@ import { StallsPage } from './pages/StallsPage';
 import { VendorDashboardPage } from './pages/VendorDashboardPage';
 
 function VendorAutoRedirect() {
-  const { authReady, currentVendor, activeAdminAccount } = useMarket();
+  const { authReady, currentVendor, currentBuyer, activeAdminAccount } = useMarket();
   const location = useLocation();
   const navigate = useNavigate();
   const hasAutoDirectedRef = useRef(false);
@@ -33,6 +34,7 @@ function VendorAutoRedirect() {
     hasAutoDirectedRef.current = true;
 
     if (
+      !currentBuyer &&
       currentVendor &&
       currentVendor.role === 'vendor' &&
       currentVendor.status === 'active' &&
@@ -43,7 +45,7 @@ function VendorAutoRedirect() {
     ) {
       navigate('/vendor/dashboard', { replace: true });
     }
-  }, [authReady, currentVendor, activeAdminAccount, location.pathname, navigate]);
+  }, [authReady, currentVendor, currentBuyer, activeAdminAccount, location.pathname, navigate]);
 
   return null;
 }
@@ -56,9 +58,9 @@ function OwnerAutoRedirect() {
 
   useEffect(() => {
     if (!authReady || hasAutoDirectedRef.current) return;
-    if ((isAppOwner || isAdmin) && (location.pathname === '/' || location.pathname === '/admin' || location.pathname === '/admin/login')) {
+    if ((isAppOwner || isAdmin) && (location.pathname === '/' || location.pathname === '/admin' || location.pathname === '/admin/login' || location.pathname === '/admin/dashboard')) {
       hasAutoDirectedRef.current = true;
-      navigate('/stanon-owner-0911', { replace: true });
+      navigate('/ego-ole-owner-2026', { replace: true });
     }
   }, [authReady, isAppOwner, isAdmin, location.pathname, navigate]);
 
@@ -81,6 +83,8 @@ export default function App() {
               <Route path="/market/:id" element={<MarketDetailPage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/profile" element={<ProfileNotificationsPage />} />
+              <Route path="/download" element={<DownloadPage />} />
+              <Route path="/install" element={<Navigate to="/download" replace />} />
               <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
               <Route path="/privacy" element={<Navigate to="/privacy-policy" replace />} />
               <Route path="/stall/:id" element={<StallDetailPage />} />

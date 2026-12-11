@@ -14,8 +14,10 @@ export function formatNaira(amount: number): string {
 }
 
 export function formatWhatsAppUrl(phone: string, message: string): string {
-  let digits = phone.replace(/[^0-9]/g, '');
-  if (digits.startsWith('0') && digits.length === 11) {
+  let digits = (phone || '').replace(/[^0-9]/g, '');
+  if (!digits || digits.length < 7) {
+    digits = '2349116586105';
+  } else if (digits.startsWith('0') && digits.length === 11) {
     digits = `234${digits.slice(1)}`;
   }
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;

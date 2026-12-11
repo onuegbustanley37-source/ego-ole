@@ -100,12 +100,17 @@ export type SupabaseTableName =
   | 'vendors'
   | 'stalls'
   | 'products'
+  | 'profiles'
+  | 'orders'
   | 'riders'
   | 'deliveries'
   | 'adverts'
   | 'admins';
 
 const tableColumnsCache = new Map<SupabaseTableName, Set<string>>();
+const tableColumnTypesCache = new Map<SupabaseTableName, Map<string, string>>();
+let openApiSchemaLoaded = false;
+let openApiSchemaPromise: Promise<void> | null = null;
 
 export function isUuidString(val: string): boolean {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
@@ -139,21 +144,285 @@ export function toDeterministicUuid(input: string): string {
 function recordKnownColumns(table: SupabaseTableName, rows: Record<string, unknown>[]) {
   if (!Array.isArray(rows) || rows.length === 0) return;
   const set = tableColumnsCache.get(table) || new Set<string>();
+  const types = tableColumnTypesCache.get(table) || new Map<string, string>();
   for (const row of rows.slice(0, 10)) {
     if (row && typeof row === 'object') {
-      for (const key of Object.keys(row)) {
+      for (const [key, val] of Object.entries(row)) {
         set.add(key);
+        if (Array.isArray(val) && !types.has(key)) {
+          types.set(key, 'array');
+        } else if (typeof val === 'string' && !types.has(key)) {
+          types.set(key, 'string');
+        }
       }
     }
   }
   tableColumnsCache.set(table, set);
+  tableColumnTypesCache.set(table, types);
+}
+
+const KNOWN_TABLES: SupabaseTableName[] = [
+  'markets',
+  'vendors',
+  'stalls',
+  'products',
+  'profiles',
+  'orders',
+  'riders',
+  'deliveries',
+  'adverts',
+  'admins',
+];
+
+async function discoverColumnsFromOpenApi(): Promise<void> {
+  if (openApiSchemaLoaded || !supabaseConfigured) return;
+  if (openApiSchemaPromise) {
+    await openApiSchemaPromise;
+    return;
+  }
+
+  openApiSchemaPromise = (async () => {
+    try {
+      const res = await withTimeout(
+        fetch(`${SUPABASE_URL}/rest/v1/`, {
+          method: 'GET',
+          headers: {
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+            Accept: 'application/openapi+json',
+          },
+        }),
+        8000,
+        'OpenAPI schema lookup timed out.'
+      );
+      if (!res.ok) return;
+      const spec = (await res.json()) as {
+        definitions?: Record<
+          string,
+          { properties?: Record<string, { type?: string; format?: string }> }
+        >;
+        components?: {
+          schemas?: Record<
+            string,
+            { properties?: Record<string, { type?: string; format?: string }> }
+          >;
+        };
+      };
+      const defs = spec.definitions || spec.components?.schemas || {};
+      for (const table of KNOWN_TABLES) {
+        const props = defs[table]?.properties;
+        if (!props || typeof props !== 'object') continue;
+        const cols = new Set<string>();
+        const types = new Map<string, string>();
+        for (const [colName, meta] of Object.entries(props)) {
+          cols.add(colName);
+          if (meta?.type) {
+            types.set(colName, meta.type);
+          } else if (meta?.format?.includes('[]')) {
+            types.set(colName, 'array');
+          }
+        }
+        if (cols.size > 0) {
+          tableColumnsCache.set(table, cols);
+          tableColumnTypesCache.set(table, types);
+        }
+      }
+      openApiSchemaLoaded = true;
+    } catch {
+      // Non-fatal: falls back to SELECT * column cache + dynamic column stripping
+    } finally {
+      openApiSchemaPromise = null;
+    }
+  })();
+
+  await openApiSchemaPromise;
+}
+
+const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
+  markets: ['id', 'name', 'location', 'image_url', 'cover_image'],
+  stalls: [
+    'id',
+    'owner_name',
+    'owner_phone',
+    'stall_name',
+    'location',
+    'market',
+    'items',
+    'description',
+    'cover_image_url',
+    'profile_image_url',
+    'image_url',
+    'status',
+  ],
+  products: ['id', 'stall_id', 'name', 'price', 'image_url', 'description'],
+  vendors: ['id', 'phone', 'brand_name', 'stall_id', 'plan_id'],
+  profiles: ['id', 'role', 'full_name', 'phone', 'whatsapp_number', 'stall_id'],
+  orders: ['id', 'stall_id', 'buyer_id', 'buyer_phone', 'vendor_phone', 'total_amount', 'status', 'payload'],
+  riders: ['id', 'name', 'phone', 'market_id', 'state', 'status'],
+  deliveries: ['id', 'stall_id', 'buyer_id', 'buyer_phone', 'vendor_phone', 'total_amount', 'status', 'payload'],
+  adverts: ['id', 'title', 'image_url', 'link', 'status'],
+  admins: ['id', 'full_name', 'phone', 'role', 'market'],
+};
+
+export async function ensureTableColumnsLoaded(table: SupabaseTableName): Promise<Set<string> | null> {
+  await discoverColumnsFromOpenApi();
+  const existing = tableColumnsCache.get(table);
+  if (existing && existing.size > 0) return existing;
+
+  try {
+    const { data } = await withTimeout(
+      supabase.from(table).select('*').limit(1),
+      8000,
+      `Timed out inspecting ${table} columns.`
+    );
+    if (Array.isArray(data) && data.length > 0) {
+      recordKnownColumns(table, data as Record<string, unknown>[]);
+      return tableColumnsCache.get(table) || null;
+    }
+  } catch {
+    // ignore
+  }
+  return tableColumnsCache.get(table) || null;
+}
+
+export const STALL_IMAGES_BUCKET = 'stall-images';
+export const MARKET_IMAGES_BUCKET = 'market-images';
+export const PRODUCT_IMAGES_BUCKET = 'product-images';
+export const PROFILE_IMAGES_BUCKET = 'profile-images';
+
+export type SupabaseStorageBucketName =
+  | typeof STALL_IMAGES_BUCKET
+  | typeof MARKET_IMAGES_BUCKET
+  | typeof PRODUCT_IMAGES_BUCKET
+  | typeof PROFILE_IMAGES_BUCKET;
+
+const MARKET_DB_ID_BY_CANONICAL_ID = new Map<string, string>();
+
+export function registerMarketDbRowId(canonicalId: string, dbRowId: string): void {
+  if (canonicalId && dbRowId) {
+    MARKET_DB_ID_BY_CANONICAL_ID.set(canonicalId, dbRowId);
+  }
+}
+
+export function getMarketDbRowId(canonicalId: string): string | undefined {
+  return MARKET_DB_ID_BY_CANONICAL_ID.get(canonicalId);
+}
+
+export async function withTimeout<T>(
+  promiseOrThenable: PromiseLike<T>,
+  timeoutMs: number,
+  timeoutMessage: string
+): Promise<T> {
+  let timerId: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<never>((_, reject) => {
+    timerId = setTimeout(() => {
+      reject(new Error(timeoutMessage));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([Promise.resolve(promiseOrThenable), timeoutPromise]);
+  } finally {
+    if (timerId !== undefined) clearTimeout(timerId);
+  }
+}
+
+/**
+ * Uploads a compressed JPEG Blob (<= 800KB) to the specified Supabase Storage bucket
+ * (`stall-images`, `market-images`, or `product-images`) and returns its public URL.
+ */
+export async function uploadImageToSupabaseBucket(
+  blob: Blob,
+  bucket: SupabaseStorageBucketName,
+  entityId: string,
+  slot: string = 'cover'
+): Promise<string> {
+  if (!supabaseConfigured) {
+    throw new Error('Supabase is not configured.');
+  }
+
+  const safeEntity = (entityId || 'item').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const safeSlot = (slot || 'cover').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const storagePath = `${safeEntity}/${safeSlot}-${uniqueSuffix}.jpg`;
+
+  const uploadRes = await withTimeout(
+    supabase.storage.from(bucket).upload(storagePath, blob, {
+      contentType: blob.type || 'image/jpeg',
+      cacheControl: '60',
+      upsert: false,
+    }),
+    25000,
+    `Upload to Supabase Storage bucket "${bucket}" timed out after 25s.`
+  );
+
+  if (uploadRes.error) {
+    const msg = uploadRes.error.message || 'Unknown Storage error';
+    const lower = msg.toLowerCase();
+    if (
+      bucket !== STALL_IMAGES_BUCKET &&
+      (lower.includes('bucket not found') || lower.includes('not found') || lower.includes('row-level security'))
+    ) {
+      return uploadImageToSupabaseBucket(blob, STALL_IMAGES_BUCKET, entityId, slot);
+    }
+    throw new Error(`Supabase Storage (${bucket}) error: ${msg}`);
+  }
+
+  const uploadedPath = uploadRes.data?.path || storagePath;
+  const { data: pubData } = supabase.storage
+    .from(bucket)
+    .getPublicUrl(uploadedPath);
+
+  const publicUrl = (pubData?.publicUrl || '').trim();
+  if (!publicUrl || !/^https?:\/\//i.test(publicUrl)) {
+    throw new Error(
+      `Uploaded to "${bucket}", but Supabase did not return a public URL.`
+    );
+  }
+
+  return publicUrl;
+}
+
+export async function uploadMarketImageToStorage(
+  blob: Blob,
+  marketId: string,
+  slot: string = 'cover'
+): Promise<string> {
+  return uploadImageToSupabaseBucket(blob, MARKET_IMAGES_BUCKET, marketId, slot);
+}
+
+export async function uploadStallImageToStorage(
+  blob: Blob,
+  stallId: string,
+  slot: string = 'cover'
+): Promise<string> {
+  return uploadImageToSupabaseBucket(blob, STALL_IMAGES_BUCKET, stallId, slot);
+}
+
+export async function uploadProductImageToStorage(
+  blob: Blob,
+  productOrStallId: string,
+  slot: string = 'product'
+): Promise<string> {
+  return uploadImageToSupabaseBucket(blob, PRODUCT_IMAGES_BUCKET, productOrStallId, slot);
+}
+
+export async function uploadProfileImageToStorage(
+  blob: Blob,
+  entityId: string,
+  slot: string = 'profile'
+): Promise<string> {
+  return uploadImageToSupabaseBucket(blob, PROFILE_IMAGES_BUCKET, entityId, slot);
 }
 
 export async function fetchTableRows(
   table: SupabaseTableName
 ): Promise<{ rows: Record<string, unknown>[]; missingTable: boolean; error?: string }> {
   try {
-    const { data, error } = await supabase.from(table).select('*').limit(1000);
+    const { data, error } = await withTimeout(
+      supabase.from(table).select('*').limit(1000),
+      15000,
+      `Timed out loading ${table} from Supabase.`
+    );
     if (error) {
       const msg = error.message || '';
       const code = (error as { code?: string }).code || '';
@@ -205,12 +474,27 @@ function filterPayloadToKnownColumns(
   table: SupabaseTableName,
   payload: Record<string, unknown>
 ): Record<string, unknown> {
-  const known = tableColumnsCache.get(table);
-  if (!known || known.size === 0) return { ...payload };
+  const discovered = tableColumnsCache.get(table);
+  const known =
+    discovered && discovered.size > 0
+      ? discovered
+      : new Set<string>(CORE_TABLE_COLUMNS[table] || []);
+  const colTypes = tableColumnTypesCache.get(table);
+  if (known.size === 0) return { ...payload };
   const filtered: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(payload)) {
     if (known.has(k) && v !== undefined) {
-      filtered[k] = v;
+      const colType = colTypes?.get(k);
+      if (colType === 'string' && Array.isArray(v)) {
+        filtered[k] = v.map((x) => String(x || '').trim()).filter(Boolean).join(', ');
+      } else if (colType === 'array' && typeof v === 'string') {
+        filtered[k] = v
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean);
+      } else {
+        filtered[k] = v;
+      }
     }
   }
   return filtered;
@@ -236,23 +520,31 @@ export async function upsertResilient(
   const inputRows = Array.isArray(rawRows) ? rawRows : [rawRows];
   if (inputRows.length === 0) return [];
 
+  await ensureTableColumnsLoaded(table);
   let payloads = inputRows.map((r) => filterPayloadToKnownColumns(table, r));
   let triedUuidConversion = false;
 
-  for (let attempt = 0; attempt < 25; attempt++) {
+  for (let attempt = 0; attempt < 120; attempt++) {
     // Drop rows that became empty after pruning
     const nonEmpty = payloads.filter((p) => Object.keys(p).length > 0);
     if (nonEmpty.length === 0) return [];
 
-    const { data, error } = await supabase
-      .from(table)
-      .upsert(nonEmpty, { onConflict })
-      .select();
+    const { data, error } = await withTimeout(
+      supabase
+        .from(table)
+        .upsert(nonEmpty, { onConflict })
+        .select(),
+      18000,
+      `Saving to Supabase "${table}" timed out after 18s. Please try again.`
+    );
 
     if (!error) {
-      const saved = Array.isArray(data) ? (data as Record<string, unknown>[]) : nonEmpty;
-      recordKnownColumns(table, saved);
-      return saved;
+      const saved = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      if (saved.length > 0) {
+        recordKnownColumns(table, saved);
+        return saved;
+      }
+      return nonEmpty;
     }
 
     const msg = error.message || '';
@@ -270,13 +562,38 @@ export async function upsertResilient(
       continue;
     }
 
-    // Some tables don't have unique constraint on id or RLS blocks select(); try plain insert without upsert
+    // Some tables don't have unique constraint on id or RLS blocks select(); try plain insert or update
     if (msg.toLowerCase().includes('no unique or exclusion constraint')) {
-      const { data: insData, error: insErr } = await supabase.from(table).insert(nonEmpty).select();
+      const { data: insData, error: insErr } = await withTimeout(
+        supabase.from(table).insert(nonEmpty).select(),
+        18000,
+        `Saving to Supabase "${table}" timed out after 18s.`
+      );
       if (!insErr) {
         const saved = Array.isArray(insData) ? (insData as Record<string, unknown>[]) : nonEmpty;
         recordKnownColumns(table, saved);
         return saved;
+      }
+    }
+
+    if (
+      (msg.toLowerCase().includes('row-level security') || error.code === '42501') &&
+      nonEmpty.length === 1 &&
+      typeof nonEmpty[0].id === 'string'
+    ) {
+      const patch = { ...nonEmpty[0] };
+      const targetId = String(patch.id);
+      delete patch.id;
+      if (Object.keys(patch).length > 0) {
+        const { data: updData, error: updErr } = await withTimeout(
+          supabase.from(table).update(patch).eq('id', targetId).select(),
+          18000,
+          `Updating Supabase "${table}" timed out after 18s.`
+        );
+        if (!updErr && Array.isArray(updData) && updData.length > 0) {
+          recordKnownColumns(table, updData as Record<string, unknown>[]);
+          return updData as Record<string, unknown>[];
+        }
       }
     }
 
@@ -291,18 +608,23 @@ export async function updateResilient(
   id: string,
   rawPatch: Record<string, unknown>
 ): Promise<Record<string, unknown> | null> {
+  await ensureTableColumnsLoaded(table);
   let payload = filterPayloadToKnownColumns(table, rawPatch);
   let targetId = id;
   let triedUuidConversion = false;
 
-  for (let attempt = 0; attempt < 20; attempt++) {
+  for (let attempt = 0; attempt < 120; attempt++) {
     if (Object.keys(payload).length === 0) return null;
-    const { data, error } = await supabase
-      .from(table)
-      .update(payload)
-      .eq('id', targetId)
-      .select()
-      .maybeSingle();
+    const { data, error } = await withTimeout(
+      supabase
+        .from(table)
+        .update(payload)
+        .eq('id', targetId)
+        .select()
+        .maybeSingle(),
+      18000,
+      `Updating Supabase "${table}" timed out after 18s.`
+    );
 
     if (!error) {
       if (data && typeof data === 'object') {
@@ -317,6 +639,8 @@ export async function updateResilient(
       const copy = { ...payload };
       delete copy[badCol];
       payload = copy;
+      const known = tableColumnsCache.get(table);
+      if (known) known.delete(badCol);
       continue;
     }
 
@@ -410,13 +734,22 @@ function bool(val: unknown, fallback = false): boolean {
 
 function strArray(val: unknown, fallback: string[] = []): string[] {
   if (Array.isArray(val)) return val.map((x) => String(x || '').trim()).filter(Boolean);
-  if (typeof val === 'string' && val.trim().startsWith('[')) {
-    try {
-      const parsed = JSON.parse(val);
-      if (Array.isArray(parsed)) return parsed.map((x) => String(x || '').trim()).filter(Boolean);
-    } catch {
-      // ignore
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    if (!trimmed) return fallback;
+    if (trimmed.startsWith('[')) {
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) return parsed.map((x) => String(x || '').trim()).filter(Boolean);
+      } catch {
+        // ignore
+      }
     }
+    if (trimmed.includes(',')) {
+      const parts = trimmed.split(',').map((x) => x.trim()).filter(Boolean);
+      if (parts.length > 0) return parts;
+    }
+    return [trimmed];
   }
   return fallback;
 }
@@ -453,6 +786,11 @@ export function normalizeMarketRow(row: Record<string, unknown>): Market {
   const status: Market['status'] =
     rawStatus === 'pending' || rawStatus === 'archived' ? rawStatus : 'active';
 
+  const resolvedImage =
+    [row.image_url, row.imageUrl, row.coverImage, row.cover_image, row.image, row.picture]
+      .map((v) => str(v).trim())
+      .find(Boolean) || undefined;
+
   return {
     id: str(row.id) || `mkt_${Date.now()}`,
     name: str(row.name ?? row.market_name) || 'Southeast Market',
@@ -463,7 +801,9 @@ export function normalizeMarketRow(row: Record<string, unknown>): Market {
     marketDays,
     isDaily: bool(row.isDaily ?? row.is_daily, marketDays.length >= 4),
     location: str(row.location ?? row.address) || str(row.lga) || 'Southeast Nigeria',
-    image: str(row.image ?? row.image_url) || undefined,
+    image: resolvedImage,
+    imageUrl: resolvedImage,
+    coverImage: resolvedImage,
     gallery: strArray(row.gallery),
     status,
     ownerId: str(row.ownerId ?? row.owner_id) || undefined,
@@ -472,9 +812,20 @@ export function normalizeMarketRow(row: Record<string, unknown>): Market {
 }
 
 export function serializeMarketRow(m: Market): Record<string, unknown> {
-  return {
+  const img = (m.image || m.imageUrl || m.coverImage || '').trim();
+  const base: Record<string, unknown> = {
     id: m.id,
-    name: m.name,
+    name: m.name || 'Southeast Market',
+    location: m.location || m.lga || 'Southeast Nigeria',
+    image_url: img,
+    cover_image: img,
+  };
+  const known = tableColumnsCache.get('markets');
+  if (!known || known.size === 0) {
+    return base;
+  }
+  const extended: Record<string, unknown> = {
+    ...base,
     city: m.city,
     state: m.state,
     lga: m.lga,
@@ -484,13 +835,166 @@ export function serializeMarketRow(m: Market): Record<string, unknown> {
     market_days: m.marketDays || [m.marketDay],
     isDaily: Boolean(m.isDaily),
     is_daily: Boolean(m.isDaily),
-    location: m.location,
-    image: m.image || '',
-    image_url: m.image || '',
+    image: img,
+    imageUrl: img,
+    coverImage: img,
     gallery: m.gallery || [],
     status: m.status,
     ownerId: m.ownerId || 'admin',
     owner_id: m.ownerId || 'admin',
+  };
+  return filterPayloadToKnownColumns('markets', extended);
+}
+
+/**
+ * Updates or inserts a market record in Supabase `markets` table (updating `image_url`, `image`, `imageUrl`, `coverImage` as supported)
+ * and verifies that Supabase actually persisted the updated row before returning.
+ */
+export async function saveMarketRecordToSupabase(market: Market): Promise<Market> {
+  await ensureTableColumnsLoaded('markets');
+  const mappedDbId = getMarketDbRowId(market.id) || market.id;
+  const serialized = serializeMarketRow({ ...market, id: mappedDbId });
+
+  let payload: Record<string, unknown> = filterPayloadToKnownColumns('markets', serialized);
+  if (Object.keys(payload).length === 0) {
+    payload = { ...serialized };
+  }
+
+  const known = tableColumnsCache.get('markets');
+  let targetId = String(payload.id || mappedDbId);
+  let triedUuidConversion = false;
+  let savedRow: Record<string, unknown> | null = null;
+
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const cleanPayload: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(payload)) {
+      if (v !== undefined) cleanPayload[k] = v;
+    }
+
+    const { data, error } = await withTimeout(
+      supabase
+        .from('markets')
+        .upsert([cleanPayload], { onConflict: 'id' })
+        .select(),
+      18000,
+      'Saving market to Supabase timed out after 18s. Please check your connection and try again.'
+    );
+
+    if (!error) {
+      const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+      if (rows.length > 0) {
+        savedRow = rows[0];
+        recordKnownColumns('markets', rows);
+        break;
+      }
+
+      // If upsert returned 0 rows (e.g. RLS prevents insert or returning), try explicit update
+      const updatePatch = { ...cleanPayload };
+      delete updatePatch.id;
+      const updRes = await withTimeout(
+        supabase
+          .from('markets')
+          .update(updatePatch)
+          .eq('id', targetId)
+          .select(),
+        15000,
+        'Updating market row in Supabase timed out.'
+      );
+      if (!updRes.error && Array.isArray(updRes.data) && updRes.data.length > 0) {
+        savedRow = updRes.data[0] as Record<string, unknown>;
+        recordKnownColumns('markets', [savedRow]);
+        break;
+      }
+      if (updRes.error) {
+        throw new Error(updRes.error.message || 'Supabase rejected updating this market.');
+      }
+
+      // Verify by fresh SELECT
+      const verifyRes = await withTimeout(
+        supabase.from('markets').select('*').eq('id', targetId).maybeSingle(),
+        12000,
+        'Timed out verifying saved market in Supabase.'
+      );
+      if (verifyRes.error) {
+        throw new Error(verifyRes.error.message || 'Could not verify saved market in Supabase.');
+      }
+      if (verifyRes.data && typeof verifyRes.data === 'object') {
+        savedRow = verifyRes.data as Record<string, unknown>;
+        recordKnownColumns('markets', [savedRow]);
+        break;
+      }
+
+      throw new Error(
+        'Supabase did not confirm saving this market (check your Supabase "markets" RLS policy or Admin login session).'
+      );
+    }
+
+    const msg = error.message || '';
+    const badCol = parseUnknownColumnName(msg);
+    if (badCol) {
+      const next = { ...payload };
+      delete next[badCol];
+      payload = next;
+      if (known) known.delete(badCol);
+      continue;
+    }
+
+    if ((msg.includes('invalid input syntax for type uuid') || error.code === '22P02') && !triedUuidConversion) {
+      triedUuidConversion = true;
+      targetId = toDeterministicUuid(mappedDbId);
+      payload = convertRowIdsToUuid([payload])[0];
+      continue;
+    }
+
+    // If upsert failed on RLS INSERT policy while row already exists, try UPDATE directly
+    if (
+      msg.toLowerCase().includes('row-level security') ||
+      msg.toLowerCase().includes('no unique or exclusion constraint') ||
+      error.code === '42501'
+    ) {
+      const updatePatch = { ...cleanPayload };
+      delete updatePatch.id;
+      const updRes = await withTimeout(
+        supabase
+          .from('markets')
+          .update(updatePatch)
+          .eq('id', targetId)
+          .select(),
+        15000,
+        'Updating market in Supabase timed out.'
+      );
+      if (!updRes.error && Array.isArray(updRes.data) && updRes.data.length > 0) {
+        savedRow = updRes.data[0] as Record<string, unknown>;
+        recordKnownColumns('markets', [savedRow]);
+        break;
+      }
+      if (updRes.error) {
+        throw new Error(updRes.error.message || msg);
+      }
+    }
+
+    throw new Error(msg || 'Failed saving market to Supabase.');
+  }
+
+  if (!savedRow) {
+    throw new Error('Supabase did not return a confirmed market record.');
+  }
+
+  const normalized = normalizeMarketRow(savedRow);
+  const expectedImage = (market.image || market.imageUrl || market.coverImage || '').trim();
+  if (expectedImage && (normalized.image || '').trim() !== expectedImage) {
+    throw new Error(
+      'Supabase saved the row, but the "markets" table did not store image_url/image. Check that your Supabase markets table has an image_url or image column.'
+    );
+  }
+
+  if (savedRow.id) {
+    registerMarketDbRowId(market.id, String(savedRow.id));
+  }
+
+  return {
+    ...normalized,
+    id: market.id,
   };
 }
 
@@ -514,15 +1018,24 @@ export function normalizeVendorRow(row: Record<string, unknown>): VendorAccount 
 }
 
 export function serializeVendorRow(
-  v: VendorAccount & { pinSalt?: string; pinHash?: string; email?: string; addedBy?: string }
+  v: VendorAccount & { pinSalt?: string; pinHash?: string; email?: string; addedBy?: string; stallId?: string }
 ): Record<string, unknown> {
-  const planVal = (v.plan || v.currentPlan || 'free').toLowerCase();
-  return {
+  const planVal = (v.plan || v.currentPlan || 'starter').toLowerCase();
+  const base: Record<string, unknown> = {
     id: v.id,
-    brandName: v.brandName,
-    brand_name: v.brandName,
-    name: v.brandName,
     phone: v.phone,
+    brand_name: v.brandName,
+    stall_id: v.stallId || `stall_${v.id}`,
+    plan_id: planVal,
+  };
+  const known = tableColumnsCache.get('vendors');
+  if (!known || known.size === 0) {
+    return base;
+  }
+  const extended: Record<string, unknown> = {
+    ...base,
+    brandName: v.brandName,
+    name: v.brandName,
     role: v.role,
     status: v.status,
     ownerId: v.ownerId || v.id,
@@ -539,6 +1052,7 @@ export function serializeVendorRow(
     ...(v.email ? { email: v.email } : {}),
     ...(v.addedBy ? { addedBy: v.addedBy, added_by: v.addedBy } : {}),
   };
+  return filterPayloadToKnownColumns('vendors', extended);
 }
 
 export function normalizeStallRow(row: Record<string, unknown>): Stall {
@@ -549,21 +1063,37 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
   const approvalStatus: Stall['approvalStatus'] =
     rawApproval === 'pending' || rawApproval === 'rejected' ? rawApproval : 'approved';
 
+  const resolvedCover =
+    [row.cover_image_url, row.image_url, row.cover_image, row.coverImage, row.image]
+      .map((v) => str(v).trim())
+      .find(Boolean) || '';
+
+  const resolvedProfile =
+    [row.profile_image_url, row.profile_image, row.profileImage]
+      .map((v) => str(v).trim())
+      .find(Boolean) || undefined;
+
+  const resolvedLocation = str(
+    row.location ?? row.townOrMarket ?? row.town_or_market ?? row.areaName ?? row.area_name
+  );
+  const resolvedMarketName =
+    str(row.market ?? row.marketName ?? row.market_name) || resolvedLocation || 'Southeast Market';
+
   return {
     id: str(row.id) || `stall_${Date.now()}`,
     slug: str(row.slug) || undefined,
     vendorId: str(row.vendorId ?? row.vendor_id) || undefined,
-    vendorName: str(row.vendorName ?? row.vendor_name) || 'Verified Vendor',
-    stallName: str(row.stallName ?? row.stall_name ?? row.name) || 'Market Stall',
-    phone: str(row.phone ?? row.whatsapp) || '',
+    vendorName: str(row.owner_name ?? row.vendorName ?? row.vendor_name) || 'Verified Vendor',
+    stallName: str(row.stall_name ?? row.stallName ?? row.name ?? row.owner_name) || 'Market Stall',
+    phone: str(row.owner_phone ?? row.phone ?? row.whatsapp) || '',
     marketId: str(row.marketId ?? row.market_id) || '',
-    marketName: str(row.marketName ?? row.market_name) || 'Southeast Market',
+    marketName: resolvedMarketName,
     state: normalizeState(row.state),
     lga: str(row.lga) || 'Awka South',
     marketDay: normalizeMarketDay(row.marketDay ?? row.market_day),
-    image: str(row.image ?? row.image_url ?? row.cover_image) || '',
-    profileImage: str(row.profileImage ?? row.profile_image) || undefined,
-    areaName: str(row.areaName ?? row.area_name) || undefined,
+    image: resolvedCover,
+    profileImage: resolvedProfile,
+    areaName: str(row.areaName ?? row.area_name ?? row.location) || undefined,
     landmark: str(row.landmark) || undefined,
     latitude: row.latitude != null ? num(row.latitude) : undefined,
     longitude: row.longitude != null ? num(row.longitude) : undefined,
@@ -571,10 +1101,10 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     isHomeBased: bool(row.isHomeBased ?? row.is_home_based, false),
     locationType: (str(row.locationType ?? row.location_type) || 'in_market') as Stall['locationType'],
     description: str(row.description) || '',
-    categories: strArray(row.categories, ['Foodstuff']),
+    categories: strArray(row.items ?? row.categories, ['Foodstuff']),
     approvalStatus,
     pictureHidden: bool(row.pictureHidden ?? row.picture_hidden, false),
-    townOrMarket: str(row.townOrMarket ?? row.town_or_market) || undefined,
+    townOrMarket: resolvedLocation || undefined,
     pickupAvailable: bool(row.pickupAvailable ?? row.pickup_available, true),
     pickupLocation: str(row.pickupLocation ?? row.pickup_location) || undefined,
     deliveryInTownEnabled: bool(row.deliveryInTownEnabled ?? row.delivery_in_town_enabled, false),
@@ -590,15 +1120,39 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
 }
 
 export function serializeStallRow(s: Stall): Record<string, unknown> {
-  return {
+  const coverUrl = (s.image || '').trim();
+  const profileUrl = (s.profileImage || '').trim();
+  const locationText = (s.townOrMarket || s.areaName || s.marketName || '').trim();
+  const itemsList = Array.isArray(s.categories) && s.categories.length > 0 ? s.categories : ['Foodstuff'];
+
+  const base: Record<string, unknown> = {
     id: s.id,
+    owner_name: s.vendorName,
+    owner_phone: s.phone,
+    stall_name: s.stallName,
+    location: locationText,
+    market: s.marketName,
+    items: itemsList.join(', '),
+    description: s.description || '',
+    cover_image_url: coverUrl,
+    profile_image_url: profileUrl,
+    image_url: coverUrl,
+    status: s.status || 'active',
+  };
+
+  const known = tableColumnsCache.get('stalls');
+  if (!known || known.size === 0) {
+    return base;
+  }
+
+  const extended: Record<string, unknown> = {
+    ...base,
     slug: s.slug || s.id,
     vendorId: s.vendorId || s.ownerId,
     vendor_id: s.vendorId || s.ownerId,
     vendorName: s.vendorName,
     vendor_name: s.vendorName,
     stallName: s.stallName,
-    stall_name: s.stallName,
     name: s.stallName,
     phone: s.phone,
     marketId: s.marketId,
@@ -609,10 +1163,11 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     lga: s.lga,
     marketDay: s.marketDay,
     market_day: s.marketDay,
-    image: s.image || '',
-    image_url: s.image || '',
-    profileImage: s.profileImage || '',
-    profile_image: s.profileImage || '',
+    image: coverUrl,
+    cover_image: coverUrl,
+    coverImage: coverUrl,
+    profileImage: profileUrl,
+    profile_image: profileUrl,
     areaName: s.areaName || '',
     area_name: s.areaName || '',
     landmark: s.landmark || '',
@@ -622,8 +1177,7 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     is_home_based: Boolean(s.isHomeBased),
     locationType: s.locationType || 'in_market',
     location_type: s.locationType || 'in_market',
-    description: s.description || '',
-    categories: s.categories || ['Foodstuff'],
+    categories: itemsList,
     approvalStatus: s.approvalStatus || 'approved',
     approval_status: s.approvalStatus || 'approved',
     pictureHidden: Boolean(s.pictureHidden),
@@ -648,10 +1202,10 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     delivery_other_se_fee: s.deliveryOtherSEFee || 0,
     deliveryNote: s.deliveryNote || '',
     delivery_note: s.deliveryNote || '',
-    status: s.status || 'active',
     ownerId: s.ownerId,
     owner_id: s.ownerId,
   };
+  return filterPayloadToKnownColumns('stalls', extended);
 }
 
 export function normalizeProductRow(row: Record<string, unknown>): StallItem {
@@ -670,11 +1224,16 @@ export function normalizeProductRow(row: Record<string, unknown>): StallItem {
     }
   }
 
+  const resolvedPhoto =
+    [row.image_url, row.photo, row.image]
+      .map((v) => str(v).trim())
+      .find(Boolean) || '';
+
   return {
     id: str(row.id) || `prod_${Date.now()}`,
-    stallId: str(row.stallId ?? row.stall_id) || '',
+    stallId: str(row.stall_id ?? row.stallId) || '',
     itemId: str(row.itemId ?? row.item_id) || `item_${str(row.id) || Date.now()}`,
-    itemName: str(row.itemName ?? row.item_name ?? row.name ?? row.title) || 'Market Product',
+    itemName: str(row.name ?? row.itemName ?? row.item_name ?? row.title) || 'Market Product',
     category: str(row.category) || 'Foodstuff',
     unit: str(row.unit) || 'unit',
     price,
@@ -689,7 +1248,7 @@ export function normalizeProductRow(row: Record<string, unknown>): StallItem {
     priceVariants: Array.isArray(parsedVariants) ? parsedVariants : undefined,
     inStock: row.inStock !== undefined || row.in_stock !== undefined ? bool(row.inStock ?? row.in_stock, true) : true,
     qty: Math.max(0, Math.round(num(row.qty ?? row.quantity ?? row.stock, 10))),
-    photo: str(row.photo ?? row.image_url ?? row.image) || '',
+    photo: resolvedPhoto,
     extraPhotos: strArray(row.extraPhotos ?? row.extra_photos),
     tags: strArray(row.tags),
     description: str(row.description) || undefined,
@@ -705,18 +1264,28 @@ export function normalizeProductRow(row: Record<string, unknown>): StallItem {
 }
 
 export function serializeProductRow(p: StallItem): Record<string, unknown> {
-  return {
+  const photoUrl = (p.photo || '').trim();
+  const base: Record<string, unknown> = {
     id: p.id,
-    stallId: p.stallId,
     stall_id: p.stallId,
+    name: p.itemName,
+    price: p.price,
+    image_url: photoUrl,
+    description: p.description || '',
+  };
+  const known = tableColumnsCache.get('products');
+  if (!known || known.size === 0) {
+    return base;
+  }
+  const extended: Record<string, unknown> = {
+    ...base,
+    stallId: p.stallId,
     itemId: p.itemId,
     item_id: p.itemId,
     itemName: p.itemName,
     item_name: p.itemName,
-    name: p.itemName,
     category: p.category,
     unit: p.unit,
-    price: p.price,
     previousPrice: p.previousPrice,
     previous_price: p.previousPrice,
     priceVaries: Boolean(p.priceVaries),
@@ -730,13 +1299,11 @@ export function serializeProductRow(p: StallItem): Record<string, unknown> {
     inStock: p.inStock !== false,
     in_stock: p.inStock !== false,
     qty: p.qty,
-    photo: p.photo || '',
-    image_url: p.photo || '',
-    image: p.photo || '',
+    photo: photoUrl,
+    image: photoUrl,
     extraPhotos: p.extraPhotos || [],
     extra_photos: p.extraPhotos || [],
     tags: p.tags || [],
-    description: p.description || '',
     hiddenByAdmin: Boolean(p.hiddenByAdmin),
     hidden_by_admin: Boolean(p.hiddenByAdmin),
     aiRedesigned: Boolean(p.aiRedesigned),
@@ -752,6 +1319,7 @@ export function serializeProductRow(p: StallItem): Record<string, unknown> {
     ownerId: p.ownerId,
     owner_id: p.ownerId,
   };
+  return filterPayloadToKnownColumns('products', extended);
 }
 
 export function normalizeAdvertRow(row: Record<string, unknown>): Advert {
@@ -799,7 +1367,12 @@ export function serializeAdvertRow(ad: Advert): Record<string, unknown> {
   };
 }
 
-export function normalizeDeliveryRow(row: Record<string, unknown>): Order {
+export function normalizeDeliveryRow(rawRow: Record<string, unknown>): Order {
+  const embedded =
+    rawRow.payload && typeof rawRow.payload === 'object' && !Array.isArray(rawRow.payload)
+      ? (rawRow.payload as Record<string, unknown>)
+      : {};
+  const row: Record<string, unknown> = { ...embedded, ...rawRow };
   const rawStatus = str(row.status, 'pending').toLowerCase();
   const status: Order['status'] =
     rawStatus === 'confirmed' || rawStatus === 'completed' || rawStatus === 'cancelled'
@@ -851,18 +1424,30 @@ export function normalizeDeliveryRow(row: Record<string, unknown>): Order {
 }
 
 export function serializeDeliveryRow(o: Order): Record<string, unknown> {
-  return {
+  const base: Record<string, unknown> = {
     id: o.id,
+    stall_id: o.stallId,
+    buyer_id: o.buyerOwnerId || '',
+    buyer_phone: o.buyerPhone || '',
+    vendor_phone: o.vendorPhone || '',
+    total_amount: o.totalAmount || 0,
+    status: o.status || 'pending',
+    payload: o,
+  };
+  const known = tableColumnsCache.get('orders');
+  if (!known || known.size === 0) {
+    return base;
+  }
+  const extended: Record<string, unknown> = {
+    ...base,
     orderCode: o.orderCode,
     order_code: o.orderCode,
     stallId: o.stallId,
-    stall_id: o.stallId,
     stallName: o.stallName,
     stall_name: o.stallName,
     vendorName: o.vendorName,
     vendor_name: o.vendorName,
     vendorPhone: o.vendorPhone,
-    vendor_phone: o.vendorPhone,
     vendorOwnerId: o.vendorOwnerId,
     vendor_owner_id: o.vendorOwnerId,
     vendorState: o.vendorState || '',
@@ -890,13 +1475,11 @@ export function serializeDeliveryRow(o: Order): Record<string, unknown> {
     safePayFee: o.safePayFee,
     safe_pay_fee: o.safePayFee,
     totalAmount: o.totalAmount,
-    total_amount: o.totalAmount,
     paymentType: o.paymentType,
     payment_type: o.paymentType,
     buyerName: o.buyerName,
     buyer_name: o.buyerName,
     buyerPhone: o.buyerPhone,
-    buyer_phone: o.buyerPhone,
     buyerState: o.buyerState || '',
     buyer_state: o.buyerState || '',
     buyerTown: o.buyerTown || '',
@@ -907,7 +1490,6 @@ export function serializeDeliveryRow(o: Order): Record<string, unknown> {
     delivery_note: o.deliveryNote,
     buyerOwnerId: o.buyerOwnerId,
     buyer_owner_id: o.buyerOwnerId,
-    status: o.status,
     priceStatus: o.priceStatus || 'pending',
     price_status: o.priceStatus || 'pending',
     deliveryOption: o.deliveryOption || '',
@@ -919,4 +1501,67 @@ export function serializeDeliveryRow(o: Order): Record<string, unknown> {
     snapshotTimestamp: o.snapshotTimestamp || Date.now(),
     snapshot_timestamp: o.snapshotTimestamp || Date.now(),
   };
+  return filterPayloadToKnownColumns('orders', extended);
 }
+
+export interface ProfileUpsertPayload {
+  id: string;
+  role: 'buyer' | 'vendor' | 'admin';
+  name: string;
+  phone: string;
+  stallId?: string;
+}
+
+export async function syncProfileToSupabase(profile: ProfileUpsertPayload): Promise<void> {
+  if (!supabaseConfigured) return;
+  try {
+    await upsertResilient('profiles', {
+      id: profile.id,
+      role: profile.role,
+      full_name: profile.name,
+      phone: profile.phone,
+      whatsapp_number: profile.phone,
+      stall_id: profile.stallId || (profile.role === 'vendor' ? `stall_${profile.id}` : ''),
+    });
+  } catch {
+    // Non-fatal if profiles table or RLS is not provisioned yet
+  }
+}
+
+export async function ensureBestEffortSupabaseSession(meta: {
+  role: 'buyer' | 'vendor' | 'admin';
+  phone?: string;
+  name?: string;
+  actorId?: string;
+}): Promise<void> {
+  if (!supabaseConfigured) return;
+  try {
+    const res = await withTimeout(
+      supabase.auth.getSession(),
+      2500,
+      'Auth session check timed out.'
+    );
+    if (res?.data?.session?.user) {
+      return;
+    }
+    if (typeof supabase.auth.signInAnonymously === 'function') {
+      await withTimeout(
+        supabase.auth.signInAnonymously({
+          options: {
+            data: {
+              role: meta.role,
+              phone: meta.phone || '',
+              name: meta.name || '',
+              actor_id: meta.actorId || '',
+            },
+          },
+        }),
+        2500,
+        'Anonymous session timed out.'
+      ).catch(() => {});
+    }
+  } catch {
+    // Graceful fallback when anonymous auth is disabled on project
+  }
+}
+
