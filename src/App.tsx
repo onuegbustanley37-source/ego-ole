@@ -92,6 +92,7 @@ export default function App() {
               <Route path="/vendor/edit-product" element={<VendorDashboardPage initialMode="edit-product" />} />
               <Route path="/vendor/edit-product/:itemId" element={<VendorDashboardPage initialMode="edit-product" />} />
               <Route path="/stanon-owner-0911" element={<AdminDashboardPage />} />
+              <Route path="/ego-ole-owner-2026" element={<AdminDashboardPage />} />
               <Route path="/admin/invite/:token" element={<AdminInviteAcceptPage />} />
               <Route path="/invite-admin/:token" element={<AdminInviteAcceptPage />} />
               <Route path="/admin" element={<Navigate to="/" replace />} />

@@ -213,17 +213,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
             <PWAInstallButton />
 
-            {showAdminAccess && (
-              <Link
-                to="/admin"
-                aria-label="Open Admin Dashboard"
-                className="inline-flex items-center justify-center gap-1 h-8 sm:h-9 px-2 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-[11px] font-bold transition-colors shrink-0"
-              >
-                <Shield className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Admin</span>
-              </Link>
-            )}
-
             <button
               type="button"
               onClick={() => setCartDrawerOpen(true)}
