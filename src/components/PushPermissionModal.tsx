@@ -74,12 +74,12 @@ export const PushPermissionModal: React.FC = () => {
         }
       }}
     >
-      <DialogContent className="max-w-md border-2 border-[#D9A441]">
+      <DialogContent className="max-w-md border-2 border-[#D4AF37]">
         <DialogHeader>
           <div className="flex items-center justify-between gap-2 pb-1">
             <div className="flex items-center gap-2.5">
               <BrandLogo sizeClass="h-10 w-10 shrink-0" />
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#D9A441]/15 px-2.5 py-1 text-[11px] font-extrabold text-[#8A6213] dark:text-[#D9A441]">
+              <span className="inline-flex items-center gap-1 rounded-md bg-[#D4AF37]/15 px-2.5 py-1 text-[11px] font-extrabold text-[#8A6213] dark:text-[#D4AF37]">
                 <BellRing className="h-3.5 w-3.5" />
                 PRICE ALERTS
               </span>
@@ -131,7 +131,7 @@ export const PushPermissionModal: React.FC = () => {
             type="button"
             onClick={handleAllow}
             disabled={busy}
-            className="min-h-[44px] bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold px-6"
+            className="min-h-[44px] bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold px-6"
           >
             <BellRing className="h-4 w-4" />
             <span>{busy ? 'Enabling...' : 'Allow'}</span>

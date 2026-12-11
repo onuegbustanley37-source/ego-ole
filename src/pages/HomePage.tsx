@@ -794,60 +794,65 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="space-y-4 sm:space-y-6 pt-2 pb-16 sm:pb-20">
-      {/* Part 1: TOP HEADER - Compact Glowing Logo Hero Showcase */}
-      <section className="ego-hero-container mx-auto max-w-7xl px-3 sm:px-6">
-        <div className="rounded-2xl overflow-hidden p-3.5 sm:p-5 bg-[#111111] border-2 border-[#D9A441] text-[#FFFFFF] shadow-xl flex flex-col items-center text-center">
-          {/* Row 1: Compact Logo */}
-          <div className="w-[80px] h-[80px] sm:w-[100px] sm:h-[100px] rounded-full overflow-hidden bg-[#FFFFFF] border-3 border-[#D9A441] ring-2 ring-[#D9A441]/40 shadow-lg flex items-center justify-center p-1.5 shrink-0">
-            <BrandLogo sizeClass="w-full h-full object-cover rounded-full" />
+      {/* Part 1: TOP HEADER - Compact Pronounced Big Logo Hero Showcase */}
+      <section className="ego-hero-container mx-auto max-w-7xl px-2.5 sm:px-6">
+        <div className="rounded-2xl overflow-hidden p-2.5 sm:p-5 bg-[#0F0F0F] border-2 border-[#D4AF37] text-[#FFFFFF] shadow-xl flex flex-col items-center text-center">
+          {/* Row 1: Direct Uploaded Logo Image */}
+          <div className="flex items-center justify-center shrink-0 my-0.5">
+            <img
+              src="/my-uploaded-logo.png"
+              alt="EGO OLE"
+              className="w-[110px] sm:w-[130px] h-auto object-contain drop-shadow-[0_0_20px_rgba(255,193,7,0.6)]"
+            />
           </div>
 
-          {/* Row 2: Title, Subtitle, and small Browse Markets Button aligned */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-center gap-2 mt-2.5">
-            <div className="text-center sm:text-left">
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#FFFFFF] inline-block">
-                EGO OLE
-              </h1>
-              <span className="text-xs sm:text-sm font-extrabold text-[#D9A441] ml-2">
-                Know Before You Buy
-              </span>
-            </div>
-            <Button asChild size="sm" className="h-7 px-3 rounded-md bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-xs shrink-0 mx-auto sm:mx-0">
-              <Link to="/markets">Browse Markets →</Link>
-            </Button>
-          </div>
+          {/* Row 2: Big Bold "EGO OLE" Title (OLE in gold) */}
+          <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-[#FFFFFF] mt-1.5">
+            EGO <span className="text-[#D4AF37]">OLE</span>
+          </h1>
 
-          {/* Row 3: Paragraph */}
-          <p className="text-[11px] sm:text-xs font-medium text-[#F5F5F5] leading-relaxed max-w-xl mx-auto mt-1.5">
+          {/* Row 3: Tagline */}
+          <p className="text-xs sm:text-sm font-extrabold text-[#D4AF37] tracking-wide mt-0.5">
+            Know Before You Buy
+          </p>
+
+          {/* Row 4: Paragraph */}
+          <p className="text-[10px] sm:text-xs font-medium text-[#E5E5E5] leading-snug max-w-xl mx-auto mt-1">
             Live market prices for Eke, Orie, Afor, Nkwo across Awka, Onitsha, Enugu, Owerri, Aba, Abakaliki, Umuahia &amp; all South East.
           </p>
 
-          {/* Row 4: Slogan */}
-          <p className="text-xs font-bold text-[#FFC107] mt-1" style={{ fontFamily: 'Tahoma, sans-serif' }}>
+          {/* Row 5: Slogan */}
+          <p className="text-[11px] sm:text-xs font-bold text-[#D4AF37] mt-1" style={{ fontFamily: 'Tahoma, sans-serif' }}>
             Shop Safe. Shop Ego Ole.
           </p>
 
-          {/* Row 5: Thin 1-line Sponsored Banner */}
-          <div className="w-full mt-3 pt-2.5 border-t border-[#333333] flex flex-wrap items-center justify-between gap-2 text-xs">
+          {/* Row 6: Secondary Browse Markets Button & Subtle Sponsored Banner */}
+          <div className="w-full mt-2 pt-2 border-t border-[#262626] flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="rounded bg-[#D9A441] text-[#0A0A0A] px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider shrink-0">
-                SPONSORED
+              <span className="rounded bg-[#262626] text-[#A3A3A3] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 border border-[#404040]">
+                Sponsored
               </span>
-              <span className="text-[#FFFFFF] truncate text-[11px] sm:text-xs font-semibold">
+              <span className="text-[#A3A3A3] truncate text-[11px] font-medium">
                 {currentAdvert.advertiserName}
               </span>
             </div>
-            {currentAdvertHref && (
-              <a
-                href={currentAdvertHref}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 rounded bg-[#D9A441] px-2.5 py-1 text-[10px] font-extrabold text-[#0A0A0A] hover:brightness-110 shrink-0"
-              >
-                <span>{hasActiveAdverts ? "I'm Interested" : 'Advertise Here'}</span>
-                <ExternalLink className="h-3 w-3" />
-              </a>
-            )}
+
+            <div className="flex items-center gap-2 shrink-0">
+              {currentAdvertHref && (
+                <a
+                  href={currentAdvertHref}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 rounded bg-[#1A1A1A] hover:bg-[#262626] border border-[#333333] px-2.5 py-0.5 text-[10px] font-semibold text-[#CCCCCC]"
+                >
+                  <span>{hasActiveAdverts ? "I'm Interested" : 'Advertise Here'}</span>
+                  <ExternalLink className="h-2.5 w-2.5 text-[#D4AF37]" />
+                </a>
+              )}
+              <Button asChild size="sm" className="h-7 px-3 rounded-lg bg-[#222222] text-[#D4AF37] hover:bg-[#333333] border border-[#D4AF37]/40 font-bold text-xs">
+                <Link to="/markets">Browse Markets →</Link>
+              </Button>
+            </div>
           </div>
         </div>
       </section>
@@ -857,7 +862,7 @@ export const HomePage: React.FC = () => {
         {/* Top Progress Bar */}
         <div className="w-full bg-[#333333]/30 dark:bg-[#333333] h-1 rounded-full overflow-hidden">
           <div
-            className="bg-[#D9A441] h-full transition-all duration-300 ease-linear"
+            className="bg-[#D4AF37] h-full transition-all duration-300 ease-linear"
             style={{
               width: isPaused ? '0%' : `${((activeSlide + 1) / bannerSlides.length) * 100}%`,
             }}
@@ -906,7 +911,7 @@ export const HomePage: React.FC = () => {
                             SPONSORED AD
                           </span>
                         ) : (
-                          <p className="text-[9px] sm:text-[11px] font-mono font-extrabold uppercase tracking-[1px] text-[#D9A441] leading-none m-0">
+                          <p className="text-[9px] sm:text-[11px] font-mono font-extrabold uppercase tracking-[1px] text-[#D4AF37] leading-none m-0">
                             {slide.kicker}
                           </p>
                         )}
@@ -1009,7 +1014,7 @@ export const HomePage: React.FC = () => {
               >
                 <span
                   className={`block h-2 rounded-full transition-all duration-300 ${
-                    index === activeSlide ? 'w-6 bg-[#D9A441]' : 'w-2 bg-[#FFFFFF]/50'
+                    index === activeSlide ? 'w-6 bg-[#D4AF37]' : 'w-2 bg-[#FFFFFF]/50'
                   }`}
                 />
               </button>
@@ -1021,7 +1026,7 @@ export const HomePage: React.FC = () => {
         <div className="grid grid-cols-2 sm:flex sm:flex-row items-center gap-2 mt-[20px]">
           <Link
             to="/markets"
-            className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg bg-[#D9A441] text-[#0A0A0A] text-xs font-extrabold whitespace-nowrap shrink-0 w-full sm:w-auto"
+            className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-extrabold whitespace-nowrap shrink-0 w-full sm:w-auto"
           >
             <Calendar className="h-3.5 w-3.5" />
             Markets
@@ -1031,19 +1036,19 @@ export const HomePage: React.FC = () => {
             onClick={() => setAlertsDrawerOpen(true)}
             className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#161616] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer w-full sm:w-auto"
           >
-            <Bell className="h-3.5 w-3.5 text-[#D9A441]" />
+            <Bell className="h-3.5 w-3.5 text-[#D4AF37]" />
             Set Alerts
           </button>
           <Link
             to="/vendor/dashboard"
             className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#161616] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-bold whitespace-nowrap shrink-0 w-full sm:w-auto"
           >
-            <Store className="h-3.5 w-3.5 text-[#D9A441]" />
+            <Store className="h-3.5 w-3.5 text-[#D4AF37]" />
             My Stall
           </Link>
           <a
             href="#become-a-vendor"
-            className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg bg-gradient-to-r from-[#EA580C] to-[#16A34A] text-[#FFFFFF] text-xs font-extrabold whitespace-nowrap shrink-0 w-full sm:w-auto"
+            className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg bg-gradient-to-r from-[#C9A227] to-[#16A34A] text-[#FFFFFF] text-xs font-extrabold whitespace-nowrap shrink-0 w-full sm:w-auto"
           >
             <Store className="h-3.5 w-3.5" />
             Open Stall
@@ -1058,14 +1063,14 @@ export const HomePage: React.FC = () => {
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5">
-            <MapPin className="h-4 w-4 text-[#D9A441] shrink-0" />
+            <MapPin className="h-4 w-4 text-[#D4AF37] shrink-0" />
             <h2 className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#0A0A0A] dark:text-[#FFFFFF]">
               {selectedCity === 'All SE' ? 'Live Prices Across South East' : `${selectedCity} Markets & Live Prices`}
             </h2>
           </div>
           <Link
             to="/markets"
-            className="text-xs font-extrabold text-[#D9A441] hover:underline whitespace-nowrap shrink-0"
+            className="text-xs font-extrabold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
           >
             All {markets.filter((m) => m.status === 'active').length} Markets →
           </Link>
@@ -1087,8 +1092,8 @@ export const HomePage: React.FC = () => {
                 }}
                 className={`px-3.5 py-2 rounded-xl text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors border ${
                   isSelected
-                    ? 'bg-[#D9A441] text-[#0A0A0A] border-[#D9A441] shadow-sm'
-                    : 'bg-[#FFFFFF] dark:bg-[#111111] text-[#0A0A0A] dark:text-[#FFFFFF] border-[#333333]/25 dark:border-[#333333] hover:border-[#D9A441]'
+                    ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37] shadow-sm'
+                    : 'bg-[#FFFFFF] dark:bg-[#111111] text-[#0A0A0A] dark:text-[#FFFFFF] border-[#333333]/25 dark:border-[#333333] hover:border-[#D4AF37]'
                 }`}
               >
                 {city}
@@ -1111,7 +1116,7 @@ export const HomePage: React.FC = () => {
               setSelectedState(nextState);
               setSelectedMarketId('All');
             }}
-            className="h-9 rounded-xl border border-[#333333]/30 dark:border-[#D9A441]/40 bg-[#FFFFFF] dark:bg-[#111111] px-3 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:border-[#D9A441]"
+            className="h-9 rounded-xl border border-[#333333]/30 dark:border-[#D4AF37]/40 bg-[#FFFFFF] dark:bg-[#111111] px-3 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:border-[#D4AF37]"
           >
             <option value="All">All 5 South East States</option>
             {SE_STATES.map((st) => (
@@ -1125,7 +1130,7 @@ export const HomePage: React.FC = () => {
             aria-label="Filter by Market"
             value={selectedMarketId}
             onChange={(e) => setSelectedMarketId(e.target.value)}
-            className="h-9 rounded-xl border border-[#333333]/30 dark:border-[#D9A441]/40 bg-[#FFFFFF] dark:bg-[#111111] px-3 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:border-[#D9A441]"
+            className="h-9 rounded-xl border border-[#333333]/30 dark:border-[#D4AF37]/40 bg-[#FFFFFF] dark:bg-[#111111] px-3 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:border-[#D4AF37]"
           >
             <option value="All">
               {selectedState === 'All'
@@ -1146,9 +1151,9 @@ export const HomePage: React.FC = () => {
               <Link
                 key={mkt.id}
                 to={`/market/${mkt.id}`}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D9A441]/50 bg-[#F5F5F5] dark:bg-[#161616] text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D9A441] hover:text-[#D9A441] whitespace-nowrap shrink-0 transition-colors"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D4AF37]/50 bg-[#F5F5F5] dark:bg-[#161616] text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D4AF37] hover:text-[#D4AF37] whitespace-nowrap shrink-0 transition-colors"
               >
-                <span className="font-mono text-[10px] font-extrabold text-[#D9A441]">
+                <span className="font-mono text-[10px] font-extrabold text-[#D4AF37]">
                   {mkt.marketDay.toUpperCase()}
                 </span>
                 <span>{mkt.name}</span>
@@ -1171,7 +1176,7 @@ export const HomePage: React.FC = () => {
           </div>
           <Link
             to="/markets"
-            className="text-xs font-extrabold text-[#D9A441] hover:underline whitespace-nowrap shrink-0"
+            className="text-xs font-extrabold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
           >
             See All →
           </Link>
@@ -1194,7 +1199,7 @@ export const HomePage: React.FC = () => {
               <Card
                 key={day}
                 className={`relative overflow-hidden min-w-[172px] w-[46vw] max-w-[210px] lg:w-auto lg:min-w-0 lg:max-w-none shrink-0 snap-start min-h-[155px] sm:min-h-[175px] p-3 flex flex-col justify-between gap-2 bg-[#0A0A0A] transition-colors ${
-                  isToday ? 'border-[#D9A441] border-2' : 'border-[#333333] hover:border-[#D9A441]/70'
+                  isToday ? 'border-[#D4AF37] border-2' : 'border-[#333333] hover:border-[#D4AF37]/70'
                 }`}
               >
                 <img
@@ -1214,11 +1219,11 @@ export const HomePage: React.FC = () => {
                     {day}
                   </span>
                   {isToday ? (
-                    <span className="rounded bg-[#D9A441] px-1.5 py-0.5 text-[9px] font-mono font-extrabold text-[#0A0A0A] whitespace-nowrap">
+                    <span className="rounded bg-[#D4AF37] px-1.5 py-0.5 text-[9px] font-mono font-extrabold text-[#0A0A0A] whitespace-nowrap">
                       OPEN TODAY
                     </span>
                   ) : (
-                    <span className="rounded bg-[#0A0A0A]/80 border border-[#D9A441]/50 px-1.5 py-0.5 text-[9px] font-mono font-bold text-[#D9A441] whitespace-nowrap">
+                    <span className="rounded bg-[#0A0A0A]/80 border border-[#D4AF37]/50 px-1.5 py-0.5 text-[9px] font-mono font-bold text-[#D4AF37] whitespace-nowrap">
                       {cd.days}D {String(cd.hours).padStart(2, '0')}H
                     </span>
                   )}
@@ -1234,7 +1239,7 @@ export const HomePage: React.FC = () => {
                         ? 'Across South East'
                         : `in ${selectedState}`}
                   </p>
-                  <p className="font-mono tabular-nums text-[10px] font-semibold text-[#D9A441] truncate">
+                  <p className="font-mono tabular-nums text-[10px] font-semibold text-[#D4AF37] truncate">
                     Next: {String(cd.days).padStart(2, '0')}d : {String(cd.hours).padStart(2, '0')}h :{' '}
                     {String(cd.minutes).padStart(2, '0')}m : {String(cd.seconds).padStart(2, '0')}s
                   </p>
@@ -1242,7 +1247,7 @@ export const HomePage: React.FC = () => {
                   <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-[#FFFFFF]/20">
                     <Link
                       to={`/markets?day=${day}`}
-                      className="inline-flex items-center justify-center rounded-md h-7 px-2 text-[10px] font-bold bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 whitespace-nowrap"
+                      className="inline-flex items-center justify-center rounded-md h-7 px-2 text-[10px] font-bold bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 whitespace-nowrap"
                     >
                       See markets
                     </Link>
@@ -1252,7 +1257,7 @@ export const HomePage: React.FC = () => {
                       className={`inline-flex items-center justify-center gap-1 rounded-md h-7 px-2 text-[10px] font-bold transition-colors cursor-pointer shrink-0 ${
                         subscribed
                           ? 'bg-[#25D366] text-[#0A0A0A]'
-                          : 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D9A441]/70 hover:bg-[#D9A441] hover:text-[#0A0A0A]'
+                          : 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D4AF37]/70 hover:bg-[#D4AF37] hover:text-[#0A0A0A]'
                       }`}
                     >
                       {subscribed ? <Check className="h-3 w-3" /> : 'Notify me'}
@@ -1274,7 +1279,7 @@ export const HomePage: React.FC = () => {
             </h2>
             <Link
               to={`/markets?day=${todayMarketDay}`}
-              className="text-xs font-extrabold text-[#D9A441] hover:underline"
+              className="text-xs font-extrabold text-[#D4AF37] hover:underline"
             >
               See All ({marketsOpenToday.length}) →
             </Link>
@@ -1288,7 +1293,7 @@ export const HomePage: React.FC = () => {
             );
 
             return (
-              <Card className="p-3 sm:p-4 border-2 border-[#D9A441] flex flex-row items-stretch gap-3 sm:gap-5">
+              <Card className="p-3 sm:p-4 border-2 border-[#D4AF37] flex flex-row items-stretch gap-3 sm:gap-5">
                 {/* LEFT: Big Market Picture (40% width, rounded) */}
                 <Link
                   to={`/market/${featuredTodayMarket.id}`}
@@ -1320,7 +1325,7 @@ export const HomePage: React.FC = () => {
                         <span className="inline-flex items-center rounded-md bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-amber-700 dark:text-amber-300">
                           Opens on {sched.nextDay.toUpperCase()}
                         </span>
-                        <span className="text-[10px] sm:text-xs font-extrabold text-[#D9A441]">
+                        <span className="text-[10px] sm:text-xs font-extrabold text-[#D4AF37]">
                           {sched.nextDay.toUpperCase()} • NEXT: {sched.nextDateFormatted}
                         </span>
                       </div>
@@ -1328,13 +1333,13 @@ export const HomePage: React.FC = () => {
 
                     <Link
                       to={`/market/${featuredTodayMarket.id}`}
-                      className="block text-base sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D9A441] leading-snug line-clamp-2"
+                      className="block text-base sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D4AF37] leading-snug line-clamp-2"
                     >
                       {featuredTodayMarket.name}
                     </Link>
 
                     <p className="text-xs sm:text-sm text-[#666666] dark:text-neutral-400 flex items-center gap-1.5 min-w-0">
-                      <MapPin className="h-3.5 w-3.5 text-[#D9A441] shrink-0" />
+                      <MapPin className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
                       <span className="truncate">
                         {featuredTodayMarket.lga} - {featuredTodayMarket.location}
                       </span>
@@ -1354,7 +1359,7 @@ export const HomePage: React.FC = () => {
                         className={`inline-flex items-center gap-1 h-9 px-3 rounded-lg text-xs font-bold cursor-pointer ${
                           isNotifying
                             ? 'bg-[#25D366] text-[#FFFFFF]'
-                            : 'border border-[#D9A441] text-[#8A6213] dark:text-[#D9A441] hover:bg-[#D9A441]/15'
+                            : 'border border-[#D4AF37] text-[#8A6213] dark:text-[#D4AF37] hover:bg-[#D4AF37]/15'
                         }`}
                       >
                         <Bell className="h-3.5 w-3.5" />
@@ -1383,7 +1388,7 @@ export const HomePage: React.FC = () => {
               <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
                 {selectedCity !== 'All SE' ? `Vendors in ${selectedCity}` : 'Top Vendors Across South East'}
               </h2>
-              <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[#D9A441]/10 px-2 py-0.5 text-[10px] font-bold text-[#D9A441] border border-[#D9A441]/30">
+              <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[#D4AF37]/10 px-2 py-0.5 text-[10px] font-bold text-[#D4AF37] border border-[#D4AF37]/30">
                 <Clock className="h-2.5 w-2.5" />
                 Rotates 15s
               </span>
@@ -1397,7 +1402,7 @@ export const HomePage: React.FC = () => {
               type="button"
               onClick={handleManualShuffle}
               title="Shuffle featured rotation"
-              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-extrabold bg-[#D9A441]/15 hover:bg-[#D9A441]/25 border border-[#D9A441]/40 text-[#D9A441] transition-all cursor-pointer active:scale-95"
+              className="inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-extrabold bg-[#D4AF37]/15 hover:bg-[#D4AF37]/25 border border-[#D4AF37]/40 text-[#D4AF37] transition-all cursor-pointer active:scale-95"
             >
               <RotateCw className={`h-3.5 w-3.5 ${isShuffling ? 'animate-spin' : ''}`} />
               <span className="hidden xs:inline">Shuffle</span>
@@ -1423,7 +1428,7 @@ export const HomePage: React.FC = () => {
               onClick={() => setStallLocationFilter(opt.value)}
               className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap cursor-pointer transition-colors ${
                 stallLocationFilter === opt.value
-                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A]'
                   : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
               }`}
             >
@@ -1488,7 +1493,7 @@ export const HomePage: React.FC = () => {
                             stallTier === 'platinum'
                               ? 'bg-gradient-to-r from-slate-100 via-sky-100 to-indigo-100 text-slate-950 border border-white/80 ring-1 ring-white/50'
                               : stallTier === 'gold'
-                              ? 'bg-gradient-to-r from-amber-300 via-yellow-400 to-[#FFC107] text-slate-950 border border-amber-200'
+                              ? 'bg-gradient-to-r from-amber-300 via-yellow-400 to-[#D4AF37] text-slate-950 border border-amber-200'
                               : 'bg-slate-300 text-slate-900 border border-slate-200'
                           }`}
                         >
@@ -1496,7 +1501,7 @@ export const HomePage: React.FC = () => {
                           {stallTier.toUpperCase()}
                         </span>
                       ) : ownerPlanStatus?.isVerifiedPremium ? (
-                        <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded bg-[#D9A441] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#0A0A0A]">
+                        <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded bg-[#D4AF37] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#0A0A0A]">
                           <BadgeCheck className="h-2.5 w-2.5" />
                           Verified
                         </span>
@@ -1504,8 +1509,8 @@ export const HomePage: React.FC = () => {
                       <span
                         className={`absolute top-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${
                           locType === 'in_market'
-                            ? 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D9A441]'
-                            : 'bg-[#D9A441] text-[#0A0A0A]'
+                            ? 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D4AF37]'
+                            : 'bg-[#D4AF37] text-[#0A0A0A]'
                         }`}
                       >
                         {locBadge}
@@ -1518,7 +1523,7 @@ export const HomePage: React.FC = () => {
                       <p className="text-[10px] text-[#333333] dark:text-[#F5F5F5] truncate">
                         {stall.marketName} · {stall.state}
                       </p>
-                      <p className="text-[10px] font-mono text-[#D9A441] font-bold">
+                      <p className="text-[10px] font-mono text-[#D4AF37] font-bold">
                         {count} items
                       </p>
                     </div>
@@ -1583,7 +1588,7 @@ export const HomePage: React.FC = () => {
             return (
               <Card
                 key={deal.itemId}
-                className="overflow-hidden flex flex-col justify-between hover:border-[#D9A441] transition-colors"
+                className="overflow-hidden flex flex-col justify-between hover:border-[#D4AF37] transition-colors"
               >
                 <div className="relative h-24 sm:h-28 w-full bg-[#0A0A0A] overflow-hidden">
                   <MarketImage
@@ -1599,7 +1604,7 @@ export const HomePage: React.FC = () => {
                         dealTier === 'platinum'
                           ? 'bg-gradient-to-r from-slate-100 via-sky-100 to-indigo-100 text-slate-950 border border-white/80'
                           : dealTier === 'gold'
-                          ? 'bg-[#FFC107] text-slate-950 border border-amber-200 font-extrabold'
+                          ? 'bg-[#D4AF37] text-slate-950 border border-amber-200 font-extrabold'
                           : 'bg-slate-300 text-slate-900 border border-slate-200'
                       }`}
                     >
@@ -1608,7 +1613,7 @@ export const HomePage: React.FC = () => {
                     </span>
                   )}
                   {deal.trend === 'down' && deal.trendPercent > 0 && (
-                    <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/85 border border-[#D9A441] px-1.5 py-0.5 text-[10px] font-mono font-extrabold text-[#D9A441]">
+                    <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/85 border border-[#D4AF37] px-1.5 py-0.5 text-[10px] font-mono font-extrabold text-[#D4AF37]">
                       <ArrowDownRight className="h-3 w-3" />
                       -{deal.trendPercent}%
                     </span>
@@ -1621,7 +1626,7 @@ export const HomePage: React.FC = () => {
                       {deal.itemName}
                     </h3>
                     <div className="flex flex-wrap items-baseline gap-1">
-                      <span className="font-mono text-sm sm:text-base font-extrabold text-[#D9A441]">
+                      <span className="font-mono text-sm sm:text-base font-extrabold text-[#D4AF37]">
                         {dealPriceDisplay.headline}
                       </span>
                       {dealPriceDisplay.mode === 'single' &&

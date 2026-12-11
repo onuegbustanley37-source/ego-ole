@@ -37,7 +37,7 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
         onClick={handleLogoClick}
         aria-label="EGO OLE"
         className={cn(
-          'flex items-center justify-center rounded-full bg-[#D9A441] text-[#0A0A0A] font-display font-extrabold text-xs leading-tight text-center px-2 aspect-square select-none shrink-0 cursor-pointer',
+          'flex items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] font-display font-extrabold text-xs leading-tight text-center px-2 aspect-square select-none shrink-0 cursor-pointer',
           sizeClass,
           className
         )}

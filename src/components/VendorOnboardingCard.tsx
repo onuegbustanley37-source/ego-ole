@@ -319,10 +319,10 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         onCropped={(file) => void handleCropComplete(file)}
       />
 
-      <div className="rounded-2xl border-2 border-[#D9A441] bg-[#FFFFFF] text-[#0A0A0A] overflow-hidden shadow-md">
+      <div className="rounded-2xl border-2 border-[#D4AF37] bg-[#FFFFFF] text-[#0A0A0A] overflow-hidden shadow-md">
         {/* Compact Black #0A0A0A Header: ONLY ONE Main Apply Button + Small Grey Help Link Below */}
         <div
-          className={`bg-[#0A0A0A] text-[#FFFFFF] ${isExpanded ? 'border-b-2 border-[#D9A441]' : ''} ${
+          className={`bg-[#0A0A0A] text-[#FFFFFF] ${isExpanded ? 'border-b-2 border-[#D4AF37]' : ''} ${
             compact
               ? 'p-5 space-y-4'
               : 'p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-5'
@@ -331,7 +331,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
           <div className="flex items-center gap-3.5 min-w-0">
             <BrandLogo sizeClass="h-12 w-12 shrink-0" />
             <div className="min-w-0 space-y-1">
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-[#D9A441] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#0A0A0A]">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#0A0A0A]">
                 <Store className="h-3.5 w-3.5" />
                 Vendor Onboarding
               </span>
@@ -357,7 +357,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
               aria-expanded={isExpanded}
               onClick={handleOpenForm}
               data-testid="vendor-apply-main-btn"
-              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-6 py-3 rounded-xl bg-gradient-to-r from-[#EA580C] to-[#16A34A] hover:brightness-110 active:scale-[0.99] text-[#FFFFFF] text-sm sm:text-base font-extrabold transition-all shadow-lg cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-6 py-3 rounded-xl bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 active:scale-[0.99] text-[#FFFFFF] text-sm sm:text-base font-extrabold transition-all shadow-lg cursor-pointer"
             >
               <span>APPLY NOW - Open My Stall →</span>
             </button>
@@ -392,7 +392,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
               {submittedResult ? (
                 <div
                   data-testid="vendor-request-confirmation"
-                  className="rounded-xl border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] p-5 sm:p-6 space-y-4"
+                  className="rounded-xl border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-5 sm:p-6 space-y-4"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-3">
@@ -400,7 +400,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                         <CheckCircle2 className="h-6 w-6" />
                       </span>
                       <div className="space-y-1">
-                        <p className="text-base sm:text-xl font-extrabold text-[#D9A441]">
+                        <p className="text-base sm:text-xl font-extrabold text-[#D4AF37]">
                           Application Sent ✅ We go review in 24hrs
                         </p>
                         <p className="text-xs sm:text-sm text-[#F5F5F5]/90">
@@ -409,7 +409,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                             ({submittedResult.stall.stallName} — {submittedResult.stall.marketName})
                           </span>{' '}
                           have been created and added under{' '}
-                          <span className="font-bold text-[#D9A441]">My Stall</span> in your Profile.
+                          <span className="font-bold text-[#D4AF37]">My Stall</span> in your Profile.
                         </p>
                       </div>
                     </div>
@@ -428,7 +428,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                     </div>
                     <div>
                       <span className="text-[#9CA3AF] block">Vendor Login Phone &amp; PIN</span>
-                      <span className="font-mono font-extrabold text-[#D9A441]">
+                      <span className="font-mono font-extrabold text-[#D4AF37]">
                         {submittedResult.vendor.phone} · PIN: {submittedResult.pinUsed}
                       </span>
                     </div>
@@ -437,7 +437,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                   <div className="flex flex-wrap items-center gap-3 pt-1">
                     <Button
                       asChild
-                      className="min-h-[46px] bg-gradient-to-r from-[#EA580C] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold px-6"
+                      className="min-h-[46px] bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold px-6"
                     >
                       <Link to="/vendor/dashboard">
                         <Store className="h-4 w-4" />
@@ -448,7 +448,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                     <Button
                       asChild
                       variant="outline"
-                      className="min-h-[46px] border-[#D9A441] text-[#D9A441] hover:bg-[#D9A441] hover:text-[#0A0A0A] font-extrabold px-5"
+                      className="min-h-[46px] border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] font-extrabold px-5"
                     >
                       <Link to="/profile">
                         View My Stall in Profile
@@ -516,7 +516,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                           }}
                           className={`rounded-lg border px-2.5 py-2 text-left text-xs font-bold transition-colors ${
                             active
-                              ? 'border-[#EA580C] bg-[#EA580C]/10 text-[#0A0A0A]'
+                              ? 'border-[#C9A227] bg-[#C9A227]/10 text-[#0A0A0A]'
                               : done
                                 ? 'border-[#16A34A] bg-[#16A34A]/10 text-[#14532D] cursor-pointer'
                                 : 'border-[#E5E5E5] bg-[#F8F8F8] text-[#777777] cursor-default'
@@ -539,7 +539,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                       <div className="space-y-1.5">
                         <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                          <User className="h-3.5 w-3.5 text-[#D9A441]" />
+                          <User className="h-3.5 w-3.5 text-[#D4AF37]" />
                           1. Full Name *
                         </label>
                         <Input
@@ -550,13 +550,13 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                             if (error) setError(null);
                           }}
                           placeholder="e.g. Chinedu Okafor"
-                          className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                          className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
                         />
                       </div>
 
                       <div className="space-y-1.5">
                         <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                          <Phone className="h-3.5 w-3.5 text-[#D9A441]" />
+                          <Phone className="h-3.5 w-3.5 text-[#D4AF37]" />
                           Phone Number *
                         </label>
                         <Input
@@ -570,13 +570,13 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                             if (error) setError(null);
                           }}
                           placeholder="e.g. 0803 123 4567"
-                          className="h-11 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                          className="h-11 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
                         />
                       </div>
 
                       <div className="space-y-1.5">
                         <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                          <Lock className="h-3.5 w-3.5 text-[#D9A441]" />
+                          <Lock className="h-3.5 w-3.5 text-[#D4AF37]" />
                           4-Digit Stall PIN (Optional)
                         </label>
                         <Input
@@ -589,7 +589,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                             if (error) setError(null);
                           }}
                           placeholder="Blank = last 4 phone digits"
-                          className="h-11 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                          className="h-11 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
                         />
                       </div>
                     </div>
@@ -600,7 +600,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                     <div className="space-y-4">
                       <div className="space-y-1.5">
                         <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5 text-[#D9A441]" />
+                          <MapPin className="h-3.5 w-3.5 text-[#D4AF37]" />
                           2. Choose Your State (South East Nigeria) *
                         </label>
                         <select
@@ -614,7 +614,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                             }
                             setError(null);
                           }}
-                          className="h-11 w-full rounded-lg border-2 border-[#333333]/25 bg-[#FFFFFF] px-3 text-sm font-bold text-[#0A0A0A] focus:border-[#D9A441] focus:outline-none"
+                          className="h-11 w-full rounded-lg border-2 border-[#333333]/25 bg-[#FFFFFF] px-3 text-sm font-bold text-[#0A0A0A] focus:border-[#D4AF37] focus:outline-none"
                         >
                           {SE_STATES.map((st) => (
                             <option key={st} value={st}>
@@ -626,7 +626,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
 
                       <div className="space-y-2">
                         <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                          <MapPin className="h-3.5 w-3.5 text-[#D9A441]" />
+                          <MapPin className="h-3.5 w-3.5 text-[#D4AF37]" />
                           Choose Your City / Hub *
                         </label>
                         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -644,8 +644,8 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                                 }}
                                 className={`h-10 rounded-lg border-2 text-xs font-extrabold transition-colors cursor-pointer ${
                                   active
-                                    ? 'border-[#0A0A0A] bg-[#D9A441] text-[#0A0A0A]'
-                                    : 'border-[#E5E5E5] bg-[#FFFFFF] text-[#0A0A0A] hover:border-[#D9A441]'
+                                    ? 'border-[#0A0A0A] bg-[#D4AF37] text-[#0A0A0A]'
+                                    : 'border-[#E5E5E5] bg-[#FFFFFF] text-[#0A0A0A] hover:border-[#D4AF37]'
                                 }`}
                               >
                                 {c}
@@ -657,7 +657,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
 
                       <div className="space-y-1.5">
                         <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                          <Store className="h-3.5 w-3.5 text-[#D9A441]" />
+                          <Store className="h-3.5 w-3.5 text-[#D4AF37]" />
                           Choose Market in {city} *
                         </label>
                         <select
@@ -666,7 +666,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                             setMarketId(e.target.value);
                             if (error) setError(null);
                           }}
-                          className="h-11 w-full rounded-lg border-2 border-[#333333]/25 bg-[#FFFFFF] px-3 text-sm font-bold text-[#0A0A0A] focus:border-[#D9A441] focus:outline-none"
+                          className="h-11 w-full rounded-lg border-2 border-[#333333]/25 bg-[#FFFFFF] px-3 text-sm font-bold text-[#0A0A0A] focus:border-[#D4AF37] focus:outline-none"
                         >
                           {cityMarkets.map((m) => (
                             <option key={m.id} value={m.id}>
@@ -689,7 +689,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                               if (error) setError(null);
                             }}
                             placeholder={`e.g. New Artisan Market, ${city}`}
-                            className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                            className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
                           />
                         </div>
                       )}
@@ -702,7 +702,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <div className="space-y-1.5">
                           <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                            <Store className="h-3.5 w-3.5 text-[#D9A441]" />
+                            <Store className="h-3.5 w-3.5 text-[#D4AF37]" />
                             3. Stall Name *
                           </label>
                           <Input
@@ -713,13 +713,13 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                               if (error) setError(null);
                             }}
                             placeholder="e.g. Mama Chinedu Fresh Foodstuff"
-                            className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                            className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
                           />
                         </div>
 
                         <div className="space-y-1.5">
                           <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                            <Package className="h-3.5 w-3.5 text-[#D9A441]" />
+                            <Package className="h-3.5 w-3.5 text-[#D4AF37]" />
                             What You Sell *
                           </label>
                           <Input
@@ -730,7 +730,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                               if (error) setError(null);
                             }}
                             placeholder="e.g. Yam, Garri, Tomatoes, Onions, Palm Oil"
-                            className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                            className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
                           />
                         </div>
                       </div>
@@ -749,8 +749,8 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                                 onClick={() => toggleCategory(cat)}
                                 className={`h-8 px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
                                   selected
-                                    ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#D9A441]'
-                                    : 'border-[#E5E5E5] bg-[#F5F5F5] text-[#333333] hover:border-[#D9A441]'
+                                    ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#D4AF37]'
+                                    : 'border-[#E5E5E5] bg-[#F5F5F5] text-[#333333] hover:border-[#D4AF37]'
                                 }`}
                               >
                                 {cat}
@@ -768,7 +768,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                         <div>
                           <p className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                            <Camera className="h-4 w-4 text-[#D9A441]" />
+                            <Camera className="h-4 w-4 text-[#D4AF37]" />
                             4. Upload Stall Picture (Gallery or Camera)
                           </p>
                           <p className="text-xs text-[#555555]">
@@ -779,7 +779,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
 
                       <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
                         <div className="sm:col-span-5">
-                          <div className="aspect-[4/3] w-full rounded-xl border-2 border-dashed border-[#D9A441] bg-[#F5F5F5] overflow-hidden flex items-center justify-center">
+                          <div className="aspect-[4/3] w-full rounded-xl border-2 border-dashed border-[#D4AF37] bg-[#F5F5F5] overflow-hidden flex items-center justify-center">
                             {stallImage ? (
                               <img
                                 src={stallImage}
@@ -788,7 +788,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                               />
                             ) : (
                               <div className="text-center p-4 space-y-1.5">
-                                <Store className="h-8 w-8 mx-auto text-[#D9A441]" />
+                                <Store className="h-8 w-8 mx-auto text-[#D4AF37]" />
                                 <p className="text-xs font-bold text-[#333333]">
                                   No Stall Picture Selected Yet
                                 </p>
@@ -886,7 +886,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                       <Button
                         type="button"
                         onClick={handleNextStep}
-                        className="min-h-[46px] px-6 bg-[#0A0A0A] text-[#D9A441] hover:bg-[#0A0A0A]/90 font-extrabold text-sm rounded-xl ml-auto"
+                        className="min-h-[46px] px-6 bg-[#0A0A0A] text-[#D4AF37] hover:bg-[#0A0A0A]/90 font-extrabold text-sm rounded-xl ml-auto"
                       >
                         Next Step
                         <ArrowRight className="h-4 w-4" />
@@ -895,7 +895,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                       <Button
                         type="submit"
                         disabled={submitting || processingImg}
-                        className="min-h-[48px] px-7 bg-gradient-to-r from-[#EA580C] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold text-sm sm:text-base rounded-xl ml-auto"
+                        className="min-h-[48px] px-7 bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold text-sm sm:text-base rounded-xl ml-auto"
                       >
                         {submitting ? 'Creating Your Stall...' : 'Submit Application'}
                         <ArrowRight className="h-4 w-4" />

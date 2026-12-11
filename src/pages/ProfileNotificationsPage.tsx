@@ -200,12 +200,12 @@ export const ProfileNotificationsPage: React.FC = () => {
     <div className="mx-auto max-w-5xl px-4 sm:px-6 py-5 sm:py-8 space-y-5">
       {/* Quick Profile / My Stall Switcher */}
       <div className="flex items-center gap-2 rounded-xl border border-[#E5E5E5] dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#141414] p-1">
-        <span className="flex-1 text-center rounded-lg bg-[#0A0A0A] text-[#D9A441] py-2 px-3 text-xs font-extrabold">
+        <span className="flex-1 text-center rounded-lg bg-[#0A0A0A] text-[#D4AF37] py-2 px-3 text-xs font-extrabold">
           My Profile &amp; Alerts
         </span>
         <Link
           to="/vendor/dashboard"
-          className="flex-1 text-center rounded-lg py-2 px-3 text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D9A441]/15 transition-colors"
+          className="flex-1 text-center rounded-lg py-2 px-3 text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D4AF37]/15 transition-colors"
         >
           {currentVendor ? 'My Stall Dashboard →' : 'My Stall / Vendor Login →'}
         </Link>
@@ -216,7 +216,7 @@ export const ProfileNotificationsPage: React.FC = () => {
         <div>
           <Link
             to="/notifications"
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#8A6213] dark:text-[#D9A441] hover:underline mb-2"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#8A6213] dark:text-[#D4AF37] hover:underline mb-2"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             <span>Back to Notification Center</span>
@@ -239,12 +239,12 @@ export const ProfileNotificationsPage: React.FC = () => {
       {/* Outside-App Push Notifications (Settings > Notifications ON/OFF Toggle) */}
       <Card
         data-testid="profile-push-notifications-card"
-        className="border-2 border-[#D9A441] bg-[#FFFFFF] dark:bg-[#111111]"
+        className="border-2 border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111]"
       >
         <CardContent className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1 min-w-0">
             <div className="flex items-center gap-2">
-              <BellRing className="h-5 w-5 text-[#D9A441] shrink-0" />
+              <BellRing className="h-5 w-5 text-[#D4AF37] shrink-0" />
               <h2 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                 Settings &gt; Notifications (Phone Notification Bar)
               </h2>
@@ -266,7 +266,7 @@ export const ProfileNotificationsPage: React.FC = () => {
                   : 'Turn ON to get live price drop alerts and market reminders on your phone when the app is closed.'}
             </p>
             {pushFeedback && (
-              <p className="text-xs font-bold text-[#8A6213] dark:text-[#D9A441] pt-0.5">
+              <p className="text-xs font-bold text-[#8A6213] dark:text-[#D4AF37] pt-0.5">
                 {pushFeedback}
               </p>
             )}
@@ -283,7 +283,7 @@ export const ProfileNotificationsPage: React.FC = () => {
               className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
                 isPushEnabledForUser
                   ? 'bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90'
-                  : 'bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] hover:bg-[#1A1A1A]'
+                  : 'bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] hover:bg-[#1A1A1A]'
               }`}
             >
               {pushToggleBusy
@@ -310,18 +310,18 @@ export const ProfileNotificationsPage: React.FC = () => {
       {/* My Stall Section in Profile */}
       <Card
         data-testid="profile-my-stall-card"
-        className="border-2 border-[#D9A441] bg-[#FFFFFF] dark:bg-[#111111] overflow-hidden"
+        className="border-2 border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111] overflow-hidden"
       >
         <CardHeader className="bg-[#0A0A0A] text-[#FFFFFF] py-4 px-5 flex flex-row items-center justify-between gap-3">
           <CardTitle className="flex items-center gap-2 text-base sm:text-lg font-extrabold">
-            <Store className="h-5 w-5 text-[#D9A441]" />
+            <Store className="h-5 w-5 text-[#D4AF37]" />
             <span>My Stall</span>
           </CardTitle>
           {myStall && (
             <span
               className={`rounded-md px-2.5 py-0.5 text-[11px] font-extrabold uppercase ${
                 myStall.approvalStatus === 'pending' || myRequest?.status === 'pending'
-                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A]'
                   : myStall.approvalStatus === 'rejected' || myRequest?.status === 'rejected'
                     ? 'bg-[#DC2626] text-[#FFFFFF]'
                     : 'bg-[#16A34A] text-[#FFFFFF]'
@@ -339,7 +339,7 @@ export const ProfileNotificationsPage: React.FC = () => {
           {myStall || currentVendor ? (
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-3.5 min-w-0">
-                <div className="h-16 w-20 rounded-xl border border-[#D9A441]/50 bg-[#0A0A0A] overflow-hidden flex items-center justify-center shrink-0">
+                <div className="h-16 w-20 rounded-xl border border-[#D4AF37]/50 bg-[#0A0A0A] overflow-hidden flex items-center justify-center shrink-0">
                   {myStall?.image ? (
                     <img
                       src={myStall.image}
@@ -347,7 +347,7 @@ export const ProfileNotificationsPage: React.FC = () => {
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <Store className="h-7 w-7 text-[#D9A441]" />
+                    <Store className="h-7 w-7 text-[#D4AF37]" />
                   )}
                 </div>
                 <div className="min-w-0 space-y-1">
@@ -362,7 +362,7 @@ export const ProfileNotificationsPage: React.FC = () => {
                       : `Vendor Account: ${currentVendor?.phone || ''}`}
                   </p>
                   {(myStall?.approvalStatus === 'pending' || myRequest?.status === 'pending') && (
-                    <p className="text-xs font-bold text-[#B45309] dark:text-[#D9A441] flex items-center gap-1">
+                    <p className="text-xs font-bold text-[#B45309] dark:text-[#D4AF37] flex items-center gap-1">
                       <Clock className="h-3.5 w-3.5 shrink-0" />
                       <span>Application Sent ✅ We go review in 24hrs</span>
                     </p>
@@ -373,7 +373,7 @@ export const ProfileNotificationsPage: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Button
                   asChild
-                  className="min-h-[42px] bg-gradient-to-r from-[#EA580C] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold px-5"
+                  className="min-h-[42px] bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold px-5"
                 >
                   <Link to="/vendor/dashboard">
                     <span>Open My Stall</span>
@@ -414,7 +414,7 @@ export const ProfileNotificationsPage: React.FC = () => {
               </div>
               <Button
                 asChild
-                className="min-h-[44px] bg-gradient-to-r from-[#EA580C] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold px-5 shrink-0"
+                className="min-h-[44px] bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold px-5 shrink-0"
               >
                 <Link to="/#become-a-vendor">
                   <span>APPLY NOW - Open My Stall →</span>
@@ -432,7 +432,7 @@ export const ProfileNotificationsPage: React.FC = () => {
       <Card className="border-2 border-[#0A0A0A] dark:border-[#333333]">
         <CardHeader className="bg-[#0A0A0A] text-[#FFFFFF] rounded-t-xl">
           <CardTitle className="flex items-center gap-2 text-lg">
-            <User className="h-5 w-5 text-[#D9A441]" />
+            <User className="h-5 w-5 text-[#D4AF37]" />
             <span>Shopper Profile & WhatsApp Updates</span>
           </CardTitle>
         </CardHeader>
@@ -488,7 +488,7 @@ export const ProfileNotificationsPage: React.FC = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] p-4 space-y-2.5">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold uppercase tracking-wide text-[#8A6213] dark:text-[#D9A441] flex items-center gap-1.5">
+                  <span className="text-xs font-extrabold uppercase tracking-wide text-[#8A6213] dark:text-[#D4AF37] flex items-center gap-1.5">
                     <ShieldCheck className="h-4 w-4" />
                     Anti-Spam WhatsApp Limit
                   </span>
@@ -502,7 +502,7 @@ export const ProfileNotificationsPage: React.FC = () => {
                     name="waFreq"
                     checked={whatsappFrequency === 'smart_limit'}
                     onChange={() => setWhatsappFrequency('smart_limit')}
-                    className="mt-0.5 accent-[#D9A441]"
+                    className="mt-0.5 accent-[#D4AF37]"
                   />
                   <span>
                     <strong>Smart Limit (Max 3/day)</strong> — groups multiple updates from the same vendor within 1 hour into 1 clean message.
@@ -514,7 +514,7 @@ export const ProfileNotificationsPage: React.FC = () => {
                     name="waFreq"
                     checked={whatsappFrequency === 'all'}
                     onChange={() => setWhatsappFrequency('all')}
-                    className="mt-0.5 accent-[#D9A441]"
+                    className="mt-0.5 accent-[#D4AF37]"
                   />
                   <span>
                     <strong>All updates</strong> — receive every eligible price and stock alert without daily cap.
@@ -523,7 +523,7 @@ export const ProfileNotificationsPage: React.FC = () => {
               </div>
 
               <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] p-4 space-y-2.5">
-                <span className="text-xs font-extrabold uppercase tracking-wide text-[#8A6213] dark:text-[#D9A441] block">
+                <span className="text-xs font-extrabold uppercase tracking-wide text-[#8A6213] dark:text-[#D4AF37] block">
                   Who Can Notify You
                 </span>
                 <label className="flex items-start gap-2.5 text-xs cursor-pointer">
@@ -532,7 +532,7 @@ export const ProfileNotificationsPage: React.FC = () => {
                     name="notifScope"
                     checked={scope === 'all_markets'}
                     onChange={() => setScope('all_markets')}
-                    className="mt-0.5 accent-[#D9A441]"
+                    className="mt-0.5 accent-[#D4AF37]"
                   />
                   <span>
                     <strong>All Markets & Vendors</strong> — get Southeast market price drops plus followed vendors.
@@ -544,7 +544,7 @@ export const ProfileNotificationsPage: React.FC = () => {
                     name="notifScope"
                     checked={scope === 'followed_only'}
                     onChange={() => setScope('followed_only')}
-                    className="mt-0.5 accent-[#D9A441]"
+                    className="mt-0.5 accent-[#D4AF37]"
                   />
                   <span>
                     <strong>Followed Vendors & Saved Items Only</strong> — strict alerts only from vendors, products, or markets you follow.
@@ -603,7 +603,7 @@ export const ProfileNotificationsPage: React.FC = () => {
                       onClick={() => void handleChannelToggle('app', row.key)}
                       className={`h-9 px-3.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
                         appOn
-                          ? 'bg-[#D9A441] text-[#0A0A0A]'
+                          ? 'bg-[#D4AF37] text-[#0A0A0A]'
                           : 'bg-[#F5F5F5] dark:bg-[#1F1F1F] text-[#555555] dark:text-[#AAAAAA]'
                       }`}
                     >
@@ -632,7 +632,7 @@ export const ProfileNotificationsPage: React.FC = () => {
       <Card className="border-2 border-[#E5E5E5] dark:border-[#333333]">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg font-extrabold">
-            <MapPin className="h-5 w-5 text-[#D9A441]" />
+            <MapPin className="h-5 w-5 text-[#D4AF37]" />
             <span>6:00 AM Market Day Reminders (Per Market)</span>
           </CardTitle>
         </CardHeader>
@@ -651,7 +651,7 @@ export const ProfileNotificationsPage: React.FC = () => {
                     onClick={() => void toggleMarketDaySubscription(day)}
                     className={`h-11 rounded-xl border-2 px-3 text-sm font-extrabold flex items-center justify-between cursor-pointer ${
                       active
-                        ? 'border-[#D9A441] bg-[#D9A441] text-[#0A0A0A]'
+                        ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0A]'
                         : 'border-[#E5E5E5] dark:border-[#333333] text-[#333333] dark:text-[#FFFFFF]'
                     }`}
                   >
@@ -716,7 +716,7 @@ export const ProfileNotificationsPage: React.FC = () => {
       <Card className="border-2 border-[#E5E5E5] dark:border-[#333333]">
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-lg font-extrabold">
-            <Heart className="h-5 w-5 text-[#D9A441]" />
+            <Heart className="h-5 w-5 text-[#D4AF37]" />
             <span>Followed Vendors ({followedStalls.length})</span>
           </CardTitle>
         </CardHeader>
@@ -735,7 +735,7 @@ export const ProfileNotificationsPage: React.FC = () => {
                   <div className="min-w-0">
                     <Link
                       to={`/stall/${st.slug || st.id}`}
-                      className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D9A441] truncate block"
+                      className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D4AF37] truncate block"
                     >
                       {st.stallName}
                     </Link>

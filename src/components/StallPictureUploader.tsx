@@ -201,14 +201,14 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
 
       {/* Live Compression / Upload Progress Bar */}
       {progressPercent !== null && (
-        <div className="rounded-lg border border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] p-3 space-y-2">
+        <div className="rounded-lg border border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-3 space-y-2">
           <div className="flex items-center justify-between gap-2 text-xs font-extrabold">
-            <span className="text-[#D9A441]">{progressLabel || `Uploading... ${progressPercent}%`}</span>
+            <span className="text-[#D4AF37]">{progressLabel || `Uploading... ${progressPercent}%`}</span>
             <span className="font-mono tabular-nums">{progressPercent}%</span>
           </div>
           <div className="h-2.5 w-full rounded-full bg-[#333333] overflow-hidden">
             <div
-              className={`h-full rounded-full bg-[#D9A441] transition-all duration-300 ${getProgressWidthClass(
+              className={`h-full rounded-full bg-[#D4AF37] transition-all duration-300 ${getProgressWidthClass(
                 progressPercent
               )}`}
             />
@@ -219,7 +219,7 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
       {/* ALWAYS VISIBLE 2 BIG FULL-WIDTH STACKED BUTTONS (360px Mobile-First, Zero Overflow) */}
       <div className="w-full flex flex-col gap-3">
         {/* 1. [ Upload Cover Picture ] - Gold background, black text */}
-        <label className="w-full min-h-[48px] px-4 py-3 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 active:scale-[0.99] text-[#0A0A0A] text-sm font-bold flex items-center justify-center gap-2 text-center cursor-pointer transition-all select-none">
+        <label className="w-full min-h-[48px] px-4 py-3 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 active:scale-[0.99] text-[#0A0A0A] text-sm font-bold flex items-center justify-center gap-2 text-center cursor-pointer transition-all select-none">
           <input
             type="file"
             accept="image/jpeg,image/png,image/heic,image/heif,image/*"
@@ -238,7 +238,7 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
         </label>
 
         {/* 2. [ Upload Profile Picture ] - White background, black text */}
-        <label className="w-full min-h-[48px] px-4 py-3 rounded-lg bg-[#FFFFFF] hover:bg-[#F5F5F5] active:scale-[0.99] text-[#0A0A0A] border-2 border-[#0A0A0A] dark:border-[#D9A441] text-sm font-bold flex items-center justify-center gap-2 text-center cursor-pointer transition-all select-none">
+        <label className="w-full min-h-[48px] px-4 py-3 rounded-lg bg-[#FFFFFF] hover:bg-[#F5F5F5] active:scale-[0.99] text-[#0A0A0A] border-2 border-[#0A0A0A] dark:border-[#D4AF37] text-sm font-bold flex items-center justify-center gap-2 text-center cursor-pointer transition-all select-none">
           <input
             type="file"
             accept="image/jpeg,image/png,image/heic,image/heif,image/*"
@@ -258,7 +258,7 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
 
         {/* Change Picture quick button when a saved picture already exists */}
         {(coverImage || profileImage) && !anyUnsaved && (
-          <label className="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-xs font-bold flex items-center justify-center gap-2 text-center cursor-pointer transition-all select-none">
+          <label className="w-full min-h-[44px] px-4 py-2.5 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-xs font-bold flex items-center justify-center gap-2 text-center cursor-pointer transition-all select-none">
             <input
               type="file"
               accept="image/jpeg,image/png,image/heic,image/heif,image/*"
@@ -299,7 +299,7 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
       )}
 
       {statusMessage && (
-        <p className="text-xs font-bold text-[#D9A441] flex items-center gap-1.5">
+        <p className="text-xs font-bold text-[#D4AF37] flex items-center gap-1.5">
           <Check className="h-4 w-4 shrink-0" />
           <span>{statusMessage}</span>
         </p>

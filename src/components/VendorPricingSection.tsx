@@ -96,7 +96,7 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
       <div
         className={`flex flex-wrap items-center justify-between gap-2 transition-all ${
           !expanded && collapsible
-            ? 'rounded-xl border border-[#D9A441]/40 bg-[#0A0A0A] p-3 sm:p-4 text-[#FFFFFF]'
+            ? 'rounded-xl border border-[#D4AF37]/40 bg-[#0A0A0A] p-3 sm:p-4 text-[#FFFFFF]'
             : 'pb-1'
         }`}
       >
@@ -111,7 +111,7 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {activeActorId && (
-            <span className="hidden sm:inline text-xs font-mono font-bold text-[#D9A441]">
+            <span className="hidden sm:inline text-xs font-mono font-bold text-[#D4AF37]">
               {planStatus.plan.name.toUpperCase()} ({planStatus.isExpired ? 'EXPIRED' : planStatus.remainingLabel})
             </span>
           )}
@@ -120,7 +120,7 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
               type="button"
               size="sm"
               onClick={() => setExpanded((prev) => !prev)}
-              className="h-8 px-3 text-xs font-extrabold bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A]"
+              className="h-8 px-3 text-xs font-extrabold bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A]"
             >
               {expanded ? 'Hide Plans' : 'View Plans'}
             </Button>
@@ -140,8 +140,8 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
           )}
 
           {confirmationMsg && (
-            <div className="rounded-xl border border-[#D9A441] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-4 py-3 text-xs sm:text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-              <Check className="h-4 w-4 text-[#D9A441] shrink-0" />
+            <div className="rounded-xl border border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-4 py-3 text-xs sm:text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+              <Check className="h-4 w-4 text-[#D4AF37] shrink-0" />
               <span>{confirmationMsg}</span>
             </div>
           )}
@@ -160,9 +160,9 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
                   key={plan.id}
                   className={`relative min-w-[250px] w-[74vw] max-w-[290px] md:w-auto md:min-w-0 md:max-w-none shrink-0 snap-start p-4 sm:p-5 flex flex-col justify-between gap-4 ${
                     plan.highlight
-                  ? 'border-2 border-[#D9A441]'
+                  ? 'border-2 border-[#D4AF37]'
                   : isCurrentPlan
-                    ? 'border-2 border-[#0A0A0A] dark:border-[#D9A441]'
+                    ? 'border-2 border-[#0A0A0A] dark:border-[#D4AF37]'
                     : 'border border-[#F5F5F5] dark:border-[#333333]'
               }`}
             >
@@ -170,18 +170,18 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
                 <div className="space-y-1.5">
                   <div className="flex flex-wrap items-center gap-1.5 min-h-[20px]">
                     {popularBadge && (
-                      <span className="inline-block rounded-md bg-[#D9A441] px-2.5 py-0.5 text-[10px] font-mono font-extrabold tracking-wider text-[#0A0A0A]">
+                      <span className="inline-block rounded-md bg-[#D4AF37] px-2.5 py-0.5 text-[10px] font-mono font-extrabold tracking-wider text-[#0A0A0A]">
                         {popularBadge}
                       </span>
                     )}
                     {plan.verifiedBadge && (
-                      <span className="inline-flex items-center gap-1 rounded-md bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] px-2 py-0.5 text-[10px] font-mono font-extrabold tracking-wider">
+                      <span className="inline-flex items-center gap-1 rounded-md bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] px-2 py-0.5 text-[10px] font-mono font-extrabold tracking-wider">
                         <Crown className="h-3 w-3" />
                         VERIFIED + TOP
                       </span>
                     )}
                     {isCurrentPlan && (
-                      <span className="inline-block rounded-md bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] px-2 py-0.5 text-[10px] font-mono font-extrabold tracking-wider">
+                      <span className="inline-block rounded-md bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] px-2 py-0.5 text-[10px] font-mono font-extrabold tracking-wider">
                         ACTIVE
                       </span>
                     )}
@@ -190,7 +190,7 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
                     {plan.name}
                   </h3>
                   <div className="flex items-baseline gap-1">
-                    <span className="font-mono text-2xl font-extrabold text-[#D9A441]">
+                    <span className="font-mono text-2xl font-extrabold text-[#D4AF37]">
                       {plan.priceDisplay}
                     </span>
                     <span className="text-xs font-bold text-[#333333] dark:text-[#F5F5F5]">
@@ -198,15 +198,15 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <div className="inline-flex items-center gap-1.5 rounded-md bg-[#F5F5F5] dark:bg-[#1A1A1A] border border-[#D9A441]/50 px-2.5 py-1 text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      <Camera className="h-3.5 w-3.5 text-[#D9A441] shrink-0" />
+                    <div className="inline-flex items-center gap-1.5 rounded-md bg-[#F5F5F5] dark:bg-[#1A1A1A] border border-[#D4AF37]/50 px-2.5 py-1 text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      <Camera className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
                       <span>
                         {plan.maxPhotosPerProduct}{' '}
                         {plan.maxPhotosPerProduct === 1 ? 'photo' : 'photos'} / product
                       </span>
                     </div>
                     <div className="inline-flex items-center gap-1 rounded-md bg-[#F5F5F5] dark:bg-[#1A1A1A] px-2 py-1 text-[11px] font-bold text-[#333333] dark:text-[#F5F5F5]">
-                      <Clock className="h-3 w-3 text-[#D9A441] shrink-0" />
+                      <Clock className="h-3 w-3 text-[#D4AF37] shrink-0" />
                       <span>{durationText}</span>
                     </div>
                   </div>
@@ -218,7 +218,7 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
                       key={`${plan.id}_feat_${idx}`}
                       className="flex items-start gap-2 text-xs sm:text-sm text-[#333333] dark:text-[#F5F5F5]"
                     >
-                      <Check className="h-4 w-4 text-[#D9A441] shrink-0 mt-0.5" />
+                      <Check className="h-4 w-4 text-[#D4AF37] shrink-0 mt-0.5" />
                       <span>{feat}</span>
                     </li>
                   ))}

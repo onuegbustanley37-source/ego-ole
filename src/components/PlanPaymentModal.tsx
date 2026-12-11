@@ -215,7 +215,7 @@ export const PlanPaymentModal: React.FC = () => {
         <DialogHeader className="bg-[#0A0A0A] text-[#FFFFFF] px-5 py-4 pr-14 border-b border-[#333333]">
           <DialogTitle className="text-lg font-extrabold text-[#FFFFFF] flex items-center justify-between gap-2">
             <span>Pay to Activate — {activePlanModalPlan.name}</span>
-            <span className="font-mono text-[#D9A441]">
+            <span className="font-mono text-[#D4AF37]">
               ₦{activePlanModalPlan.amountNaira.toLocaleString()}
             </span>
           </DialogTitle>
@@ -235,7 +235,7 @@ export const PlanPaymentModal: React.FC = () => {
               }}
               className={`h-11 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
                 method === 'bank_transfer'
-                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A]'
                   : 'bg-[#F5F5F5] text-[#333333] hover:bg-[#F5F5F5]/80'
               }`}
             >
@@ -250,7 +250,7 @@ export const PlanPaymentModal: React.FC = () => {
               }}
               className={`h-11 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer transition-colors ${
                 method === 'paystack'
-                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A]'
                   : 'bg-[#F5F5F5] text-[#333333] hover:bg-[#F5F5F5]/80'
               }`}
             >
@@ -280,13 +280,13 @@ export const PlanPaymentModal: React.FC = () => {
                 {!accountRevealed ? (
                   <div className="text-center space-y-2.5">
                     <p className="text-xs font-semibold text-[#333333] flex items-center justify-center gap-1.5">
-                      <Lock className="h-3.5 w-3.5 text-[#D9A441]" />
+                      <Lock className="h-3.5 w-3.5 text-[#D4AF37]" />
                       Account details are hidden for security until you click below.
                     </p>
                     <Button
                       type="button"
                       onClick={() => setAccountRevealed(true)}
-                      className="w-full h-11 bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold"
+                      className="w-full h-11 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold"
                     >
                       <Eye className="h-4 w-4" />
                       Click to Reveal Account Details
@@ -315,7 +315,7 @@ export const PlanPaymentModal: React.FC = () => {
                         <button
                           type="button"
                           onClick={handleCopyAccount}
-                          className="inline-flex items-center gap-1 rounded-md bg-[#0A0A0A] text-[#D9A441] px-2.5 py-1 text-[11px] font-bold cursor-pointer"
+                          className="inline-flex items-center gap-1 rounded-md bg-[#0A0A0A] text-[#D4AF37] px-2.5 py-1 text-[11px] font-bold cursor-pointer"
                         >
                           {copiedAccount ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
                           {copiedAccount ? 'Copied' : 'Copy'}
@@ -324,7 +324,7 @@ export const PlanPaymentModal: React.FC = () => {
                     </div>
                     <div className="pt-2 border-t border-[#333333]/15 flex items-center justify-between text-xs">
                       <span className="font-bold text-[#333333] uppercase">Amount to Pay</span>
-                      <span className="font-mono font-extrabold text-base text-[#D9A441]">
+                      <span className="font-mono font-extrabold text-base text-[#D4AF37]">
                         ₦{activePlanModalPlan.amountNaira.toLocaleString()}
                       </span>
                     </div>
@@ -352,7 +352,7 @@ export const PlanPaymentModal: React.FC = () => {
                         value={senderName}
                         onChange={(e) => setSenderName(e.target.value)}
                         placeholder="Name on your bank account"
-                        className="h-10 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                        className="h-10 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
                       />
                     </div>
                     <div className="space-y-1">
@@ -365,7 +365,7 @@ export const PlanPaymentModal: React.FC = () => {
                         min={activePlanModalPlan.amountNaira}
                         value={amountPaid}
                         onChange={(e) => setAmountPaid(e.target.value)}
-                        className="h-10 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                        className="h-10 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
                       />
                     </div>
                   </div>
@@ -378,7 +378,7 @@ export const PlanPaymentModal: React.FC = () => {
                       value={reference}
                       onChange={(e) => setReference(e.target.value)}
                       placeholder="e.g. UBA-9981203"
-                      className="h-10 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D9A441]"
+                      className="h-10 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
                     />
                   </div>
 
@@ -386,8 +386,8 @@ export const PlanPaymentModal: React.FC = () => {
                     <label className="text-xs font-extrabold text-[#0A0A0A] block">
                       Upload Proof / Receipt Screenshot
                     </label>
-                    <label className="flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#333333]/40 bg-[#F5F5F5] px-4 py-3 text-xs font-bold text-[#0A0A0A] hover:border-[#D9A441] cursor-pointer">
-                      <Upload className="h-4 w-4 text-[#D9A441]" />
+                    <label className="flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-[#333333]/40 bg-[#F5F5F5] px-4 py-3 text-xs font-bold text-[#0A0A0A] hover:border-[#D4AF37] cursor-pointer">
+                      <Upload className="h-4 w-4 text-[#D4AF37]" />
                       <span>
                         {uploadingProof
                           ? 'Compressing receipt...'
@@ -425,7 +425,7 @@ export const PlanPaymentModal: React.FC = () => {
                   <Button
                     type="submit"
                     disabled={busy || uploadingProof}
-                    className="w-full h-12 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-sm"
+                    className="w-full h-12 rounded-xl bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold text-sm"
                   >
                     {busy ? 'Submitting...' : 'Submit For Confirmation'}
                   </Button>
@@ -470,7 +470,7 @@ export const PlanPaymentModal: React.FC = () => {
                 type="button"
                 disabled={busy}
                 onClick={handlePayWithPaystack}
-                className="w-full h-12 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-sm"
+                className="w-full h-12 rounded-xl bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold text-sm"
               >
                 <CreditCard className="h-4 w-4" />
                 {busy

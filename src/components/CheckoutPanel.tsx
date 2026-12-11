@@ -411,7 +411,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   return (
     <div className="space-y-6">
       {/* Order Item & Size Lock Card */}
-      <Card className="p-5 sm:p-6 border-2 border-[#D9A441]/50">
+      <Card className="p-5 sm:p-6 border-2 border-[#D4AF37]/50">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="flex items-start gap-4 min-w-0">
             <div className="h-20 w-20 rounded-xl overflow-hidden bg-[#0A0A0A] shrink-0">
@@ -428,7 +428,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               />
             </div>
             <div className="min-w-0 space-y-1.5">
-              <p className="text-xs font-mono font-bold text-[#D9A441]">
+              <p className="text-xs font-mono font-bold text-[#D4AF37]">
                 {stall.stallName} · {vendorTown} · {stall.marketName} · {stall.state}
               </p>
               <h2 className="text-lg sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
@@ -436,7 +436,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               </h2>
 
               {isPriceLocked ? (
-                <p className="inline-flex items-center gap-1.5 rounded-md bg-[#0A0A0A] px-2.5 py-1 text-xs font-extrabold text-[#D9A441]">
+                <p className="inline-flex items-center gap-1.5 rounded-md bg-[#0A0A0A] px-2.5 py-1 text-xs font-extrabold text-[#D4AF37]">
                   <Lock className="h-3.5 w-3.5 shrink-0" />
                   Price Locked: {formatNaira(effectiveUnitPrice)} / {effectiveUnitLabel}
                 </p>
@@ -467,8 +467,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                           }}
                           className={`px-3 py-1.5 rounded-lg text-xs font-extrabold border-2 cursor-pointer transition-colors ${
                             active
-                              ? 'bg-[#D9A441] text-[#0A0A0A] border-[#0A0A0A]'
-                              : 'bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#0A0A0A] dark:text-[#FFFFFF] border-transparent hover:border-[#D9A441]'
+                              ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#0A0A0A]'
+                              : 'bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#0A0A0A] dark:text-[#FFFFFF] border-transparent hover:border-[#D4AF37]'
                           }`}
                         >
                           {v.label} · {formatNaira(v.price)}
@@ -487,7 +487,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 type="button"
                 aria-label="Decrease quantity"
                 onClick={() => handleQuantityChange(quantity - 1)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 cursor-pointer"
               >
                 <Minus className="h-4 w-4" />
               </button>
@@ -498,7 +498,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 type="button"
                 aria-label="Increase quantity"
                 onClick={() => handleQuantityChange(quantity + 1)}
-                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 cursor-pointer"
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
               </button>
@@ -508,7 +508,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               <p className="text-[11px] uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
                 Locked Price
               </p>
-              <p className="font-mono text-xl font-extrabold text-[#D9A441]">
+              <p className="font-mono text-xl font-extrabold text-[#D4AF37]">
                 {isPriceLocked ? formatNaira(productPrice) : 'Pick Size'}
               </p>
             </div>
@@ -518,15 +518,15 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
 
       {/* Immutable Price Snapshot Summary */}
       {isPriceLocked && (
-        <Card className="p-4 sm:p-5 bg-[#0A0A0A] text-[#FFFFFF] border-2 border-[#D9A441] space-y-2.5">
+        <Card className="p-4 sm:p-5 bg-[#0A0A0A] text-[#FFFFFF] border-2 border-[#D4AF37] space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#FFFFFF]/15 pb-2.5">
             <div className="flex items-center gap-2">
-              <Lock className="h-4 w-4 text-[#D9A441]" />
-              <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#D9A441]">
+              <Lock className="h-4 w-4 text-[#D4AF37]" />
+              <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#D4AF37]">
                 EGO OLE Locked Price Snapshot
               </span>
             </div>
-            <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded bg-[#D9A441] text-[#0A0A0A]">
+            <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded bg-[#D4AF37] text-[#0A0A0A]">
               Order ID: {displayOrderCode}
             </span>
           </div>
@@ -543,7 +543,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
             </div>
             <div>
               <span className="text-[#F5F5F5]/65 block">Exact Price × Qty</span>
-              <span className="font-mono font-extrabold text-[#D9A441]">
+              <span className="font-mono font-extrabold text-[#D4AF37]">
                 {formatNaira(effectiveUnitPrice)} × {quantity} = {formatNaira(productPrice)}
               </span>
             </div>
@@ -560,7 +560,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
             This price is locked at checkout and cannot be changed by vendor in chat.
           </p>
           {hasInvalidatedOldOrder && (
-            <p className="rounded-lg bg-[#D9A441]/15 border border-[#D9A441] px-3 py-2 text-[11px] font-bold text-[#D9A441]">
+            <p className="rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37] px-3 py-2 text-[11px] font-bold text-[#D4AF37]">
               Previous Order ID for this item was invalidated after a price update — this new Order ID carries the latest locked price.
             </p>
           )}
@@ -568,8 +568,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
       )}
 
       {!paymentMessagesEnabled && paymentMode === 'whatsapp_only' && (
-        <Card className="p-4 border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF]">
-          <p className="text-xs sm:text-sm font-extrabold text-[#D9A441]">
+        <Card className="p-4 border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF]">
+          <p className="text-xs sm:text-sm font-extrabold text-[#D4AF37]">
             Payment Messages are currently turned OFF by Admin.
           </p>
           <p className="text-xs text-[#F5F5F5]/80 mt-1">
@@ -589,7 +589,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               Choose how you want to receive this order from {stall.stallName}.
             </p>
           </div>
-          <span className="rounded bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-extrabold text-[#D9A441]">
+          <span className="rounded bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-extrabold text-[#D4AF37]">
             {deliveryConfig.vendorState.toUpperCase()}
           </span>
         </div>
@@ -609,8 +609,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 }}
                 className={`text-left rounded-xl p-3.5 border-2 transition-all cursor-pointer flex items-start justify-between gap-3 ${
                   active
-                    ? 'border-[#D9A441] bg-[#D9A441]/15'
-                    : 'border-[#E5E5E5] dark:border-[#333333] hover:border-[#D9A441]/60'
+                    ? 'border-[#D4AF37] bg-[#D4AF37]/15'
+                    : 'border-[#E5E5E5] dark:border-[#333333] hover:border-[#D4AF37]/60'
                 }`}
               >
                 <div className="space-y-0.5 min-w-0">
@@ -622,7 +622,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                   </p>
                 </div>
                 {active && (
-                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#D9A441] text-[#0A0A0A] shrink-0 mt-0.5">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] shrink-0 mt-0.5">
                     <Check className="h-3.5 w-3.5" />
                   </span>
                 )}
@@ -637,7 +637,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
           </p>
         )}
 
-        <p className="rounded-lg bg-[#0A0A0A] text-[#D9A441] px-3.5 py-2.5 text-xs font-bold">
+        <p className="rounded-lg bg-[#0A0A0A] text-[#D4AF37] px-3.5 py-2.5 text-xs font-bold">
           {DELIVERY_RESPONSIBILITY_NOTE}
         </p>
       </Card>
@@ -665,9 +665,9 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
           {showSafePayOption && (
             <Card
               onClick={() => handleSelectType('safe_pay')}
-              className={`p-5 flex flex-col justify-between gap-5 cursor-pointer transition-all border-2 border-[#D9A441] ${
+              className={`p-5 flex flex-col justify-between gap-5 cursor-pointer transition-all border-2 border-[#D4AF37] ${
                 selectedType === 'safe_pay'
-                  ? 'ring-2 ring-[#D9A441] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
+                  ? 'ring-2 ring-[#D4AF37] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
                   : ''
               }`}
             >
@@ -677,7 +677,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     Safe Pay Checkout ✅
                   </h3>
                   {selectedType === 'safe_pay' && (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D9A441] text-[#0A0A0A] shrink-0">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] shrink-0">
                       <Check className="h-3.5 w-3.5" />
                     </span>
                   )}
@@ -687,7 +687,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                   Pay to EGO OLE. We hold your money safely until vendor delivers and you confirm.
                 </p>
 
-                <p className="text-xs font-semibold text-[#D9A441]">
+                <p className="text-xs font-semibold text-[#D4AF37]">
                   3% Safe Pay Protection Fee · Funds held until delivery confirmed
                 </p>
               </div>
@@ -713,7 +713,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                   <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                     I&apos;m Interested (WhatsApp)
                   </h3>
-                  <span className="px-2 py-0.5 rounded bg-[#0A0A0A] text-[#D9A441] text-[10px] font-extrabold">
+                  <span className="px-2 py-0.5 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold">
                     LOCKED PRICE
                   </span>
                 </div>
@@ -752,8 +752,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               onClick={() => handleSelectType('pay_on_delivery')}
               className={`p-5 flex flex-col justify-between gap-5 cursor-pointer transition-all ${
                 selectedType === 'pay_on_delivery'
-                  ? 'border-2 border-[#D9A441] ring-2 ring-[#D9A441] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
-                  : 'border border-[#F5F5F5] dark:border-[#333333] hover:border-[#D9A441]'
+                  ? 'border-2 border-[#D4AF37] ring-2 ring-[#D4AF37] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
+                  : 'border border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]'
               }`}
             >
               <div className="space-y-3">
@@ -762,7 +762,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     PAY ON DELIVERY + WEIGH
                   </h3>
                   {selectedType === 'pay_on_delivery' && (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D9A441] text-[#0A0A0A] shrink-0">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] shrink-0">
                       <Check className="h-3.5 w-3.5" />
                     </span>
                   )}
@@ -789,8 +789,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               onClick={() => handleSelectType('direct')}
               className={`p-5 flex flex-col justify-between gap-5 cursor-pointer transition-all ${
                 selectedType === 'direct'
-                  ? 'border-2 border-[#D9A441] ring-2 ring-[#D9A441] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
-                  : 'border border-[#F5F5F5] dark:border-[#333333] hover:border-[#D9A441]'
+                  ? 'border-2 border-[#D4AF37] ring-2 ring-[#D4AF37] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
+                  : 'border border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]'
               }`}
             >
               <div className="space-y-3">
@@ -799,7 +799,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     I&apos;m Interested (WhatsApp)
                   </h3>
                   {selectedType === 'direct' && (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D9A441] text-[#0A0A0A] shrink-0">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] shrink-0">
                       <Check className="h-3.5 w-3.5" />
                     </span>
                   )}
@@ -858,7 +858,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 {selectedType === 'safe_pay' ? (
                   <div className="flex items-center justify-between text-sm text-[#333333] dark:text-[#F5F5F5]">
                     <span>3% Safe Pay Escrow Fee</span>
-                    <span className="font-mono font-semibold text-[#D9A441]">
+                    <span className="font-mono font-semibold text-[#D4AF37]">
                       {formatNaira(safePayFee)}
                     </span>
                   </div>
@@ -884,7 +884,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                       {formatNaira(finalTotal)}
                     </p>
                   </div>
-                  <span className="font-mono text-2xl font-extrabold text-[#D9A441] shrink-0">
+                  <span className="font-mono text-2xl font-extrabold text-[#D4AF37] shrink-0">
                     {formatNaira(finalTotal)}
                   </span>
                 </div>
@@ -896,13 +896,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
 
               {/* Safe Pay EGO OLE Escrow Info (NEVER Vendor Bank Details) */}
               {selectedType === 'safe_pay' && (
-                <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 border border-[#D9A441]/60 space-y-1.5">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 border border-[#D4AF37]/60 space-y-1.5">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
                     EGO OLE Safe Pay Escrow Account
                   </p>
                   <p className="text-sm font-extrabold">
                     {paymentSettings.bankName} ·{' '}
-                    <span className="font-mono text-[#D9A441]">{paymentSettings.accountNumber}</span> ·{' '}
+                    <span className="font-mono text-[#D4AF37]">{paymentSettings.accountNumber}</span> ·{' '}
                     {paymentSettings.accountName}
                   </p>
                   <p className="text-[11px] text-[#F5F5F5]/80">
@@ -920,7 +920,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 </p>
 
                 {!isDeliveryOrder && (
-                  <div className="rounded-lg border border-[#D9A441]/50 bg-[#D9A441]/10 px-3.5 py-2.5 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  <div className="rounded-lg border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-3.5 py-2.5 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
                     Pickup Location:{' '}
                     <span className="font-extrabold">
                       {deliveryConfig.pickupLocation || `${vendorTown}, ${deliveryConfig.vendorState}`}
@@ -945,7 +945,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                         setOrderError('');
                       }}
                       placeholder="e.g. Chinedu Okafor"
-                      className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                      className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -964,7 +964,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                         setOrderError('');
                       }}
                       placeholder="e.g. 0803 123 4567"
-                      className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                      className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -986,7 +986,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                             setBuyerState(e.target.value as SEState);
                             setOrderError('');
                           }}
-                          className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                          className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                         >
                           {SOUTH_EAST_STATES.map((st) => (
                             <option key={`buyer-state-${st}`} value={st}>
@@ -1011,7 +1011,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                             setOrderError('');
                           }}
                           placeholder={`e.g. ${vendorTown}`}
-                          className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                          className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -1032,7 +1032,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                           setOrderError('');
                         }}
                         placeholder="House number, street name, nearest bus stop / junction"
-                        className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                        className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -1051,7 +1051,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     value={deliveryNote}
                     onChange={(e) => setDeliveryNote(e.target.value)}
                     placeholder="e.g. Call when reaching junction before 4pm"
-                    className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                    className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                   />
                 </div>
               </div>
@@ -1089,13 +1089,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
           </Button>
 
           {orderSubmitted && liveSavedOrder && selectedType && (
-            <div className="rounded-xl border-2 border-[#D9A441] bg-[#F5F5F5] dark:bg-[#1A1A1A] p-4 space-y-3">
+            <div className="rounded-xl border-2 border-[#D4AF37] bg-[#F5F5F5] dark:bg-[#1A1A1A] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="inline-flex items-center gap-2 text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  <CheckCircle2 className="h-5 w-5 text-[#D9A441]" />
+                  <CheckCircle2 className="h-5 w-5 text-[#D4AF37]" />
                   <span>Price Snapshot &amp; Order Saved! Order ID: {liveSavedOrder.orderCode}</span>
                 </div>
-                <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-[#0A0A0A] text-[#D9A441]">
+                <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-[#0A0A0A] text-[#D4AF37]">
                   PRICE LOCKED
                 </span>
               </div>
@@ -1112,8 +1112,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               {selectedType === 'safe_pay' ? (
                 <div className="space-y-3">
                   {paymentMessagesEnabled && (
-                    <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3.5 border border-[#D9A441]/50 space-y-2.5">
-                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                    <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3.5 border border-[#D4AF37]/50 space-y-2.5">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
                         Auto Safe Pay Notice to Vendor (Locked Message)
                       </p>
                       <p className="text-xs text-[#F5F5F5] leading-relaxed whitespace-pre-line">
@@ -1135,7 +1135,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     href={safePayWhatsAppUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#0A0A0A] dark:bg-[#D9A441] px-5 py-3 text-sm font-bold text-[#FFFFFF] dark:text-[#0A0A0A] hover:opacity-90 transition-opacity"
+                    className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#0A0A0A] dark:bg-[#D4AF37] px-5 py-3 text-sm font-bold text-[#FFFFFF] dark:text-[#0A0A0A] hover:opacity-90 transition-opacity"
                   >
                     <ShieldCheck className="h-4 w-4" />
                     Send Safe Pay Receipt to EGO OLE (0911 658 6105)
@@ -1143,8 +1143,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
 
                   {/* Message 4 Delivery Confirmation & Dispute Release Controls */}
                   {liveSavedOrder.deliveryStatus === 'delivered' && (
-                    <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3.5 border border-[#D9A441] space-y-1">
-                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                    <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3.5 border border-[#D4AF37] space-y-1">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
                         Delivery Alert from {stall.stallName}
                       </p>
                       <p className="text-xs text-[#F5F5F5] leading-relaxed">
@@ -1215,7 +1215,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                               value={disputeReasonText}
                               onChange={(e) => setDisputeReasonText(e.target.value)}
                               placeholder="Describe issue (e.g. Not delivered / wrong item)"
-                              className="w-full h-10 rounded-lg border border-[#DC2626]/40 bg-[#F5F5F5] dark:bg-[#111111] px-3 text-xs font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                              className="w-full h-10 rounded-lg border border-[#DC2626]/40 bg-[#F5F5F5] dark:bg-[#111111] px-3 text-xs font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                             />
                             <Button
                               type="button"
@@ -1286,7 +1286,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                                 window.setTimeout(() => setCopiedMsg4b(false), 2000);
                               }
                             }}
-                            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D9A441] text-[#D9A441] text-xs font-bold cursor-pointer"
+                            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D4AF37] text-[#D4AF37] text-xs font-bold cursor-pointer"
                           >
                             <Copy className="h-3.5 w-3.5" />
                             {copiedMsg4b ? 'Copied!' : 'Copy'}
@@ -1315,7 +1315,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                           href={`https://wa.me/${EGO_OLE_SUPPORT_WA}?text=${encodeURIComponent(disputeAlert)}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0A0A0A] dark:bg-[#D9A441] text-[#FFFFFF] dark:text-[#0A0A0A] text-xs font-extrabold"
+                          className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0A0A0A] dark:bg-[#D4AF37] text-[#FFFFFF] dark:text-[#0A0A0A] text-xs font-extrabold"
                         >
                           <MessageCircle className="h-3.5 w-3.5" />
                           Alert EGO OLE Admin on WhatsApp

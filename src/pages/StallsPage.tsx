@@ -188,8 +188,8 @@ export const StallsPage: React.FC = () => {
               }}
               className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 active
-                  ? 'bg-[#D9A441] text-[#0A0A0A]'
-                  : 'bg-[#1A1A1A] text-[#F5F5F5] hover:text-[#D9A441]'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                  : 'bg-[#1A1A1A] text-[#F5F5F5] hover:text-[#D4AF37]'
               }`}
             >
               {city}
@@ -214,7 +214,7 @@ export const StallsPage: React.FC = () => {
             onClick={() => setFiltersOpen((prev) => !prev)}
             className={`md:hidden inline-flex items-center gap-1 h-9 px-2.5 rounded-lg border text-xs font-bold shrink-0 cursor-pointer ${
               filtersOpen || marketDay !== 'All' || selectedMarketId !== 'All' || locationFilter !== 'all' || priceBracket !== 'all'
-                ? 'border-[#D9A441] bg-[#D9A441]/15 text-[#0A0A0A] dark:text-[#D9A441]'
+                ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#0A0A0A] dark:text-[#D4AF37]'
                 : 'border-[#333333]/25 dark:border-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF]'
             }`}
           >
@@ -229,7 +229,7 @@ export const StallsPage: React.FC = () => {
             onClick={() => setCategory('All')}
             className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
               category === 'All'
-                ? 'bg-[#D9A441] text-[#0A0A0A]'
+                ? 'bg-[#D4AF37] text-[#0A0A0A]'
                 : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
             }`}
           >
@@ -242,7 +242,7 @@ export const StallsPage: React.FC = () => {
               onClick={() => setCategory(cat)}
               className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                 category === cat
-                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A]'
                   : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
               }`}
             >
@@ -257,7 +257,7 @@ export const StallsPage: React.FC = () => {
               aria-label="Filter by Market"
               value={selectedMarketId}
               onChange={(e) => setSelectedMarketId(e.target.value)}
-              className="h-9 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#D9A441] md:w-52"
+              className="h-9 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#D4AF37] md:w-52"
             >
               <option value="All">All Markets ({availableMarkets.length})</option>
               {availableMarkets.map((mkt) => (
@@ -273,7 +273,7 @@ export const StallsPage: React.FC = () => {
                 onClick={() => setMarketDay('All')}
                 className={`px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   marketDay === 'All'
-                    ? 'bg-[#D9A441] text-[#0A0A0A]'
+                    ? 'bg-[#D4AF37] text-[#0A0A0A]'
                     : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
                 }`}
               >
@@ -286,7 +286,7 @@ export const StallsPage: React.FC = () => {
                   onClick={() => setMarketDay(d)}
                   className={`px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     marketDay === d
-                      ? 'bg-[#D9A441] text-[#0A0A0A]'
+                      ? 'bg-[#D4AF37] text-[#0A0A0A]'
                       : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
                   }`}
                 >
@@ -305,7 +305,7 @@ export const StallsPage: React.FC = () => {
                   onClick={() => setLocationFilter(opt.value)}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
                     locationFilter === opt.value
-                      ? 'bg-[#D9A441] text-[#0A0A0A]'
+                      ? 'bg-[#D4AF37] text-[#0A0A0A]'
                       : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
                   }`}
                 >
@@ -318,7 +318,7 @@ export const StallsPage: React.FC = () => {
               aria-label="Filter Stalls by Price"
               value={priceBracket}
               onChange={(e) => setPriceBracket(e.target.value as PriceBracketFilter)}
-              className="h-8 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#D9A441]"
+              className="h-8 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
             >
               {PRICE_BRACKET_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -402,7 +402,7 @@ export const StallsPage: React.FC = () => {
               return (
                 <Card
                   key={stall.id}
-                  className="overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D9A441]/60 transition-colors"
+                  className="overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]/60 transition-colors"
                 >
                   <div className="relative h-24 sm:h-36 w-full overflow-hidden bg-[#0A0A0A]">
                     <MarketImage
@@ -422,7 +422,7 @@ export const StallsPage: React.FC = () => {
                       </div>
                     )}
                     {isVerified && (
-                      <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded bg-[#D9A441] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#0A0A0A]">
+                      <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded bg-[#D4AF37] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#0A0A0A]">
                         <BadgeCheck className="h-2.5 w-2.5" />
                         Verified
                       </span>
@@ -430,8 +430,8 @@ export const StallsPage: React.FC = () => {
                     <span
                       className={`absolute top-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${
                         locType === 'in_market'
-                          ? 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D9A441]'
-                          : 'bg-[#D9A441] text-[#0A0A0A]'
+                          ? 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D4AF37]'
+                          : 'bg-[#D4AF37] text-[#0A0A0A]'
                       }`}
                     >
                       {locBadge}
@@ -453,13 +453,13 @@ export const StallsPage: React.FC = () => {
                           ? `${stall.marketName} · ${stall.state}`
                           : `${vendorTown} · ${stall.marketName} · ${stall.state}`}
                       </p>
-                      <p className="text-[10px] text-[#D9A441] font-semibold truncate">
+                      <p className="text-[10px] text-[#D4AF37] font-semibold truncate">
                         {resolvedCats.slice(0, 2).join(' · ')}
                       </p>
 
                       <div className="pt-0.5 space-y-0.5">
                         {lowest !== null ? (
-                          <p className="text-[11px] sm:text-xs font-mono tabular-nums font-bold text-[#D9A441] truncate">
+                          <p className="text-[11px] sm:text-xs font-mono tabular-nums font-bold text-[#D4AF37] truncate">
                             From {formatNaira(lowest)}
                             {hasVaryingItems && (
                               <span className="ml-1 font-sans text-[9px] font-semibold text-[#333333] dark:text-[#F5F5F5]/75">
@@ -488,8 +488,8 @@ export const StallsPage: React.FC = () => {
                         aria-label={following ? `Unfollow ${stall.stallName}` : `Follow ${stall.stallName}`}
                         className={`inline-flex items-center justify-center h-7 w-7 rounded-md border transition-colors cursor-pointer shrink-0 ${
                           following
-                            ? 'border-[#D9A441] bg-[#D9A441]/15 text-[#8A6213] dark:text-[#D9A441]'
-                            : 'border-[#E5E5E5] dark:border-[#333333] text-[#333333] dark:text-[#F5F5F5] hover:border-[#D9A441]'
+                            ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#8A6213] dark:text-[#D4AF37]'
+                            : 'border-[#E5E5E5] dark:border-[#333333] text-[#333333] dark:text-[#F5F5F5] hover:border-[#D4AF37]'
                         }`}
                       >
                         <Heart className={`h-3.5 w-3.5 ${following ? 'fill-current' : ''}`} />

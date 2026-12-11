@@ -90,12 +90,12 @@ export const AdminPushSettingsCard: React.FC = () => {
   return (
     <Card
       id="admin-settings-notifications"
-      className="p-4 sm:p-6 space-y-5 border-2 border-[#D9A441]"
+      className="p-4 sm:p-6 space-y-5 border-2 border-[#D4AF37]"
     >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
         <div>
           <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-            <BellRing className="h-5 w-5 text-[#D9A441]" />
+            <BellRing className="h-5 w-5 text-[#D4AF37]" />
             Settings &gt; Notifications (OneSignal / FCM / Web Push)
           </h2>
           <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
@@ -106,7 +106,7 @@ export const AdminPushSettingsCard: React.FC = () => {
         <button
           type="button"
           onClick={() => void refreshServerStatus()}
-          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#333333] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D9A441] cursor-pointer shrink-0"
+          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#333333] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D4AF37] cursor-pointer shrink-0"
         >
           <RefreshCw className="h-3.5 w-3.5" />
           <span>Refresh Devices</span>
@@ -137,7 +137,7 @@ export const AdminPushSettingsCard: React.FC = () => {
             OneSignal REST API Key
           </p>
           <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 flex items-center gap-1.5">
-            <KeyRound className="h-4 w-4 text-[#D9A441]" />
+            <KeyRound className="h-4 w-4 text-[#D4AF37]" />
             <span>
               {serverInfo?.hasOneSignalRestApiKey
                 ? 'Configured on Server ✅'
@@ -206,7 +206,7 @@ export const AdminPushSettingsCard: React.FC = () => {
                 onClick={() => setPushProvider(opt.id)}
                 className={`h-10 px-3 rounded-lg text-xs font-extrabold border cursor-pointer transition-colors ${
                   pushProvider === opt.id
-                    ? 'bg-[#D9A441] text-[#0A0A0A] border-[#D9A441]'
+                    ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
                     : 'bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0A0A0A] dark:text-[#FFFFFF] border-[#E5E5E5] dark:border-[#333333]'
                 }`}
               >
@@ -219,7 +219,7 @@ export const AdminPushSettingsCard: React.FC = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
-              <Radio className="h-3.5 w-3.5 text-[#D9A441]" />
+              <Radio className="h-3.5 w-3.5 text-[#D4AF37]" />
               <span>OneSignal App ID (Optional)</span>
             </label>
             <Input
@@ -232,7 +232,7 @@ export const AdminPushSettingsCard: React.FC = () => {
 
           <div className="space-y-1.5">
             <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
-              <KeyRound className="h-3.5 w-3.5 text-[#D9A441]" />
+              <KeyRound className="h-3.5 w-3.5 text-[#D4AF37]" />
               <span>OneSignal REST API Key (Server Secret)</span>
             </label>
             <Input

@@ -113,18 +113,18 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
   };
 
   return (
-    <Card className="p-5 sm:p-6 border-2 border-[#D9A441] space-y-4">
+    <Card className="p-5 sm:p-6 border-2 border-[#D4AF37] space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-            <ShieldCheck className="h-5 w-5 text-[#D9A441]" />
+            <ShieldCheck className="h-5 w-5 text-[#D4AF37]" />
             My Safe Pay Orders &amp; Delivery Confirmation ({safePayOrders.length})
           </h2>
           <p className="text-xs sm:text-sm text-[#333333] dark:text-[#F5F5F5]/85 mt-0.5">
             Funds stay safely held by EGO OLE until you click CONFIRM DELIVERY. If anything is wrong, click NOT DELIVERED / ISSUE to keep funds on hold.
           </p>
         </div>
-        <span className="rounded bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+        <span className="rounded bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
           ESCROW PROTECTION
         </span>
       </div>
@@ -177,7 +177,7 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-xs font-extrabold px-2 py-0.5 rounded bg-[#0A0A0A] text-[#D9A441]">
+                    <span className="font-mono text-xs font-extrabold px-2 py-0.5 rounded bg-[#0A0A0A] text-[#D4AF37]">
                       {ord.orderCode}
                     </span>
                     <span
@@ -187,10 +187,10 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
                           : isConfirmedByBuyer
                             ? 'bg-[#16A34A] text-[#FFFFFF]'
                             : isDelivered
-                              ? 'bg-[#D9A441] text-[#0A0A0A]'
+                              ? 'bg-[#D4AF37] text-[#0A0A0A]'
                               : isCancelled
                                 ? 'bg-[#333333] text-[#FFFFFF]'
-                                : 'bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441]/50'
+                                : 'bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37]/50'
                       }`}
                     >
                       {isDisputed
@@ -231,7 +231,7 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
                 </div>
 
                 <div className="text-right shrink-0">
-                  <p className="font-mono text-base sm:text-lg font-extrabold text-[#D9A441]">
+                  <p className="font-mono text-base sm:text-lg font-extrabold text-[#D4AF37]">
                     {formatNaira(ord.totalAmount)}
                   </p>
                   <p className="text-[10px] font-bold text-[#333333] dark:text-[#F5F5F5]/75">
@@ -247,8 +247,8 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
 
               {/* Message 4a when vendor marked delivered */}
               {isDelivered && (
-                <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3 border border-[#D9A441] space-y-1">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3 border border-[#D4AF37] space-y-1">
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
                     Delivery Notice from {ord.stallName}
                   </p>
                   <p className="text-xs text-[#F5F5F5] leading-relaxed">{msg4a}</p>
@@ -299,7 +299,7 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
                         value={disputeReason}
                         onChange={(e) => setDisputeReason(e.target.value)}
                         placeholder="e.g. Item has not arrived / wrong size or quantity"
-                        className="w-full h-10 rounded-lg border border-[#DC2626]/40 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-xs font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                        className="w-full h-10 rounded-lg border border-[#DC2626]/40 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-xs font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                       />
                       <div className="flex flex-wrap items-center gap-2">
                         <Button
@@ -355,7 +355,7 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
                           window.setTimeout(() => setCopiedOrderId(null), 2000);
                         }
                       }}
-                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D9A441] text-[#D9A441] text-xs font-bold cursor-pointer hover:bg-[#D9A441]/10"
+                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D4AF37] text-[#D4AF37] text-xs font-bold cursor-pointer hover:bg-[#D4AF37]/10"
                     >
                       <Copy className="h-3.5 w-3.5" />
                       {copiedOrderId === ord.id ? 'Copied!' : 'Copy Message'}
@@ -377,7 +377,7 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
                     href={`https://wa.me/${EGO_OLE_SUPPORT_WA}?text=${encodeURIComponent(msg4c)}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0A0A0A] dark:bg-[#D9A441] text-[#FFFFFF] dark:text-[#0A0A0A] text-xs font-extrabold"
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0A0A0A] dark:bg-[#D4AF37] text-[#FFFFFF] dark:text-[#0A0A0A] text-xs font-extrabold"
                   >
                     <MessageCircle className="h-3.5 w-3.5" />
                     Send Dispute Alert to EGO OLE Admin (0911 658 6105)

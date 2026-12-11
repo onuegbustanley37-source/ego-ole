@@ -83,7 +83,7 @@ export const AlertsDialog: React.FC = () => {
       <DialogContent className="max-w-xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-xl">
-            <BellRing className="h-5 w-5 text-[#D9A441]" />
+            <BellRing className="h-5 w-5 text-[#D4AF37]" />
             Market Day & Price Alerts
           </DialogTitle>
           <DialogDescription>
@@ -139,7 +139,7 @@ export const AlertsDialog: React.FC = () => {
                   aria-label="Notification hour"
                   value={notifyHour}
                   onChange={(e) => setNotifyHour(Number(e.target.value))}
-                  className="rounded-md border border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2 py-1 text-xs font-mono text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                  className="rounded-md border border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2 py-1 text-xs font-mono text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                 >
                   {[5, 6, 7, 8, 9].map((h) => (
                     <option key={h} value={h}>
@@ -161,8 +161,8 @@ export const AlertsDialog: React.FC = () => {
                     onClick={() => toggleMarketDaySubscription(day)}
                     className={`rounded-xl border p-3 text-left transition-all cursor-pointer min-h-[44px] ${
                       active
-                        ? 'border-[#D9A441] bg-[#D9A441] text-[#0A0A0A]'
-                        : 'border-[#F5F5F5] dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#FFFFFF] hover:border-[#D9A441]'
+                        ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0A]'
+                        : 'border-[#F5F5F5] dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#FFFFFF] hover:border-[#D4AF37]'
                     }`}
                   >
                     <div className="flex items-center justify-between">
@@ -188,14 +188,14 @@ export const AlertsDialog: React.FC = () => {
           {vendorExpiryBanner.level !== 'none' && (
             <div className="space-y-2">
               <div className="flex items-center justify-between gap-2">
-                <h4 className="text-sm font-extrabold text-[#D9A441]">
+                <h4 className="text-sm font-extrabold text-[#D4AF37]">
                   Vendor Plan Alert {unreadExpiryAlertCount > 0 ? `(${unreadExpiryAlertCount} Unread)` : ''}
                 </h4>
                 {unreadExpiryAlertCount > 0 && (
                   <button
                     type="button"
                     onClick={markExpiryAlertRead}
-                    className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] underline hover:text-[#D9A441] cursor-pointer"
+                    className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] underline hover:text-[#D4AF37] cursor-pointer"
                   >
                     Mark alert as read
                   </button>
@@ -224,7 +224,7 @@ export const AlertsDialog: React.FC = () => {
           {/* Active Triggered In-App Alerts */}
           {triggeredAlerts.filter((t) => t.kind !== 'plan_expiry').length > 0 && (
             <div className="space-y-2">
-              <h4 className="text-sm font-semibold text-[#D9A441]">
+              <h4 className="text-sm font-semibold text-[#D4AF37]">
                 Active Today ({triggeredAlerts.filter((t) => t.kind !== 'plan_expiry').length})
               </h4>
               <div className="space-y-2">
@@ -233,7 +233,7 @@ export const AlertsDialog: React.FC = () => {
                   .map((t) => (
                     <div
                       key={t.id}
-                      className="rounded-lg border border-[#D9A441] bg-[#D9A441]/10 p-3 text-xs space-y-0.5"
+                      className="rounded-lg border border-[#D4AF37] bg-[#D4AF37]/10 p-3 text-xs space-y-0.5"
                     >
                       <p className="font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">{t.title}</p>
                       <p className="text-[#333333] dark:text-[#F5F5F5]">{t.body}</p>
@@ -252,7 +252,7 @@ export const AlertsDialog: React.FC = () => {
                 onClick={() => setAlertType('price_drop')}
                 className={`px-3 py-2 text-xs font-semibold rounded-lg cursor-pointer ${
                   alertType === 'price_drop'
-                    ? 'bg-[#D9A441] text-[#0A0A0A]'
+                    ? 'bg-[#D4AF37] text-[#0A0A0A]'
                     : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
                 }`}
               >
@@ -263,7 +263,7 @@ export const AlertsDialog: React.FC = () => {
                 onClick={() => setAlertType('market_day')}
                 className={`px-3 py-2 text-xs font-semibold rounded-lg cursor-pointer ${
                   alertType === 'market_day'
-                    ? 'bg-[#D9A441] text-[#0A0A0A]'
+                    ? 'bg-[#D4AF37] text-[#0A0A0A]'
                     : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
                 }`}
               >
@@ -277,7 +277,7 @@ export const AlertsDialog: React.FC = () => {
                   aria-label="Select item for price alert"
                   value={selectedItemId}
                   onChange={(e) => setSelectedItemId(e.target.value)}
-                  className="sm:col-span-2 h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                  className="sm:col-span-2 h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                 >
                   {items.map((item) => (
                     <option key={item.id} value={item.id}>
@@ -299,7 +299,7 @@ export const AlertsDialog: React.FC = () => {
                   aria-label="Select market day"
                   value={selectedDay}
                   onChange={(e) => setSelectedDay(e.target.value as MarketDay)}
-                  className="h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                  className="h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                 >
                   {MARKET_DAYS.map((d) => (
                     <option key={d} value={d}>
@@ -351,7 +351,7 @@ export const AlertsDialog: React.FC = () => {
                         onClick={() => toggleAlert(al.id, !al.enabled)}
                         className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                           al.enabled
-                            ? 'bg-[#D9A441] text-[#0A0A0A]'
+                            ? 'bg-[#D4AF37] text-[#0A0A0A]'
                             : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
                         }`}
                       >
@@ -361,7 +361,7 @@ export const AlertsDialog: React.FC = () => {
                         type="button"
                         onClick={() => removeAlert(al.id)}
                         aria-label="Delete alert"
-                        className="p-2 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 cursor-pointer"
+                        className="p-2 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 cursor-pointer"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>

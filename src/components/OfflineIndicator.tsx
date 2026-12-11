@@ -22,8 +22,8 @@ export const OfflineIndicator: React.FC = () => {
   if (isOnline) return null;
 
   return (
-    <div className="fixed bottom-[120px] md:bottom-20 left-4 md:left-6 z-50 flex items-center gap-2 rounded-lg bg-[#0A0A0A] px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] shadow-lg border border-[#D9A441]">
-      <WifiOff className="h-3.5 w-3.5 text-[#D9A441]" />
+    <div className="fixed bottom-[120px] md:bottom-20 left-4 md:left-6 z-50 flex items-center gap-2 rounded-lg bg-[#0A0A0A] px-3.5 py-2 text-xs font-semibold text-[#FFFFFF] shadow-lg border border-[#D4AF37]">
+      <WifiOff className="h-3.5 w-3.5 text-[#D4AF37]" />
       <span>Offline Mode — Showing cached market prices</span>
     </div>
   );

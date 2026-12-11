@@ -9,7 +9,7 @@ export const PrivacyPolicyPage: React.FC = () => {
       <div className="flex items-center justify-between gap-4">
         <Link
           to="/"
-          className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#D9A441] hover:underline"
+          className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#D4AF37] hover:underline"
         >
           <ArrowLeft className="h-4 w-4" />
           Back to Home
@@ -19,14 +19,14 @@ export const PrivacyPolicyPage: React.FC = () => {
         </span>
       </div>
 
-      <Card className="overflow-hidden border-2 border-[#D9A441] bg-[#FFFFFF] dark:bg-[#111111]">
-        <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-6 border-b-2 border-[#D9A441]">
+      <Card className="overflow-hidden border-2 border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111]">
+        <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-6 border-b-2 border-[#D4AF37]">
           <div className="flex items-center gap-3">
-            <div className="h-11 w-11 rounded-full bg-[#D9A441]/15 border border-[#D9A441] flex items-center justify-center shrink-0">
-              <ShieldCheck className="h-6 w-6 text-[#D9A441]" />
+            <div className="h-11 w-11 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37] flex items-center justify-center shrink-0">
+              <ShieldCheck className="h-6 w-6 text-[#D4AF37]" />
             </div>
             <div>
-              <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#D9A441]">
+              <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#D4AF37]">
                 EGO OLE? Marketplace — Nigeria
               </p>
               <h1 className="text-xl sm:text-2xl font-extrabold text-[#FFFFFF]">
@@ -52,7 +52,7 @@ export const PrivacyPolicyPage: React.FC = () => {
 
           <section className="space-y-2">
             <h2 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-              <Lock className="h-4 w-4 text-[#D9A441]" />
+              <Lock className="h-4 w-4 text-[#D4AF37]" />
               2. Information We Collect
             </h2>
             <ul className="list-disc pl-5 space-y-1.5">
@@ -84,7 +84,7 @@ export const PrivacyPolicyPage: React.FC = () => {
 
           <section className="space-y-2">
             <h2 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-              <EyeOff className="h-4 w-4 text-[#D9A441]" />
+              <EyeOff className="h-4 w-4 text-[#D4AF37]" />
               3. Location &amp; Home-Based Vendor Privacy
             </h2>
             <p>
@@ -96,7 +96,7 @@ export const PrivacyPolicyPage: React.FC = () => {
 
           <section className="space-y-2">
             <h2 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-              <Smartphone className="h-4 w-4 text-[#D9A441]" />
+              <Smartphone className="h-4 w-4 text-[#D4AF37]" />
               4. Progressive Web App (PWA) &amp; Local Storage
             </h2>
             <p>
@@ -130,12 +130,12 @@ export const PrivacyPolicyPage: React.FC = () => {
               deletion, or to report a privacy concern, contact us at{' '}
               <strong>hello@egooleapp.com.ng</strong> or on our official WhatsApp:
             </p>
-            <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 border border-[#D9A441]/50 space-y-1.5 text-xs">
+            <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 border border-[#D4AF37]/50 space-y-1.5 text-xs">
               <p>
                 <strong>Email:</strong>{' '}
                 <a
                   href="mailto:hello@egooleapp.com.ng"
-                  className="text-[#D9A441] hover:underline font-mono"
+                  className="text-[#D4AF37] hover:underline font-mono"
                 >
                   hello@egooleapp.com.ng
                 </a>

@@ -278,11 +278,11 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="w-full max-w-lg rounded-2xl border-2 border-[#D9A441] bg-[#0A0A0A] text-white shadow-2xl overflow-hidden">
+      <div className="w-full max-w-lg rounded-2xl border-2 border-[#D4AF37] bg-[#0A0A0A] text-white shadow-2xl overflow-hidden">
         {/* Header */}
         <div className="flex items-center justify-between gap-2 px-4 py-3 border-b border-neutral-800">
           <div className="flex items-center gap-2">
-            <Crop className="h-4 w-4 text-[#D9A441]" />
+            <Crop className="h-4 w-4 text-[#D4AF37]" />
             <h3 className="text-sm sm:text-base font-extrabold tracking-tight">
               {title}
             </h3>
@@ -311,7 +311,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                   className={cn(
                     'px-2.5 py-1 rounded-md text-xs font-bold border transition-colors',
                     aspectId === opt.id
-                      ? 'bg-[#D9A441] text-[#0A0A0A] border-[#D9A441]'
+                      ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
                       : 'bg-neutral-900 text-neutral-300 border-neutral-700 hover:border-neutral-500'
                   )}
                 >
@@ -345,10 +345,10 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                 maxWidth: `${previewBoxW}px`,
                 aspectRatio: `${aspectRatio}`,
               }}
-              className="relative overflow-hidden rounded-xl border-2 border-[#D9A441] bg-neutral-950 select-none touch-none cursor-grab active:cursor-grabbing"
+              className="relative overflow-hidden rounded-xl border-2 border-[#D4AF37] bg-neutral-950 select-none touch-none cursor-grab active:cursor-grabbing"
             >
               {loading && (
-                <div className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-[#D9A441]">
+                <div className="absolute inset-0 flex items-center justify-center text-xs font-semibold text-[#D4AF37]">
                   Preparing photo for crop...
                 </div>
               )}
@@ -376,7 +376,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                     ))}
                   </div>
                   <div className="pointer-events-none absolute bottom-2 right-2 rounded bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-neutral-200 flex items-center gap-1">
-                    <Maximize2 className="h-2.5 w-2.5 text-[#D9A441]" />
+                    <Maximize2 className="h-2.5 w-2.5 text-[#D4AF37]" />
                     Drag to position
                   </div>
                 </>
@@ -391,7 +391,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                 <ZoomOut className="h-3.5 w-3.5 text-neutral-400" />
                 Zoom
               </span>
-              <span className="text-[#D9A441] font-bold">{zoom.toFixed(2)}x</span>
+              <span className="text-[#D4AF37] font-bold">{zoom.toFixed(2)}x</span>
             </div>
             <div className="flex items-center gap-2.5">
               <button
@@ -409,7 +409,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                 step={0.05}
                 value={zoom}
                 onChange={(e) => setZoom(Number(e.target.value))}
-                className="flex-1 accent-[#D9A441]"
+                className="flex-1 accent-[#D4AF37]"
               />
               <button
                 type="button"
@@ -443,7 +443,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
             type="button"
             disabled={loading || saving || !imageEl}
             onClick={() => void handleConfirmCrop()}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#D9A441] text-[#0A0A0A] text-xs font-extrabold hover:bg-[#e5b454] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-extrabold hover:bg-[#e5b454] disabled:opacity-50"
           >
             <Check className="h-3.5 w-3.5" />
             {saving ? 'Cropping...' : 'Save Crop'}

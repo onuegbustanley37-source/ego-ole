@@ -28,7 +28,7 @@ export const PlanExpiryBanner: React.FC<PlanExpiryBannerProps> = ({
   const iconColor = isExpired
     ? 'text-[#DC2626] dark:text-[#FCA5A5]'
     : isTomorrow
-      ? 'text-[#EA580C] dark:text-[#FB923C]'
+      ? 'text-[#C9A227] dark:text-[#FB923C]'
       : 'text-[#CA8A04] dark:text-[#FACC15]';
 
   return (
@@ -48,7 +48,7 @@ export const PlanExpiryBanner: React.FC<PlanExpiryBannerProps> = ({
         type="button"
         size="sm"
         onClick={onRenew}
-        className="bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold shrink-0 h-10 px-4 border border-[#0A0A0A]/20"
+        className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold shrink-0 h-10 px-4 border border-[#0A0A0A]/20"
       >
         {banner.ctaLabel}
       </Button>

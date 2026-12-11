@@ -129,7 +129,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   return (
     <div className="min-h-screen flex flex-col bg-[#FFFFFF] text-[#0A0A0A] dark:bg-[#0A0A0A] dark:text-[#FFFFFF] transition-colors duration-150 pb-[60px] lg:pb-0">
       {isAdmin && adminViewMode !== 'admin' && (
-        <div className="bg-[#D9A441] text-[#0A0A0A] px-3 py-1.5 text-xs font-bold flex items-center justify-between z-50">
+        <div className="bg-[#D4AF37] text-[#0A0A0A] px-3 py-1.5 text-xs font-bold flex items-center justify-between z-50">
           <span className="truncate">
             Admin Preview: {adminViewMode === 'buyer' ? 'Buyer' : 'Vendor'}
           </span>
@@ -139,7 +139,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               setAdminViewMode('admin');
               navigate('/admin');
             }}
-            className="bg-[#0A0A0A] text-[#D9A441] hover:bg-[#0A0A0A]/90 px-2.5 py-1 rounded text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+            className="bg-[#0A0A0A] text-[#D4AF37] hover:bg-[#0A0A0A]/90 px-2.5 py-1 rounded text-[11px] font-bold transition-colors cursor-pointer shrink-0"
           >
             Admin Dashboard
           </button>
@@ -154,7 +154,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           <Link
             to="/"
             aria-label="EGO OLE Home"
-            className="flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9A441] rounded-full"
+            className="flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-full"
           >
             {location.pathname !== '/' && (
               <BrandLogo sizeClass="h-8 w-8 sm:h-9 sm:w-9 shrink-0" />
@@ -174,8 +174,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 className={({ isActive }) =>
                   `whitespace-nowrap shrink-0 py-1 transition-colors border-b-2 ${
                     isActive
-                      ? 'border-[#D9A441] text-[#D9A441] font-semibold'
-                      : 'border-transparent text-[#FFFFFF] hover:text-[#D9A441]'
+                      ? 'border-[#D4AF37] text-[#D4AF37] font-semibold'
+                      : 'border-transparent text-[#FFFFFF] hover:text-[#D4AF37]'
                   }`
                 }
               >
@@ -186,14 +186,14 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
           {/* Desktop Inline Search Bar */}
           <form onSubmit={handleHeaderSearch} className="hidden md:flex flex-1 max-w-sm items-center relative">
-            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#D9A441]" />
+            <Search className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[#D4AF37]" />
             <input
               type="search"
               aria-label="Search prices, products, or stalls"
               value={headerQuery}
               onChange={(e) => setHeaderQuery(e.target.value)}
               placeholder="Search garri, tomatoes, stalls..."
-              className="h-9 w-full rounded-lg border border-[#333333] bg-[#161616] pl-8 pr-3 text-xs text-[#FFFFFF] placeholder:text-[#FFFFFF]/55 focus:border-[#D9A441] focus:outline-none"
+              className="h-9 w-full rounded-lg border border-[#333333] bg-[#161616] pl-8 pr-3 text-xs text-[#FFFFFF] placeholder:text-[#FFFFFF]/55 focus:border-[#D4AF37] focus:outline-none"
             />
           </form>
 
@@ -204,9 +204,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               onClick={() => setLocationPickerOpen((prev) => !prev)}
               aria-expanded={locationPickerOpen}
               aria-label="Change market location"
-              className="inline-flex items-center gap-1 h-8 sm:h-9 px-2 rounded-lg border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D9A441] text-[11px] font-bold transition-colors cursor-pointer max-w-[112px]"
+              className="inline-flex items-center gap-1 h-8 sm:h-9 px-2 rounded-lg border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D4AF37] text-[11px] font-bold transition-colors cursor-pointer max-w-[112px]"
             >
-              <MapPin className="h-3.5 w-3.5 text-[#D9A441] shrink-0" />
+              <MapPin className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
               <span className="truncate">{locationShortLabel}</span>
               <ChevronDown className="h-3 w-3 text-[#FFFFFF]/70 shrink-0" />
             </button>
@@ -217,7 +217,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               <Link
                 to="/admin"
                 aria-label="Open Admin Dashboard"
-                className="inline-flex items-center justify-center gap-1 h-8 sm:h-9 px-2 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-[11px] font-bold transition-colors shrink-0"
+                className="inline-flex items-center justify-center gap-1 h-8 sm:h-9 px-2 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-[11px] font-bold transition-colors shrink-0"
               >
                 <Shield className="h-3.5 w-3.5" />
                 <span className="hidden sm:inline">Admin</span>
@@ -228,11 +228,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               type="button"
               onClick={() => setCartDrawerOpen(true)}
               aria-label="Open market cart"
-              className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 transition-colors cursor-pointer"
+              className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer"
             >
               <ShoppingCart className="h-4 w-4" />
               {cartCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#0A0A0A] border border-[#D9A441] px-1 text-[10px] font-mono font-bold text-[#D9A441]">
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#0A0A0A] border border-[#D4AF37] px-1 text-[10px] font-mono font-bold text-[#D4AF37]">
                   {cartCount}
                 </span>
               )}
@@ -241,7 +241,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <Link
               to="/notifications"
               aria-label={`Open notifications (${totalUnread} unread)`}
-              className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 transition-colors cursor-pointer"
+              className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer"
             >
               <Bell className="h-4 w-4" />
               {totalUnread > 0 && (
@@ -255,7 +255,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#161616] border border-[#333333] text-[#D9A441] hover:border-[#D9A441] transition-colors cursor-pointer"
+              className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#161616] border border-[#333333] text-[#D4AF37] hover:border-[#D4AF37] transition-colors cursor-pointer"
             >
               {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
@@ -292,25 +292,25 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         {/* Mobile Sticky Search Row (keeps Search + Location pinned right under Cart/Bell while scrolling) */}
         <div className="md:hidden border-t border-[#222222] px-3 py-1.5 flex items-center gap-2">
           <form onSubmit={handleHeaderSearch} className="flex-1 relative flex items-center">
-            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#D9A441]" />
+            <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[#D4AF37]" />
             <input
               type="search"
               aria-label="Search prices, products, or stalls"
               value={headerQuery}
               onChange={(e) => setHeaderQuery(e.target.value)}
               placeholder="Search garri, yam, stalls..."
-              className="h-8 w-full rounded-lg border border-[#333333] bg-[#161616] pl-8 pr-14 text-xs text-[#FFFFFF] placeholder:text-[#FFFFFF]/55 focus:border-[#D9A441] focus:outline-none"
+              className="h-8 w-full rounded-lg border border-[#333333] bg-[#161616] pl-8 pr-14 text-xs text-[#FFFFFF] placeholder:text-[#FFFFFF]/55 focus:border-[#D4AF37] focus:outline-none"
             />
             <button
               type="submit"
-              className="absolute right-1 h-6 px-2 rounded bg-[#D9A441] text-[#0A0A0A] text-[10px] font-extrabold cursor-pointer"
+              className="absolute right-1 h-6 px-2 rounded bg-[#D4AF37] text-[#0A0A0A] text-[10px] font-extrabold cursor-pointer"
             >
               Go
             </button>
           </form>
           <Link
             to={`/markets?day=${todayMarketDay}`}
-            className="shrink-0 rounded-md bg-[#161616] border border-[#D9A441]/50 px-2 py-1 text-[10px] font-mono font-extrabold text-[#D9A441]"
+            className="shrink-0 rounded-md bg-[#161616] border border-[#D4AF37]/50 px-2 py-1 text-[10px] font-mono font-extrabold text-[#D4AF37]"
           >
             {todayMarketDay.toUpperCase()}
           </Link>
@@ -321,7 +321,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           <div className="border-t border-[#333333] bg-[#141414] px-3 sm:px-6 py-2.5">
             <div className="mx-auto max-w-7xl flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[11px] font-bold text-[#D9A441] flex items-center gap-1">
+                <span className="text-[11px] font-bold text-[#D4AF37] flex items-center gap-1">
                   <MapPin className="h-3.5 w-3.5" />
                   Location:
                 </span>
@@ -329,7 +329,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                   aria-label="Select Southeast State"
                   value={selectedState}
                   onChange={(e) => setSelectedState(e.target.value as SEState | 'All')}
-                  className="h-8 rounded-md border border-[#333333] bg-[#0A0A0A] px-2.5 text-xs font-semibold text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                  className="h-8 rounded-md border border-[#333333] bg-[#0A0A0A] px-2.5 text-xs font-semibold text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                 >
                   <option value="All">All SE States</option>
                   {SE_STATES.map((st) => (
@@ -344,7 +344,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                     aria-label="Select Local Government Area"
                     value={selectedLga}
                     onChange={(e) => setSelectedLga(e.target.value)}
-                    className="h-8 rounded-md border border-[#333333] bg-[#0A0A0A] px-2.5 text-xs font-medium text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                    className="h-8 rounded-md border border-[#333333] bg-[#0A0A0A] px-2.5 text-xs font-medium text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                   >
                     <option value="All">
                       {`All ${selectedState} LGAs`}
@@ -359,13 +359,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               </div>
 
               <div className="flex items-center gap-3 text-[11px]">
-                <span className="font-mono font-bold text-[#D9A441]">
+                <span className="font-mono font-bold text-[#D4AF37]">
                   TODAY: {todayMarketDay.toUpperCase()}
                 </span>
                 <button
                   type="button"
                   onClick={() => setLocationPickerOpen(false)}
-                  className="text-xs font-bold text-[#FFFFFF]/80 hover:text-[#D9A441] cursor-pointer"
+                  className="text-xs font-bold text-[#FFFFFF]/80 hover:text-[#D4AF37] cursor-pointer"
                 >
                   Done
                 </button>
@@ -387,32 +387,32 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </Link>
             <div className="text-left">
               <p className="text-sm font-extrabold text-[#FFFFFF]">EGO OLE?</p>
-              <p className="market-cycle-text text-[10px] text-[#D9A441]">
+              <p className="market-cycle-text text-[10px] text-[#D4AF37]">
                 EKE • ORIE • AFOR • NKWO
               </p>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-[#F5F5F5]">
-            <Link to="/prices" className="hover:text-[#D9A441] transition-colors">
+            <Link to="/prices" className="hover:text-[#D4AF37] transition-colors">
               Prices
             </Link>
-            <Link to="/stalls" className="hover:text-[#D9A441] transition-colors">
+            <Link to="/stalls" className="hover:text-[#D4AF37] transition-colors">
               Stalls
             </Link>
-            <Link to="/markets" className="hover:text-[#D9A441] transition-colors">
+            <Link to="/markets" className="hover:text-[#D4AF37] transition-colors">
               Markets
             </Link>
-            <Link to="/notifications" className="hover:text-[#D9A441] transition-colors">
+            <Link to="/notifications" className="hover:text-[#D4AF37] transition-colors">
               Notifications
             </Link>
-            <Link to="/profile" className="hover:text-[#D9A441] transition-colors">
+            <Link to="/profile" className="hover:text-[#D4AF37] transition-colors">
               Profile
             </Link>
-            <Link to="/vendor/dashboard" className="hover:text-[#D9A441] transition-colors">
+            <Link to="/vendor/dashboard" className="hover:text-[#D4AF37] transition-colors">
               My Stall
             </Link>
-            <Link to="/privacy-policy" className="hover:text-[#D9A441] transition-colors">
+            <Link to="/privacy-policy" className="hover:text-[#D4AF37] transition-colors">
               Privacy Policy
             </Link>
           </div>
@@ -429,7 +429,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </a>
             <a
               href="mailto:hello@egooleapp.com.ng"
-              className="inline-flex items-center justify-center rounded-lg border border-[#D9A441]/50 px-3.5 py-2 text-xs font-semibold text-[#D9A441] hover:bg-[#D9A441]/10 transition-colors"
+              className="inline-flex items-center justify-center rounded-lg border border-[#D4AF37]/50 px-3.5 py-2 text-xs font-semibold text-[#D4AF37] hover:bg-[#D4AF37]/10 transition-colors"
             >
               hello@egooleapp.com.ng
             </a>
@@ -456,7 +456,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               to={tab.to}
               aria-label={tab.label}
               className={`flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors px-1 ${
-                isActive ? 'text-[#D9A441]' : 'text-[#FFFFFF]/75 hover:text-[#FFFFFF]'
+                isActive ? 'text-[#D4AF37]' : 'text-[#FFFFFF]/75 hover:text-[#FFFFFF]'
               }`}
             >
               <Icon className="h-5 w-5 shrink-0" />
@@ -473,7 +473,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         rel="noreferrer"
         aria-label="Chat with EGO OLE on WhatsApp"
         title="Chat on WhatsApp - 0911 658 6105"
-        className="fixed bottom-[64px] lg:bottom-6 left-3 lg:left-6 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-[#25D366] text-[#FFFFFF] shadow-lg hover:bg-[#25D366]/90 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9A441]"
+        className="fixed bottom-[64px] lg:bottom-6 left-3 lg:left-6 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-[#25D366] text-[#FFFFFF] shadow-lg hover:bg-[#25D366]/90 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
       >
         <MessageCircle className="h-5 w-5" />
       </a>
@@ -485,7 +485,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           aria-label="Back to top"
           title="Back to top"
-          className="fixed bottom-[64px] lg:bottom-6 right-3 lg:right-6 z-40 flex h-10 px-3 items-center justify-center gap-1 rounded-full bg-[#0A0A0A] text-[#D9A441] border-2 border-[#D9A441] shadow-lg hover:bg-[#D9A441] hover:text-[#0A0A0A] text-[11px] font-extrabold transition-colors cursor-pointer"
+          className="fixed bottom-[64px] lg:bottom-6 right-3 lg:right-6 z-40 flex h-10 px-3 items-center justify-center gap-1 rounded-full bg-[#0A0A0A] text-[#D4AF37] border-2 border-[#D4AF37] shadow-lg hover:bg-[#D4AF37] hover:text-[#0A0A0A] text-[11px] font-extrabold transition-colors cursor-pointer"
         >
           <ArrowUp className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Top</span>

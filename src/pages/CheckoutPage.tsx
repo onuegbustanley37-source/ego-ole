@@ -71,7 +71,7 @@ export const CheckoutPage: React.FC = () => {
         <div className="space-y-2">
           <Link
             to={`/stall/${selectedStall.slug || selectedStall.id}`}
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#333333] dark:text-[#F5F5F5] hover:text-[#D9A441]"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-[#333333] dark:text-[#F5F5F5] hover:text-[#D4AF37]"
           >
             <ArrowLeft className="h-4 w-4" />
             Back to {selectedStall.stallName}
@@ -98,7 +98,7 @@ export const CheckoutPage: React.FC = () => {
                   setSearchParams({ stallId: next.stallId, itemId: next.id });
                 }
               }}
-              className="h-8 max-w-[220px] rounded-md border border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+              className="h-8 max-w-[220px] rounded-md border border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
             >
               {activeItems.map((it) => {
                 const disp = formatProductPriceDisplay(it);

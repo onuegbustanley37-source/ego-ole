@@ -42,18 +42,18 @@ export const MarketImage: React.FC<MarketImageProps> = ({
         role="img"
         aria-label={alt || fallbackLabel}
         className={cn(
-          'flex flex-col items-center justify-center bg-[#0A0A0A] text-[#D9A441] p-4 text-center border border-[#D9A441]/30',
+          'flex flex-col items-center justify-center bg-[#0A0A0A] text-[#D4AF37] p-4 text-center border border-[#D4AF37]/30',
           className
         )}
       >
-        <div className="h-14 w-14 rounded-full border-2 border-[#D9A441] bg-[#0A0A0A] p-1 flex items-center justify-center mb-2">
+        <div className="h-14 w-14 rounded-full border-2 border-[#D4AF37] bg-[#0A0A0A] p-1 flex items-center justify-center mb-2">
           <img
             src="/logo.png"
             alt="EGO OLE?"
             className="h-full w-full object-contain"
           />
         </div>
-        <span className="text-xs font-bold tracking-wide text-[#D9A441]">
+        <span className="text-xs font-bold tracking-wide text-[#D4AF37]">
           {fallbackLabel}
         </span>
       </div>
@@ -140,7 +140,7 @@ export const StallProfileAvatar: React.FC<StallProfileAvatarProps> = ({
   return (
     <div
       className={cn(
-        'rounded-full overflow-hidden border-2 border-[#D9A441] bg-[#0A0A0A] shrink-0 flex items-center justify-center',
+        'rounded-full overflow-hidden border-2 border-[#D4AF37] bg-[#0A0A0A] shrink-0 flex items-center justify-center',
         sizeClass,
         className
       )}

@@ -85,12 +85,12 @@ export const AiStallRedesignModal: React.FC<AiStallRedesignModalProps> = ({
         }
       }}
     >
-      <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#D9A441] max-w-3xl max-h-[92vh] flex flex-col">
+      <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#D4AF37] max-w-3xl max-h-[92vh] flex flex-col">
         {/* Black #0A0A0A Header */}
-        <div className="bg-[#0A0A0A] text-[#FFFFFF] px-5 sm:px-6 py-4 border-b-2 border-[#D9A441] shrink-0">
+        <div className="bg-[#0A0A0A] text-[#FFFFFF] px-5 sm:px-6 py-4 border-b-2 border-[#D4AF37] shrink-0">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg sm:text-xl font-extrabold text-[#FFFFFF]">
-              <Sparkles className="h-5 w-5 text-[#D9A441] shrink-0" />
+              <Sparkles className="h-5 w-5 text-[#D4AF37] shrink-0" />
               EGO OLE AI Stall Redesign
             </DialogTitle>
             <DialogDescription className="text-xs sm:text-sm text-[#F5F5F5]/85">
@@ -103,7 +103,7 @@ export const AiStallRedesignModal: React.FC<AiStallRedesignModalProps> = ({
         <div className="p-5 sm:p-6 overflow-y-auto space-y-5 bg-[#FFFFFF] text-[#0A0A0A]">
           {loading ? (
             <div className="py-12 flex flex-col items-center justify-center text-center space-y-3">
-              <div className="h-14 w-14 rounded-2xl bg-[#0A0A0A] border-2 border-[#D9A441] text-[#D9A441] flex items-center justify-center">
+              <div className="h-14 w-14 rounded-2xl bg-[#0A0A0A] border-2 border-[#D4AF37] text-[#D4AF37] flex items-center justify-center">
                 <Loader2 className="h-7 w-7 animate-spin" />
               </div>
               <p className="text-base font-extrabold text-[#0A0A0A]">
@@ -136,7 +136,7 @@ export const AiStallRedesignModal: React.FC<AiStallRedesignModalProps> = ({
                 <Button
                   type="button"
                   onClick={onRetry}
-                  className="min-h-[44px] bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold"
+                  className="min-h-[44px] bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold"
                 >
                   <RefreshCw className="h-4 w-4" />
                   Try Again
@@ -183,18 +183,18 @@ export const AiStallRedesignModal: React.FC<AiStallRedesignModalProps> = ({
                 </div>
 
                 {/* AFTER: AI Enhanced Stall Card */}
-                <div className="rounded-2xl border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] p-4 space-y-3 shadow-sm">
+                <div className="rounded-2xl border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-4 space-y-3 shadow-sm">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-md bg-[#D9A441] text-[#0A0A0A] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[#D4AF37] text-[#0A0A0A] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider">
                       <Sparkles className="h-3 w-3" />
                       After · AI Enhanced Stall Card
                     </span>
-                    <span className="text-[11px] font-mono font-bold text-[#D9A441]">
+                    <span className="text-[11px] font-mono font-bold text-[#D4AF37]">
                       1:1 Card
                     </span>
                   </div>
 
-                  <div className="aspect-square w-full rounded-xl overflow-hidden bg-[#FFFFFF] border-2 border-[#D9A441]">
+                  <div className="aspect-square w-full rounded-xl overflow-hidden bg-[#FFFFFF] border-2 border-[#D4AF37]">
                     <img
                       src={draft.enhancedPhoto}
                       alt={draft.suggestion.suggestedTitle}
@@ -207,12 +207,12 @@ export const AiStallRedesignModal: React.FC<AiStallRedesignModalProps> = ({
                       <p className="font-extrabold text-sm text-[#FFFFFF] leading-snug">
                         {draft.suggestion.suggestedTitle}
                       </p>
-                      <span className="font-mono text-sm font-extrabold text-[#D9A441] shrink-0">
+                      <span className="font-mono text-sm font-extrabold text-[#D4AF37] shrink-0">
                         {formatNaira(draft.suggestion.suggestedFairPrice)}
                       </span>
                     </div>
 
-                    <p className="font-mono text-[11px] font-bold text-[#D9A441]">
+                    <p className="font-mono text-[11px] font-bold text-[#D4AF37]">
                       Category: {draft.suggestion.suggestedCategory} · Unit: {unit}
                     </p>
 
@@ -225,7 +225,7 @@ export const AiStallRedesignModal: React.FC<AiStallRedesignModalProps> = ({
                         {draft.suggestion.suggestedTags.map((tag) => (
                           <span
                             key={tag}
-                            className="inline-flex items-center gap-1 rounded bg-[#FFFFFF]/10 border border-[#D9A441]/40 px-2 py-0.5 text-[10px] font-bold text-[#D9A441]"
+                            className="inline-flex items-center gap-1 rounded bg-[#FFFFFF]/10 border border-[#D4AF37]/40 px-2 py-0.5 text-[10px] font-bold text-[#D4AF37]"
                           >
                             <Tag className="h-2.5 w-2.5" />#{tag}
                           </span>
@@ -237,7 +237,7 @@ export const AiStallRedesignModal: React.FC<AiStallRedesignModalProps> = ({
               </div>
 
               {/* AI Notes */}
-              <div className="rounded-xl border border-[#D9A441]/50 bg-[#D9A441]/10 px-4 py-3 text-xs space-y-1">
+              <div className="rounded-xl border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-4 py-3 text-xs space-y-1">
                 <p className="font-extrabold text-[#0A0A0A]">
                   Photo Cleanup: <span className="font-semibold text-[#333333]">{draft.suggestion.photoAnalysis.enhancementSummary}</span>
                 </p>
@@ -265,7 +265,7 @@ export const AiStallRedesignModal: React.FC<AiStallRedesignModalProps> = ({
                     onClick={() => onEditInForm(draft)}
                     className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-5 rounded-xl border-2 border-[#0A0A0A] bg-[#0A0A0A] text-[#FFFFFF] hover:bg-[#0A0A0A]/85 text-sm font-extrabold cursor-pointer disabled:opacity-50"
                   >
-                    <Pencil className="h-4 w-4 text-[#D9A441]" />
+                    <Pencil className="h-4 w-4 text-[#D4AF37]" />
                     Edit
                   </button>
 
@@ -273,7 +273,7 @@ export const AiStallRedesignModal: React.FC<AiStallRedesignModalProps> = ({
                     type="button"
                     disabled={saving}
                     onClick={() => onAccept(draft)}
-                    className="min-h-[44px] px-6 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-sm font-extrabold"
+                    className="min-h-[44px] px-6 rounded-xl bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-sm font-extrabold"
                   >
                     {saving ? (
                       <Loader2 className="h-4 w-4 animate-spin" />

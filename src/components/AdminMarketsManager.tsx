@@ -260,7 +260,7 @@ export const AdminMarketsManager: React.FC = () => {
             Upload, crop, change, or delete any market&apos;s Cover Picture, Gallery (up to 4 photos), and Market Days anytime. Changes update everywhere immediately.
           </p>
         </div>
-        <span className="rounded-md bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] px-2.5 py-1 text-xs font-mono font-bold self-start sm:self-auto">
+        <span className="rounded-md bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] px-2.5 py-1 text-xs font-mono font-bold self-start sm:self-auto">
           {markets.length} TOTAL MARKETS
         </span>
       </div>
@@ -274,8 +274,8 @@ export const AdminMarketsManager: React.FC = () => {
         </div>
       )}
       {msg && (
-        <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-          <Check className="h-4 w-4 text-[#D9A441] shrink-0" />
+        <div className="rounded-xl border border-[#D4AF37] bg-[#D4AF37]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+          <Check className="h-4 w-4 text-[#D4AF37] shrink-0" />
           <span>{msg}</span>
         </div>
       )}
@@ -300,7 +300,7 @@ export const AdminMarketsManager: React.FC = () => {
               onClick={() => setCityFilter(city)}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
                 cityFilter === city
-                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A]'
                   : 'bg-[#F5F5F5] dark:bg-[#1a1a1a] text-[#333333] dark:text-[#F5F5F5] border border-[#333333]/15 dark:border-[#333333]'
               }`}
             >
@@ -330,7 +330,7 @@ export const AdminMarketsManager: React.FC = () => {
               <div key={m.id} className="py-4 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className="h-16 w-20 sm:h-18 sm:w-24 rounded-xl overflow-hidden shrink-0 border border-[#D9A441]/40">
+                    <div className="h-16 w-20 sm:h-18 sm:w-24 rounded-xl overflow-hidden shrink-0 border border-[#D4AF37]/40">
                       <MarketCoverVisual market={m} compact />
                     </div>
                     <div className="min-w-0 space-y-1">
@@ -343,14 +343,14 @@ export const AdminMarketsManager: React.FC = () => {
                             OPEN TODAY • EVERYDAY
                           </span>
                         ) : (
-                          <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#D9A441]/20 text-[#926819] dark:text-[#D9A441] border border-[#D9A441]/40">
+                          <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#D4AF37]/20 text-[#926819] dark:text-[#D4AF37] border border-[#D4AF37]/40">
                             {sched.daysSummaryLabel.toUpperCase()} • NEXT:{' '}
                             {sched.nextDateFormatted}
                           </span>
                         )}
                       </div>
                       <p className="text-xs text-[#333333] dark:text-[#F5F5F5] flex items-center gap-1 flex-wrap">
-                        <MapPin className="h-3 w-3 text-[#D9A441] shrink-0" />
+                        <MapPin className="h-3 w-3 text-[#D4AF37] shrink-0" />
                         <span>
                           {city} · {m.lga}, {m.state} — {m.location}
                         </span>
@@ -377,7 +377,7 @@ export const AdminMarketsManager: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => openEditor(m)}
-                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441] text-xs font-extrabold cursor-pointer hover:bg-[#1a1a1a]"
+                      className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0A0A0A] text-[#FFFFFF] border border-[#D4AF37] text-xs font-extrabold cursor-pointer hover:bg-[#1a1a1a]"
                     >
                       {isEditing ? (
                         <>
@@ -385,7 +385,7 @@ export const AdminMarketsManager: React.FC = () => {
                         </>
                       ) : (
                         <>
-                          <Pencil className="h-3.5 w-3.5 text-[#D9A441]" /> Edit
+                          <Pencil className="h-3.5 w-3.5 text-[#D4AF37]" /> Edit
                         </>
                       )}
                     </button>
@@ -394,7 +394,7 @@ export const AdminMarketsManager: React.FC = () => {
 
                 {/* Expanded Editor */}
                 {isEditing && (
-                  <div className="rounded-2xl border-2 border-[#D9A441] bg-[#F5F5F5] dark:bg-[#0A0A0A] p-4 sm:p-5 space-y-5">
+                  <div className="rounded-2xl border-2 border-[#D4AF37] bg-[#F5F5F5] dark:bg-[#0A0A0A] p-4 sm:p-5 space-y-5">
                     {/* 1. Market Cover Picture + Gallery */}
                     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                       {/* Cover Picture */}
@@ -422,7 +422,7 @@ export const AdminMarketsManager: React.FC = () => {
                           type="button"
                           disabled={processingImg || saving}
                           onClick={() => triggerFilePick({ kind: 'cover' })}
-                          className="group relative block w-full aspect-[4/3] rounded-xl overflow-hidden border-2 border-[#D9A441] cursor-pointer text-left"
+                          className="group relative block w-full aspect-[4/3] rounded-xl overflow-hidden border-2 border-[#D4AF37] cursor-pointer text-left"
                           aria-label={`Tap to replace or change picture for ${m.name}`}
                         >
                           <MarketCoverVisual
@@ -437,7 +437,7 @@ export const AdminMarketsManager: React.FC = () => {
                             }}
                           />
                           <div className="absolute inset-0 bg-black/45 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center p-2">
-                            <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#D9A441] px-3 py-1.5 text-xs font-extrabold text-[#0A0A0A] text-center">
+                            <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-extrabold text-[#0A0A0A] text-center">
                               <Camera className="h-3.5 w-3.5 shrink-0" />
                               {draftImage
                                 ? 'Tap to Change Real Picture'
@@ -451,7 +451,7 @@ export const AdminMarketsManager: React.FC = () => {
                             type="button"
                             disabled={processingImg || saving}
                             onClick={() => triggerFilePick({ kind: 'cover' })}
-                            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#D9A441] text-[#0A0A0A] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-extrabold cursor-pointer disabled:opacity-50"
                           >
                             <Upload className="h-3.5 w-3.5" />
                             {processingImg
@@ -512,7 +512,7 @@ export const AdminMarketsManager: React.FC = () => {
                                       className="h-full w-full object-cover"
                                     />
                                   ) : (
-                                    <div className="p-2 flex flex-col items-center gap-1 text-[#D9A441]">
+                                    <div className="p-2 flex flex-col items-center gap-1 text-[#D4AF37]">
                                       <ImagePlus className="h-5 w-5" />
                                       <span className="text-[10px] font-bold">
                                         Photo {slotIdx + 1}
@@ -530,7 +530,7 @@ export const AdminMarketsManager: React.FC = () => {
                                         slotIndex: slotIdx,
                                       })
                                     }
-                                    className="flex-1 text-[10px] font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] py-1 rounded bg-[#D9A441]/25 hover:bg-[#D9A441]/40 cursor-pointer"
+                                    className="flex-1 text-[10px] font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] py-1 rounded bg-[#D4AF37]/25 hover:bg-[#D4AF37]/40 cursor-pointer"
                                   >
                                     {pic ? 'Change' : 'Upload'}
                                   </button>
@@ -558,10 +558,10 @@ export const AdminMarketsManager: React.FC = () => {
                     </div>
 
                     {/* 2. Market Days Checkboxes */}
-                    <div className="rounded-xl border border-[#D9A441]/40 bg-white dark:bg-[#121212] p-3.5 space-y-2.5">
+                    <div className="rounded-xl border border-[#D4AF37]/40 bg-white dark:bg-[#121212] p-3.5 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] uppercase tracking-wide flex items-center gap-1.5">
-                          <Calendar className="h-3.5 w-3.5 text-[#D9A441]" />
+                          <Calendar className="h-3.5 w-3.5 text-[#D4AF37]" />
                           Market Days (Tick one, multiple, or EVERYDAY / DAILY)
                         </label>
                         {draftSchedulePreview.isDaily ? (
@@ -600,7 +600,7 @@ export const AdminMarketsManager: React.FC = () => {
                               key={day}
                               className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-extrabold cursor-pointer select-none ${
                                 checked
-                                  ? 'bg-[#D9A441] text-[#0A0A0A] border-[#D9A441]'
+                                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
                                   : 'bg-[#F5F5F5] dark:bg-[#1a1a1a] text-[#0A0A0A] dark:text-white border-[#333333]/25 dark:border-[#333333]'
                               }`}
                             >

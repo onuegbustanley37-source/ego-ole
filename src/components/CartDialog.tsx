@@ -38,11 +38,11 @@ export const CartDialog: React.FC = () => {
 
   return (
     <Dialog open={cartDrawerOpen} onOpenChange={setCartDrawerOpen}>
-      <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#0A0A0A] dark:border-[#D9A441] max-w-xl">
-        <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b-2 border-[#D9A441]">
+      <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#0A0A0A] dark:border-[#D4AF37] max-w-xl">
+        <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b-2 border-[#D4AF37]">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-lg font-extrabold text-[#FFFFFF]">
-              <ShoppingCart className="h-5 w-5 text-[#D9A441]" />
+              <ShoppingCart className="h-5 w-5 text-[#D4AF37]" />
               My Market Cart ({cartCount})
             </DialogTitle>
             <DialogDescription className="text-xs text-[#FFFFFF]/80">
@@ -54,7 +54,7 @@ export const CartDialog: React.FC = () => {
         <div className="p-5 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto">
           {cart.length === 0 ? (
             <div className="py-8 text-center space-y-3">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#F5F5F5] dark:bg-[#333333] text-[#D9A441]">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#F5F5F5] dark:bg-[#333333] text-[#D4AF37]">
                 <ShoppingCart className="h-6 w-6" />
               </div>
               <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -117,7 +117,7 @@ export const CartDialog: React.FC = () => {
                         </div>
 
                         <div className="min-w-0 flex-1 space-y-1">
-                          <p className="text-[11px] font-bold text-[#D9A441] truncate">
+                          <p className="text-[11px] font-bold text-[#D4AF37] truncate">
                             {ci.stallName}
                           </p>
                           <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
@@ -147,7 +147,7 @@ export const CartDialog: React.FC = () => {
                             type="button"
                             aria-label={`Decrease quantity of ${ci.itemName}`}
                             onClick={() => updateCartQuantity(ci.stallItemId, ci.quantity - 1)}
-                            className="h-8 w-8 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 flex items-center justify-center cursor-pointer"
+                            className="h-8 w-8 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 flex items-center justify-center cursor-pointer"
                           >
                             <Minus className="h-3.5 w-3.5" />
                           </button>
@@ -158,7 +158,7 @@ export const CartDialog: React.FC = () => {
                             type="button"
                             aria-label={`Increase quantity of ${ci.itemName}`}
                             onClick={() => updateCartQuantity(ci.stallItemId, ci.quantity + 1)}
-                            className="h-8 w-8 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 flex items-center justify-center cursor-pointer"
+                            className="h-8 w-8 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 flex items-center justify-center cursor-pointer"
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
@@ -215,7 +215,7 @@ export const CartDialog: React.FC = () => {
                             <Link
                               to={`/checkout?stallId=${ci.stallId}&itemId=${ci.stallItemId}&qty=${ci.quantity}${variantQuery}`}
                               onClick={() => setCartDrawerOpen(false)}
-                              className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#0A0A0A] dark:bg-[#D9A441] text-[#FFFFFF] dark:text-[#0A0A0A] text-xs font-extrabold hover:opacity-90"
+                              className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#0A0A0A] dark:bg-[#D4AF37] text-[#FFFFFF] dark:text-[#0A0A0A] text-xs font-extrabold hover:opacity-90"
                             >
                               Safe Pay Checkout
                             </Link>
@@ -232,7 +232,7 @@ export const CartDialog: React.FC = () => {
                   <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
                     Cart Total (Exact Locked Prices)
                   </p>
-                  <p className="font-mono text-xl font-extrabold text-[#D9A441]">
+                  <p className="font-mono text-xl font-extrabold text-[#D4AF37]">
                     {pricedTotal > 0 ? formatNaira(pricedTotal) : 'Price not added yet'}
                   </p>
                 </div>

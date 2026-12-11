@@ -212,8 +212,8 @@ export const PricesPage: React.FC = () => {
               onClick={() => setSelectedCity(city)}
               className={`px-3 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                 active
-                  ? 'bg-[#D9A441] text-[#0A0A0A]'
-                  : 'bg-[#1A1A1A] text-[#F5F5F5] hover:text-[#D9A441]'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                  : 'bg-[#1A1A1A] text-[#F5F5F5] hover:text-[#D4AF37]'
               }`}
             >
               {city}
@@ -243,7 +243,7 @@ export const PricesPage: React.FC = () => {
             onClick={() => setFiltersOpen((prev) => !prev)}
             className={`md:hidden inline-flex items-center gap-1 h-9 px-2.5 rounded-lg border text-xs font-bold shrink-0 cursor-pointer ${
               filtersOpen || hasActiveFilters
-                ? 'border-[#D9A441] bg-[#D9A441]/15 text-[#0A0A0A] dark:text-[#D9A441]'
+                ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#0A0A0A] dark:text-[#D4AF37]'
                 : 'border-[#333333]/25 dark:border-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF]'
             }`}
           >
@@ -259,7 +259,7 @@ export const PricesPage: React.FC = () => {
             onClick={() => setCategory('All')}
             className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
               category === 'All'
-                ? 'bg-[#D9A441] text-[#0A0A0A]'
+                ? 'bg-[#D4AF37] text-[#0A0A0A]'
                 : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
             }`}
           >
@@ -272,7 +272,7 @@ export const PricesPage: React.FC = () => {
               onClick={() => setCategory(cat)}
               className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                 category === cat
-                  ? 'bg-[#D9A441] text-[#0A0A0A]'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A]'
                   : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
               }`}
             >
@@ -288,7 +288,7 @@ export const PricesPage: React.FC = () => {
               aria-label="Filter by State"
               value={stateFilter}
               onChange={(e) => setStateFilter(e.target.value as SEState | 'All')}
-              className="h-9 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#D9A441] lg:w-40"
+              className="h-9 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#D4AF37] lg:w-40"
             >
               <option value="All">All States</option>
               {SE_STATES.map((st) => (
@@ -304,7 +304,7 @@ export const PricesPage: React.FC = () => {
                 onClick={() => setMarketDay('All')}
                 className={`px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                   marketDay === 'All'
-                    ? 'bg-[#D9A441] text-[#0A0A0A]'
+                    ? 'bg-[#D4AF37] text-[#0A0A0A]'
                     : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
                 }`}
               >
@@ -317,7 +317,7 @@ export const PricesPage: React.FC = () => {
                   onClick={() => setMarketDay(d)}
                   className={`px-2.5 py-1.5 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     marketDay === d
-                      ? 'bg-[#D9A441] text-[#0A0A0A]'
+                      ? 'bg-[#D4AF37] text-[#0A0A0A]'
                       : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
                   }`}
                 >
@@ -340,7 +340,7 @@ export const PricesPage: React.FC = () => {
                   }}
                   className={`px-2.5 py-1 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     priceBracket === opt.value && !minPriceFilter && !maxPriceFilter
-                      ? 'bg-[#D9A441] text-[#0A0A0A]'
+                      ? 'bg-[#D4AF37] text-[#0A0A0A]'
                       : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
                   }`}
                 >
@@ -375,7 +375,7 @@ export const PricesPage: React.FC = () => {
                 onChange={(e) =>
                   setSortBy(e.target.value as 'best_savings' | 'lowest_price' | 'highest_price')
                 }
-                className="h-8 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#D9A441]"
+                className="h-8 rounded-lg border border-[#333333]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
               >
                 <option value="best_savings">Best Deals</option>
                 <option value="lowest_price">Low to High</option>
@@ -423,7 +423,7 @@ export const PricesPage: React.FC = () => {
               return (
                 <Card
                   key={row.itemId}
-                  className="overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D9A441]/60 transition-colors"
+                  className="overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]/60 transition-colors"
                 >
                   <div className="relative h-24 sm:h-32 w-full overflow-hidden bg-[#0A0A0A]">
                     <MarketImage
@@ -439,7 +439,7 @@ export const PricesPage: React.FC = () => {
                         -{row.trendPercent}%
                       </span>
                     ) : row.trend === 'up' && row.trendPercent > 0 ? (
-                      <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/85 border border-[#D9A441] px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#D9A441]">
+                      <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/85 border border-[#D4AF37] px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#D4AF37]">
                         <ArrowUpRight className="h-3 w-3" />
                         +{row.trendPercent}%
                       </span>
@@ -456,7 +456,7 @@ export const PricesPage: React.FC = () => {
                       </h2>
 
                       <div className="flex flex-wrap items-baseline gap-1 pt-0.5">
-                        <span className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-[#D9A441]">
+                        <span className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-[#D4AF37]">
                           {priceDisplay.headline}
                         </span>
                         {row.previousPrice > 0 &&

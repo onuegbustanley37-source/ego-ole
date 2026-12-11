@@ -126,7 +126,7 @@ export const NotificationsPage: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2.5">
-              <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-[#D9A441] text-[#0A0A0A]">
+              <div className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-[#D4AF37] text-[#0A0A0A]">
                 <Bell className="h-5 w-5" />
                 {unreadNotificationCount > 0 && (
                   <span className="absolute -top-1.5 -right-1.5 h-5 min-w-[20px] px-1 rounded-full bg-[#DC2626] text-[#FFFFFF] text-[11px] font-mono font-bold flex items-center justify-center">
@@ -146,7 +146,7 @@ export const NotificationsPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2">
             <Link
               to="/profile"
-              className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-xs sm:text-sm font-extrabold transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs sm:text-sm font-extrabold transition-colors"
             >
               <Settings className="h-4 w-4" />
               <span>Notification Settings</span>
@@ -158,7 +158,7 @@ export const NotificationsPage: React.FC = () => {
               onClick={() => setAlertsDrawerOpen(true)}
               className="h-10 border-[#333333] bg-[#171717] text-[#FFFFFF] hover:bg-[#262626]"
             >
-              <SlidersHorizontal className="h-4 w-4 text-[#D9A441]" />
+              <SlidersHorizontal className="h-4 w-4 text-[#D4AF37]" />
               <span>Price Rules</span>
             </Button>
           </div>
@@ -195,8 +195,8 @@ export const NotificationsPage: React.FC = () => {
                 onClick={() => setFilterTab(tab.id)}
                 className={`h-9 px-3.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
                   active
-                    ? 'bg-[#D9A441] text-[#0A0A0A]'
-                    : 'border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#111111] text-[#333333] dark:text-[#F5F5F5] hover:border-[#D9A441]'
+                    ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                    : 'border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#111111] text-[#333333] dark:text-[#F5F5F5] hover:border-[#D4AF37]'
                 }`}
               >
                 {tab.label}
@@ -241,7 +241,7 @@ export const NotificationsPage: React.FC = () => {
       {filtered.length === 0 ? (
         <Card className="border-2 border-[#E5E5E5] dark:border-[#333333]">
           <CardContent className="p-10 text-center space-y-4">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#F5F5F5] dark:bg-[#1F1F1F] text-[#D9A441]">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-[#F5F5F5] dark:bg-[#1F1F1F] text-[#D4AF37]">
               <BellOff className="h-7 w-7" />
             </div>
             <div className="space-y-1">
@@ -255,13 +255,13 @@ export const NotificationsPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-center gap-3">
               <Link
                 to="/prices"
-                className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[#D9A441] text-[#0A0A0A] font-extrabold text-sm"
+                className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-extrabold text-sm"
               >
                 Browse Live Prices
               </Link>
               <Link
                 to="/stalls"
-                className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl border-2 border-[#0A0A0A] dark:border-[#D9A441] text-[#0A0A0A] dark:text-[#D9A441] font-extrabold text-sm"
+                className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl border-2 border-[#0A0A0A] dark:border-[#D4AF37] text-[#0A0A0A] dark:text-[#D4AF37] font-extrabold text-sm"
               >
                 Explore Stalls
               </Link>
@@ -289,7 +289,7 @@ export const NotificationsPage: React.FC = () => {
                 ? 'bg-[#25D366]/15 text-[#14532D] dark:text-[#25D366] border-[#25D366]/40'
                 : notif.type === 'out_of_stock'
                   ? 'bg-[#DC2626]/10 text-[#DC2626] border-[#DC2626]/30'
-                  : 'bg-[#D9A441]/15 text-[#8A6213] dark:text-[#D9A441] border-[#D9A441]/40';
+                  : 'bg-[#D4AF37]/15 text-[#8A6213] dark:text-[#D4AF37] border-[#D4AF37]/40';
 
             const waVendorUrl = notif.vendorPhone
               ? formatWhatsAppUrl(
@@ -308,7 +308,7 @@ export const NotificationsPage: React.FC = () => {
                 key={notif.id}
                 className={`overflow-hidden transition-colors border-2 ${
                   isUnread
-                    ? 'border-[#D9A441] bg-[#FFFDF7] dark:bg-[#14120C]'
+                    ? 'border-[#D4AF37] bg-[#FFFDF7] dark:bg-[#14120C]'
                     : 'border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A]'
                 }`}
               >
@@ -356,21 +356,21 @@ export const NotificationsPage: React.FC = () => {
                                 {getNotificationTypeLabel(notif.type)}
                               </span>
                               {notif.groupedUpdateCount > 1 && (
-                                <span className="inline-flex items-center rounded border border-[#D9A441]/50 bg-[#D9A441]/10 px-2 py-0.5 text-[10px] font-bold text-[#8A6213] dark:text-[#D9A441]">
+                                <span className="inline-flex items-center rounded border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-2 py-0.5 text-[10px] font-bold text-[#8A6213] dark:text-[#D4AF37]">
                                   {notif.groupedUpdateCount} updates combined (1hr anti-spam)
                                 </span>
                               )}
                             </div>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[#555555] dark:text-[#CCCCCC] mt-0.5">
                               <span className="inline-flex items-center gap-1">
-                                <MapPin className="h-3 w-3 text-[#D9A441]" />
+                                <MapPin className="h-3 w-3 text-[#D4AF37]" />
                                 {notif.marketName}
                                 {notif.stallLocation && notif.stallLocation !== notif.marketName
                                   ? ` • ${notif.stallLocation}`
                                   : ''}
                               </span>
                               <span className="inline-flex items-center gap-1 font-mono">
-                                <Clock className="h-3 w-3 text-[#D9A441]" />
+                                <Clock className="h-3 w-3 text-[#D4AF37]" />
                                 {formatTimeAgo(notif.createdAtMs)}
                               </span>
                             </div>
@@ -401,7 +401,7 @@ export const NotificationsPage: React.FC = () => {
                               className={`text-sm font-extrabold font-mono ${
                                 isPriceDrop
                                   ? 'text-[#15803D] dark:text-[#25D366]'
-                                  : 'text-[#8A6213] dark:text-[#D9A441]'
+                                  : 'text-[#8A6213] dark:text-[#D4AF37]'
                               }`}
                             >
                               {formatNairaSymbol(notif.newPrice)}
@@ -420,7 +420,7 @@ export const NotificationsPage: React.FC = () => {
                         <Link
                           to={storePath}
                           onClick={() => void markNotificationRead(notif.id)}
-                          className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-xs font-extrabold transition-colors"
+                          className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold transition-colors"
                         >
                           <Store className="h-3.5 w-3.5" />
                           <span>{notif.stallId ? 'View Store' : 'Open in App'}</span>
@@ -432,8 +432,8 @@ export const NotificationsPage: React.FC = () => {
                             onClick={() => void toggleFollowVendor(vendorKey)}
                             className={`inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-bold border transition-colors cursor-pointer ${
                               isFollowing
-                                ? 'border-[#D9A441] bg-[#D9A441]/15 text-[#8A6213] dark:text-[#D9A441]'
-                                : 'border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#171717] text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D9A441]'
+                                ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#8A6213] dark:text-[#D4AF37]'
+                                : 'border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#171717] text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D4AF37]'
                             }`}
                           >
                             <Heart
@@ -460,7 +460,7 @@ export const NotificationsPage: React.FC = () => {
                           <button
                             type="button"
                             onClick={() => void markNotificationRead(notif.id)}
-                            className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border border-[#E5E5E5] dark:border-[#333333] text-xs font-bold text-[#333333] dark:text-[#F5F5F5] hover:border-[#D9A441] cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1.5 h-9 px-3 rounded-lg border border-[#E5E5E5] dark:border-[#333333] text-xs font-bold text-[#333333] dark:text-[#F5F5F5] hover:border-[#D4AF37] cursor-pointer"
                           >
                             <Check className="h-3.5 w-3.5 text-[#25D366]" />
                             <span>Mark as Read</span>
@@ -472,7 +472,7 @@ export const NotificationsPage: React.FC = () => {
                           onClick={() =>
                             setExpandedWaId((prev) => (prev === notif.id ? null : notif.id))
                           }
-                          className="inline-flex items-center justify-center gap-1 h-9 px-3 rounded-lg text-xs font-semibold text-[#555555] dark:text-[#CCCCCC] hover:text-[#D9A441] cursor-pointer"
+                          className="inline-flex items-center justify-center gap-1 h-9 px-3 rounded-lg text-xs font-semibold text-[#555555] dark:text-[#CCCCCC] hover:text-[#D4AF37] cursor-pointer"
                         >
                           <span>{expandedWaId === notif.id ? 'Hide WhatsApp Card' : 'WhatsApp Copy'}</span>
                         </button>
@@ -489,7 +489,7 @@ export const NotificationsPage: React.FC = () => {
                                 href={waSelfUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#D9A441] hover:underline"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#D4AF37] hover:underline"
                               >
                                 <span>Send to My WhatsApp</span>
                                 <ExternalLink className="h-3 w-3" />

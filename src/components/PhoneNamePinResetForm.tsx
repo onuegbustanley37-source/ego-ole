@@ -85,14 +85,14 @@ export const PhoneNamePinResetForm: React.FC<PhoneNamePinResetFormProps> = ({
           <ArrowLeft className="h-3.5 w-3.5" />
           Back to Login
         </button>
-        <span className="text-[11px] font-mono font-bold text-[#D9A441] uppercase">
+        <span className="text-[11px] font-mono font-bold text-[#D4AF37] uppercase">
           Self PIN Reset
         </span>
       </div>
 
-      <div className="rounded-xl border border-[#D9A441]/50 bg-[#F5F5F5] p-3">
+      <div className="rounded-xl border border-[#D4AF37]/50 bg-[#F5F5F5] p-3">
         <h3 className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-          <KeyRound className="h-4 w-4 text-[#D9A441]" />
+          <KeyRound className="h-4 w-4 text-[#D4AF37]" />
           Reset PIN with Phone + Name Code
         </h3>
         <p className="text-xs text-[#333333] mt-0.5">
@@ -103,7 +103,7 @@ export const PhoneNamePinResetForm: React.FC<PhoneNamePinResetFormProps> = ({
       <form onSubmit={handleSubmit} className="space-y-3.5">
         <div className="space-y-1.5">
           <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-            <Phone className="h-3.5 w-3.5 text-[#D9A441]" />
+            <Phone className="h-3.5 w-3.5 text-[#D4AF37]" />
             Phone Number
           </label>
           <Input
@@ -114,13 +114,13 @@ export const PhoneNamePinResetForm: React.FC<PhoneNamePinResetFormProps> = ({
             value={phone}
             onChange={(e) => setPhone(cleanDigits(e.target.value).slice(0, 11))}
             placeholder="08012345678"
-            className="h-11 text-base font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+            className="h-11 text-base font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
           />
         </div>
 
         <div className="space-y-1.5">
           <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-            <UserCheck className="h-3.5 w-3.5 text-[#D9A441]" />
+            <UserCheck className="h-3.5 w-3.5 text-[#D4AF37]" />
             Name Code (First 4 letters of Brand Name)
           </label>
           <Input
@@ -131,14 +131,14 @@ export const PhoneNamePinResetForm: React.FC<PhoneNamePinResetFormProps> = ({
               setNameCode(e.target.value.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 4))
             }
             placeholder="e.g. JOSS for Jossy Cakes"
-            className="h-11 text-base font-mono uppercase tracking-widest bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+            className="h-11 text-base font-mono uppercase tracking-widest bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
           />
         </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           <div className="space-y-1.5">
             <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1">
-              <ShieldCheck className="h-3.5 w-3.5 text-[#D9A441]" />
+              <ShieldCheck className="h-3.5 w-3.5 text-[#D4AF37]" />
               New 4-digit PIN
             </label>
             <Input
@@ -149,7 +149,7 @@ export const PhoneNamePinResetForm: React.FC<PhoneNamePinResetFormProps> = ({
               value={newPin}
               onChange={(e) => setNewPin(cleanDigits(e.target.value).slice(0, 4))}
               placeholder="••••"
-              className="h-11 text-lg font-mono tracking-[0.4em] bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+              className="h-11 text-lg font-mono tracking-[0.4em] bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
             />
           </div>
 
@@ -165,7 +165,7 @@ export const PhoneNamePinResetForm: React.FC<PhoneNamePinResetFormProps> = ({
               value={confirmPin}
               onChange={(e) => setConfirmPin(cleanDigits(e.target.value).slice(0, 4))}
               placeholder="••••"
-              className="h-11 text-lg font-mono tracking-[0.4em] bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+              className="h-11 text-lg font-mono tracking-[0.4em] bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
             />
           </div>
         </div>
@@ -182,7 +182,7 @@ export const PhoneNamePinResetForm: React.FC<PhoneNamePinResetFormProps> = ({
         <Button
           type="submit"
           disabled={busy}
-          className="w-full h-12 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-sm font-extrabold"
+          className="w-full h-12 rounded-xl bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-sm font-extrabold"
         >
           <CheckCircle2 className="h-4 w-4" />
           {busy ? 'Saving New PIN...' : 'Save New PIN'}
@@ -193,7 +193,7 @@ export const PhoneNamePinResetForm: React.FC<PhoneNamePinResetFormProps> = ({
         href={ADMIN_SUPPORT_TEL}
         className="w-full h-10 rounded-xl border border-[#333333]/25 bg-[#F5F5F5]/60 text-[#333333] hover:bg-[#F5F5F5] hover:text-[#0A0A0A] text-xs font-bold flex items-center justify-center gap-2 transition-colors"
       >
-        <PhoneCall className="h-3.5 w-3.5 text-[#D9A441]" />
+        <PhoneCall className="h-3.5 w-3.5 text-[#D4AF37]" />
         Need help? Call Admin ({ADMIN_SUPPORT_PHONE_DISPLAY})
       </a>
     </div>

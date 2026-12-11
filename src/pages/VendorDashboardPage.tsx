@@ -1423,7 +1423,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               <form onSubmit={handleVendorAuthSubmit} className="space-y-4">
                 <div className="space-y-1.5">
                   <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                    <Phone className="h-4 w-4 text-[#D9A441]" />
+                    <Phone className="h-4 w-4 text-[#D4AF37]" />
                     Phone Number
                   </label>
                   <Input
@@ -1437,7 +1437,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       if (authError) setAuthError(null);
                     }}
                     placeholder="e.g. 0803 123 4567"
-                    className="h-12 text-base font-mono tracking-wide bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                    className="h-12 text-base font-mono tracking-wide bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
                   />
                 </div>
 
@@ -1453,7 +1453,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 <Button
                   type="submit"
                   disabled={authBusy}
-                  className="w-full h-14 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-base font-extrabold"
+                  className="w-full h-14 rounded-xl bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-base font-extrabold"
                 >
                   <span>{authBusy ? 'Entering Stall...' : 'Enter My Stall'}</span>
                   <ArrowRight className="h-5 w-5" />
@@ -1465,7 +1465,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                   href={ADMIN_SUPPORT_TEL}
                   className="w-full h-10 rounded-xl border border-[#333333]/25 bg-[#F5F5F5]/60 text-[#333333] hover:bg-[#F5F5F5] hover:text-[#0A0A0A] text-xs font-bold flex items-center justify-center gap-2 transition-colors"
                 >
-                  <PhoneCall className="h-3.5 w-3.5 text-[#D9A441]" />
+                  <PhoneCall className="h-3.5 w-3.5 text-[#D4AF37]" />
                   Need help? Call Admin ({ADMIN_SUPPORT_PHONE_DISPLAY})
                 </a>
               </div>
@@ -1482,8 +1482,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8 space-y-8">
-      {/* Vendor Dashboard Header — Black #0A0A0A with Gold #D9A441 CTA */}
-      <div className="rounded-2xl bg-[#0A0A0A] text-[#FFFFFF] border-b-2 border-[#D9A441] p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      {/* Vendor Dashboard Header — Black #0A0A0A with Gold #D4AF37 CTA */}
+      <div className="rounded-2xl bg-[#0A0A0A] text-[#FFFFFF] border-b-2 border-[#D4AF37] p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <BrandLogo sizeClass="h-11 w-11" />
           <div>
@@ -1496,13 +1496,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             </h1>
             <p className="text-xs sm:text-sm text-[#F5F5F5] mt-0.5">
               Logged in as{' '}
-              <span className="font-semibold text-[#D9A441]">
+              <span className="font-semibold text-[#D4AF37]">
                 {currentVendor
                   ? `${currentVendor.phone} - ${currentVendor.brandName}`
                   : user?.email || 'Vendor'}
               </span>
               {vendorPlan && (
-                <span className="ml-2 inline-block rounded bg-[#D9A441] px-2 py-0.5 text-[10px] font-extrabold text-[#0A0A0A]">
+                <span className="ml-2 inline-block rounded bg-[#D4AF37] px-2 py-0.5 text-[10px] font-extrabold text-[#0A0A0A]">
                   PLAN: {vendorPlan.planName.toUpperCase()} ({vendorPlan.planPrice})
                 </span>
               )}
@@ -1516,13 +1516,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 type="button"
                 size="sm"
                 disabled
-                className="bg-[#D9A441]/50 text-[#0A0A0A] font-extrabold opacity-60 cursor-not-allowed"
+                className="bg-[#D4AF37]/50 text-[#0A0A0A] font-extrabold opacity-60 cursor-not-allowed"
               >
                 <Lock className="h-3.5 w-3.5" />
                 Add Product
               </Button>
             ) : (
-              <Button asChild size="sm" className="bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold">
+              <Button asChild size="sm" className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold">
                 <Link to="/vendor/add-product">
                   <Plus className="h-4 w-4" />
                   Add Product
@@ -1541,7 +1541,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             </Button>
           )}
           {myStall && (
-            <Button asChild size="sm" className="border border-[#D9A441] bg-transparent text-[#D9A441] hover:bg-[#D9A441]/10 font-bold">
+            <Button asChild size="sm" className="border border-[#D4AF37] bg-transparent text-[#D4AF37] hover:bg-[#D4AF37]/10 font-bold">
               <Link to={`/stall/${myStall.slug || myStall.id}`}>
                 View Public Stall
                 <ExternalLink className="h-3.5 w-3.5" />
@@ -1569,16 +1569,16 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       />
 
       {/* Vendor Rent & Plan Status Card (Pay to Activate / Renew / Upgrade) */}
-      <div className="rounded-2xl border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+      <div className="rounded-2xl border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
         <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-[#D9A441] text-[#0A0A0A] px-2.5 py-0.5 text-xs font-extrabold uppercase">
+            <span className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] text-[#0A0A0A] px-2.5 py-0.5 text-xs font-extrabold uppercase">
               <Sparkles className="h-3.5 w-3.5" />
               {planStatus.plan.name}
             </span>
             {planStatus.isVerifiedPremium && (
               <span className="inline-flex items-center gap-1 rounded-md bg-[#FFFFFF] text-[#0A0A0A] px-2 py-0.5 text-[11px] font-extrabold">
-                <ShieldCheck className="h-3.5 w-3.5 text-[#D9A441]" />
+                <ShieldCheck className="h-3.5 w-3.5 text-[#D4AF37]" />
                 Verified Premium
               </span>
             )}
@@ -1586,7 +1586,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               className={`rounded-md px-2 py-0.5 text-[11px] font-extrabold ${
                 planExpired
                   ? 'bg-[#DC2626] text-[#FFFFFF]'
-                  : 'bg-[#FFFFFF]/10 text-[#D9A441] border border-[#D9A441]/40'
+                  : 'bg-[#FFFFFF]/10 text-[#D4AF37] border border-[#D4AF37]/40'
               }`}
             >
               {planExpired ? 'EXPIRED' : 'ACTIVE'}
@@ -1595,7 +1595,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               <span
                 className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-extrabold ${
                   latestPayment.status === 'pending'
-                    ? 'bg-[#D9A441]/20 text-[#D9A441] border border-[#D9A441]/50'
+                    ? 'bg-[#D4AF37]/20 text-[#D4AF37] border border-[#D4AF37]/50'
                     : latestPayment.status === 'approved'
                       ? 'bg-[#16A34A]/20 text-[#86EFAC] border border-[#16A34A]/50'
                       : 'bg-[#DC2626]/20 text-[#FCA5A5] border border-[#DC2626]/50'
@@ -1626,7 +1626,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             {planExpired ? (
               <span className="text-[#F87171]">Expired (Temporarily Closed - Renew Plan)</span>
             ) : (
-              <span className="text-[#D9A441]">Expires in {planStatus.remainingLabel}</span>
+              <span className="text-[#D4AF37]">Expires in {planStatus.remainingLabel}</span>
             )}
           </p>
 
@@ -1645,13 +1645,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 planStatus.plan.id === 'starter' ? 'weekly' : planStatus.plan.id
               )
             }
-            className="bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold h-11 px-4"
+            className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold h-11 px-4"
           >
             {planStatus.plan.id === 'starter' || planExpired ? 'Pay to Activate / Upgrade' : 'Renew / Upgrade'}
           </Button>
           <a
             href="#vendor-plans"
-            className="inline-flex items-center justify-center h-11 px-4 rounded-xl border border-[#D9A441] text-[#D9A441] hover:bg-[#D9A441]/10 text-xs font-extrabold transition-colors"
+            className="inline-flex items-center justify-center h-11 px-4 rounded-xl border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/10 text-xs font-extrabold transition-colors"
           >
             Compare All 5 Plans
           </a>
@@ -1670,10 +1670,10 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       {onboardingPending && (
         <div
           role="status"
-          className="rounded-xl border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          className="rounded-xl border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
         >
           <div className="space-y-1">
-            <p className="text-sm font-extrabold text-[#D9A441] flex items-center gap-1.5">
+            <p className="text-sm font-extrabold text-[#D4AF37] flex items-center gap-1.5">
               <Clock className="h-4 w-4 shrink-0" />
               Application Sent ✅ We go review in 24hrs
             </p>
@@ -1893,7 +1893,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         }
                       }
                     }}
-                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                   >
                     {SE_CITIES.map((city) => (
                       <option key={city} value={city}>
@@ -1925,7 +1925,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         }
                       }
                     }}
-                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                   >
                     <optgroup label={`Markets in ${selectedVendorCity}`}>
                       {myPendingMarket && !markets.some((m) => m.id === myPendingMarket.id) && (
@@ -1955,13 +1955,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               </div>
 
               {myPendingMarket && marketId === myPendingMarket.id && (
-                <p className="rounded-lg border border-[#D9A441] bg-[#D9A441]/10 px-3 py-2 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                <p className="rounded-lg border border-[#D4AF37] bg-[#D4AF37]/10 px-3 py-2 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
                   Market "{myPendingMarket.name}" is saved as Pending for Admin approval. Your stall is still active.
                 </p>
               )}
 
               {marketId === '__unlisted_market__' && (
-                <div className="rounded-xl border-2 border-[#D9A441] bg-[#D9A441]/10 p-3.5 space-y-3">
+                <div className="rounded-xl border-2 border-[#D4AF37] bg-[#D4AF37]/10 p-3.5 space-y-3">
                   <div className="space-y-1">
                     <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                       Type Market Name *
@@ -2047,7 +2047,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               )}
 
               {(marketId === '__home_shop__' || marketId === '__online_only__') && (
-                <div className="rounded-xl border border-[#D9A441] bg-[#D9A441]/10 p-3.5 space-y-2.5">
+                <div className="rounded-xl border border-[#D4AF37] bg-[#D4AF37]/10 p-3.5 space-y-2.5">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div className="space-y-1">
                       <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -2116,7 +2116,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             />
 
             {/* Delivery & Pickup Settings (South East Wide) */}
-            <div className="rounded-xl border-2 border-[#D9A441] bg-[#FAFAFA] dark:bg-[#111111] p-4 space-y-4">
+            <div className="rounded-xl border-2 border-[#D4AF37] bg-[#FAFAFA] dark:bg-[#111111] p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -2126,7 +2126,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     Set your South East State, Town/Market, Pickup option, and Delivery fees in ₦.
                   </p>
                 </div>
-                <span className="rounded bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-extrabold text-[#D9A441]">
+                <span className="rounded bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-extrabold text-[#D4AF37]">
                   ALL SOUTH EAST
                 </span>
               </div>
@@ -2160,7 +2160,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         }
                       }
                     }}
-                    className="w-full h-10 rounded-lg border-2 border-[#333333]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none"
+                    className="w-full h-10 rounded-lg border-2 border-[#333333]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                   >
                     {SE_STATES.map((st) => (
                       <option key={st} value={st}>
@@ -2211,7 +2211,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       onClick={() => setPickupAvailable(false)}
                       className={`h-8 px-3 text-xs font-extrabold cursor-pointer ${
                         !pickupAvailable
-                          ? 'bg-[#0A0A0A] text-[#D9A441]'
+                          ? 'bg-[#0A0A0A] text-[#D4AF37]'
                           : 'bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#333333] dark:text-[#F5F5F5]'
                       }`}
                     >
@@ -2243,14 +2243,14 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       type="checkbox"
                       checked={deliveryInTownEnabled}
                       onChange={(e) => setDeliveryInTownEnabled(e.target.checked)}
-                      className="h-4 w-4 accent-[#D9A441] cursor-pointer"
+                      className="h-4 w-4 accent-[#D4AF37] cursor-pointer"
                     />
                     <span className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                       Delivery Inside My Town ({townOrMarket.trim() || selectedVendorCity})
                     </span>
                   </label>
                   <div className="flex items-center gap-1.5 sm:w-44">
-                    <span className="text-xs font-extrabold text-[#D9A441]">₦</span>
+                    <span className="text-xs font-extrabold text-[#D4AF37]">₦</span>
                     <Input
                       type="number"
                       min={0}
@@ -2270,14 +2270,14 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       type="checkbox"
                       checked={deliveryInStateEnabled}
                       onChange={(e) => setDeliveryInStateEnabled(e.target.checked)}
-                      className="h-4 w-4 accent-[#D9A441] cursor-pointer"
+                      className="h-4 w-4 accent-[#D4AF37] cursor-pointer"
                     />
                     <span className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                       Delivery Inside My State ({customState})
                     </span>
                   </label>
                   <div className="flex items-center gap-1.5 sm:w-44">
-                    <span className="text-xs font-extrabold text-[#D9A441]">₦</span>
+                    <span className="text-xs font-extrabold text-[#D4AF37]">₦</span>
                     <Input
                       type="number"
                       min={0}
@@ -2297,14 +2297,14 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       type="checkbox"
                       checked={deliveryOtherSEEnabled}
                       onChange={(e) => setDeliveryOtherSEEnabled(e.target.checked)}
-                      className="h-4 w-4 accent-[#D9A441] cursor-pointer"
+                      className="h-4 w-4 accent-[#D4AF37] cursor-pointer"
                     />
                     <span className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                       Delivery To Other SE States (Anambra/Enugu/Imo/Abia/Ebonyi)
                     </span>
                   </label>
                   <div className="flex items-center gap-1.5 sm:w-44">
-                    <span className="text-xs font-extrabold text-[#D9A441]">₦</span>
+                    <span className="text-xs font-extrabold text-[#D4AF37]">₦</span>
                     <Input
                       type="number"
                       min={0}
@@ -2352,7 +2352,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       onClick={() => toggleCategory(cat)}
                       className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                         active
-                          ? 'bg-[#D9A441] text-[#0A0A0A]'
+                          ? 'bg-[#D4AF37] text-[#0A0A0A]'
                           : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
                       }`}
                     >
@@ -2363,7 +2363,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 <button
                   type="button"
                   onClick={() => setShowCustomStallCatInput((prev) => !prev)}
-                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[#D9A441] text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer"
+                  className="px-2.5 py-1.5 rounded-lg text-xs font-bold border border-[#D4AF37] text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer"
                 >
                   + Other / Add Category
                 </button>
@@ -2396,12 +2396,12 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="Fresh cakes, small chops, provisions, or wholesale goods..."
-                className="w-full rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3.5 py-2.5 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus-visible:outline-none"
+                className="w-full rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3.5 py-2.5 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus-visible:outline-none"
               />
             </div>
 
             {stallStatusMsg && (
-              <p className="text-xs font-semibold text-[#D9A441] flex items-center gap-1.5">
+              <p className="text-xs font-semibold text-[#D4AF37] flex items-center gap-1.5">
                 <Check className="h-4 w-4" />
                 {stallStatusMsg}
               </p>
@@ -2414,9 +2414,9 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         </Card>
 
         {/* Private Payout Bank Account (Safe Pay Payouts Only — Never visible to buyers) */}
-        <Card className="p-4 sm:p-6 space-y-4 border-2 border-[#D9A441]">
+        <Card className="p-4 sm:p-6 space-y-4 border-2 border-[#D4AF37]">
           <div className="flex items-start gap-3">
-            <div className="h-9 w-9 rounded-xl bg-[#0A0A0A] text-[#D9A441] flex items-center justify-center shrink-0">
+            <div className="h-9 w-9 rounded-xl bg-[#0A0A0A] text-[#D4AF37] flex items-center justify-center shrink-0">
               <Banknote className="h-5 w-5" />
             </div>
             <div>
@@ -2425,7 +2425,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               </h2>
               <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
                 Used only by EGO OLE to release your Safe Pay payouts after delivery.{' '}
-                <strong className="text-[#0A0A0A] dark:text-[#D9A441]">
+                <strong className="text-[#0A0A0A] dark:text-[#D4AF37]">
                   Never displayed to buyers on your stall page.
                 </strong>
               </p>
@@ -2477,7 +2477,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               <p className="text-xs font-bold text-[#DC2626] dark:text-[#F87171]">{payoutError}</p>
             )}
             {payoutMsg && (
-              <p className="text-xs font-semibold text-[#D9A441] flex items-center gap-1.5">
+              <p className="text-xs font-semibold text-[#D4AF37] flex items-center gap-1.5">
                 <Check className="h-4 w-4 shrink-0" />
                 {payoutMsg}
               </p>
@@ -2500,7 +2500,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         >
           <div className="rounded-2xl border-2 border-[#0A0A0A] bg-[#FFFFFF] text-[#0A0A0A] overflow-hidden shadow-sm">
             {/* Black #0A0A0A Card Header */}
-            <div className="bg-[#0A0A0A] text-[#FFFFFF] px-4 sm:px-6 py-4 flex items-start justify-between gap-3 border-b-2 border-[#D9A441]">
+            <div className="bg-[#0A0A0A] text-[#FFFFFF] px-4 sm:px-6 py-4 flex items-start justify-between gap-3 border-b-2 border-[#D4AF37]">
               <div>
                 <h2 className="text-lg font-extrabold text-[#FFFFFF]">
                   {editingStallItemId ? 'Edit Product & Picture' : 'Add Product & Picture'}
@@ -2520,7 +2520,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       navigate('/vendor/add-product');
                     }
                   }}
-                  className="text-xs font-extrabold px-3 py-1.5 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 cursor-pointer shrink-0"
+                  className="text-xs font-extrabold px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 cursor-pointer shrink-0"
                 >
                   Cancel Edit
                 </button>
@@ -2529,9 +2529,9 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
             <form onSubmit={handleSaveProduct} className="p-4 sm:p-6 space-y-5 bg-[#FFFFFF] text-[#0A0A0A]">
               {productAddBlocked && (
-                <div className="rounded-xl border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="rounded-xl border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-1">
-                    <p className="text-sm font-extrabold text-[#D9A441] flex items-center gap-1.5">
+                    <p className="text-sm font-extrabold text-[#D4AF37] flex items-center gap-1.5">
                       <Lock className="h-4 w-4 shrink-0" />
                       {onboardingPending
                         ? 'Awaiting Admin Vendor Approval'
@@ -2572,7 +2572,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                           planStatus.plan.amountNaira <= 0 ? nextUpgradePlan.id : planStatus.plan.id
                         )
                       }
-                      className="bg-[#D9A441] text-[#0A0A0A] font-extrabold shrink-0"
+                      className="bg-[#D4AF37] text-[#0A0A0A] font-extrabold shrink-0"
                     >
                       {planExpired ? 'Renew Plan' : 'Upgrade to add more'}
                     </Button>
@@ -2581,7 +2581,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               )}
 
               {/* PRODUCT PICTURE UPLOAD — REQUIRED AT VERY TOP */}
-              <div className="rounded-2xl border-2 border-[#D9A441] bg-[#FFFFFF] p-4 space-y-4">
+              <div className="rounded-2xl border-2 border-[#D4AF37] bg-[#FFFFFF] p-4 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <span className="text-sm font-extrabold text-[#0A0A0A] block">
@@ -2598,7 +2598,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       className={`px-2.5 py-1 rounded-md font-mono text-xs font-extrabold ${
                         isOverDowngradedLimit
                           ? 'bg-[#DC2626]/10 text-[#DC2626] border border-[#DC2626]/40'
-                          : 'bg-[#0A0A0A] text-[#D9A441]'
+                          : 'bg-[#0A0A0A] text-[#D4AF37]'
                       }`}
                     >
                       Photos: {totalPhotosCount} / {maxPhotosAllowed}
@@ -2626,13 +2626,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 {!itemPhoto ? (
                   <div className="space-y-2.5">
                     <label
-                      className={`w-full min-h-[168px] rounded-2xl border-2 border-dashed border-[#D9A441] bg-[#F5F5F5] hover:bg-[#D9A441]/15 p-5 flex flex-col items-center justify-center gap-2.5 text-center transition-colors ${
+                      className={`w-full min-h-[168px] rounded-2xl border-2 border-dashed border-[#D4AF37] bg-[#F5F5F5] hover:bg-[#D4AF37]/15 p-5 flex flex-col items-center justify-center gap-2.5 text-center transition-colors ${
                         !myStall || productPhotoUploading
                           ? 'opacity-50 pointer-events-none'
                           : 'cursor-pointer'
                       }`}
                     >
-                      <span className="h-14 w-14 rounded-full bg-[#D9A441] text-[#0A0A0A] flex items-center justify-center shadow-sm">
+                      <span className="h-14 w-14 rounded-full bg-[#D4AF37] text-[#0A0A0A] flex items-center justify-center shadow-sm">
                         <Camera className="h-7 w-7" />
                       </span>
                       <span className="text-base font-extrabold text-[#0A0A0A]">
@@ -2653,7 +2653,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     </label>
 
                     <label
-                      className={`w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-sm flex items-center justify-center gap-2 transition-colors ${
+                      className={`w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold text-sm flex items-center justify-center gap-2 transition-colors ${
                         !myStall || productPhotoUploading
                           ? 'opacity-50 pointer-events-none'
                           : 'cursor-pointer'
@@ -2673,21 +2673,21 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <div className="relative aspect-[4/3] max-h-64 w-full rounded-xl overflow-hidden bg-[#0A0A0A] border-2 border-[#D9A441]">
+                    <div className="relative aspect-[4/3] max-h-64 w-full rounded-xl overflow-hidden bg-[#0A0A0A] border-2 border-[#D4AF37]">
                       <MarketImage
                         src={itemPhoto}
                         alt={itemName || 'Product picture preview'}
                         fallbackLabel="No Picture Yet"
                         className="w-full h-full"
                       />
-                      <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-md bg-[#D9A441] text-[#0A0A0A] text-xs font-extrabold">
+                      <span className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-md bg-[#D4AF37] text-[#0A0A0A] text-xs font-extrabold">
                         Main Picture
                       </span>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <label
-                        className={`w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-sm flex items-center justify-center gap-2 transition-colors ${
+                        className={`w-full min-h-[48px] px-4 py-2.5 rounded-xl bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold text-sm flex items-center justify-center gap-2 transition-colors ${
                           !myStall || productPhotoUploading
                             ? 'opacity-50 pointer-events-none'
                             : 'cursor-pointer'
@@ -2736,7 +2736,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       <button
                         type="button"
                         onClick={() => openPlanPaymentModal('premium')}
-                        className="text-xs font-extrabold text-[#D9A441] hover:underline cursor-pointer"
+                        className="text-xs font-extrabold text-[#D4AF37] hover:underline cursor-pointer"
                       >
                         Upgrade to Premium (10 photos) →
                       </button>
@@ -2744,7 +2744,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                   </div>
 
                   {isOverDowngradedLimit && (
-                    <div className="rounded-lg border border-[#D9A441] bg-[#D9A441]/10 px-3 py-2 text-xs font-semibold text-[#0A0A0A]">
+                    <div className="rounded-lg border border-[#D4AF37] bg-[#D4AF37]/10 px-3 py-2 text-xs font-semibold text-[#0A0A0A]">
                       This product currently has {totalPhotosCount} saved photos from your previous plan. Existing photos are kept safe, but adding new photos is locked until your count is within {maxPhotosAllowed} or you upgrade.
                     </div>
                   )}
@@ -2763,13 +2763,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                               alt={`Extra product picture ${slotIdx + 2}`}
                               className="w-full h-full"
                             />
-                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#0A0A0A]/80 text-[#D9A441] font-mono text-[10px] font-bold">
+                            <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#0A0A0A]/80 text-[#D4AF37] font-mono text-[10px] font-bold">
                               #{slotIdx + 2}
                             </span>
                           </div>
                           <div className="flex items-center justify-between gap-1.5">
                             <label
-                              className={`flex-1 h-9 rounded-lg bg-[#D9A441] text-[#0A0A0A] text-xs font-extrabold flex items-center justify-center gap-1 ${
+                              className={`flex-1 h-9 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-extrabold flex items-center justify-center gap-1 ${
                                 !myStall || isUploading
                                   ? 'opacity-50 pointer-events-none'
                                   : 'cursor-pointer'
@@ -2801,13 +2801,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     {/* Add New Photo Slot: active upload if under plan limit, or limit popup trigger if at/over limit */}
                     {!atPhotoLimit && totalPhotosCount < maxPhotosAllowed ? (
                       <label
-                        className={`rounded-xl border-2 border-dashed border-[#0A0A0A]/30 bg-[#FFFFFF] hover:border-[#D9A441] min-h-[126px] p-3 flex flex-col items-center justify-center gap-1.5 text-center transition-colors ${
+                        className={`rounded-xl border-2 border-dashed border-[#0A0A0A]/30 bg-[#FFFFFF] hover:border-[#D4AF37] min-h-[126px] p-3 flex flex-col items-center justify-center gap-1.5 text-center transition-colors ${
                           !myStall || extraUploadingIdx !== null
                             ? 'opacity-50 pointer-events-none'
                             : 'cursor-pointer'
                         }`}
                       >
-                        <Plus className="h-5 w-5 text-[#D9A441]" />
+                        <Plus className="h-5 w-5 text-[#D4AF37]" />
                         <span className="text-xs font-extrabold text-[#0A0A0A]">
                           {extraUploadingIdx !== null
                             ? 'Loading...'
@@ -2831,9 +2831,9 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                           type="button"
                           disabled={!myStall}
                           onClick={() => setPhotoLimitModalOpen(true)}
-                          className="rounded-xl border-2 border-dashed border-[#D9A441]/60 bg-[#F5F5F5] hover:bg-[#D9A441]/10 min-h-[126px] p-3 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer disabled:opacity-50"
+                          className="rounded-xl border-2 border-dashed border-[#D4AF37]/60 bg-[#F5F5F5] hover:bg-[#D4AF37]/10 min-h-[126px] p-3 flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer disabled:opacity-50"
                         >
-                          <Lock className="h-5 w-5 text-[#D9A441]" />
+                          <Lock className="h-5 w-5 text-[#D4AF37]" />
                           <span className="text-xs font-extrabold text-[#0A0A0A]">
                             Add More Photos
                           </span>
@@ -2863,7 +2863,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         Optional AI Polish
                       </span>
                       {itemAiRedesigned && (
-                        <span className="rounded px-1.5 py-0.5 text-[10px] font-extrabold bg-[#D9A441] text-[#0A0A0A]">
+                        <span className="rounded px-1.5 py-0.5 text-[10px] font-extrabold bg-[#D4AF37] text-[#0A0A0A]">
                           AI Enhanced 1:1
                         </span>
                       )}
@@ -2876,7 +2876,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     type="button"
                     disabled={!myStall || productPhotoUploading || productAddBlocked || aiLoading}
                     onClick={handleOpenAiRedesign}
-                    className="min-h-[44px] px-4 rounded-xl bg-[#0A0A0A] text-[#D9A441] border-2 border-[#D9A441] hover:bg-[#0A0A0A]/90 font-extrabold text-xs shrink-0"
+                    className="min-h-[44px] px-4 rounded-xl bg-[#0A0A0A] text-[#D4AF37] border-2 border-[#D4AF37] hover:bg-[#0A0A0A]/90 font-extrabold text-xs shrink-0"
                   >
                     <Sparkles className="h-4 w-4 shrink-0" />
                     AI Redesign My Stall
@@ -2894,7 +2894,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     value={selectedPresetItemId}
                     onChange={(e) => handlePresetItemChange(e.target.value)}
                     disabled={!myStall || Boolean(editingStallItemId)}
-                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none disabled:opacity-50"
+                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none disabled:opacity-50"
                   >
                     <option value="custom">Custom Product Name</option>
                     {items.map((it) => (
@@ -2925,7 +2925,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     disabled={!myStall}
                     value={itemCategory}
                     onChange={(e) => setItemCategory(e.target.value)}
-                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus:outline-none disabled:opacity-50"
+                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none disabled:opacity-50"
                   >
                     {allCategories.map((c) => (
                       <option key={c} value={c}>
@@ -2951,7 +2951,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               </div>
 
               {itemCategory === OTHER_CATEGORY_SENTINEL && (
-                <div className="rounded-xl border-2 border-[#D9A441] bg-[#F5F5F5] dark:bg-[#333333]/60 p-3.5 space-y-1.5">
+                <div className="rounded-xl border-2 border-[#D4AF37] bg-[#F5F5F5] dark:bg-[#333333]/60 p-3.5 space-y-1.5">
                   <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
                     What do you sell? Type it
                   </label>
@@ -2998,7 +2998,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 });
 
                 return (
-                  <div className="rounded-2xl border-2 border-[#D9A441] bg-[#FFFFFF] p-4 space-y-4">
+                  <div className="rounded-2xl border-2 border-[#D4AF37] bg-[#FFFFFF] p-4 space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <label className="text-sm font-extrabold text-[#0A0A0A] block">
@@ -3008,7 +3008,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                           Set one exact price OR exact price per size/variant (no price ranges). Buyers select size to lock price.
                         </p>
                       </div>
-                      <span className="rounded-md bg-[#0A0A0A] text-[#D9A441] px-2.5 py-1 text-[11px] font-extrabold">
+                      <span className="rounded-md bg-[#0A0A0A] text-[#D4AF37] px-2.5 py-1 text-[11px] font-extrabold">
                         Exact Price Only
                       </span>
                     </div>
@@ -3024,8 +3024,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         }}
                         className={`min-h-[48px] px-3 py-2 rounded-xl text-left transition-colors cursor-pointer disabled:opacity-50 border-2 ${
                           pricingMode === 'single'
-                            ? 'bg-[#D9A441] text-[#0A0A0A] border-[#0A0A0A]'
-                            : 'bg-[#F5F5F5] text-[#0A0A0A] border-transparent hover:border-[#D9A441]'
+                            ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#0A0A0A]'
+                            : 'bg-[#F5F5F5] text-[#0A0A0A] border-transparent hover:border-[#D4AF37]'
                         }`}
                       >
                         <span className="block text-xs font-extrabold">1. Single Exact Price</span>
@@ -3041,8 +3041,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         }}
                         className={`min-h-[48px] px-3 py-2 rounded-xl text-left transition-colors cursor-pointer disabled:opacity-50 border-2 ${
                           pricingMode === 'variants'
-                            ? 'bg-[#D9A441] text-[#0A0A0A] border-[#0A0A0A]'
-                            : 'bg-[#F5F5F5] text-[#0A0A0A] border-transparent hover:border-[#D9A441]'
+                            ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#0A0A0A]'
+                            : 'bg-[#F5F5F5] text-[#0A0A0A] border-transparent hover:border-[#D4AF37]'
                         }`}
                       >
                         <span className="block text-xs font-extrabold">2. Exact Price per Size / Variant</span>
@@ -3103,7 +3103,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                                 { label: '', priceText: '' },
                               ])
                             }
-                            className="h-9 px-3 bg-[#0A0A0A] text-[#D9A441] hover:bg-[#0A0A0A]/90 font-extrabold text-xs"
+                            className="h-9 px-3 bg-[#0A0A0A] text-[#D4AF37] hover:bg-[#0A0A0A]/90 font-extrabold text-xs"
                           >
                             <Plus className="h-3.5 w-3.5" />
                             Add Size
@@ -3180,13 +3180,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     )}
 
                     {/* Buyer Card Preview */}
-                    <div className="rounded-xl border border-[#D9A441]/60 bg-[#0A0A0A] text-[#FFFFFF] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                    <div className="rounded-xl border border-[#D4AF37]/60 bg-[#0A0A0A] text-[#FFFFFF] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-bold text-[#F5F5F5]/80 uppercase tracking-wider">
                         Buyer Card Preview:
                       </span>
                       {livePricePreview.hasValidPrice ? (
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-extrabold text-[#D9A441]">
+                          <span className="font-mono text-sm font-extrabold text-[#D4AF37]">
                             {livePricePreview.headline}
                           </span>
                           {livePricePreview.tagLabel && (
@@ -3220,7 +3220,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                             onClick={() => setInStock(true)}
                             className={`h-10 px-3 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50 ${
                               inStock
-                                ? 'bg-[#D9A441] text-[#0A0A0A]'
+                                ? 'bg-[#D4AF37] text-[#0A0A0A]'
                                 : 'bg-[#F5F5F5] text-[#333333]'
                             }`}
                           >
@@ -3232,7 +3232,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                             onClick={() => setInStock(false)}
                             className={`h-10 px-3 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50 ${
                               !inStock
-                                ? 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441]'
+                                ? 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D4AF37]'
                                 : 'bg-[#F5F5F5] text-[#333333]'
                             }`}
                           >
@@ -3262,7 +3262,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
-                    <Tag className="h-3.5 w-3.5 text-[#D9A441]" />
+                    <Tag className="h-3.5 w-3.5 text-[#D4AF37]" />
                     Product Tags (up to 5)
                   </label>
                   <span className="text-[11px] font-mono text-[#333333] dark:text-[#F5F5F5]">
@@ -3303,7 +3303,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                           type="button"
                           onClick={() => handleRemoveTag(t)}
                           aria-label={`Remove tag ${t}`}
-                          className="text-[#333333] dark:text-[#F5F5F5] hover:text-[#D9A441] cursor-pointer"
+                          className="text-[#333333] dark:text-[#F5F5F5] hover:text-[#D4AF37] cursor-pointer"
                         >
                           <X className="h-3 w-3" />
                         </button>
@@ -3324,7 +3324,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                   value={itemDescription}
                   onChange={(e) => setItemDescription(e.target.value)}
                   placeholder="Pack contents, flavour, freshness, or delivery note..."
-                  className="w-full rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 py-2 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D9A441] focus-visible:outline-none disabled:opacity-50"
+                  className="w-full rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 py-2 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus-visible:outline-none disabled:opacity-50"
                 />
               </div>
 
@@ -3343,7 +3343,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         onClick={() => toggleAvailableDay(d)}
                         className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer disabled:opacity-50 ${
                           active
-                            ? 'bg-[#D9A441] text-[#0A0A0A]'
+                            ? 'bg-[#D4AF37] text-[#0A0A0A]'
                             : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
                         }`}
                       >
@@ -3355,15 +3355,15 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               </div>
 
               {itemStatusMsg && (
-                <div className="rounded-lg border border-[#D9A441] bg-[#D9A441]/10 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <div className="rounded-lg border border-[#D4AF37] bg-[#D4AF37]/10 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
-                    <Check className="h-4 w-4 text-[#D9A441] shrink-0" />
+                    <Check className="h-4 w-4 text-[#D4AF37] shrink-0" />
                     {itemStatusMsg}
                   </p>
                   {myStall && (
                     <Link
                       to={`/stall/${myStall.slug || myStall.id}`}
-                      className="text-xs font-extrabold text-[#D9A441] hover:underline"
+                      className="text-xs font-extrabold text-[#D4AF37] hover:underline"
                     >
                       View on Stall →
                     </Link>
@@ -3374,7 +3374,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               <Button
                 type="submit"
                 disabled={!myStall || itemSaving || productAddBlocked}
-                className="w-full h-14 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-base font-extrabold"
+                className="w-full h-14 rounded-xl bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-base font-extrabold"
               >
                 {editingStallItemId ? <Check className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
                 {itemSaving
@@ -3396,18 +3396,18 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
           {/* Incoming Orders & Locked Price Confirmation (Message 2) */}
           {myStall && (
-            <Card className="p-4 sm:p-6 space-y-4 border-2 border-[#D9A441]">
+            <Card className="p-4 sm:p-6 space-y-4 border-2 border-[#D4AF37]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-                    <Lock className="h-4 w-4 text-[#D9A441]" />
+                    <Lock className="h-4 w-4 text-[#D4AF37]" />
                     Incoming Orders &amp; Price Confirmations ({myStallOrders.length})
                   </h3>
                   <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/85 mt-0.5">
                     Click CONFIRM PRICE to send locked Message 2 to the buyer. Never quote a new price in WhatsApp — if price changed, click Cannot Confirm and update inventory first.
                   </p>
                 </div>
-                <span className="rounded bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                <span className="rounded bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
                   NO FREE PRICE EDIT
                 </span>
               </div>
@@ -3494,7 +3494,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="space-y-0.5 min-w-0">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-mono text-xs font-extrabold px-2 py-0.5 rounded bg-[#0A0A0A] text-[#D9A441]">
+                              <span className="font-mono text-xs font-extrabold px-2 py-0.5 rounded bg-[#0A0A0A] text-[#D4AF37]">
                                 {ord.orderCode}
                               </span>
                               <span
@@ -3504,7 +3504,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                                     : isSafePay
                                       ? 'bg-[#16A34A] text-[#FFFFFF]'
                                       : isConfirmed
-                                        ? 'bg-[#D9A441] text-[#0A0A0A]'
+                                        ? 'bg-[#D4AF37] text-[#0A0A0A]'
                                         : 'bg-[#333333] text-[#FFFFFF]'
                                 }`}
                               >
@@ -3530,7 +3530,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                           </div>
 
                           <div className="text-right shrink-0">
-                            <p className="font-mono text-base font-extrabold text-[#D9A441]">
+                            <p className="font-mono text-base font-extrabold text-[#D4AF37]">
                               {formatNaira(ord.totalAmount)}
                             </p>
                             <p className="text-[10px] font-bold uppercase text-[#333333] dark:text-[#F5F5F5]/75">
@@ -3547,7 +3547,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                             </span>
                             <span className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                               {resolvedOrderDeliveryLabel} ·{' '}
-                              <span className="font-mono text-[#D9A441]">
+                              <span className="font-mono text-[#D4AF37]">
                                 {orderDeliveryFee > 0 ? formatNaira(orderDeliveryFee) : 'FREE (₦0)'}
                               </span>
                             </span>
@@ -3559,7 +3559,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                             <span className="font-mono font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
                               {formatNaira(ord.productPrice)} + {formatNaira(orderDeliveryFee)}
                               {ord.safePayFee > 0 ? ` + ${formatNaira(ord.safePayFee)} SafePay` : ''} ={' '}
-                              <strong className="text-[#D9A441]">{formatNaira(ord.totalAmount)}</strong>
+                              <strong className="text-[#D4AF37]">{formatNaira(ord.totalAmount)}</strong>
                             </span>
                           </div>
                           {(ord.buyerState || ord.buyerTown || ord.buyerAddress) && (
@@ -3662,7 +3662,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                                       setOrderActionBusyId(null);
                                     }
                                   }}
-                                  className="bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] font-extrabold text-xs"
+                                  className="bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] font-extrabold text-xs"
                                 >
                                   <Check className="h-3.5 w-3.5" />
                                   MARK AS DELIVERED
@@ -3670,8 +3670,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                               )}
 
                               {isMarkedDelivered && (
-                                <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3 border border-[#D9A441] space-y-2">
-                                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                                <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3 border border-[#D4AF37] space-y-2">
+                                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
                                     Marked Delivered — Waiting for Buyer CONFIRM DELIVERY
                                   </p>
                                   <p className="text-xs text-[#F5F5F5] leading-relaxed">
@@ -3704,7 +3704,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                                           );
                                         }
                                       }}
-                                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D9A441] text-[#D9A441] text-xs font-bold cursor-pointer hover:bg-[#D9A441]/10"
+                                      className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D4AF37] text-[#D4AF37] text-xs font-bold cursor-pointer hover:bg-[#D4AF37]/10"
                                     >
                                       <Copy className="h-3.5 w-3.5" />
                                       {copiedConfirmOrderId === ord.id ? 'Copied!' : 'Copy Alert'}
@@ -3830,8 +3830,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                             </div>
 
                             {isConfirmed && (
-                              <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3 border border-[#D9A441]/50 space-y-2">
-                                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D9A441]">
+                              <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3 border border-[#D4AF37]/50 space-y-2">
+                                <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
                                   Locked Vendor Confirmation Message (Ready to Send to Buyer)
                                 </p>
                                 <p className="text-xs text-[#F5F5F5] leading-relaxed">
@@ -3852,7 +3852,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                                       Send Confirmation on WhatsApp
                                     </a>
                                   ) : (
-                                    <span className="text-[11px] font-bold text-[#D9A441]">
+                                    <span className="text-[11px] font-bold text-[#D4AF37]">
                                       Payment Messages are turned OFF by Admin.
                                     </span>
                                   )}
@@ -3865,7 +3865,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                                         window.setTimeout(() => setCopiedConfirmOrderId(null), 2000);
                                       }
                                     }}
-                                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D9A441] text-[#D9A441] text-xs font-bold cursor-pointer hover:bg-[#D9A441]/10"
+                                    className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D4AF37] text-[#D4AF37] text-xs font-bold cursor-pointer hover:bg-[#D4AF37]/10"
                                   >
                                     <Copy className="h-3.5 w-3.5" />
                                     {copiedConfirmOrderId === ord.id ? 'Copied!' : 'Copy Message'}
@@ -3886,7 +3886,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                                 type="button"
                                 size="sm"
                                 onClick={() => startEditingItem(matchingItem, true)}
-                                className="bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-xs shrink-0"
+                                className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold text-xs shrink-0"
                               >
                                 Update Price in Inventory →
                               </Button>
@@ -3908,7 +3908,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 Your Live Inventory ({myItems.length})
               </h3>
               {inventoryMsg && (
-                <span className="text-xs font-bold text-[#D9A441] flex items-center gap-1">
+                <span className="text-xs font-bold text-[#D4AF37] flex items-center gap-1">
                   <Check className="h-3.5 w-3.5" />
                   {inventoryMsg}
                 </span>
@@ -3917,9 +3917,9 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             {myItems.some(isLegacyUnpricedProduct) && (
               <div
                 role="alert"
-                className="rounded-xl border-2 border-[#D9A441] bg-[#D9A441]/15 px-3.5 py-3 flex items-start gap-2.5 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                className="rounded-xl border-2 border-[#D4AF37] bg-[#D4AF37]/15 px-3.5 py-3 flex items-start gap-2.5 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
               >
-                <AlertTriangle className="h-4 w-4 text-[#D9A441] shrink-0 mt-0.5" />
+                <AlertTriangle className="h-4 w-4 text-[#D4AF37] shrink-0 mt-0.5" />
                 <div>
                   <p className="font-extrabold">{MISSING_PRICE_VENDOR_WARNING}</p>
                   <p className="text-[11px] font-semibold opacity-85 mt-0.5">
@@ -3947,7 +3947,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     <div key={si.id} className="py-3.5 space-y-3">
                       <div className="flex items-center justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
-                          <div className="relative h-14 w-14 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] border border-[#D9A441]/30">
+                          <div className="relative h-14 w-14 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] border border-[#D4AF37]/30">
                             <MarketImage
                               src={resolveProductImage({
                                 itemName: si.itemName,
@@ -3961,7 +3961,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                               className="w-full h-full"
                             />
                             {extraCount > 0 && (
-                              <span className="absolute bottom-0.5 right-0.5 rounded bg-[#0A0A0A]/85 px-1 text-[10px] font-bold text-[#D9A441]">
+                              <span className="absolute bottom-0.5 right-0.5 rounded bg-[#0A0A0A]/85 px-1 text-[10px] font-bold text-[#D4AF37]">
                                 +{extraCount}
                               </span>
                             )}
@@ -3974,8 +3974,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                               <span
                                 className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
                                   isInStock
-                                    ? 'bg-[#D9A441]/20 text-[#0A0A0A] dark:text-[#D9A441]'
-                                    : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441]'
+                                    ? 'bg-[#D4AF37]/20 text-[#0A0A0A] dark:text-[#D4AF37]'
+                                    : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D4AF37]'
                                 }`}
                               >
                                 {isInStock ? 'IN STOCK' : 'OUT OF STOCK'}
@@ -3985,7 +3985,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                               {displayCat} · {si.unit} · {si.availableDays.join(', ')}
                             </p>
                             {si.tags && si.tags.length > 0 && (
-                              <p className="text-[11px] text-[#D9A441] truncate mt-0.5">
+                              <p className="text-[11px] text-[#D4AF37] truncate mt-0.5">
                                 {si.tags.map((t) => `#${t}`).join(' ')}
                               </p>
                             )}
@@ -3994,7 +3994,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         <div className="text-right shrink-0">
                           <span
                             className={`font-mono text-sm font-bold block ${
-                              needsPrice ? 'text-[#DC2626] dark:text-[#F87171]' : 'text-[#D9A441]'
+                              needsPrice ? 'text-[#DC2626] dark:text-[#F87171]' : 'text-[#D4AF37]'
                             }`}
                           >
                             {priceDisplay.headline}
@@ -4016,7 +4016,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                           <button
                             type="button"
                             onClick={() => startEditingItem(si, true)}
-                            className="px-2.5 py-1 rounded bg-[#D9A441] text-[#0A0A0A] text-[11px] font-extrabold cursor-pointer hover:bg-[#D9A441]/90"
+                            className="px-2.5 py-1 rounded bg-[#D4AF37] text-[#0A0A0A] text-[11px] font-extrabold cursor-pointer hover:bg-[#D4AF37]/90"
                           >
                             Add Price
                           </button>
@@ -4025,7 +4025,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
                       <div className="flex flex-wrap items-center gap-2">
                         <label
-                          className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-xs font-extrabold transition-colors ${
+                          className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold transition-colors ${
                             isBusy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
                           }`}
                         >
@@ -4044,7 +4044,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                           type="button"
                           disabled={isBusy}
                           onClick={() => startEditingItem(si, true)}
-                          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D9A441] hover:text-[#0A0A0A] text-xs font-bold cursor-pointer disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D4AF37] hover:text-[#0A0A0A] text-xs font-bold cursor-pointer disabled:opacity-50"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                           Edit
@@ -4098,13 +4098,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       {/* Photo Limit Upgrade Popup */}
       <Dialog open={photoLimitModalOpen} onOpenChange={setPhotoLimitModalOpen}>
         <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] border-2 border-[#0A0A0A] max-w-md">
-          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b-2 border-[#D9A441]">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b-2 border-[#D4AF37]">
             <DialogHeader>
               <DialogTitle className="text-lg font-extrabold text-[#FFFFFF]">
                 Photo Limit Reached ({maxPhotosAllowed}{' '}
                 {maxPhotosAllowed === 1 ? 'Photo' : 'Photos'})
               </DialogTitle>
-              <DialogDescription className="text-xs text-[#D9A441] font-semibold">
+              <DialogDescription className="text-xs text-[#D4AF37] font-semibold">
                 {planStatus.plan.name} Plan
               </DialogDescription>
             </DialogHeader>
@@ -4135,7 +4135,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     setPhotoLimitModalOpen(false);
                     openPlanPaymentModal(topPhotoPlan.id);
                   }}
-                  className="bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] font-extrabold"
+                  className="bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] font-extrabold"
                 >
                   Upgrade Now
                 </Button>

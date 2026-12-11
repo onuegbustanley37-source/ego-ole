@@ -79,7 +79,7 @@ export const AuthDialog: React.FC = () => {
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
               <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
-                <Phone className="h-4 w-4 text-[#D9A441]" />
+                <Phone className="h-4 w-4 text-[#D4AF37]" />
                 Phone Number (WhatsApp)
               </label>
               <Input
@@ -93,7 +93,7 @@ export const AuthDialog: React.FC = () => {
                   if (errorMsg) setErrorMsg(null);
                 }}
                 placeholder="e.g. 0803 123 4567"
-                className="h-12 text-base font-mono tracking-wide bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D9A441]"
+                className="h-12 text-base font-mono tracking-wide bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
               />
             </div>
 
@@ -122,7 +122,7 @@ export const AuthDialog: React.FC = () => {
             <Button
               type="submit"
               disabled={busy}
-              className="w-full h-14 rounded-xl bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-base font-extrabold"
+              className="w-full h-14 rounded-xl bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-base font-extrabold"
             >
               <span>{busy ? 'Entering Stall...' : 'Enter My Stall'}</span>
               <ArrowRight className="h-5 w-5" />
@@ -134,7 +134,7 @@ export const AuthDialog: React.FC = () => {
               href={ADMIN_SUPPORT_TEL}
               className="w-full h-10 rounded-xl border border-[#333333]/25 bg-[#F5F5F5]/60 text-[#333333] hover:bg-[#F5F5F5] hover:text-[#0A0A0A] text-xs font-bold flex items-center justify-center gap-2 transition-colors"
             >
-              <PhoneCall className="h-3.5 w-3.5 text-[#D9A441]" />
+              <PhoneCall className="h-3.5 w-3.5 text-[#D4AF37]" />
               Need help? Call Admin ({ADMIN_SUPPORT_PHONE_DISPLAY})
             </a>
           </div>

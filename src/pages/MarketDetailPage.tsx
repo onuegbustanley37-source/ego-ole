@@ -235,30 +235,30 @@ export const MarketDetailPage: React.FC = () => {
           <Link
             to="/markets"
             onClick={() => setSelectedCity(city)}
-            className="inline-flex items-center gap-1.5 text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D9A441]"
+            className="inline-flex items-center gap-1.5 text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D4AF37]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             All {city} Markets
           </Link>
           <span className="text-[#333333]/50 dark:text-[#F5F5F5]/40">/</span>
-          <span className="text-[#D9A441]">{market.name}</span>
+          <span className="text-[#D4AF37]">{market.name}</span>
         </div>
 
         <Link
           to="/markets"
           onClick={() => setSelectedCity('All SE')}
-          className="text-xs font-bold text-[#333333] dark:text-[#F5F5F5] hover:text-[#D9A441]"
+          className="text-xs font-bold text-[#333333] dark:text-[#F5F5F5] hover:text-[#D4AF37]"
         >
           View All South East Markets →
         </Link>
       </div>
 
       {/* Black #0A0A0A Market Header */}
-      <section className="rounded-2xl border-2 border-[#D9A441] bg-[#0A0A0A] text-[#FFFFFF] p-5 sm:p-8 shadow-md space-y-6">
+      <section className="rounded-2xl border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-5 sm:p-8 shadow-md space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="flex flex-col sm:flex-row sm:items-center gap-5 min-w-0 flex-1">
             {/* Market Cover Picture / Clean Placeholder */}
-            <div className="w-full sm:w-52 lg:w-64 aspect-[4/3] rounded-xl overflow-hidden shrink-0 border-2 border-[#D9A441]/50">
+            <div className="w-full sm:w-52 lg:w-64 aspect-[4/3] rounded-xl overflow-hidden shrink-0 border-2 border-[#D4AF37]/50">
               <MarketCoverVisual market={market} />
             </div>
 
@@ -275,17 +275,17 @@ export const MarketDetailPage: React.FC = () => {
                       <CalendarDays className="h-3.5 w-3.5" />
                       OPEN TODAY • {todayMarketDay.toUpperCase()}
                     </span>
-                    <span className="rounded-md bg-[#D9A441]/20 border border-[#D9A441] px-2.5 py-1 text-xs font-extrabold text-[#D9A441]">
+                    <span className="rounded-md bg-[#D4AF37]/20 border border-[#D4AF37] px-2.5 py-1 text-xs font-extrabold text-[#D4AF37]">
                       NEXT: {scheduleSummary.nextDateFormatted}
                     </span>
                   </>
                 ) : (
                   <>
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-[#D9A441] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-[#0A0A0A]">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-[#0A0A0A]">
                       <CalendarDays className="h-3.5 w-3.5" />
                       Opens on {(scheduleSummary?.nextDay || market.marketDay).toUpperCase()}
                     </span>
-                    <span className="rounded-md bg-[#141414] border border-[#D9A441]/50 px-2.5 py-1 text-xs font-extrabold text-[#D9A441]">
+                    <span className="rounded-md bg-[#141414] border border-[#D4AF37]/50 px-2.5 py-1 text-xs font-extrabold text-[#D4AF37]">
                       {scheduleSummary?.daysSummaryLabel.toUpperCase()} • NEXT: {scheduleSummary?.nextDateFormatted}
                     </span>
                   </>
@@ -300,7 +300,7 @@ export const MarketDetailPage: React.FC = () => {
               </h1>
 
               <p className="text-sm text-[#F5F5F5]/90 flex flex-wrap items-center gap-1.5">
-                <MapPin className="h-4 w-4 text-[#D9A441] shrink-0" />
+                <MapPin className="h-4 w-4 text-[#D4AF37] shrink-0" />
                 <span className="font-semibold text-[#FFFFFF]">{market.lga} - {market.location}</span>
                 <span className="text-[#F5F5F5]/60">·</span>
                 <span>{market.state}</span>
@@ -317,7 +317,7 @@ export const MarketDetailPage: React.FC = () => {
           <div className="flex flex-col sm:flex-row lg:flex-col items-stretch sm:items-center lg:items-end gap-2.5 shrink-0">
             <Button
               asChild
-              className="h-11 px-5 bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-sm rounded-xl"
+              className="h-11 px-5 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold text-sm rounded-xl"
             >
               <Link to={openStallUrl}>
                 <PlusCircle className="h-4 w-4" />
@@ -331,7 +331,7 @@ export const MarketDetailPage: React.FC = () => {
               className={`inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl text-xs font-bold transition-colors cursor-pointer ${
                 isNotifying
                   ? 'bg-[#25D366] text-[#FFFFFF]'
-                  : 'border border-[#D9A441] text-[#D9A441] hover:bg-[#D9A441]/15'
+                  : 'border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/15'
               }`}
             >
               <Bell className="h-4 w-4" />
@@ -347,7 +347,7 @@ export const MarketDetailPage: React.FC = () => {
         {/* Market Gallery (Up to 4 pictures) */}
         {galleryImages.length > 0 && (
           <div className="space-y-2.5 pt-4 border-t border-[#333333]">
-            <p className="text-xs font-extrabold uppercase tracking-wider text-[#D9A441] flex items-center gap-1.5">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-[#D4AF37] flex items-center gap-1.5">
               <Images className="h-3.5 w-3.5" />
               Market Gallery ({galleryImages.length})
             </p>
@@ -357,7 +357,7 @@ export const MarketDetailPage: React.FC = () => {
                   key={idx}
                   type="button"
                   onClick={() => setLightboxImage(imgUrl)}
-                  className="aspect-[4/3] rounded-xl overflow-hidden border border-[#333333] hover:border-[#D9A441] transition-colors cursor-pointer"
+                  className="aspect-[4/3] rounded-xl overflow-hidden border border-[#333333] hover:border-[#D4AF37] transition-colors cursor-pointer"
                 >
                   <img
                     src={imgUrl}
@@ -375,7 +375,7 @@ export const MarketDetailPage: React.FC = () => {
         <div className="grid grid-cols-3 gap-2.5 sm:gap-4 pt-5 border-t border-[#333333]">
           <div className="rounded-xl bg-[#141414] border border-[#333333] p-3">
             <p className="text-[11px] font-semibold text-[#F5F5F5]/70">Live Prices</p>
-            <p className="text-lg sm:text-xl font-extrabold font-mono text-[#D9A441] mt-0.5">
+            <p className="text-lg sm:text-xl font-extrabold font-mono text-[#D4AF37] mt-0.5">
               {marketProducts.length}
             </p>
           </div>
@@ -402,13 +402,13 @@ export const MarketDetailPage: React.FC = () => {
           aria-modal="true"
         >
           <div
-            className="relative max-w-3xl w-full rounded-2xl overflow-hidden border-2 border-[#D9A441] bg-[#0A0A0A]"
+            className="relative max-w-3xl w-full rounded-2xl overflow-hidden border-2 border-[#D4AF37] bg-[#0A0A0A]"
             onClick={(e) => e.stopPropagation()}
           >
             <button
               type="button"
               onClick={() => setLightboxImage(null)}
-              className="absolute top-3 right-3 z-10 h-9 w-9 rounded-full bg-black/75 border border-[#D9A441] text-white flex items-center justify-center cursor-pointer"
+              className="absolute top-3 right-3 z-10 h-9 w-9 rounded-full bg-black/75 border border-[#D4AF37] text-white flex items-center justify-center cursor-pointer"
               aria-label="Close gallery preview"
             >
               <X className="h-4 w-4" />
@@ -427,7 +427,7 @@ export const MarketDetailPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-lg sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-              <Tag className="h-5 w-5 text-[#D9A441]" />
+              <Tag className="h-5 w-5 text-[#D4AF37]" />
               Live Prices & Products in {market.name}
             </h2>
             <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80">
@@ -436,16 +436,16 @@ export const MarketDetailPage: React.FC = () => {
           </div>
           <Link
             to={`/prices?q=${encodeURIComponent(market.name)}`}
-            className="text-xs font-extrabold text-[#D9A441] hover:underline"
+            className="text-xs font-extrabold text-[#D4AF37] hover:underline"
           >
             Compare All Prices →
           </Link>
         </div>
 
         {marketProducts.length === 0 ? (
-          <Card className="p-6 sm:p-8 border-2 border-[#D9A441] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-center space-y-4">
-            <div className="mx-auto h-12 w-12 rounded-full bg-[#D9A441]/15 border border-[#D9A441] flex items-center justify-center">
-              <Store className="h-6 w-6 text-[#D9A441]" />
+          <Card className="p-6 sm:p-8 border-2 border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-center space-y-4">
+            <div className="mx-auto h-12 w-12 rounded-full bg-[#D4AF37]/15 border border-[#D4AF37] flex items-center justify-center">
+              <Store className="h-6 w-6 text-[#D4AF37]" />
             </div>
             <div className="space-y-1.5">
               <p className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -458,7 +458,7 @@ export const MarketDetailPage: React.FC = () => {
             <div className="pt-1">
               <Button
                 asChild
-                className="h-11 px-6 bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 font-extrabold text-sm rounded-xl"
+                className="h-11 px-6 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold text-sm rounded-xl"
               >
                 <Link to={openStallUrl}>
                   <PlusCircle className="h-4 w-4" />
@@ -472,7 +472,7 @@ export const MarketDetailPage: React.FC = () => {
             {marketProducts.map((prod) => (
               <Card
                 key={prod.key}
-                className="overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D9A441]/70 transition-colors"
+                className="overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]/70 transition-colors"
               >
                 <div className="relative h-28 sm:h-36 w-full overflow-hidden bg-[#0A0A0A]">
                   <MarketImage
@@ -489,7 +489,7 @@ export const MarketDetailPage: React.FC = () => {
                     </span>
                   )}
                   {prod.pctChange > 0 && (
-                    <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/85 border border-[#D9A441] px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#D9A441]">
+                    <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/85 border border-[#D4AF37] px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#D4AF37]">
                       <ArrowUpRight className="h-3 w-3" />
                       +{prod.pctChange}%
                     </span>
@@ -506,7 +506,7 @@ export const MarketDetailPage: React.FC = () => {
                     </h3>
 
                     <div className="flex flex-wrap items-baseline gap-1.5 pt-0.5">
-                      <span className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-[#D9A441]">
+                      <span className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-[#D4AF37]">
                         {prod.priceDisplay.headline}
                       </span>
                       {prod.previousPrice > 0 &&
@@ -552,7 +552,7 @@ export const MarketDetailPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-lg sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-              <Store className="h-5 w-5 text-[#D9A441]" />
+              <Store className="h-5 w-5 text-[#D4AF37]" />
               Vendors at {market.name}
             </h2>
             <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80">
@@ -606,7 +606,7 @@ export const MarketDetailPage: React.FC = () => {
               return (
                 <Card
                   key={stall.id}
-                  className="overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D9A441]/70 transition-colors"
+                  className="overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]/70 transition-colors"
                 >
                   <div className="relative h-28 w-full overflow-hidden bg-[#0A0A0A]">
                     <MarketImage
@@ -625,15 +625,15 @@ export const MarketDetailPage: React.FC = () => {
                         />
                       </div>
                     )}
-                    <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded bg-[#D9A441] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#0A0A0A]">
+                    <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded bg-[#D4AF37] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#0A0A0A]">
                       <BadgeCheck className="h-2.5 w-2.5" />
                       Verified
                     </span>
                     <span
                       className={`absolute top-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${
                         locType === 'in_market'
-                          ? 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D9A441]'
-                          : 'bg-[#D9A441] text-[#0A0A0A]'
+                          ? 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D4AF37]'
+                          : 'bg-[#D4AF37] text-[#0A0A0A]'
                       }`}
                     >
                       {locBadge}
@@ -648,7 +648,7 @@ export const MarketDetailPage: React.FC = () => {
                       <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80 truncate">
                         {stall.vendorName} · {city}
                       </p>
-                      <p className="text-[11px] font-semibold text-[#D9A441] truncate mt-0.5">
+                      <p className="text-[11px] font-semibold text-[#D4AF37] truncate mt-0.5">
                         {resolvedCats.slice(0, 3).join(' · ')}
                       </p>
                     </div>
@@ -685,7 +685,7 @@ export const MarketDetailPage: React.FC = () => {
                 <Link
                   key={other.id}
                   to={`/market/${other.id}`}
-                  className="rounded-xl border border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] overflow-hidden hover:border-[#D9A441] transition-colors flex flex-col justify-between"
+                  className="rounded-xl border border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] overflow-hidden hover:border-[#D4AF37] transition-colors flex flex-col justify-between"
                 >
                   <div className="h-28 w-full overflow-hidden">
                     <MarketCoverVisual market={other} compact />
@@ -698,7 +698,7 @@ export const MarketDetailPage: React.FC = () => {
                             EVERYDAY
                           </span>
                         ) : (
-                          <span className="font-mono font-bold text-[#D9A441]">
+                          <span className="font-mono font-bold text-[#D4AF37]">
                             {otherSched.daysSummaryLabel.toUpperCase()} • NEXT: {otherSched.nextDateFormatted}
                           </span>
                         )}
@@ -715,7 +715,7 @@ export const MarketDetailPage: React.FC = () => {
                       <span className="text-[#333333] dark:text-[#F5F5F5]/80">
                         {otherCount > 0 ? `${otherCount} live price${otherCount === 1 ? '' : 's'}` : 'Price Coming Soon'}
                       </span>
-                      <span className="text-[#D9A441] inline-flex items-center gap-0.5">
+                      <span className="text-[#D4AF37] inline-flex items-center gap-0.5">
                         See Market <ArrowRight className="h-3 w-3" />
                       </span>
                     </div>

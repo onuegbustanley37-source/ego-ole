@@ -176,7 +176,7 @@ export const AdminNotificationsTab: React.FC = () => {
     <div className="space-y-6">
       {/* KPI Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="p-4 border-2 border-[#D9A441] flex items-center justify-between">
+        <Card className="p-4 border-2 border-[#D4AF37] flex items-center justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-[#555555] dark:text-[#CCCCCC]">
               Total Alerts Logged
@@ -185,7 +185,7 @@ export const AdminNotificationsTab: React.FC = () => {
               {totals.totalNotifications}
             </p>
           </div>
-          <Bell className="h-7 w-7 text-[#D9A441]" />
+          <Bell className="h-7 w-7 text-[#D4AF37]" />
         </Card>
 
         <Card className="p-4 border-2 border-[#0A0A0A] dark:border-[#333333] flex items-center justify-between">
@@ -193,11 +193,11 @@ export const AdminNotificationsTab: React.FC = () => {
             <p className="text-xs font-bold uppercase tracking-wide text-[#555555] dark:text-[#CCCCCC]">
               App Sent
             </p>
-            <p className="text-2xl font-mono font-extrabold text-[#D9A441] mt-1 tabular-nums">
+            <p className="text-2xl font-mono font-extrabold text-[#D4AF37] mt-1 tabular-nums">
               {totals.appSent}
             </p>
           </div>
-          <Smartphone className="h-7 w-7 text-[#D9A441]" />
+          <Smartphone className="h-7 w-7 text-[#D4AF37]" />
         </Card>
 
         <Card className="p-4 border-2 border-[#25D366]/60 flex items-center justify-between">
@@ -221,7 +221,7 @@ export const AdminNotificationsTab: React.FC = () => {
               {subscriberCountStats.total} / {subscriberCountStats.whatsappOptedIn}
             </p>
           </div>
-          <Users className="h-7 w-7 text-[#D9A441]" />
+          <Users className="h-7 w-7 text-[#D4AF37]" />
         </Card>
       </div>
 
@@ -272,10 +272,10 @@ export const AdminNotificationsTab: React.FC = () => {
       </Card>
 
       {/* Send Manual Broadcast + Live Preview */}
-      <Card className="p-5 border-2 border-[#D9A441] space-y-5">
+      <Card className="p-5 border-2 border-[#D4AF37] space-y-5">
         <div className="pb-3 border-b border-[#E5E5E5] dark:border-[#333333]">
           <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-            <Megaphone className="h-5 w-5 text-[#D9A441]" />
+            <Megaphone className="h-5 w-5 text-[#D4AF37]" />
             Send Manual Notification Broadcast
           </h2>
           <p className="text-xs text-[#555555] dark:text-[#CCCCCC]">
@@ -301,7 +301,7 @@ export const AdminNotificationsTab: React.FC = () => {
                     onClick={() => setTargetAudience(opt.id as NotificationTargetAudience)}
                     className={`h-10 px-3 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
                       targetAudience === opt.id
-                        ? 'bg-[#D9A441] text-[#0A0A0A]'
+                        ? 'bg-[#D4AF37] text-[#0A0A0A]'
                         : 'border border-[#E5E5E5] dark:border-[#333333] text-[#333333] dark:text-[#FFFFFF]'
                     }`}
                   >
@@ -373,7 +373,7 @@ export const AdminNotificationsTab: React.FC = () => {
                 onChange={(e) => setMessage(e.target.value)}
                 maxLength={480}
                 placeholder="e.g. Today is Afor Market Day! Fresh basket tomatoes don drop to N4,200 at Eke Awka. Tap to see vendors now."
-                className="w-full rounded-xl border-2 border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3 text-sm focus:border-[#D9A441] focus:outline-none"
+                className="w-full rounded-xl border-2 border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3 text-sm focus:border-[#D4AF37] focus:outline-none"
               />
             </div>
 
@@ -383,7 +383,7 @@ export const AdminNotificationsTab: React.FC = () => {
                   type="checkbox"
                   checked={sendApp}
                   onChange={(e) => setSendApp(e.target.checked)}
-                  className="h-4 w-4 accent-[#D9A441]"
+                  className="h-4 w-4 accent-[#D4AF37]"
                 />
                 <span>Send Inside App</span>
               </label>
@@ -392,7 +392,7 @@ export const AdminNotificationsTab: React.FC = () => {
                   type="checkbox"
                   checked={sendPush}
                   onChange={(e) => setSendPush(e.target.checked)}
-                  className="h-4 w-4 accent-[#D9A441]"
+                  className="h-4 w-4 accent-[#D4AF37]"
                 />
                 <span>Send Outside-App Push (Phone Bar)</span>
               </label>
@@ -431,14 +431,14 @@ export const AdminNotificationsTab: React.FC = () => {
 
           {/* Live Preview Panel */}
           <div className="lg:col-span-5 space-y-3">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#8A6213] dark:text-[#D9A441]">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wide text-[#8A6213] dark:text-[#D4AF37]">
               <Eye className="h-4 w-4" />
               <span>Live Preview ({liveAudienceLabel})</span>
             </div>
 
             {/* In-App Preview */}
-            <div className="rounded-xl border-2 border-[#D9A441] bg-[#FFFDF7] dark:bg-[#14120C] p-4 space-y-1.5">
-              <div className="flex items-center justify-between text-[11px] font-bold text-[#8A6213] dark:text-[#D9A441]">
+            <div className="rounded-xl border-2 border-[#D4AF37] bg-[#FFFDF7] dark:bg-[#14120C] p-4 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-bold text-[#8A6213] dark:text-[#D4AF37]">
                 <span>INSIDE APP CARD</span>
                 <span>just now</span>
               </div>
@@ -487,7 +487,7 @@ export const AdminNotificationsTab: React.FC = () => {
               {notifications.slice(0, 40).map((n) => (
                 <React.Fragment key={n.id}>
                   <tr className="hover:bg-[#F5F5F5]/60 dark:hover:bg-[#171717]">
-                    <td className="py-3 pr-3 whitespace-nowrap font-bold text-[#8A6213] dark:text-[#D9A441]">
+                    <td className="py-3 pr-3 whitespace-nowrap font-bold text-[#8A6213] dark:text-[#D4AF37]">
                       {getNotificationTypeLabel(n.type)}
                       {n.groupedUpdateCount > 1 && (
                         <span className="block text-[10px] text-[#555555] dark:text-[#AAAAAA]">

@@ -275,7 +275,7 @@ export const StallDetailPage: React.FC = () => {
           </p>
           <Link
             to="/stalls"
-            className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#D9A441] text-[#0A0A0A] text-sm font-bold hover:bg-[#D9A441]/90"
+            className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-sm font-bold hover:bg-[#D4AF37]/90"
           >
             Back to All Stalls
           </Link>
@@ -483,7 +483,7 @@ export const StallDetailPage: React.FC = () => {
     }
   };
 
-  // LOCKED UNIFORM STALL TEMPLATE: Black (#0A0A0A) Header + White (#FFFFFF) Body + Gold (#D9A441) I'M INTERESTED Button
+  // LOCKED UNIFORM STALL TEMPLATE: Black (#0A0A0A) Header + White (#FFFFFF) Body + Gold (#D4AF37) I'M INTERESTED Button
   return (
     <div className="min-h-screen bg-[#FFFFFF] text-[#0A0A0A]">
       {isStallOwner && !isAdmin && vendorExpiryBanner.level !== 'none' && (
@@ -503,18 +503,18 @@ export const StallDetailPage: React.FC = () => {
         </div>
       )}
       {/* LOCKED BLACK HEADER */}
-      <header className="bg-[#0A0A0A] text-[#FFFFFF] border-b-2 border-[#D9A441]">
+      <header className="bg-[#0A0A0A] text-[#FFFFFF] border-b-2 border-[#D4AF37]">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 py-6 sm:py-8 space-y-6">
           <Link
             to="/stalls"
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#FFFFFF]/80 hover:text-[#D9A441]"
+            className="inline-flex items-center gap-2 text-xs font-semibold text-[#FFFFFF]/80 hover:text-[#D4AF37]"
           >
             <ArrowLeft className="h-4 w-4" />
             All Online Stalls
           </Link>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="relative lg:col-span-5 rounded-2xl overflow-hidden border border-[#D9A441]/40 aspect-[4/3] lg:aspect-auto min-h-[240px] bg-[#0A0A0A]">
+            <div className="relative lg:col-span-5 rounded-2xl overflow-hidden border border-[#D4AF37]/40 aspect-[4/3] lg:aspect-auto min-h-[240px] bg-[#0A0A0A]">
               <MarketImage
                 src={stall.pictureHidden ? '' : stall.image}
                 alt={stall.stallName}
@@ -534,7 +534,7 @@ export const StallDetailPage: React.FC = () => {
 
             <div className="lg:col-span-7 flex flex-col justify-between gap-6">
               <div className="space-y-3">
-                <div className="flex flex-wrap items-center gap-2 text-xs font-mono font-bold text-[#D9A441]">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-mono font-bold text-[#D4AF37]">
                   <span>{stall.marketDay.toUpperCase()} MARKET</span>
                   {stall.marketDay === todayMarketDay && (
                     <>
@@ -551,7 +551,7 @@ export const StallDetailPage: React.FC = () => {
                     {stall.stallName}
                   </h1>
                   {ownerPlanStatus?.isVerifiedPremium && (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-[#D9A441] px-2.5 py-1 text-xs font-extrabold text-[#0A0A0A]">
+                    <span className="inline-flex items-center gap-1 rounded-md bg-[#D4AF37] px-2.5 py-1 text-xs font-extrabold text-[#0A0A0A]">
                       <BadgeCheck className="h-3.5 w-3.5" />
                       Verified
                     </span>
@@ -561,7 +561,7 @@ export const StallDetailPage: React.FC = () => {
                 {ownerPlanStatus?.isExpired && (
                   <div
                     role="alert"
-                    className="rounded-lg border border-[#D9A441] bg-[#DC2626]/20 px-3 py-2 text-xs font-extrabold text-[#FFFFFF]"
+                    className="rounded-lg border border-[#D4AF37] bg-[#DC2626]/20 px-3 py-2 text-xs font-extrabold text-[#FFFFFF]"
                   >
                     Temporarily Closed - Renew Plan
                   </div>
@@ -583,11 +583,11 @@ export const StallDetailPage: React.FC = () => {
                     </span>
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <MapPin className="h-4 w-4 text-[#D9A441]" />
+                    <MapPin className="h-4 w-4 text-[#D4AF37]" />
                     {stall.marketName}, {stall.lga}, {stall.state} State
                   </span>
                   <span className="inline-flex items-center gap-1.5">
-                    <Calendar className="h-4 w-4 text-[#D9A441]" />
+                    <Calendar className="h-4 w-4 text-[#D4AF37]" />
                     Vendor: {stall.vendorName}
                   </span>
                 </div>
@@ -606,7 +606,7 @@ export const StallDetailPage: React.FC = () => {
                   {stall.description}
                 </p>
 
-                <p className="text-xs font-semibold text-[#D9A441]">
+                <p className="text-xs font-semibold text-[#D4AF37]">
                   Categories: {displayStallCategories.join(' · ')}
                 </p>
 
@@ -615,9 +615,9 @@ export const StallDetailPage: React.FC = () => {
                   const cfg = resolveStallDeliveryConfig(stall);
                   const options = getAvailableDeliveryOptions(stall);
                   return (
-                    <div className="rounded-xl border border-[#D9A441]/50 bg-[#141414] p-3.5 space-y-2">
+                    <div className="rounded-xl border border-[#D4AF37]/50 bg-[#141414] p-3.5 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <p className="text-xs font-extrabold uppercase tracking-wider text-[#D9A441]">
+                        <p className="text-xs font-extrabold uppercase tracking-wider text-[#D4AF37]">
                           Delivery &amp; Pickup ({cfg.vendorTown}, {cfg.vendorState})
                         </p>
                         {cfg.pickupAvailable && cfg.pickupLocation && (
@@ -637,8 +637,8 @@ export const StallDetailPage: React.FC = () => {
                             key={`stall-delivery-${opt.type}`}
                             className={`rounded-md px-2.5 py-1 text-xs font-bold ${
                               opt.type === 'pickup'
-                                ? 'bg-[#D9A441] text-[#0A0A0A]'
-                                : 'border border-[#D9A441]/40 bg-[#0A0A0A] text-[#FFFFFF]'
+                                ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                                : 'border border-[#D4AF37]/40 bg-[#0A0A0A] text-[#FFFFFF]'
                             }`}
                           >
                             {opt.label}
@@ -670,7 +670,7 @@ export const StallDetailPage: React.FC = () => {
                       href={viewOnMapUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-xs font-bold transition-colors"
+                      className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-xs font-bold transition-colors"
                     >
                       <MapPin className="h-3.5 w-3.5" />
                       View on Map
@@ -697,7 +697,7 @@ export const StallDetailPage: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => openProductDetail(firstCheckoutItem)}
-                        className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-sm font-extrabold transition-colors cursor-pointer"
+                        className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-sm font-extrabold transition-colors cursor-pointer"
                       >
                         <MessageCircle className="h-4 w-4" />
                         I&apos;M INTERESTED (Pick Size)
@@ -761,7 +761,7 @@ export const StallDetailPage: React.FC = () => {
                           status: stall.approvalStatus || 'approved',
                         });
                       }}
-                      className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-sm font-extrabold transition-colors"
+                      className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-sm font-extrabold transition-colors"
                     >
                       <MessageCircle className="h-4 w-4" />
                       I&apos;M INTERESTED
@@ -778,7 +778,7 @@ export const StallDetailPage: React.FC = () => {
                 )}
                 <a
                   href={`tel:${stall.phone}`}
-                  className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg border border-[#D9A441] text-[#D9A441] hover:bg-[#D9A441]/10 text-sm font-semibold transition-colors"
+                  className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/10 text-sm font-semibold transition-colors"
                 >
                   <Phone className="h-4 w-4" />
                   {stall.phone}
@@ -798,8 +798,8 @@ export const StallDetailPage: React.FC = () => {
                         onClick={() => void toggleFollowVendor(vendorKey)}
                         className={`inline-flex items-center justify-center gap-1.5 h-11 px-4 rounded-lg text-sm font-bold border transition-colors cursor-pointer ${
                           isFollowing
-                            ? 'bg-[#D9A441] text-[#0A0A0A] border-[#D9A441]'
-                            : 'border-[#FFFFFF]/30 text-[#FFFFFF] hover:border-[#D9A441] hover:text-[#D9A441]'
+                            ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                            : 'border-[#FFFFFF]/30 text-[#FFFFFF] hover:border-[#D4AF37] hover:text-[#D4AF37]'
                         }`}
                       >
                         <Heart className={`h-4 w-4 ${isFollowing ? 'fill-current' : ''}`} />
@@ -839,7 +839,7 @@ export const StallDetailPage: React.FC = () => {
                   <button
                     type="button"
                     disabled
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#D9A441]/50 text-[#0A0A0A] text-xs font-extrabold opacity-60 cursor-not-allowed"
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#D4AF37]/50 text-[#0A0A0A] text-xs font-extrabold opacity-60 cursor-not-allowed"
                   >
                     <Lock className="h-3.5 w-3.5" />
                     Add Product
@@ -847,7 +847,7 @@ export const StallDetailPage: React.FC = () => {
                 ) : (
                   <Link
                     to="/vendor/add-product"
-                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-xs font-extrabold transition-colors"
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold transition-colors"
                   >
                     <Plus className="h-3.5 w-3.5" />
                     Add Product
@@ -858,7 +858,7 @@ export const StallDetailPage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setCartDrawerOpen(true)}
-                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] hover:bg-[#0A0A0A]/90 text-xs font-extrabold cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] hover:bg-[#0A0A0A]/90 text-xs font-extrabold cursor-pointer transition-colors"
                 >
                   <ShoppingCart className="h-3.5 w-3.5" />
                   View Cart ({cartCount})
@@ -873,14 +873,14 @@ export const StallDetailPage: React.FC = () => {
                   value={searchText}
                   onChange={(e) => setSearchText(e.target.value)}
                   placeholder="Search products, category, or tags..."
-                  className="w-full h-11 rounded-lg border-2 border-[#0A0A0A]/15 bg-[#FFFFFF] pl-10 pr-3.5 text-sm text-[#0A0A0A] placeholder:text-[#333333]/60 focus:border-[#D9A441] focus:outline-none"
+                  className="w-full h-11 rounded-lg border-2 border-[#0A0A0A]/15 bg-[#FFFFFF] pl-10 pr-3.5 text-sm text-[#0A0A0A] placeholder:text-[#333333]/60 focus:border-[#D4AF37] focus:outline-none"
                 />
               </div>
               <select
                 aria-label="Filter Stall Items by Price"
                 value={priceBracket}
                 onChange={(e) => setPriceBracket(e.target.value as PriceBracketFilter)}
-                className="h-11 rounded-lg border-2 border-[#0A0A0A]/15 bg-[#FFFFFF] px-3 text-xs font-bold text-[#0A0A0A] focus:border-[#D9A441] focus:outline-none"
+                className="h-11 rounded-lg border-2 border-[#0A0A0A]/15 bg-[#FFFFFF] px-3 text-xs font-bold text-[#0A0A0A] focus:border-[#D4AF37] focus:outline-none"
               >
                 {PRICE_BRACKET_OPTIONS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -892,7 +892,7 @@ export const StallDetailPage: React.FC = () => {
                 aria-label="Sort Stall Items"
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as 'default' | 'lowest' | 'highest')}
-                className="h-11 rounded-lg border-2 border-[#0A0A0A]/15 bg-[#FFFFFF] px-3 text-xs font-bold text-[#0A0A0A] focus:border-[#D9A441] focus:outline-none"
+                className="h-11 rounded-lg border-2 border-[#0A0A0A]/15 bg-[#FFFFFF] px-3 text-xs font-bold text-[#0A0A0A] focus:border-[#D4AF37] focus:outline-none"
               >
                 <option value="default">Sort: Featured</option>
                 <option value="lowest">Price: Low to High</option>
@@ -984,7 +984,7 @@ export const StallDetailPage: React.FC = () => {
                         openProductDetail(item);
                       }
                     }}
-                    className="rounded-xl border border-[#0A0A0A]/15 hover:border-[#D9A441] bg-[#FFFFFF] overflow-hidden flex flex-col justify-between shadow-sm hover:shadow-md transition-all cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D9A441]"
+                    className="rounded-xl border border-[#0A0A0A]/15 hover:border-[#D4AF37] bg-[#FFFFFF] overflow-hidden flex flex-col justify-between shadow-sm hover:shadow-md transition-all cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
                   >
                     <div>
                       <div
@@ -1022,7 +1022,7 @@ export const StallDetailPage: React.FC = () => {
                         />
                         {galleryPhotos.length > 1 && (
                           <>
-                            <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-[#0A0A0A]/80 text-[#D9A441] font-mono text-[10px] font-extrabold border border-[#D9A441]/40">
+                            <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-[#0A0A0A]/80 text-[#D4AF37] font-mono text-[10px] font-extrabold border border-[#D4AF37]/40">
                               {selectedPhotoIdx + 1} / {galleryPhotos.length}
                             </span>
                             <button
@@ -1037,7 +1037,7 @@ export const StallDetailPage: React.FC = () => {
                                     galleryPhotos.length,
                                 }));
                               }}
-                              className="absolute left-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-[#0A0A0A]/75 hover:bg-[#D9A441] text-[#FFFFFF] hover:text-[#0A0A0A] flex items-center justify-center transition-colors cursor-pointer"
+                              className="absolute left-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-[#0A0A0A]/75 hover:bg-[#D4AF37] text-[#FFFFFF] hover:text-[#0A0A0A] flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <ChevronLeft className="h-4 w-4" />
                             </button>
@@ -1051,7 +1051,7 @@ export const StallDetailPage: React.FC = () => {
                                   [item.id]: (selectedPhotoIdx + 1) % galleryPhotos.length,
                                 }));
                               }}
-                              className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-[#0A0A0A]/75 hover:bg-[#D9A441] text-[#FFFFFF] hover:text-[#0A0A0A] flex items-center justify-center transition-colors cursor-pointer"
+                              className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-[#0A0A0A]/75 hover:bg-[#D4AF37] text-[#FFFFFF] hover:text-[#0A0A0A] flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <ChevronRight className="h-4 w-4" />
                             </button>
@@ -1060,8 +1060,8 @@ export const StallDetailPage: React.FC = () => {
                         <span
                           className={`absolute top-2.5 right-2.5 px-2.5 py-1 rounded-md text-[10px] font-extrabold ${
                             isInStock
-                              ? 'bg-[#D9A441] text-[#0A0A0A]'
-                              : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441]'
+                              ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                              : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D4AF37]'
                           }`}
                         >
                           {isInStock ? 'IN STOCK' : 'OUT OF STOCK'}
@@ -1084,7 +1084,7 @@ export const StallDetailPage: React.FC = () => {
                               aria-label={`View ${item.itemName} picture ${idx + 1}`}
                               className={`h-2 rounded-full cursor-pointer transition-all ${
                                 selectedPhotoIdx === idx
-                                  ? 'w-5 bg-[#D9A441]'
+                                  ? 'w-5 bg-[#D4AF37]'
                                   : 'w-2 bg-[#0A0A0A]/25 hover:bg-[#0A0A0A]/55'
                               }`}
                             />
@@ -1098,13 +1098,13 @@ export const StallDetailPage: React.FC = () => {
                             {displayCat} · {item.unit}
                           </span>
                           {isCheapestOverall && (
-                            <span className="font-mono font-bold text-[#D9A441] shrink-0">
+                            <span className="font-mono font-bold text-[#D4AF37] shrink-0">
                               CHEAPEST
                             </span>
                           )}
                         </div>
 
-                        <h3 className="text-xs sm:text-base font-extrabold text-[#0A0A0A] group-hover:text-[#D9A441] transition-colors line-clamp-1">
+                        <h3 className="text-xs sm:text-base font-extrabold text-[#0A0A0A] group-hover:text-[#D4AF37] transition-colors line-clamp-1">
                           {item.itemName}
                         </h3>
 
@@ -1139,12 +1139,12 @@ export const StallDetailPage: React.FC = () => {
                                 : priceDisplay.headline}
                             </span>
                             {priceDisplay.tagLabel && !cardSelectedVariant && (
-                              <span className="rounded bg-[#0A0A0A] px-1.5 py-0.5 text-[9px] font-bold text-[#D9A441]">
+                              <span className="rounded bg-[#0A0A0A] px-1.5 py-0.5 text-[9px] font-bold text-[#D4AF37]">
                                 {priceDisplay.tagLabel}
                               </span>
                             )}
                             {cardSelectedVariant && (
-                              <span className="rounded bg-[#0A0A0A] px-1.5 py-0.5 text-[9px] font-bold text-[#D9A441]">
+                              <span className="rounded bg-[#0A0A0A] px-1.5 py-0.5 text-[9px] font-bold text-[#D4AF37]">
                                 {cardSelectedVariant.label} Locked
                               </span>
                             )}
@@ -1174,8 +1174,8 @@ export const StallDetailPage: React.FC = () => {
                                     }}
                                     className={`rounded border px-1.5 py-0.5 text-[9px] sm:text-[10px] font-bold cursor-pointer transition-colors ${
                                       isActiveVar
-                                        ? 'bg-[#D9A441] text-[#0A0A0A] border-[#0A0A0A]'
-                                        : 'border-[#0A0A0A]/20 bg-[#F5F5F5] text-[#0A0A0A] hover:border-[#D9A441]'
+                                        ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#0A0A0A]'
+                                        : 'border-[#0A0A0A]/20 bg-[#F5F5F5] text-[#0A0A0A] hover:border-[#D4AF37]'
                                     }`}
                                   >
                                     {v.label}: {formatNaira(v.price)}
@@ -1189,7 +1189,7 @@ export const StallDetailPage: React.FC = () => {
                                     e.stopPropagation();
                                     openProductDetail(item);
                                   }}
-                                  className="text-[9px] sm:text-[10px] font-bold text-[#D9A441] cursor-pointer"
+                                  className="text-[9px] sm:text-[10px] font-bold text-[#D4AF37] cursor-pointer"
                                 >
                                   +{priceDisplay.variants.length - 3} more
                                 </button>
@@ -1202,7 +1202,7 @@ export const StallDetailPage: React.FC = () => {
                           <p className="text-xs text-[#333333] truncate">
                             Days: {item.availableDays.join(', ')}
                           </p>
-                          <span className="text-[11px] font-bold text-[#D9A441] whitespace-nowrap">
+                          <span className="text-[11px] font-bold text-[#D4AF37] whitespace-nowrap">
                             Details →
                           </span>
                         </div>
@@ -1217,7 +1217,7 @@ export const StallDetailPage: React.FC = () => {
                         >
                           <div className="flex flex-wrap items-center gap-1.5">
                             <label
-                              className={`flex-1 min-w-[115px] inline-flex items-center justify-center gap-1 h-9 px-2.5 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-xs font-extrabold transition-colors ${
+                              className={`flex-1 min-w-[115px] inline-flex items-center justify-center gap-1 h-9 px-2.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold transition-colors ${
                                 isCardBusy ? 'opacity-50 pointer-events-none' : 'cursor-pointer'
                               }`}
                             >
@@ -1235,7 +1235,7 @@ export const StallDetailPage: React.FC = () => {
                             {isStallOwner ? (
                               <Link
                                 to={`/vendor/edit-product/${item.id}`}
-                                className="inline-flex items-center justify-center gap-1 h-9 px-3 rounded-lg bg-[#FFFFFF] border border-[#0A0A0A]/20 text-[#0A0A0A] hover:border-[#D9A441] text-xs font-bold"
+                                className="inline-flex items-center justify-center gap-1 h-9 px-3 rounded-lg bg-[#FFFFFF] border border-[#0A0A0A]/20 text-[#0A0A0A] hover:border-[#D4AF37] text-xs font-bold"
                               >
                                 <Pencil className="h-3.5 w-3.5" />
                                 Edit
@@ -1245,7 +1245,7 @@ export const StallDetailPage: React.FC = () => {
                                 type="button"
                                 disabled={isCardBusy}
                                 onClick={() => openAdminEdit(item)}
-                                className="inline-flex items-center justify-center gap-1 h-9 px-3 rounded-lg bg-[#FFFFFF] border border-[#0A0A0A]/20 text-[#0A0A0A] hover:border-[#D9A441] text-xs font-bold cursor-pointer"
+                                className="inline-flex items-center justify-center gap-1 h-9 px-3 rounded-lg bg-[#FFFFFF] border border-[#0A0A0A]/20 text-[#0A0A0A] hover:border-[#D4AF37] text-xs font-bold cursor-pointer"
                               >
                                 <Pencil className="h-3.5 w-3.5" />
                                 Edit
@@ -1296,7 +1296,7 @@ export const StallDetailPage: React.FC = () => {
                                     type="checkbox"
                                     checked={editInStock}
                                     onChange={(e) => setEditInStock(e.target.checked)}
-                                    className="h-3.5 w-3.5 accent-[#D9A441]"
+                                    className="h-3.5 w-3.5 accent-[#D4AF37]"
                                   />
                                   In Stock
                                 </label>
@@ -1307,7 +1307,7 @@ export const StallDetailPage: React.FC = () => {
                                   type="button"
                                   disabled={isCardBusy}
                                   onClick={() => handleAdminSaveEdit(item)}
-                                  className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-[#D9A441] text-[#0A0A0A] hover:bg-[#D9A441]/90 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                                  className="inline-flex items-center gap-1 h-8 px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold cursor-pointer disabled:opacity-50"
                                 >
                                   <Check className="h-3.5 w-3.5" />
                                   Save
@@ -1322,12 +1322,12 @@ export const StallDetailPage: React.FC = () => {
                                 >
                                   {item.hiddenByAdmin ? (
                                     <>
-                                      <Eye className="h-3.5 w-3.5 text-[#D9A441]" />
+                                      <Eye className="h-3.5 w-3.5 text-[#D4AF37]" />
                                       Unhide
                                     </>
                                   ) : (
                                     <>
-                                      <EyeOff className="h-3.5 w-3.5 text-[#D9A441]" />
+                                      <EyeOff className="h-3.5 w-3.5 text-[#D4AF37]" />
                                       Hide Product
                                     </>
                                   )}
@@ -1349,7 +1349,7 @@ export const StallDetailPage: React.FC = () => {
                               }`}
                             >
                               {feedback.type === 'ok' && (
-                                <Check className="h-3.5 w-3.5 text-[#D9A441] shrink-0" />
+                                <Check className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
                               )}
                               {feedback.text}
                             </p>
@@ -1365,7 +1365,7 @@ export const StallDetailPage: React.FC = () => {
                               e.stopPropagation();
                               openProductDetail(item);
                             }}
-                            className="w-full inline-flex items-center justify-center gap-1.5 h-8 sm:h-10 px-2.5 sm:px-4 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-[11px] sm:text-sm font-extrabold transition-colors cursor-pointer"
+                            className="w-full inline-flex items-center justify-center gap-1.5 h-8 sm:h-10 px-2.5 sm:px-4 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-[11px] sm:text-sm font-extrabold transition-colors cursor-pointer"
                           >
                             <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                             <span className="truncate">Pick Size to Buy</span>
@@ -1414,7 +1414,7 @@ export const StallDetailPage: React.FC = () => {
                                 ownerName: stall.vendorName || stall.stallName,
                               });
                             }}
-                            className="w-full inline-flex items-center justify-center gap-1.5 h-8 sm:h-10 px-2.5 sm:px-4 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-[11px] sm:text-sm font-extrabold transition-colors"
+                            className="w-full inline-flex items-center justify-center gap-1.5 h-8 sm:h-10 px-2.5 sm:px-4 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-[11px] sm:text-sm font-extrabold transition-colors"
                           >
                             <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
                             <span className="truncate">I&apos;M INTERESTED</span>
@@ -1458,7 +1458,7 @@ export const StallDetailPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowAllItems((prev) => !prev)}
-                    className="h-9 px-5 rounded-lg bg-[#0A0A0A] text-[#D9A441] border border-[#D9A441] text-xs font-extrabold cursor-pointer hover:bg-[#D9A441] hover:text-[#0A0A0A] transition-colors"
+                    className="h-9 px-5 rounded-lg bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] text-xs font-extrabold cursor-pointer hover:bg-[#D4AF37] hover:text-[#0A0A0A] transition-colors"
                   >
                     {showAllItems ? 'Show Fewer Items' : `See All (${items.length} items)`}
                   </button>
@@ -1529,12 +1529,12 @@ export const StallDetailPage: React.FC = () => {
 
             return (
               <>
-                <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b-2 border-[#D9A441]">
+                <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b-2 border-[#D4AF37]">
                   <DialogHeader>
                     <DialogTitle className="text-lg sm:text-xl font-extrabold text-[#FFFFFF] pr-8">
                       {selectedProduct.itemName}
                     </DialogTitle>
-                    <DialogDescription className="text-xs text-[#D9A441] font-semibold">
+                    <DialogDescription className="text-xs text-[#D4AF37] font-semibold">
                       {stall.stallName} · {detailCategory} · {selectedProduct.unit}
                     </DialogDescription>
                   </DialogHeader>
@@ -1573,7 +1573,7 @@ export const StallDetailPage: React.FC = () => {
                         />
                         {detailPhotos.length > 1 && (
                           <>
-                            <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-[#0A0A0A]/80 text-[#D9A441] font-mono text-[10px] font-extrabold border border-[#D9A441]/40">
+                            <span className="absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md bg-[#0A0A0A]/80 text-[#D4AF37] font-mono text-[10px] font-extrabold border border-[#D4AF37]/40">
                               {activeIdx + 1} / {detailPhotos.length}
                             </span>
                             <button
@@ -1584,7 +1584,7 @@ export const StallDetailPage: React.FC = () => {
                                   (activeIdx - 1 + detailPhotos.length) % detailPhotos.length
                                 )
                               }
-                              className="absolute left-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-[#0A0A0A]/75 hover:bg-[#D9A441] text-[#FFFFFF] hover:text-[#0A0A0A] flex items-center justify-center transition-colors cursor-pointer"
+                              className="absolute left-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-[#0A0A0A]/75 hover:bg-[#D4AF37] text-[#FFFFFF] hover:text-[#0A0A0A] flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <ChevronLeft className="h-4 w-4" />
                             </button>
@@ -1594,7 +1594,7 @@ export const StallDetailPage: React.FC = () => {
                               onClick={() =>
                                 setDetailPhotoIdx((activeIdx + 1) % detailPhotos.length)
                               }
-                              className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-[#0A0A0A]/75 hover:bg-[#D9A441] text-[#FFFFFF] hover:text-[#0A0A0A] flex items-center justify-center transition-colors cursor-pointer"
+                              className="absolute right-2 top-1/2 -translate-y-1/2 h-8 w-8 rounded-full bg-[#0A0A0A]/75 hover:bg-[#D4AF37] text-[#FFFFFF] hover:text-[#0A0A0A] flex items-center justify-center transition-colors cursor-pointer"
                             >
                               <ChevronRight className="h-4 w-4" />
                             </button>
@@ -1603,8 +1603,8 @@ export const StallDetailPage: React.FC = () => {
                         <span
                           className={`absolute top-2.5 right-2.5 px-2.5 py-1 rounded-md text-[10px] font-extrabold ${
                             isDetailInStock
-                              ? 'bg-[#D9A441] text-[#0A0A0A]'
-                              : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441]'
+                              ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                              : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D4AF37]'
                           }`}
                         >
                           {isDetailInStock ? 'IN STOCK' : 'OUT OF STOCK'}
@@ -1622,7 +1622,7 @@ export const StallDetailPage: React.FC = () => {
                                 aria-label={`Select picture ${idx + 1}`}
                                 className={`h-2 rounded-full cursor-pointer transition-all ${
                                   activeIdx === idx
-                                    ? 'w-5 bg-[#D9A441]'
+                                    ? 'w-5 bg-[#D4AF37]'
                                     : 'w-2 bg-[#0A0A0A]/25 hover:bg-[#0A0A0A]/55'
                                 }`}
                               />
@@ -1637,7 +1637,7 @@ export const StallDetailPage: React.FC = () => {
                                 aria-label={`View picture ${idx + 1}`}
                                 className={`h-14 w-14 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition-all ${
                                   activeIdx === idx
-                                    ? 'border-[#D9A441] ring-1 ring-[#D9A441]'
+                                    ? 'border-[#D4AF37] ring-1 ring-[#D4AF37]'
                                     : 'border-[#0A0A0A]/15 opacity-75 hover:opacity-100'
                                 }`}
                               >
@@ -1656,7 +1656,7 @@ export const StallDetailPage: React.FC = () => {
 
                     <div className="sm:col-span-6 space-y-3.5">
                       {isDetailCheapest && (
-                        <span className="inline-block rounded-md bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-mono font-extrabold text-[#D9A441]">
+                        <span className="inline-block rounded-md bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-mono font-extrabold text-[#D4AF37]">
                           CHEAPEST TODAY
                         </span>
                       )}
@@ -1674,7 +1674,7 @@ export const StallDetailPage: React.FC = () => {
                             / {activeVariant ? activeVariant.label : selectedProduct.unit}
                           </span>
                           {detailIsPriceLocked ? (
-                            <span className="inline-flex items-center gap-1 rounded bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-bold text-[#D9A441]">
+                            <span className="inline-flex items-center gap-1 rounded bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-bold text-[#D4AF37]">
                               <Lock className="h-3 w-3" />
                               Price Locked
                             </span>
@@ -1714,8 +1714,8 @@ export const StallDetailPage: React.FC = () => {
                                   }}
                                   className={`px-3 py-1.5 rounded-lg text-xs font-extrabold border-2 cursor-pointer transition-colors ${
                                     active
-                                      ? 'bg-[#D9A441] text-[#0A0A0A] border-[#0A0A0A]'
-                                      : 'bg-[#F5F5F5] text-[#0A0A0A] border-transparent hover:border-[#D9A441]'
+                                      ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#0A0A0A]'
+                                      : 'bg-[#F5F5F5] text-[#0A0A0A] border-transparent hover:border-[#D4AF37]'
                                   }`}
                                 >
                                   {variant.label} · {formatNaira(variant.price)}
@@ -1770,7 +1770,7 @@ export const StallDetailPage: React.FC = () => {
                               type="button"
                               aria-label="Decrease quantity"
                               onClick={() => setDetailQty((q) => Math.max(1, q - 1))}
-                              className="h-9 w-9 rounded-lg bg-[#F5F5F5] hover:bg-[#D9A441] text-[#0A0A0A] flex items-center justify-center cursor-pointer transition-colors"
+                              className="h-9 w-9 rounded-lg bg-[#F5F5F5] hover:bg-[#D4AF37] text-[#0A0A0A] flex items-center justify-center cursor-pointer transition-colors"
                             >
                               <Minus className="h-4 w-4" />
                             </button>
@@ -1781,7 +1781,7 @@ export const StallDetailPage: React.FC = () => {
                               type="button"
                               aria-label="Increase quantity"
                               onClick={() => setDetailQty((q) => Math.min(999, q + 1))}
-                              className="h-9 w-9 rounded-lg bg-[#F5F5F5] hover:bg-[#D9A441] text-[#0A0A0A] flex items-center justify-center cursor-pointer transition-colors"
+                              className="h-9 w-9 rounded-lg bg-[#F5F5F5] hover:bg-[#D4AF37] text-[#0A0A0A] flex items-center justify-center cursor-pointer transition-colors"
                             >
                               <Plus className="h-4 w-4" />
                             </button>
@@ -1792,9 +1792,9 @@ export const StallDetailPage: React.FC = () => {
                   </div>
 
                   {addedToCartMsg && (
-                    <div className="rounded-xl border-2 border-[#D9A441] bg-[#D9A441]/15 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="rounded-xl border-2 border-[#D4AF37] bg-[#D4AF37]/15 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#0A0A0A]">
-                        <Check className="h-4 w-4 text-[#D9A441] shrink-0" />
+                        <Check className="h-4 w-4 text-[#D4AF37] shrink-0" />
                         {addedToCartMsg}
                       </span>
                       <button
@@ -1803,7 +1803,7 @@ export const StallDetailPage: React.FC = () => {
                           closeProductDetail();
                           setCartDrawerOpen(true);
                         }}
-                        className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0A0A0A] text-[#D9A441] text-xs font-extrabold cursor-pointer shrink-0"
+                        className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#0A0A0A] text-[#D4AF37] text-xs font-extrabold cursor-pointer shrink-0"
                       >
                         <ShoppingCart className="h-3.5 w-3.5" />
                         View Cart ({cartCount})
@@ -1823,7 +1823,7 @@ export const StallDetailPage: React.FC = () => {
                           } to your cart.`
                         );
                       }}
-                      className="flex-1 inline-flex items-center justify-center gap-2 h-12 px-5 rounded-lg bg-[#D9A441] hover:bg-[#D9A441]/90 text-[#0A0A0A] text-sm font-extrabold cursor-pointer disabled:opacity-50 transition-colors"
+                      className="flex-1 inline-flex items-center justify-center gap-2 h-12 px-5 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-sm font-extrabold cursor-pointer disabled:opacity-50 transition-colors"
                     >
                       <ShoppingCart className="h-4 w-4" />
                       {!isDetailInStock
@@ -1913,7 +1913,7 @@ export const StallDetailPage: React.FC = () => {
         }}
       >
         <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] border-2 border-[#DC2626]">
-          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#D9A441]">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#D4AF37]">
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-[#FFFFFF] text-lg font-extrabold">
                 <AlertTriangle className="h-5 w-5 text-[#DC2626]" />

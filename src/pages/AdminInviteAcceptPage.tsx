@@ -177,17 +177,17 @@ export function AdminInviteAcceptPage() {
 
   return (
     <div className="min-h-screen bg-[#F5F5F5] dark:bg-[#0A0A0A] flex flex-col">
-      {/* Black #0A0A0A Header with Gold #D9A441 Branding */}
-      <header className="bg-[#0A0A0A] border-b-2 border-[#D9A441] text-[#FFFFFF] py-4 px-6 sticky top-0 z-30 shadow-md">
+      {/* Black #0A0A0A Header with Gold #D4AF37 Branding */}
+      <header className="bg-[#0A0A0A] border-b-2 border-[#D4AF37] text-[#FFFFFF] py-4 px-6 sticky top-0 z-30 shadow-md">
         <div className="max-w-5xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-3">
             <img
               src="/logo.png"
               alt="EGO OLE?"
-              className="h-10 w-10 rounded-full border border-[#D9A441] object-contain bg-[#FFFFFF]"
+              className="h-10 w-10 rounded-full border border-[#D4AF37] object-contain bg-[#FFFFFF]"
             />
             <div>
-              <span className="text-xs uppercase tracking-wider font-extrabold text-[#D9A441] block">
+              <span className="text-xs uppercase tracking-wider font-extrabold text-[#D4AF37] block">
                 EGO OLE? Marketplace
               </span>
               <span className="text-base font-extrabold text-[#FFFFFF]">
@@ -198,7 +198,7 @@ export function AdminInviteAcceptPage() {
           <button
             type="button"
             onClick={() => navigate('/')}
-            className="text-xs font-bold text-[#F5F5F5]/80 hover:text-[#D9A441] cursor-pointer"
+            className="text-xs font-bold text-[#F5F5F5]/80 hover:text-[#D4AF37] cursor-pointer"
           >
             Go to Marketplace
           </button>
@@ -209,8 +209,8 @@ export function AdminInviteAcceptPage() {
       <main className="flex-1 flex items-center justify-center p-4 sm:p-6">
         <div className="w-full max-w-md">
           {loading ? (
-            <Card className="p-8 text-center bg-[#FFFFFF] dark:bg-[#111111] border-2 border-[#D9A441] shadow-xl space-y-4">
-              <Loader2 className="h-8 w-8 text-[#D9A441] animate-spin mx-auto" />
+            <Card className="p-8 text-center bg-[#FFFFFF] dark:bg-[#111111] border-2 border-[#D4AF37] shadow-xl space-y-4">
+              <Loader2 className="h-8 w-8 text-[#D4AF37] animate-spin mx-auto" />
               <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                 Verifying your admin invitation...
               </p>
@@ -219,8 +219,8 @@ export function AdminInviteAcceptPage() {
               </p>
             </Card>
           ) : authRequired ? (
-            <Card className="p-6 sm:p-8 bg-[#FFFFFF] dark:bg-[#111111] border-2 border-[#D9A441] shadow-xl space-y-5 text-center">
-              <div className="h-14 w-14 rounded-full bg-[#D9A441]/15 text-[#D9A441] flex items-center justify-center mx-auto border border-[#D9A441]">
+            <Card className="p-6 sm:p-8 bg-[#FFFFFF] dark:bg-[#111111] border-2 border-[#D4AF37] shadow-xl space-y-5 text-center">
+              <div className="h-14 w-14 rounded-full bg-[#D4AF37]/15 text-[#D4AF37] flex items-center justify-center mx-auto border border-[#D4AF37]">
                 <ShieldCheck className="h-7 w-7" />
               </div>
               <div className="space-y-2">
@@ -243,7 +243,7 @@ export function AdminInviteAcceptPage() {
                 type="button"
                 disabled={googleBusy}
                 onClick={() => handleGoogleSignInForInvite(false)}
-                className="w-full bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 h-11"
+                className="w-full bg-[#D4AF37] text-[#0A0A0A] font-extrabold hover:bg-[#D4AF37]/90 h-11"
               >
                 <Mail className="h-4 w-4 mr-2" />
                 {googleBusy ? 'Signing in...' : 'Sign in with Google'}
@@ -266,7 +266,7 @@ export function AdminInviteAcceptPage() {
                 type="button"
                 disabled={googleBusy}
                 onClick={() => handleGoogleSignInForInvite(true)}
-                className="w-full bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 h-11"
+                className="w-full bg-[#D4AF37] text-[#0A0A0A] font-extrabold hover:bg-[#D4AF37]/90 h-11"
               >
                 <Mail className="h-4 w-4 mr-2" />
                 {googleBusy ? 'Switching...' : 'Switch Google Account'}
@@ -295,7 +295,7 @@ export function AdminInviteAcceptPage() {
               <div className="pt-2 space-y-2">
                 <Button
                   onClick={() => navigate('/stanon-owner-0911')}
-                  className="w-full bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 h-11"
+                  className="w-full bg-[#D4AF37] text-[#0A0A0A] font-extrabold hover:bg-[#D4AF37]/90 h-11"
                 >
                   <Lock className="h-4 w-4 mr-2" />
                   Go to Admin Login (Secret URL)
@@ -303,7 +303,7 @@ export function AdminInviteAcceptPage() {
                 <button
                   type="button"
                   onClick={() => navigate('/')}
-                  className="w-full text-xs font-bold text-[#333333] dark:text-[#F5F5F5] hover:text-[#D9A441] py-2 cursor-pointer"
+                  className="w-full text-xs font-bold text-[#333333] dark:text-[#F5F5F5] hover:text-[#D4AF37] py-2 cursor-pointer"
                 >
                   Return to Home
                 </button>
@@ -311,19 +311,19 @@ export function AdminInviteAcceptPage() {
             </Card>
           ) : activatedSuccess ? (
             /* Activated Success Screen */
-            <Card className="p-6 sm:p-8 bg-[#FFFFFF] dark:bg-[#111111] border-2 border-[#D9A441] shadow-xl space-y-5 text-center">
-              <div className="h-16 w-16 rounded-full bg-[#D9A441]/15 text-[#D9A441] flex items-center justify-center mx-auto border-2 border-[#D9A441]">
+            <Card className="p-6 sm:p-8 bg-[#FFFFFF] dark:bg-[#111111] border-2 border-[#D4AF37] shadow-xl space-y-5 text-center">
+              <div className="h-16 w-16 rounded-full bg-[#D4AF37]/15 text-[#D4AF37] flex items-center justify-center mx-auto border-2 border-[#D4AF37]">
                 <CheckCircle2 className="h-8 w-8" />
               </div>
 
               <div className="space-y-2">
-                <span className="inline-block text-[11px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-[#D9A441]/20 text-[#D9A441]">
+                <span className="inline-block text-[11px] font-extrabold uppercase tracking-wider px-3 py-1 rounded-full bg-[#D4AF37]/20 text-[#D4AF37]">
                   Account Activated
                 </span>
                 <h1 className="text-2xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                   Welcome to EGO OLE Admin!
                 </h1>
-                <p className="text-sm font-semibold text-[#D9A441]">
+                <p className="text-sm font-semibold text-[#D4AF37]">
                   {invite?.email}
                 </p>
                 <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80 leading-relaxed">
@@ -331,8 +331,8 @@ export function AdminInviteAcceptPage() {
                 </p>
               </div>
 
-              <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 text-left border border-[#D9A441]/50 space-y-1">
-                <p className="text-[11px] font-bold text-[#D9A441] uppercase tracking-wider">
+              <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 text-left border border-[#D4AF37]/50 space-y-1">
+                <p className="text-[11px] font-bold text-[#D4AF37] uppercase tracking-wider">
                   Important Secret URL
                 </p>
                 <p className="text-xs font-mono font-semibold break-all text-[#FFFFFF]">
@@ -346,7 +346,7 @@ export function AdminInviteAcceptPage() {
               <div className="pt-2">
                 <Button
                   onClick={() => navigate('/stanon-owner-0911')}
-                  className="w-full bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 h-11"
+                  className="w-full bg-[#D4AF37] text-[#0A0A0A] font-extrabold hover:bg-[#D4AF37]/90 h-11"
                 >
                   <ShieldCheck className="h-4 w-4 mr-2" />
                   Open Admin Dashboard
@@ -355,9 +355,9 @@ export function AdminInviteAcceptPage() {
             </Card>
           ) : (
             /* Valid Invite Form: Set Password & Activate */
-            <Card className="p-6 sm:p-8 bg-[#FFFFFF] dark:bg-[#111111] border-2 border-[#D9A441] shadow-xl space-y-5">
+            <Card className="p-6 sm:p-8 bg-[#FFFFFF] dark:bg-[#111111] border-2 border-[#D4AF37] shadow-xl space-y-5">
               <div className="text-center space-y-2 pb-2 border-b border-[#F5F5F5] dark:border-[#333333]">
-                <div className="h-12 w-12 rounded-full bg-[#D9A441]/15 text-[#D9A441] flex items-center justify-center mx-auto border border-[#D9A441]">
+                <div className="h-12 w-12 rounded-full bg-[#D4AF37]/15 text-[#D4AF37] flex items-center justify-center mx-auto border border-[#D4AF37]">
                   <ShieldCheck className="h-6 w-6" />
                 </div>
                 <h1 className="text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -382,7 +382,7 @@ export function AdminInviteAcceptPage() {
                 {/* Email (Read-only) */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
-                    <Mail className="h-3.5 w-3.5 text-[#D9A441]" />
+                    <Mail className="h-3.5 w-3.5 text-[#D4AF37]" />
                     Admin Email (Locked)
                   </label>
                   <Input
@@ -396,7 +396,7 @@ export function AdminInviteAcceptPage() {
                 {/* Full Name */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
-                    <User className="h-3.5 w-3.5 text-[#D9A441]" />
+                    <User className="h-3.5 w-3.5 text-[#D4AF37]" />
                     Full Name / Display Name
                   </label>
                   <Input
@@ -412,7 +412,7 @@ export function AdminInviteAcceptPage() {
                 {/* Password */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
-                    <KeyRound className="h-3.5 w-3.5 text-[#D9A441]" />
+                    <KeyRound className="h-3.5 w-3.5 text-[#D4AF37]" />
                     Create Admin Password (Min. 6 chars)
                   </label>
                   <div className="relative">
@@ -439,7 +439,7 @@ export function AdminInviteAcceptPage() {
                 {/* Confirm Password */}
                 <div className="space-y-1.5">
                   <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
-                    <Lock className="h-3.5 w-3.5 text-[#D9A441]" />
+                    <Lock className="h-3.5 w-3.5 text-[#D4AF37]" />
                     Confirm Admin Password
                   </label>
                   <div className="relative">
@@ -467,7 +467,7 @@ export function AdminInviteAcceptPage() {
                   <Button
                     type="submit"
                     disabled={submitting}
-                    className="w-full bg-[#D9A441] text-[#0A0A0A] font-extrabold hover:bg-[#D9A441]/90 h-11"
+                    className="w-full bg-[#D4AF37] text-[#0A0A0A] font-extrabold hover:bg-[#D4AF37]/90 h-11"
                   >
                     {submitting ? (
                       <>

@@ -15,7 +15,7 @@ import { Input } from './ui/input';
 function createGoldPinIcon(): L.DivIcon {
   return L.divIcon({
     className: 'ego-ole-map-pin',
-    html: `<div style="width:32px;height:32px;border-radius:9999px;background:#D9A441;border:3px solid #0A0A0A;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,0.45);font-size:15px;">📍</div>`,
+    html: `<div style="width:32px;height:32px;border-radius:9999px;background:#D4AF37;border:3px solid #0A0A0A;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 12px rgba(0,0,0,0.45);font-size:15px;">📍</div>`,
     iconSize: [32, 32],
     iconAnchor: [16, 16],
   });
@@ -85,8 +85,8 @@ export const StallMapPreview: React.FC<StallMapPreviewProps> = ({
     if (display.isApproximate) {
       L.circle([display.lat, display.lng], {
         radius: 380,
-        color: '#D9A441',
-        fillColor: '#D9A441',
+        color: '#D4AF37',
+        fillColor: '#D4AF37',
         fillOpacity: 0.22,
         weight: 2,
       }).addTo(map);
@@ -112,14 +112,14 @@ export const StallMapPreview: React.FC<StallMapPreviewProps> = ({
       <div ref={containerRef} className="w-full h-full z-0" />
       {tileError && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#0A0A0A] text-center p-4 space-y-1.5">
-          <MapPin className="h-6 w-6 text-[#D9A441]" />
+          <MapPin className="h-6 w-6 text-[#D4AF37]" />
           <p className="text-sm font-bold text-[#FFFFFF]">
             {areaName || 'Pinned Area'}
           </p>
           {landmark && (
             <p className="text-xs text-[#F5F5F5]">{landmark}</p>
           )}
-          <p className="text-[11px] font-mono text-[#D9A441]">
+          <p className="text-[11px] font-mono text-[#D4AF37]">
             {display.lat.toFixed(4)}, {display.lng.toFixed(4)}
             {display.isApproximate ? ' (Approximate junction)' : ''}
           </p>
@@ -309,7 +309,7 @@ export const VendorLocationPicker: React.FC<VendorLocationPickerProps> = ({
 
       {/* Interactive Map Picker Panel */}
       {mapOpen && (
-        <div className="space-y-3 rounded-xl border border-[#D9A441] p-3 bg-[#FFFFFF] dark:bg-[#0A0A0A]">
+        <div className="space-y-3 rounded-xl border border-[#D4AF37] p-3 bg-[#FFFFFF] dark:bg-[#0A0A0A]">
           <div className="flex flex-col gap-2">
             <Button
               type="button"
@@ -356,7 +356,7 @@ export const VendorLocationPicker: React.FC<VendorLocationPickerProps> = ({
                     key={`${r.lat}_${r.lng}_${r.areaName}`}
                     type="button"
                     onClick={() => void updatePinPosition(r.lat, r.lng, r.areaName)}
-                    className="px-2.5 py-1 rounded-md bg-[#F5F5F5] dark:bg-[#333333] text-[11px] font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D9A441] hover:text-[#0A0A0A] cursor-pointer"
+                    className="px-2.5 py-1 rounded-md bg-[#F5F5F5] dark:bg-[#333333] text-[11px] font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D4AF37] hover:text-[#0A0A0A] cursor-pointer"
                   >
                     {r.areaName}
                   </button>
@@ -373,7 +373,7 @@ export const VendorLocationPicker: React.FC<VendorLocationPickerProps> = ({
             <div ref={mapContainerRef} className="w-full h-full z-0" />
             {tileFailed && (
               <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#0A0A0A]/95 p-4 text-center space-y-2">
-                <Navigation className="h-6 w-6 text-[#D9A441]" />
+                <Navigation className="h-6 w-6 text-[#D4AF37]" />
                 <p className="text-xs font-bold text-[#FFFFFF]">
                   Map tiles could not load right now.
                 </p>
@@ -396,7 +396,7 @@ export const VendorLocationPicker: React.FC<VendorLocationPickerProps> = ({
       )}
 
       {locationNotice && (
-        <p className="text-xs font-semibold text-[#D9A441]">{locationNotice}</p>
+        <p className="text-xs font-semibold text-[#D4AF37]">{locationNotice}</p>
       )}
 
       {/* Manual Area + Landmark Fallback Inputs (Always editable & auto-filled after pin) */}
@@ -460,14 +460,14 @@ export const VendorLocationPicker: React.FC<VendorLocationPickerProps> = ({
                 isHomeBased: e.target.checked,
               })
             }
-            className="h-4 w-4 accent-[#D9A441]"
+            className="h-4 w-4 accent-[#D4AF37]"
           />
         </label>
 
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
-              <ShieldCheck className="h-3.5 w-3.5 text-[#D9A441] shrink-0" />
+              <ShieldCheck className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
               <span>Show exact location</span>
             </p>
             <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]">
@@ -492,8 +492,8 @@ export const VendorLocationPicker: React.FC<VendorLocationPickerProps> = ({
             }
             className={`px-3 py-1.5 rounded-lg text-xs font-bold shrink-0 cursor-pointer ${
               showExactLocation
-                ? 'bg-[#D9A441] text-[#0A0A0A]'
-                : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D9A441]'
+                ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D4AF37]'
             }`}
           >
             {showExactLocation ? 'ON' : 'OFF'}
