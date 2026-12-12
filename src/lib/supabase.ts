@@ -9,6 +9,7 @@ import type {
   StallItem,
   VendorAccount,
 } from '../types/market';
+import { parseTimestampMs } from './utils';
 
 function cleanEnv(value: string | undefined): string {
   if (typeof value !== 'string') return '';
@@ -42,6 +43,10 @@ export const supabase: SupabaseClient = createClient(SUPABASE_URL, SUPABASE_ANON
     autoRefreshToken: true,
     detectSessionInUrl: true,
     storageKey: 'ego_ole_supabase_auth_v1',
+  },
+  global: {
+    fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+      fetch(input, { ...init, cache: 'no-store' }),
   },
 });
 
@@ -1002,6 +1007,13 @@ export function normalizeVendorRow(row: Record<string, unknown>): VendorAccount 
   const rawRole = str(row.role, 'vendor').toLowerCase();
   const rawStatus = str(row.status, 'active').toLowerCase();
   const rawPlan = str(row.plan ?? row.currentPlan ?? row.current_plan, 'free').toLowerCase();
+  const rawKyc = str(row.kycStatus ?? row.kyc_status, '').toLowerCase();
+  const kycStatus: VendorAccount['kycStatus'] =
+    rawKyc === 'verified' || rawKyc === 'pending' || rawKyc === 'rejected'
+      ? rawKyc
+      : bool(row.kycVerified ?? row.kyc_verified, false)
+        ? 'verified'
+        : undefined;
   return {
     id: str(row.id) || `vnd_${Date.now()}`,
     brandName: str(row.brandName ?? row.brand_name ?? row.name ?? row.full_name) || 'Market Vendor',
@@ -1014,6 +1026,15 @@ export function normalizeVendorRow(row: Record<string, unknown>): VendorAccount 
     plan: rawPlan,
     planExpiresAt: row.planExpiresAt != null || row.plan_expires_at != null ? num(row.planExpiresAt ?? row.plan_expires_at) : undefined,
     productLimit: row.productLimit != null || row.product_limit != null ? num(row.productLimit ?? row.product_limit) : undefined,
+    kycStatus,
+    kycVerified: kycStatus === 'verified' || bool(row.kycVerified ?? row.kyc_verified, false),
+    ninLast4: str(row.ninLast4 ?? row.nin_last4) || undefined,
+    ninSubmittedAtMs: row.ninSubmittedAtMs != null || row.nin_submitted_at_ms != null ? num(row.ninSubmittedAtMs ?? row.nin_submitted_at_ms) : undefined,
+    shopPhotoUrl: str(row.shopPhotoUrl ?? row.shop_photo_url) || undefined,
+    phoneVerified: row.phoneVerified != null || row.phone_verified != null ? bool(row.phoneVerified ?? row.phone_verified, false) : undefined,
+    trustScore: row.trustScore != null || row.trust_score != null ? num(row.trustScore ?? row.trust_score) : undefined,
+    salesCount: row.salesCount != null || row.sales_count != null ? num(row.salesCount ?? row.sales_count) : undefined,
+    rating: row.rating != null ? num(row.rating) : undefined,
   };
 }
 
@@ -1051,6 +1072,11 @@ export function serializeVendorRow(
     ...(v.pinHash ? { pinHash: v.pinHash, pin_hash: v.pinHash } : {}),
     ...(v.email ? { email: v.email } : {}),
     ...(v.addedBy ? { addedBy: v.addedBy, added_by: v.addedBy } : {}),
+    ...(v.kycStatus ? { kycStatus: v.kycStatus, kyc_status: v.kycStatus } : {}),
+    ...(v.kycVerified !== undefined ? { kycVerified: Boolean(v.kycVerified), kyc_verified: Boolean(v.kycVerified) } : {}),
+    ...(v.ninLast4 ? { ninLast4: v.ninLast4, nin_last4: v.ninLast4 } : {}),
+    ...(v.shopPhotoUrl ? { shopPhotoUrl: v.shopPhotoUrl, shop_photo_url: v.shopPhotoUrl } : {}),
+    ...(v.phoneVerified !== undefined ? { phoneVerified: Boolean(v.phoneVerified), phone_verified: Boolean(v.phoneVerified) } : {}),
   };
   return filterPayloadToKnownColumns('vendors', extended);
 }
@@ -1078,6 +1104,14 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
   );
   const resolvedMarketName =
     str(row.market ?? row.marketName ?? row.market_name) || resolvedLocation || 'Southeast Market';
+
+  const rawKyc = str(row.kycStatus ?? row.kyc_status, '').toLowerCase();
+  const kycStatus: Stall['kycStatus'] =
+    rawKyc === 'verified' || rawKyc === 'pending' || rawKyc === 'rejected'
+      ? rawKyc
+      : bool(row.kycVerified ?? row.kyc_verified, false)
+        ? 'verified'
+        : undefined;
 
   return {
     id: str(row.id) || `stall_${Date.now()}`,
@@ -1116,6 +1150,17 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     deliveryNote: str(row.deliveryNote ?? row.delivery_note) || undefined,
     status,
     ownerId: str(row.ownerId ?? row.owner_id ?? row.vendorId ?? row.vendor_id) || 'seed_vendor',
+    updatedAtMs: parseTimestampMs(
+      row.updatedAtMs ?? row.updated_at_ms ?? row.updated_at ?? row.updatedAt ?? row.created_at
+    ),
+    kycStatus,
+    kycVerified: kycStatus === 'verified' || bool(row.kycVerified ?? row.kyc_verified, false),
+    ninLast4: str(row.ninLast4 ?? row.nin_last4) || undefined,
+    shopPhotoUrl: str(row.shopPhotoUrl ?? row.shop_photo_url) || undefined,
+    phoneVerified: row.phoneVerified != null || row.phone_verified != null ? bool(row.phoneVerified ?? row.phone_verified, false) : undefined,
+    trustScore: row.trustScore != null || row.trust_score != null ? num(row.trustScore ?? row.trust_score) : undefined,
+    salesCount: row.salesCount != null || row.sales_count != null ? num(row.salesCount ?? row.sales_count) : undefined,
+    rating: row.rating != null ? num(row.rating) : undefined,
   };
 }
 
@@ -1204,6 +1249,14 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     delivery_note: s.deliveryNote || '',
     ownerId: s.ownerId,
     owner_id: s.ownerId,
+    updatedAtMs: s.updatedAtMs || Date.now(),
+    updated_at_ms: s.updatedAtMs || Date.now(),
+    updated_at: new Date(s.updatedAtMs || Date.now()).toISOString(),
+    ...(s.kycStatus ? { kycStatus: s.kycStatus, kyc_status: s.kycStatus } : {}),
+    ...(s.kycVerified !== undefined ? { kycVerified: Boolean(s.kycVerified), kyc_verified: Boolean(s.kycVerified) } : {}),
+    ...(s.ninLast4 ? { ninLast4: s.ninLast4, nin_last4: s.ninLast4 } : {}),
+    ...(s.shopPhotoUrl ? { shopPhotoUrl: s.shopPhotoUrl, shop_photo_url: s.shopPhotoUrl } : {}),
+    ...(s.phoneVerified !== undefined ? { phoneVerified: Boolean(s.phoneVerified), phone_verified: Boolean(s.phoneVerified) } : {}),
   };
   return filterPayloadToKnownColumns('stalls', extended);
 }
@@ -1260,6 +1313,9 @@ export function normalizeProductRow(row: Record<string, unknown>): StallItem {
     availableDays: availableDays.length > 0 ? availableDays : ['Eke', 'Orie', 'Afor', 'Nkwo'],
     status: rawStatus === 'archived' ? 'archived' : 'active',
     ownerId: str(row.ownerId ?? row.owner_id) || 'seed_vendor',
+    updatedAtMs: parseTimestampMs(
+      row.updatedAtMs ?? row.updated_at_ms ?? row.updated_at ?? row.updatedAt ?? row.created_at ?? row.createdAt
+    ),
   };
 }
 
@@ -1318,6 +1374,9 @@ export function serializeProductRow(p: StallItem): Record<string, unknown> {
     status: p.status,
     ownerId: p.ownerId,
     owner_id: p.ownerId,
+    updatedAtMs: p.updatedAtMs || Date.now(),
+    updated_at_ms: p.updatedAtMs || Date.now(),
+    updated_at: new Date(p.updatedAtMs || Date.now()).toISOString(),
   };
   return filterPayloadToKnownColumns('products', extended);
 }
@@ -1402,6 +1461,8 @@ export function normalizeDeliveryRow(rawRow: Record<string, unknown>): Order {
     safePayFee: num(row.safePayFee ?? row.safe_pay_fee, 0),
     totalAmount: num(row.totalAmount ?? row.total_amount, 0),
     paymentType: (str(row.paymentType ?? row.payment_type, 'safe_pay') as Order['paymentType']),
+    paymentMethod: (str(row.paymentMethod ?? row.payment_method) || undefined) as Order['paymentMethod'],
+    escrowBankName: str(row.escrowBankName ?? row.escrow_bank_name) || undefined,
     buyerName: str(row.buyerName ?? row.buyer_name),
     buyerPhone: str(row.buyerPhone ?? row.buyer_phone),
     buyerState: str(row.buyerState ?? row.buyer_state) || undefined,

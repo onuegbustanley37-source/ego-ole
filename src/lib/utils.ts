@@ -172,5 +172,48 @@ export function formatAdvertHref(raw?: string): string | null {
   return null;
 }
 
+export function parseTimestampMs(raw: unknown): number | undefined {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    return raw < 1e12 ? raw * 1000 : raw;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return undefined;
+    const asNum = Number(trimmed);
+    if (Number.isFinite(asNum) && asNum > 0) {
+      return asNum < 1e12 ? asNum * 1000 : asNum;
+    }
+    const parsed = Date.parse(trimmed);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return undefined;
+}
 
-
+export function formatLastUpdatedTime(updatedAtMs?: number | string): string {
+  const ms = typeof updatedAtMs === 'number' ? updatedAtMs : parseTimestampMs(updatedAtMs);
+  if (!ms || !Number.isFinite(ms) || ms <= 0) {
+    return 'Today';
+  }
+  const diffMs = Math.max(0, Date.now() - ms);
+  const diffSec = Math.floor(diffMs / 1000);
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDays = Math.floor(diffHr / 24);
+  if (diffDays === 1) return 'Yesterday';
+  if (diffDays < 7) return `${diffDays}d ago`;
+  try {
+    return new Date(ms).toLocaleDateString('en-NG', {
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+    });
+  } catch {
+    return 'Recently';
+  }
+}

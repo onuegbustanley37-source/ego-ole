@@ -201,6 +201,26 @@ async function startServer() {
   const app = express();
   app.use(express.json({ limit: '4mb' }));
 
+  // Ensure API responses, HTML shell, manifest, service worker, and version.json are never served stale
+  app.use((req: Request, res: Response, next) => {
+    const p = req.path || '';
+    if (
+      p === '/' ||
+      p === '/index.html' ||
+      p === '/version.json' ||
+      p === '/manifest.json' ||
+      p === '/manifest.webmanifest' ||
+      p === '/sw.js' ||
+      p === '/registerSW.js' ||
+      p.startsWith('/api/')
+    ) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+    }
+    next();
+  });
+
   // Cloud Run health check endpoint
   app.get('/api/health', (_req: Request, res: Response) => {
     res.status(200).json({ status: 'ok', port: PORT, uptime: process.uptime() });
@@ -728,10 +748,32 @@ async function startServer() {
 
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir));
+    app.use(
+      express.static(distDir, {
+        setHeaders(res, filePath) {
+          const base = path.basename(filePath).toLowerCase();
+          if (
+            base === 'index.html' ||
+            base === 'version.json' ||
+            base === 'manifest.json' ||
+            base === 'manifest.webmanifest' ||
+            base === 'sw.js' ||
+            base === 'registersw.js' ||
+            base.endsWith('.html')
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+            res.setHeader('Pragma', 'no-cache');
+            res.setHeader('Expires', '0');
+          }
+        },
+      })
+    );
     app.get('*', (_req: Request, res: Response) => {
       const indexFile = path.join(distDir, 'index.html');
       if (fs.existsSync(indexFile)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+        res.setHeader('Pragma', 'no-cache');
+        res.setHeader('Expires', '0');
         res.sendFile(indexFile);
       } else {
         res.status(404).send('Build output not found.');

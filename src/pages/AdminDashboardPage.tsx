@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  BadgeCheck,
   Banknote,
   Bell,
   Calendar,
@@ -15,6 +16,7 @@ import {
   EyeOff,
   GitMerge,
   KeyRound,
+  Landmark,
   Lock,
   LogIn,
   LogOut,
@@ -132,6 +134,8 @@ import { AdminNotificationsTab } from '../components/AdminNotificationsTab';
 import { AdminPushSettingsCard } from '../components/AdminPushSettingsCard';
 import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { PhoneNamePinResetForm } from '../components/PhoneNamePinResetForm';
+import { VerifiedVendorBadge } from '../components/TrustSignals';
+import { getAdminPlatformAnalytics } from '../lib/trustAndWallet';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import {
@@ -151,6 +155,7 @@ type AdminTab =
   | 'vendors'
   | 'payments'
   | 'orders_disputes'
+  | 'banking_kyc'
   | 'adverts'
   | 'market_days'
   | 'analytics'
@@ -240,12 +245,20 @@ export const AdminDashboardPage: React.FC = () => {
     rejectVendorOnboardingRequest,
     orders,
     adminResolveOrderDispute,
+    subscriberCountStats,
+    vendorKycRecords,
+    adminReviewVendorKyc,
+    bankPartnerInquiries,
+    vendorLoanApplications,
   } = useMarket();
 
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState<AdminTab>('stalls');
+  const [kycBusyVendorId, setKycBusyVendorId] = useState<string | null>(null);
+  const [kycModerationMsg, setKycModerationMsg] = useState<string | null>(null);
+  const [kycModerationError, setKycModerationError] = useState<string | null>(null);
 
   // Admin Login & Recovery State (Email+Password and Phone+4-digit PIN)
   const [loginMethod, setLoginMethod] = useState<'email' | 'phone'>('email');
@@ -711,6 +724,27 @@ export const AdminDashboardPage: React.FC = () => {
     });
   }, [activeProducts, productAiFilter, productSearch, stalls]);
 
+  const platformAnalytics = useMemo(
+    () =>
+      getAdminPlatformAnalytics({
+        vendors,
+        stalls,
+        orders,
+        analyticsEvents,
+        subscriberCountStats,
+        kycSubmissions: vendorKycRecords,
+      }),
+    [vendors, stalls, orders, analyticsEvents, subscriberCountStats, vendorKycRecords]
+  );
+
+  const kycSubmissionList = useMemo(
+    () =>
+      Object.values(vendorKycRecords).sort(
+        (a, b) => b.submittedAtMs - a.submittedAtMs
+      ),
+    [vendorKycRecords]
+  );
+
   useEffect(() => {
     const paramTab = searchParams.get('tab');
     if (
@@ -720,6 +754,8 @@ export const AdminDashboardPage: React.FC = () => {
       paramTab === 'markets' ||
       paramTab === 'vendors' ||
       paramTab === 'payments' ||
+      paramTab === 'orders_disputes' ||
+      paramTab === 'banking_kyc' ||
       paramTab === 'adverts' ||
       paramTab === 'market_days' ||
       paramTab === 'analytics' ||
@@ -3454,6 +3490,67 @@ export const AdminDashboardPage: React.FC = () => {
         </Card>
       </div>
 
+      {/* Platform Business Analytics (Admin Only) */}
+      <Card className="p-4 sm:p-5 border border-[#16A34A]/35 bg-[#FFFFFF] dark:bg-[#0E1410] space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#16A34A]">
+              Admin Only · Banking Readiness Metrics
+            </p>
+            <h2 className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+              <Landmark className="h-5 w-5 text-[#16A34A]" />
+              Platform Gross Volume &amp; Merchant Overview
+            </h2>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="rounded-md bg-[#F0FDF4] dark:bg-[#16A34A]/15 border border-[#16A34A]/30 px-2.5 py-1 font-bold text-[#15803D] dark:text-[#4ADE80] tabular-nums">
+              Escrow Held: {formatNaira(platformAnalytics.escrowHeldNaira)}
+            </span>
+            <span className="rounded-md bg-[#F0FDF4] dark:bg-[#16A34A]/15 border border-[#16A34A]/30 px-2.5 py-1 font-bold text-[#15803D] dark:text-[#4ADE80] tabular-nums">
+              Released: {formatNaira(platformAnalytics.escrowReleasedNaira)}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="rounded-xl border border-[#E5E7EB] dark:border-[#262626] bg-[#F9FAFB] dark:bg-[#111111] p-3.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#4B5563] dark:text-[#9CA3AF]">
+              Total Users
+            </p>
+            <p className="text-2xl font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+              {platformAnalytics.totalUsers.toLocaleString('en-NG')}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#E5E7EB] dark:border-[#262626] bg-[#F9FAFB] dark:bg-[#111111] p-3.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#4B5563] dark:text-[#9CA3AF]">
+              Total Vendors
+            </p>
+            <p className="text-2xl font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+              {platformAnalytics.totalVendors.toLocaleString('en-NG')}
+            </p>
+            <p className="text-[11px] font-semibold text-[#16A34A] mt-0.5 tabular-nums">
+              {platformAnalytics.verifiedVendorsCount} Verified
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#E5E7EB] dark:border-[#262626] bg-[#F9FAFB] dark:bg-[#111111] p-3.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#4B5563] dark:text-[#9CA3AF]">
+              Total Transactions
+            </p>
+            <p className="text-2xl font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+              {platformAnalytics.totalTransactions.toLocaleString('en-NG')}
+            </p>
+          </div>
+          <div className="rounded-xl border border-[#16A34A]/40 bg-[#F0FDF4] dark:bg-[#16A34A]/15 p-3.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#15803D] dark:text-[#4ADE80]">
+              GMV (₦)
+            </p>
+            <p className="text-2xl font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+              {formatNaira(platformAnalytics.gmvNaira)}
+            </p>
+          </div>
+        </div>
+      </Card>
+
       {/* Admin Tabs */}
       <div className="flex flex-wrap gap-2 border-b border-[#F5F5F5] dark:border-[#333333] pb-3">
         <button
@@ -3543,6 +3640,18 @@ export const AdminDashboardPage: React.FC = () => {
         >
           <ShieldCheck className="h-4 w-4" />
           Safe Pay &amp; Disputes ({disputedOrders.length > 0 ? `${disputedOrders.length} Alert` : safePayOrders.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab('banking_kyc')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'banking_kyc'
+              ? 'bg-[#16A34A] text-[#FFFFFF]'
+              : 'bg-[#F0FDF4] dark:bg-[#16A34A]/15 text-[#15803D] dark:text-[#4ADE80] border border-[#16A34A]/30'
+          }`}
+        >
+          <Landmark className="h-4 w-4" />
+          Banking &amp; KYC ({kycSubmissionList.length + bankPartnerInquiries.length + vendorLoanApplications.length})
         </button>
         <button
           type="button"
@@ -7622,6 +7731,222 @@ export const AdminDashboardPage: React.FC = () => {
             })}
           </div>
         </Card>
+      )}
+
+      {activeTab === 'banking_kyc' && (
+        <div className="space-y-6">
+          {kycModerationError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-xs font-bold text-[#DC2626] dark:text-[#FCA5A5]"
+            >
+              {kycModerationError}
+            </div>
+          )}
+          {kycModerationMsg && (
+            <div className="rounded-xl border border-[#16A34A] bg-[#F0FDF4] dark:bg-[#16A34A]/15 px-4 py-3 text-xs font-bold text-[#15803D] dark:text-[#4ADE80] flex items-center gap-2">
+              <Check className="h-4 w-4 shrink-0" />
+              <span>{kycModerationMsg}</span>
+            </div>
+          )}
+
+          {/* Vendor KYC Submissions */}
+          <Card className="p-5 sm:p-6 border border-[#E5E7EB] dark:border-[#262626] bg-[#FFFFFF] dark:bg-[#111111] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                  <BadgeCheck className="h-5 w-5 text-[#16A34A]" />
+                  Vendor KYC Verification Records ({kycSubmissionList.length})
+                </h2>
+                <p className="text-xs text-[#4B5563] dark:text-[#9CA3AF]">
+                  Review masked NIN (last 4 digits), stall photo uploads, and phone verification status.
+                </p>
+              </div>
+              <span className="text-xs font-bold text-[#16A34A]">
+                Verified Vendors: {platformAnalytics.verifiedVendorsCount}
+              </span>
+            </div>
+
+            {kycSubmissionList.length === 0 ? (
+              <div className="rounded-lg border border-dashed border-[#D1D5DB] dark:border-[#333333] p-6 text-center text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                No custom vendor KYC submissions yet. Vendors can submit NIN + Shop Photo + Phone verification from their Vendor Dashboard.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {kycSubmissionList.map((rec) => (
+                  <div
+                    key={rec.vendorId}
+                    className="rounded-xl border border-[#E5E7EB] dark:border-[#262626] bg-[#F9FAFB] dark:bg-[#0A0A0A] p-4 space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {rec.shopPhotoUrl ? (
+                          <img
+                            src={rec.shopPhotoUrl}
+                            alt={rec.stallName || rec.vendorName}
+                            className="h-12 w-12 rounded-lg object-cover border border-[#E5E7EB] dark:border-[#333333] shrink-0"
+                          />
+                        ) : (
+                          <div className="h-12 w-12 rounded-lg bg-[#E5E7EB] dark:bg-[#262626] flex items-center justify-center shrink-0">
+                            <Store className="h-5 w-5 text-[#6B7280]" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                            {rec.stallName || rec.vendorName}
+                          </p>
+                          <p className="text-[11px] text-[#4B5563] dark:text-[#9CA3AF] truncate">
+                            {rec.vendorName} · {rec.phone}
+                          </p>
+                          <p className="text-[11px] font-mono font-bold text-[#15803D] dark:text-[#4ADE80] mt-0.5">
+                            NIN ****{rec.ninLast4} · Phone {rec.phoneVerified ? 'Verified' : 'Unverified'}
+                          </p>
+                        </div>
+                      </div>
+                      {rec.status === 'verified' ? (
+                        <VerifiedVendorBadge compact />
+                      ) : (
+                        <span className="text-[11px] font-extrabold uppercase text-[#D97706]">
+                          {rec.status}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB] dark:border-[#262626]">
+                      {rec.status !== 'verified' && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={kycBusyVendorId === rec.vendorId}
+                          onClick={async () => {
+                            setKycModerationError(null);
+                            setKycModerationMsg(null);
+                            setKycBusyVendorId(rec.vendorId);
+                            try {
+                              await adminReviewVendorKyc(rec.vendorId, 'verified');
+                              setKycModerationMsg(`Verified KYC badge approved for ${rec.stallName || rec.vendorName}.`);
+                            } catch (err) {
+                              setKycModerationError(err instanceof Error ? err.message : 'Unable to verify KYC.');
+                            } finally {
+                              setKycBusyVendorId(null);
+                            }
+                          }}
+                          className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold text-xs"
+                        >
+                          Approve Verified Badge
+                        </Button>
+                      )}
+                      {rec.status !== 'rejected' && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={kycBusyVendorId === rec.vendorId}
+                          onClick={async () => {
+                            setKycModerationError(null);
+                            setKycModerationMsg(null);
+                            setKycBusyVendorId(rec.vendorId);
+                            try {
+                              await adminReviewVendorKyc(
+                                rec.vendorId,
+                                'rejected',
+                                'Please re-upload clearer shop photo or valid NIN'
+                              );
+                              setKycModerationMsg(`KYC revoked/rejected for ${rec.stallName || rec.vendorName}.`);
+                            } catch (err) {
+                              setKycModerationError(err instanceof Error ? err.message : 'Unable to reject KYC.');
+                            } finally {
+                              setKycBusyVendorId(null);
+                            }
+                          }}
+                          className="border-[#DC2626]/40 text-[#DC2626] hover:bg-[#DC2626]/10 font-bold text-xs"
+                        >
+                          Revoke / Reject
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          {/* Bank Partner Inquiries + Vendor Loan Applications */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card className="p-5 sm:p-6 border border-[#E5E7EB] dark:border-[#262626] bg-[#FFFFFF] dark:bg-[#111111] space-y-4">
+              <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                <Landmark className="h-4 w-4 text-[#16A34A]" />
+                Partner Bank Inquiries ({bankPartnerInquiries.length})
+              </h3>
+              {bankPartnerInquiries.length === 0 ? (
+                <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                  No bank inquiries submitted yet via /partners.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {bankPartnerInquiries.map((inq) => (
+                    <div
+                      key={inq.id}
+                      className="rounded-lg border border-[#E5E7EB] dark:border-[#262626] bg-[#F9FAFB] dark:bg-[#0A0A0A] p-3 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          {inq.bankName}
+                        </span>
+                        <span className="font-bold text-[#16A34A]">{inq.interest}</span>
+                      </div>
+                      <p className="text-[#4B5563] dark:text-[#9CA3AF]">
+                        {inq.contactPerson} · {inq.email}
+                      </p>
+                      {inq.notes && (
+                        <p className="text-[#374151] dark:text-[#D1D5DB] pt-1 border-t border-[#E5E7EB] dark:border-[#262626]">
+                          {inq.notes}
+                        </p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+
+            <Card className="p-5 sm:p-6 border border-[#E5E7EB] dark:border-[#262626] bg-[#FFFFFF] dark:bg-[#111111] space-y-4">
+              <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                <TrendingUp className="h-4 w-4 text-[#16A34A]" />
+                Verified Vendor Loan Applications ({vendorLoanApplications.length})
+              </h3>
+              {vendorLoanApplications.length === 0 ? (
+                <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
+                  No vendor working-capital loan applications submitted yet via /partners#vendor-loans.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {vendorLoanApplications.map((app) => (
+                    <div
+                      key={app.id}
+                      className="rounded-lg border border-[#E5E7EB] dark:border-[#262626] bg-[#F9FAFB] dark:bg-[#0A0A0A] p-3 text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          {app.stallName || app.vendorName}
+                        </span>
+                        <span className="font-mono font-extrabold text-[#16A34A] tabular-nums">
+                          {formatNaira(app.requestedAmountNaira)}
+                        </span>
+                      </div>
+                      <p className="text-[#4B5563] dark:text-[#9CA3AF]">
+                        {app.phone} · Term: {app.repaymentMonths} months · Monthly Sales:{' '}
+                        {formatNaira(app.monthlySalesNaira)}
+                      </p>
+                      <p className="text-[#374151] dark:text-[#D1D5DB]">
+                        Purpose: {app.purpose}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </div>
+        </div>
       )}
 
       {activeTab === 'notifications' && <AdminNotificationsTab />}

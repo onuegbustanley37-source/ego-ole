@@ -43,7 +43,7 @@ export const InstallInstructionsModal: React.FC<InstallInstructionsModalProps> =
                 Install EGO OLE App — Free
               </DialogTitle>
               <DialogDescription className="text-xs text-[#E8C15A] font-semibold">
-                Safe browser install • No APK • No Unknown source warning
+                Safe browser install • No APK • No Unknown source warning • No Play Store needed
               </DialogDescription>
             </div>
           </div>
@@ -201,7 +201,7 @@ export const InstallAppSection: React.FC<InstallAppSectionProps> = ({ variant = 
                 </span>
                 <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#25D366]">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                  No APK • No Unknown Source Warning
+                  Safe Browser Install • No APK • No Warning
                 </span>
               </div>
               <h2 className="text-lg sm:text-2xl font-extrabold tracking-tight text-[#FFFFFF]">

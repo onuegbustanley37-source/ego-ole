@@ -42,6 +42,7 @@ export interface RankedItemOffer {
   cheapestStallId: string;
   cheapestVendorName: string;
   lastUpdated?: string;
+  updatedAtMs?: number;
   offers: Array<{
     stallItemId: string;
     stallId: string;
@@ -66,6 +67,7 @@ export interface RankedItemOffer {
     qty: number;
     photo: string;
     lastUpdated?: string;
+    updatedAtMs?: number;
     tags?: string[];
     description?: string;
   }>;
@@ -216,6 +218,7 @@ export function rankCheapestItems(
       lastUpdated:
         latestPriceDateByKey.get(`${resolvedItemId}::${si.stallId}`) ||
         latestPriceDateByKey.get(resolvedItemId),
+      updatedAtMs: si.updatedAtMs,
       tags: si.tags,
       description: si.description,
     });
@@ -294,6 +297,10 @@ export function rankCheapestItems(
       cheapestStallId: cheapest.stallId,
       cheapestVendorName: cheapest.vendorName,
       lastUpdated: cheapest.lastUpdated || latestPriceDateByKey.get(itemId),
+      updatedAtMs: cheapest.updatedAtMs ?? sorted.reduce<number | undefined>((max, o) => {
+        if (!o.updatedAtMs) return max;
+        return !max || o.updatedAtMs > max ? o.updatedAtMs : max;
+      }, undefined),
       offers: sorted,
     });
   }

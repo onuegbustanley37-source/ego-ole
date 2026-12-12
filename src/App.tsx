@@ -16,12 +16,15 @@ import { HomePage } from './pages/HomePage';
 import { MarketDetailPage } from './pages/MarketDetailPage';
 import { MarketsPage } from './pages/MarketsPage';
 import { NotificationsPage } from './pages/NotificationsPage';
+import { PartnersPage } from './pages/PartnersPage';
 import { PricesPage } from './pages/PricesPage';
 import { PrivacyPolicyPage } from './pages/PrivacyPolicyPage';
 import { ProfileNotificationsPage } from './pages/ProfileNotificationsPage';
 import { StallDetailPage } from './pages/StallDetailPage';
 import { StallsPage } from './pages/StallsPage';
 import { VendorDashboardPage } from './pages/VendorDashboardPage';
+import { VendorTransactionsPage } from './pages/VendorTransactionsPage';
+import { LegalDocumentPage } from './pages/LegalDocumentPage';
 
 function VendorAutoRedirect() {
   const { authReady, currentVendor, currentBuyer, activeAdminAccount } = useMarket();
@@ -85,13 +88,17 @@ export default function App() {
               <Route path="/profile" element={<ProfileNotificationsPage />} />
               <Route path="/download" element={<DownloadPage />} />
               <Route path="/install" element={<Navigate to="/download" replace />} />
+              <Route path="/partners" element={<PartnersPage />} />
               <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
               <Route path="/privacy" element={<Navigate to="/privacy-policy" replace />} />
+              <Route path="/terms" element={<LegalDocumentPage docType="terms" />} />
+              <Route path="/refund-policy" element={<LegalDocumentPage docType="refund" />} />
               <Route path="/stall/:id" element={<StallDetailPage />} />
               <Route path="/checkout" element={<CheckoutPage />} />
               <Route path="/vendor" element={<VendorDashboardPage initialMode="dashboard" />} />
               <Route path="/vendor/login" element={<VendorDashboardPage initialMode="dashboard" />} />
               <Route path="/vendor/dashboard" element={<VendorDashboardPage initialMode="dashboard" />} />
+              <Route path="/vendor/transactions" element={<VendorTransactionsPage />} />
               <Route path="/vendor/add-product" element={<VendorDashboardPage initialMode="add-product" />} />
               <Route path="/vendor/edit-product" element={<VendorDashboardPage initialMode="edit-product" />} />
               <Route path="/vendor/edit-product/:itemId" element={<VendorDashboardPage initialMode="edit-product" />} />

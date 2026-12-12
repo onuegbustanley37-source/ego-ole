@@ -2,19 +2,41 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import {defineConfig} from 'vite';
-import {VitePWA} from 'vite-plugin-pwa';
+import { defineConfig } from 'vite';
+import { VitePWA } from 'vite-plugin-pwa';
 
-export default defineConfig(() => {
+function readPackageVersion(): string {
+  try {
+    const pkgPath = path.resolve(process.cwd(), 'package.json');
+    const parsed = JSON.parse(fs.readFileSync(pkgPath, 'utf-8')) as { version?: string };
+    return parsed.version || '1.2.4';
+  } catch {
+    return '1.2.4';
+  }
+}
+
+export default defineConfig(({ command }) => {
+  const appVersion = readPackageVersion();
+  const buildId =
+    command === 'build' ? `${appVersion}-${Date.now()}` : `${appVersion}-dev`;
+  const versionPayload = {
+    version: appVersion,
+    buildId,
+    builtAt: new Date().toISOString(),
+  };
+
   return {
+    define: {
+      __APP_VERSION__: JSON.stringify(appVersion),
+      __APP_BUILD_ID__: JSON.stringify(buildId),
+    },
     plugins: [
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         manifest: false,
         includeAssets: [
-          'manifest.json',
           'my-uploaded-logo.png',
           'logo.png',
           'apple-touch-icon.png',
@@ -29,20 +51,27 @@ export default defineConfig(() => {
           importScripts: ['/sw-push.js'],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
-          skipWaiting: true,
-          navigateFallback: '/index.html',
-          navigateFallbackDenylist: [
-            /^\/api\//,
-            /^\/sitemap\.xml$/,
-            /^\/robots\.txt$/,
-            /^\/ego-ole-owner-2026/,
-            /^\/stanon-owner-0911/,
-            /^\/vendor(\/|$)/,
-            /^\/admin(\/|$)/,
-          ],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,woff,woff2}'],
+          skipWaiting: false,
+          navigateFallback: null,
+          globPatterns: ['**/*.{js,css,ico,png,svg,jpg,woff,woff2}'],
+          globIgnores: ['**/version.json', '**/manifest.json', '**/manifest.webmanifest'],
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
+            {
+              urlPattern: /^\/(version\.json|manifest\.json|manifest\.webmanifest|sw\.js|registerSW\.js)(\?.*)?$/i,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: ({ request }) => request.mode === 'navigate',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'ego-ole-html-network-first',
+                networkTimeoutSeconds: 3,
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^\/(ego-ole-owner-2026|stanon-owner-0911|vendor|admin|api)(\/|$)/i,
               handler: 'NetworkOnly',
@@ -120,7 +149,7 @@ export default defineConfig(() => {
         },
       }),
       {
-        name: 'copy-unbundled-src-assets',
+        name: 'copy-unbundled-src-assets-and-version',
         apply: 'build',
         closeBundle(error?: Error): void {
           if (error) {
@@ -131,7 +160,14 @@ export default defineConfig(() => {
           const srcAssets = path.resolve(rootDir, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
-            fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
+            fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
+          }
+          if (fs.existsSync(distDir)) {
+            fs.writeFileSync(
+              path.resolve(distDir, 'version.json'),
+              JSON.stringify(versionPayload, null, 2),
+              'utf-8'
+            );
           }
         },
       },

@@ -7,6 +7,7 @@ import { buildLockedWhatsAppMessage, createAndSavePriceSnapshot, generateEgoOrde
 import { formatProductPriceDisplay } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
 import { formatNaira, formatWhatsAppUrl } from '../lib/utils';
+import { BuyerProtectionNotice } from './TrustSignals';
 import { MarketImage } from './MarketImage';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
@@ -215,9 +216,9 @@ export const CartDialog: React.FC = () => {
                             <Link
                               to={`/checkout?stallId=${ci.stallId}&itemId=${ci.stallItemId}&qty=${ci.quantity}${variantQuery}`}
                               onClick={() => setCartDrawerOpen(false)}
-                              className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#0A0A0A] dark:bg-[#D4AF37] text-[#FFFFFF] dark:text-[#0A0A0A] text-xs font-extrabold hover:opacity-90"
+                              className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors"
                             >
-                              Safe Pay Checkout
+                              Pay Safely via EGO OLE
                             </Link>
                           )}
                         </div>
@@ -252,17 +253,19 @@ export const CartDialog: React.FC = () => {
                       ? `&variant=${encodeURIComponent(firstPriced.variantLabel)}`
                       : '';
                     return (
-                      <Button asChild onClick={() => setCartDrawerOpen(false)}>
+                      <Button asChild onClick={() => setCartDrawerOpen(false)} className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] whitespace-nowrap">
                         <Link
                           to={`/checkout?stallId=${firstPriced.stallId}&itemId=${firstPriced.stallItemId}&qty=${firstPriced.quantity}${variantQuery}`}
                         >
-                          Proceed to Checkout
+                          Pay Safely via EGO OLE
                         </Link>
                       </Button>
                     );
                   })()}
                 </div>
               </div>
+
+              <BuyerProtectionNotice compact />
             </>
           )}
         </div>

@@ -36,12 +36,15 @@ import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMed
 import { formatNaira, formatWhatsAppUrl } from '../lib/utils';
 import {
   Order,
+  OrderBankPaymentMethod,
   OrderDeliveryType,
   OrderPaymentType,
   SEState,
   Stall,
   StallItem,
 } from '../types/market';
+import { getShortPaymentMethodLabel } from '../lib/trustAndWallet';
+import { BuyerProtectionNotice, EscrowProgressStepper } from './TrustSignals';
 import { MarketImage } from './MarketImage';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
@@ -89,6 +92,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     if (paymentMode === 'whatsapp_only') return 'direct';
     return 'safe_pay';
   });
+  const [selectedPaymentMethod, setSelectedPaymentMethod] =
+    useState<OrderBankPaymentMethod>('bank_transfer');
   const deliveryConfig = useMemo(() => resolveStallDeliveryConfig(stall), [stall]);
   const deliveryOptions = useMemo(() => getAvailableDeliveryOptions(stall), [stall]);
   const vendorTown = useMemo(() => getEffectiveVendorTown(stall), [stall]);
@@ -269,6 +274,9 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         item: effectiveItem,
         quantity,
         paymentType: selectedType,
+        paymentMethod: selectedType === 'safe_pay' ? selectedPaymentMethod : undefined,
+        escrowBankName:
+          selectedType === 'safe_pay' ? paymentSettings.bankName || 'Partner Bank' : undefined,
         buyerName,
         buyerPhone,
         deliveryType: activeDeliveryChoice.type,
@@ -674,21 +682,21 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    Safe Pay Checkout ✅
+                    Pay Safely via EGO OLE
                   </h3>
                   {selectedType === 'safe_pay' && (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] shrink-0">
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#16A34A] text-[#FFFFFF] shrink-0">
                       <Check className="h-3.5 w-3.5" />
                     </span>
                   )}
                 </div>
 
                 <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
-                  Pay to EGO OLE. We hold your money safely until vendor delivers and you confirm.
+                  Buyer pays &rarr; Money held in Escrow &rarr; Vendor delivers &rarr; Buyer confirms &rarr; Money released to Vendor.
                 </p>
 
-                <p className="text-xs font-semibold text-[#D4AF37]">
-                  3% Safe Pay Protection Fee · Funds held until delivery confirmed
+                <p className="text-xs font-semibold text-[#15803D] dark:text-[#4ADE80]">
+                  3% Safe Pay Protection Fee · Secured by {paymentSettings.bankName || 'Partner Bank'}
                 </p>
               </div>
 
@@ -698,9 +706,9 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                   e.stopPropagation();
                   handleSelectType('safe_pay');
                 }}
-                className="w-full"
+                className="w-full bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold whitespace-nowrap"
               >
-                Use Safe Pay Checkout
+                Pay Safely via EGO OLE
               </Button>
             </Card>
           )}
@@ -894,20 +902,69 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 </p>
               </div>
 
-              {/* Safe Pay EGO OLE Escrow Info (NEVER Vendor Bank Details) */}
+              {/* Safe Pay EGO OLE Escrow Info + Bank Payment Methods */}
               {selectedType === 'safe_pay' && (
-                <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 border border-[#D4AF37]/60 space-y-1.5">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
-                    EGO OLE Safe Pay Escrow Account
-                  </p>
-                  <p className="text-sm font-extrabold">
-                    {paymentSettings.bankName} ·{' '}
-                    <span className="font-mono text-[#D4AF37]">{paymentSettings.accountNumber}</span> ·{' '}
-                    {paymentSettings.accountName}
-                  </p>
-                  <p className="text-[11px] text-[#F5F5F5]/80">
-                    Paid to EGO OLE — never directly to vendor. Vendor is paid only after you confirm delivery.
-                  </p>
+                <div className="space-y-3">
+                  <BuyerProtectionNotice />
+                  <EscrowProgressStepper previewMode compact />
+
+                  <div className="rounded-xl border border-[#E2E8F0] dark:border-[#262626] bg-[#F8FAFC] dark:bg-[#0F172A]/40 p-4 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-[#0F172A] dark:text-[#FFFFFF]">
+                        Choose Payment Method
+                      </p>
+                      <span className="text-[11px] font-bold text-[#15803D] dark:text-[#4ADE80]">
+                        Secured by {paymentSettings.bankName || 'Partner Bank'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                      {(
+                        [
+                          { id: 'bank_transfer', label: 'Bank Transfer' },
+                          { id: 'card', label: 'Card' },
+                          { id: 'ussd', label: 'USSD' },
+                          { id: 'opay_moniepoint', label: 'Opay / Moniepoint' },
+                        ] as const
+                      ).map((pm) => {
+                        const active = selectedPaymentMethod === pm.id;
+                        return (
+                          <button
+                            key={pm.id}
+                            type="button"
+                            onClick={() => setSelectedPaymentMethod(pm.id)}
+                            className={`h-10 px-2.5 rounded-lg text-xs font-bold border text-center transition-colors cursor-pointer whitespace-nowrap ${
+                              active
+                                ? 'bg-[#16A34A] text-[#FFFFFF] border-[#16A34A]'
+                                : 'bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0F172A] dark:text-[#F8FAFC] border-[#CBD5E1] dark:border-[#333333] hover:border-[#16A34A]'
+                            }`}
+                          >
+                            {pm.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0F172A] dark:text-[#FFFFFF] p-4 border border-[#16A34A]/40 space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#15803D] dark:text-[#4ADE80]">
+                        EGO OLE Escrow Settlement ({getShortPaymentMethodLabel(selectedPaymentMethod)})
+                      </p>
+                      <span className="text-[11px] font-semibold text-[#475569] dark:text-[#CBD5E1]">
+                        Secured by {paymentSettings.bankName || 'Partner Bank'}
+                      </span>
+                    </div>
+                    <p className="text-sm font-extrabold tabular-nums">
+                      {paymentSettings.bankName} ·{' '}
+                      <span className="font-mono text-[#15803D] dark:text-[#4ADE80]">
+                        {paymentSettings.accountNumber}
+                      </span>{' '}
+                      · {paymentSettings.accountName}
+                    </p>
+                    <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1]">
+                      Paid into EGO OLE Escrow — never directly to vendor. Funds release only after you confirm delivery.
+                    </p>
+                  </div>
                 </div>
               )}
 
@@ -1084,30 +1141,36 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 : !selectedType
                   ? 'Select Checkout Option Above'
                   : selectedType === 'safe_pay'
-                    ? `Confirm & Pay ${formatNaira(finalTotal)} with Safe Pay`
+                    ? `Pay Safely via EGO OLE · ${formatNaira(finalTotal)}`
                     : `Lock Price & Save Order (${formatNaira(finalTotal)})`}
           </Button>
 
           {orderSubmitted && liveSavedOrder && selectedType && (
-            <div className="rounded-xl border-2 border-[#D4AF37] bg-[#F5F5F5] dark:bg-[#1A1A1A] p-4 space-y-3">
+            <div className="rounded-xl border-2 border-[#16A34A] bg-[#FFFFFF] dark:bg-[#111111] p-4 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="inline-flex items-center gap-2 text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  <CheckCircle2 className="h-5 w-5 text-[#D4AF37]" />
+                  <CheckCircle2 className="h-5 w-5 text-[#16A34A]" />
                   <span>Price Snapshot &amp; Order Saved! Order ID: {liveSavedOrder.orderCode}</span>
                 </div>
-                <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-[#0A0A0A] text-[#D4AF37]">
+                <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-[#16A34A] text-[#FFFFFF]">
                   PRICE LOCKED
                 </span>
               </div>
               <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
                 {selectedType === 'safe_pay'
-                  ? `Safe Pay Order Ready — Total ${formatNaira(finalTotal)} (held by EGO OLE until delivery confirmed)`
+                  ? `Escrow Order Ready — Total ${formatNaira(finalTotal)} (${getShortPaymentMethodLabel(
+                      liveSavedOrder.paymentMethod || selectedPaymentMethod
+                    )} · Secured by ${liveSavedOrder.escrowBankName || paymentSettings.bankName || 'Partner Bank'})`
                   : `Order Ready — Locked Total ${formatNaira(finalTotal)}`}
               </p>
               <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/90">
                 Delivery: {activeDeliveryChoice?.shortLabel} (
                 {deliveryFee > 0 ? formatNaira(deliveryFee) : 'FREE'}) · {deliveryAddressSummary}
               </p>
+
+              {selectedType === 'safe_pay' && (
+                <EscrowProgressStepper order={liveSavedOrder} compact />
+              )}
 
               {selectedType === 'safe_pay' ? (
                 <div className="space-y-3">

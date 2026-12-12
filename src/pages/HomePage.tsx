@@ -22,10 +22,11 @@ import {
 import { useMarket } from '../context/MarketContext';
 import { resolveMarketCity, SE_CITY_FILTERS } from '../data/igboMarkets';
 import {
+  formatInDaysLabel,
   getCountdownToNextMarketDay,
   getMarketScheduleSummary,
+  getOrderedMarketDaysTodayFirst,
   isMarketOpenOnDay,
-  MARKET_DAYS,
 } from '../lib/igboCalendar';
 import {
   formatAdvertHref,
@@ -49,10 +50,11 @@ import {
   pickOfferProductImage,
 } from '../lib/trendingMedia';
 import { BrandLogo } from '../components/BrandLogo';
-import { InstallAppPrimaryButton, InstallAppSection } from '../components/InstallAppSection';
 import { MarketCoverVisual, MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { LivePriceCarousel } from '../components/LivePriceCarousel';
+import { VerifiedVendorBadge } from '../components/TrustSignals';
 import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
+import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 
@@ -118,6 +120,8 @@ export const HomePage: React.FC = () => {
     toggleMarketNotifyMe,
     setAlertsDrawerOpen,
     vendorPlanDefinitions,
+    orders,
+    vendorKycRecords,
   } = useMarket();
 
   const [selectedMarketId, setSelectedMarketId] = useState<string>('All');
@@ -491,6 +495,17 @@ export const HomePage: React.FC = () => {
         unit: deal.unit,
       });
 
+      const trust = matchStall
+        ? getVendorTrustSummary({
+            stall: matchStall,
+            vendor: matchVendor,
+            kycRecord:
+              vendorKycRecords[matchStall.vendorId || matchStall.ownerId] ||
+              vendorKycRecords[matchStall.ownerId],
+            orders,
+          })
+        : null;
+
       return {
         key: deal.itemId,
         itemName: deal.itemName,
@@ -508,9 +523,12 @@ export const HomePage: React.FC = () => {
         marketName: deal.cheapestMarketName,
         tier: dealTier,
         stallPhone: matchStall?.phone || matchVendor?.phone,
+        updatedAtMs: deal.updatedAtMs,
+        isVerifiedVendor: Boolean(trust?.isVerified),
+        trustLine: trust?.trustLine,
       };
     });
-  }, [priceDropsToday, stalls, vendors]);
+  }, [priceDropsToday, stalls, vendors, vendorKycRecords, orders]);
 
   const visibleStalls = useMemo(
     () =>
@@ -1164,17 +1182,6 @@ export const HomePage: React.FC = () => {
             Open Stall
           </a>
         </div>
-
-        {/* Big Gold PWA Install CTA on Homepage (No APK / No Unknown Source Warning) */}
-        <div className="pt-1 flex flex-col sm:flex-row sm:items-center gap-2">
-          <InstallAppPrimaryButton className="w-full sm:w-auto" />
-          <Link
-            to="/download"
-            className="inline-flex items-center justify-center min-h-[44px] px-4 rounded-xl border border-[#D4AF37]/40 bg-[#0B1D3A] text-xs font-bold text-[#D4AF37] hover:bg-[#0E2447] whitespace-nowrap transition-colors"
-          >
-            How to Install (3 Steps) →
-          </Link>
-        </div>
       </section>
 
       {/* Top South East City Market Filter */}
@@ -1284,111 +1291,133 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
-      {/* 2. Markets: 4 Small Cards in 1 Horizontal Scroll Row (Eke, Orie, Afor, Nkwo) */}
+      {/* 2. Markets: Today's Market Day FIRST + 4-Day Cycle */}
       <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
-              Markets
-            </h2>
-            <p className="market-cycle-text text-[10px] font-semibold text-[#333333] dark:text-[#F5F5F5]">
-              EKE • ORIE • AFOR • NKWO
-            </p>
-          </div>
-          <Link
-            to="/markets"
-            className="text-xs font-extrabold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
-          >
-            See All →
-          </Link>
-        </div>
+        {(() => {
+          const orderedDays = getOrderedMarketDaysTodayFirst(now);
 
-        <div className="flex overflow-x-auto snap-x snap-mandatory gap-2.5 pb-1 lg:grid lg:grid-cols-4 lg:gap-3 lg:overflow-visible">
-          {MARKET_DAYS.map((day) => {
-            const cd = getCountdownToNextMarketDay(day, now);
-            const isToday = day === todayMarketDay;
-            const dayMarketCount = cityMarkets.filter((m) => isMarketOpenOnDay(m, day)).length;
-            const subscribed = subscribedMarketDays.includes(day);
-            const defaultMedia = DEFAULT_MARKET_DAY_PICTURES[day];
-            const customSrc = (marketDayPictures?.[day] || '').trim();
-            const bgMedia = {
-              src: customSrc || defaultMedia.src,
-              alt: defaultMedia.alt,
-            };
+          return (
+            <>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Markets
+                </h2>
+                <Link
+                  to="/markets"
+                  className="text-xs font-extrabold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
+                >
+                  See All →
+                </Link>
+              </div>
 
-            return (
-              <Card
-                key={day}
-                className={`relative overflow-hidden min-w-[172px] w-[46vw] max-w-[210px] lg:w-auto lg:min-w-0 lg:max-w-none shrink-0 snap-start min-h-[155px] sm:min-h-[175px] p-3 flex flex-col justify-between gap-2 bg-[#0A0A0A] transition-colors ${
-                  isToday ? 'border-[#D4AF37] border-2' : 'border-[#333333] hover:border-[#D4AF37]/70'
-                }`}
-              >
-                <img
-                  src={bgMedia.src}
-                  alt={bgMedia.alt}
-                  referrerPolicy="no-referrer"
-                  className="absolute inset-0 h-full w-full object-cover"
-                />
-                <div
-                  aria-hidden="true"
-                  className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A]/95 via-[#0A0A0A]/65 to-[#0A0A0A]/25"
-                />
+              <div className="flex overflow-x-auto snap-x snap-mandatory gap-2.5 pb-1 lg:grid lg:grid-cols-4 lg:gap-3 lg:overflow-visible">
+                {orderedDays.map((day) => {
+                  const cd = getCountdownToNextMarketDay(day, now);
+                  const isToday = day === todayMarketDay;
+                  const dayMarketCount = cityMarkets.filter((m) => isMarketOpenOnDay(m, day)).length;
+                  const subscribed = subscribedMarketDays.includes(day);
+                  const defaultMedia = DEFAULT_MARKET_DAY_PICTURES[day];
+                  const customSrc = (marketDayPictures?.[day] || '').trim();
+                  const bgMedia = {
+                    src: customSrc || defaultMedia.src,
+                    alt: defaultMedia.alt,
+                  };
 
-                {/* Top Header: Market Day Name + OPEN TODAY badge */}
-                <div className="relative z-10 flex items-center justify-between gap-1.5">
-                  <span className="text-base sm:text-lg font-extrabold tracking-tight text-[#FFFFFF]">
-                    {day}
-                  </span>
-                  {isToday ? (
-                    <span className="rounded bg-[#D4AF37] px-1.5 py-0.5 text-[9px] font-mono font-extrabold text-[#0A0A0A] whitespace-nowrap">
-                      OPEN TODAY
-                    </span>
-                  ) : (
-                    <span className="rounded bg-[#0A0A0A]/80 border border-[#D4AF37]/50 px-1.5 py-0.5 text-[9px] font-mono font-bold text-[#D4AF37] whitespace-nowrap">
-                      {cd.days}D {String(cd.hours).padStart(2, '0')}H
-                    </span>
-                  )}
-                </div>
-
-                {/* Bottom Details + Actions */}
-                <div className="relative z-10 mt-auto pt-4 space-y-1.5">
-                  <p className="text-[11px] font-semibold text-[#F5F5F5] truncate">
-                    {dayMarketCount} {day} {dayMarketCount === 1 ? 'market' : 'markets'}{' '}
-                    {selectedCity !== 'All SE'
-                      ? `in ${selectedCity}`
-                      : selectedState === 'All'
-                        ? 'Across South East'
-                        : `in ${selectedState}`}
-                  </p>
-                  <p className="font-mono tabular-nums text-[10px] font-semibold text-[#D4AF37] truncate">
-                    Next: {String(cd.days).padStart(2, '0')}d : {String(cd.hours).padStart(2, '0')}h :{' '}
-                    {String(cd.minutes).padStart(2, '0')}m : {String(cd.seconds).padStart(2, '0')}s
-                  </p>
-
-                  <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-[#FFFFFF]/20">
-                    <Link
-                      to={`/markets?day=${day}`}
-                      className="inline-flex items-center justify-center rounded-md h-7 px-2 text-[10px] font-bold bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 whitespace-nowrap"
-                    >
-                      See markets
-                    </Link>
-                    <button
-                      type="button"
-                      onClick={() => toggleMarketDaySubscription(day)}
-                      className={`inline-flex items-center justify-center gap-1 rounded-md h-7 px-2 text-[10px] font-bold transition-colors cursor-pointer shrink-0 ${
-                        subscribed
-                          ? 'bg-[#25D366] text-[#0A0A0A]'
-                          : 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D4AF37]/70 hover:bg-[#D4AF37] hover:text-[#0A0A0A]'
+                  return (
+                    <Card
+                      key={day}
+                      className={`relative overflow-hidden min-w-[186px] w-[52vw] max-w-[235px] lg:w-auto lg:min-w-0 lg:max-w-none shrink-0 snap-start min-h-[168px] sm:min-h-[186px] p-3 flex flex-col justify-between gap-2 bg-[#0A0A0A] transition-all ${
+                        isToday
+                          ? 'border-2 border-[#16A34A] shadow-[0_0_24px_rgba(22,163,74,0.45)] ring-2 ring-[#16A34A]/35'
+                          : 'border border-[#333333]/70 opacity-75 hover:opacity-95 grayscale-[35%]'
                       }`}
                     >
-                      {subscribed ? <Check className="h-3 w-3" /> : 'Notify me'}
-                    </button>
-                  </div>
-                </div>
-              </Card>
-            );
-          })}
-        </div>
+                      <img
+                        src={bgMedia.src}
+                        alt={bgMedia.alt}
+                        referrerPolicy="no-referrer"
+                        className="absolute inset-0 h-full w-full object-cover"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A]/95 via-[#0A0A0A]/70 to-[#0A0A0A]/30"
+                      />
+
+                      {/* Top Header: Market Day Name + SELLING TODAY or In X Days */}
+                      <div className="relative z-10 flex items-center justify-between gap-1.5">
+                        <span className="text-base sm:text-lg font-extrabold tracking-tight text-[#FFFFFF]">
+                          {day}
+                        </span>
+                        {isToday ? (
+                          <span className="rounded bg-[#16A34A] border border-[#D4AF37] px-1.5 py-0.5 text-[9px] font-mono font-extrabold text-[#FFFFFF] whitespace-nowrap">
+                            ● SELLING TODAY
+                          </span>
+                        ) : (
+                          <span className="rounded bg-[#1F2937]/90 border border-[#4B5563] px-1.5 py-0.5 text-[9px] font-mono font-bold text-[#D1D5DB] whitespace-nowrap">
+                            {formatInDaysLabel(cd.daysUntil)}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Bottom Details + Actions */}
+                      <div className="relative z-10 mt-auto pt-3 space-y-1.5">
+                        <p className="text-[11px] font-semibold text-[#F5F5F5] truncate">
+                          {dayMarketCount} {day} {dayMarketCount === 1 ? 'market' : 'markets'}{' '}
+                          {selectedCity !== 'All SE'
+                            ? `in ${selectedCity}`
+                            : selectedState === 'All'
+                              ? 'Across South East'
+                              : `in ${selectedState}`}
+                        </p>
+                        {isToday ? (
+                          <p className="text-[10px] sm:text-[11px] font-extrabold text-[#4ADE80] truncate">
+                            Open Now - Traders are selling
+                          </p>
+                        ) : (
+                          <p className="font-mono tabular-nums text-[10px] font-semibold text-[#9CA3AF] truncate">
+                            Next: {String(cd.days).padStart(2, '0')}d : {String(cd.hours).padStart(2, '0')}h :{' '}
+                            {String(cd.minutes).padStart(2, '0')}m : {String(cd.seconds).padStart(2, '0')}s
+                          </p>
+                        )}
+
+                        <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-[#FFFFFF]/20">
+                          {isToday ? (
+                            <Link
+                              to={`/markets?day=${day}`}
+                              className="inline-flex flex-1 items-center justify-center rounded-md h-7 px-2.5 text-[10px] font-extrabold bg-[#16A34A] text-[#FFFFFF] border border-[#D4AF37]/80 hover:bg-[#15803D] whitespace-nowrap"
+                            >
+                              Shop Now - Selling Today
+                            </Link>
+                          ) : (
+                            <>
+                              <Link
+                                to={`/markets?day=${day}`}
+                                className="inline-flex items-center justify-center rounded-md h-7 px-2 text-[10px] font-bold bg-[#1F2937] text-[#E5E7EB] border border-[#4B5563] hover:bg-[#374151] whitespace-nowrap"
+                              >
+                                See markets
+                              </Link>
+                              <button
+                                type="button"
+                                onClick={() => toggleMarketDaySubscription(day)}
+                                className={`inline-flex items-center justify-center gap-1 rounded-md h-7 px-2 text-[10px] font-bold transition-colors cursor-pointer shrink-0 ${
+                                  subscribed
+                                    ? 'bg-[#25D366] text-[#0A0A0A]'
+                                    : 'bg-[#374151] text-[#E5E7EB] border border-[#4B5563] hover:bg-[#4B5563]'
+                                }`}
+                              >
+                                {subscribed ? <Check className="h-3 w-3" /> : 'Notify Me'}
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            </>
+          );
+        })()}
       </section>
 
       {/* 3. Today's Market: Horizontal Card (LEFT 40% Picture, RIGHT Details) */}
@@ -1414,7 +1443,13 @@ export const HomePage: React.FC = () => {
             );
 
             return (
-              <Card className="p-3 sm:p-4 border-2 border-[#D4AF37] flex flex-row items-stretch gap-3 sm:gap-5">
+              <Card
+                className={`p-3 sm:p-4 flex flex-row items-stretch gap-3 sm:gap-5 ${
+                  sched.isOpenToday
+                    ? 'border-2 border-[#16A34A] shadow-[0_0_20px_rgba(22,163,74,0.28)]'
+                    : 'border border-[#333333]/60 opacity-85'
+                }`}
+              >
                 {/* LEFT: Big Market Picture (40% width, rounded) */}
                 <Link
                   to={`/market/${featuredTodayMarket.id}`}
@@ -1426,38 +1461,39 @@ export const HomePage: React.FC = () => {
                 {/* RIGHT: Details */}
                 <div className="w-[60%] flex-1 min-w-0 flex flex-col justify-between gap-2 py-0.5">
                   <div className="space-y-1.5 min-w-0">
-                    {sched.isDaily ? (
+                    {sched.isOpenToday ? (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center rounded-md bg-[#16A34A] px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-white">
-                          OPEN TODAY • EVERYDAY
+                        <span className="inline-flex items-center rounded-md bg-[#16A34A] border border-[#D4AF37] px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-white">
+                          ● SELLING TODAY
                         </span>
-                        <span className="text-[10px] sm:text-xs font-bold text-[#333333] dark:text-[#F5F5F5]/85">
-                          {mCity} • {featuredTodayMarket.state}
-                        </span>
-                      </div>
-                    ) : sched.isOpenToday ? (
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center rounded-md bg-[#D4AF37] px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-[#0A0A0A]">
-                          OPEN TODAY • {sched.todayDay.toUpperCase()} • {mCity} • {featuredTodayMarket.state}
+                        <span className="text-[10px] sm:text-xs font-bold text-[#15803D] dark:text-[#4ADE80]">
+                          {sched.isDaily ? 'EVERYDAY' : sched.todayDay.toUpperCase()} • {mCity} •{' '}
+                          {featuredTodayMarket.state}
                         </span>
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="inline-flex items-center rounded-md bg-amber-500/15 border border-amber-500/40 px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-amber-700 dark:text-amber-300">
-                          Opens on {sched.nextDay.toUpperCase()}
+                        <span className="inline-flex items-center rounded-md bg-[#374151] px-2 py-0.5 text-[10px] sm:text-xs font-extrabold text-[#E5E7EB]">
+                          {sched.inDaysLabel} · Opens {sched.nextDay.toUpperCase()}
                         </span>
-                        <span className="text-[10px] sm:text-xs font-extrabold text-[#D4AF37]">
-                          {sched.nextDay.toUpperCase()} • NEXT: {sched.nextDateFormatted}
+                        <span className="text-[10px] sm:text-xs font-bold text-[#666666] dark:text-neutral-400">
+                          NEXT: {sched.nextDateFormatted}
                         </span>
                       </div>
                     )}
 
                     <Link
                       to={`/market/${featuredTodayMarket.id}`}
-                      className="block text-base sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D4AF37] leading-snug line-clamp-2"
+                      className="block text-base sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#16A34A] leading-snug line-clamp-2"
                     >
                       {featuredTodayMarket.name}
                     </Link>
+
+                    {sched.isOpenToday && (
+                      <p className="text-xs font-extrabold text-[#15803D] dark:text-[#4ADE80]">
+                        Open Now - Traders are selling
+                      </p>
+                    )}
 
                     <p className="text-xs sm:text-sm text-[#666666] dark:text-neutral-400 flex items-center gap-1.5 min-w-0">
                       <MapPin className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
@@ -1468,31 +1504,42 @@ export const HomePage: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {!sched.isOpenToday && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void toggleMarketNotifyMe(
-                            featuredTodayMarket.id,
-                            featuredTodayMarket.marketDay
-                          )
-                        }
-                        className={`inline-flex items-center gap-1 h-9 px-3 rounded-lg text-xs font-bold cursor-pointer ${
-                          isNotifying
-                            ? 'bg-[#25D366] text-[#FFFFFF]'
-                            : 'border border-[#D4AF37] text-[#8A6213] dark:text-[#D4AF37] hover:bg-[#D4AF37]/15'
-                        }`}
+                    {!sched.isOpenToday ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void toggleMarketNotifyMe(
+                              featuredTodayMarket.id,
+                              featuredTodayMarket.marketDay
+                            )
+                          }
+                          className={`inline-flex items-center gap-1 h-9 px-3 rounded-lg text-xs font-bold cursor-pointer ${
+                            isNotifying
+                              ? 'bg-[#25D366] text-[#FFFFFF]'
+                              : 'bg-[#374151] text-[#E5E7EB] border border-[#4B5563] hover:bg-[#4B5563]'
+                          }`}
+                        >
+                          <Bell className="h-3.5 w-3.5" />
+                          <span>{isNotifying ? 'Notifying' : 'Notify Me'}</span>
+                        </button>
+                        <Button asChild size="sm" variant="outline" className="h-9 px-3.5 text-xs font-extrabold">
+                          <Link to={`/market/${featuredTodayMarket.id}`}>
+                            See Market →
+                          </Link>
+                        </Button>
+                      </>
+                    ) : (
+                      <Button
+                        asChild
+                        size="sm"
+                        className="h-9 px-4 text-xs font-extrabold bg-[#16A34A] hover:bg-[#15803D] text-white border border-[#D4AF37]"
                       >
-                        <Bell className="h-3.5 w-3.5" />
-                        <span>{isNotifying ? 'Notifying' : 'Notify Me'}</span>
-                      </button>
+                        <Link to={`/market/${featuredTodayMarket.id}`}>
+                          Shop Now - Selling Today →
+                        </Link>
+                      </Button>
                     )}
-
-                    <Button asChild size="sm" className="h-9 px-3.5 text-xs font-extrabold">
-                      <Link to={`/market/${featuredTodayMarket.id}`}>
-                        See Market →
-                      </Link>
-                    </Button>
                   </div>
                 </div>
               </Card>
@@ -1585,6 +1632,14 @@ export const HomePage: React.FC = () => {
               const ownerPlanStatus = ownerVendor
                 ? computeVendorPlanStatus(ownerVendor, null, Date.now(), vendorPlanDefinitions)
                 : null;
+              const stallTrust = getVendorTrustSummary({
+                stall,
+                vendor: ownerVendor,
+                kycRecord:
+                  vendorKycRecords[stall.vendorId || stall.ownerId] ||
+                  vendorKycRecords[stall.ownerId],
+                orders,
+              });
 
               return (
                 <Card
@@ -1621,11 +1676,8 @@ export const HomePage: React.FC = () => {
                           <Sparkles className="h-2.5 w-2.5" />
                           {stallTier.toUpperCase()}
                         </span>
-                      ) : ownerPlanStatus?.isVerifiedPremium ? (
-                        <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded bg-[#D4AF37] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#0A0A0A]">
-                          <BadgeCheck className="h-2.5 w-2.5" />
-                          Verified
-                        </span>
+                      ) : stallTrust.isVerified || ownerPlanStatus?.isVerifiedPremium ? (
+                        <VerifiedVendorBadge compact label="Verified" className="absolute top-1.5 left-1.5" />
                       ) : null}
                       <span
                         className={`absolute top-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${
@@ -1643,6 +1695,9 @@ export const HomePage: React.FC = () => {
                       </h3>
                       <p className="text-[10px] text-[#333333] dark:text-[#F5F5F5] truncate">
                         {stall.marketName} · {stall.state}
+                      </p>
+                      <p className="text-[10px] font-semibold text-[#15803D] dark:text-[#4ADE80] truncate tabular-nums">
+                        {stallTrust.trustScore}% Trusted · {stallTrust.rating.toFixed(1)}★
                       </p>
                       <p className="text-[10px] font-mono text-[#D4AF37] font-bold">
                         {count} items
@@ -1678,10 +1733,7 @@ export const HomePage: React.FC = () => {
       </section>
 
 
-      {/* 5. How to Install EGO OLE App (3 Steps + Free Gold Install CTA) */}
-      <InstallAppSection variant="homepage" />
-
-      {/* 6. Become a Vendor Onboarding Card */}
+      {/* 5. Become a Vendor Onboarding Card */}
       <VendorOnboardingCard />
     </div>
   );

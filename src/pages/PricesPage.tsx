@@ -12,8 +12,10 @@ import {
   PriceBracketFilter,
 } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, pickOfferProductImage } from '../lib/trendingMedia';
-import { formatNaira } from '../lib/utils';
+import { formatNaira, formatLastUpdatedTime } from '../lib/utils';
+import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import { ItemCategory, MarketDay, SEState } from '../types/market';
+import { BuyerProtectionNotice, VerifiedVendorBadge } from '../components/TrustSignals';
 import { MarketImage } from '../components/MarketImage';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
@@ -34,6 +36,9 @@ export const PricesPage: React.FC = () => {
     createAlert,
     setAlertsDrawerOpen,
     toggleSaveProduct,
+    vendors,
+    orders,
+    vendorKycRecords,
   } = useMarket();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -420,6 +425,21 @@ export const PricesPage: React.FC = () => {
                 unit: row.unit,
               });
 
+              const cheapestStall = stalls.find((s) => s.id === row.cheapestStallId);
+              const cheapestVendor = cheapestStall
+                ? vendors.find((v) => v.id === (cheapestStall.vendorId || cheapestStall.ownerId))
+                : undefined;
+              const vendorTrust = cheapestStall
+                ? getVendorTrustSummary({
+                    stall: cheapestStall,
+                    vendor: cheapestVendor,
+                    kycRecord:
+                      vendorKycRecords[cheapestStall.vendorId || cheapestStall.ownerId] ||
+                      vendorKycRecords[cheapestStall.ownerId],
+                    orders,
+                  })
+                : null;
+
               return (
                 <Card
                   key={row.itemId}
@@ -483,8 +503,22 @@ export const PricesPage: React.FC = () => {
                         </p>
                       )}
 
-                      <p className="text-[10px] sm:text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] truncate pt-0.5">
-                        {row.cheapestMarketName} · {row.offers.length} stall{row.offers.length > 1 ? 's' : ''}
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        <p className="text-[10px] sm:text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                          {row.cheapestMarketName} · {row.offers.length} stall{row.offers.length > 1 ? 's' : ''}
+                        </p>
+                        {vendorTrust?.isVerified && (
+                          <VerifiedVendorBadge compact label="Verified" />
+                        )}
+                      </div>
+                      {vendorTrust && (
+                        <p className="text-[10px] font-semibold text-[#15803D] dark:text-[#4ADE80] truncate tabular-nums">
+                          {vendorTrust.trustLine}
+                        </p>
+                      )}
+                      <BuyerProtectionNotice compact />
+                      <p className="text-[10px] font-mono text-[#666666] dark:text-[#F5F5F5]/65 truncate">
+                        Last updated: {formatLastUpdatedTime(row.updatedAtMs)}
                       </p>
                     </div>
 

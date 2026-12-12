@@ -48,7 +48,13 @@ import {
   updateResilient,
   upsertResilient,
 } from '../lib/supabase';
-import { getMarketDayForDate, isMarketOpenOnDay, MARKET_DAYS } from '../lib/igboCalendar';
+import {
+  getLagosTodayParts,
+  getMarketDayForDate,
+  getMsUntilNextLagosMidnight,
+  isMarketOpenOnDay,
+  MARKET_DAYS,
+} from '../lib/igboCalendar';
 import { MARKET_DAY_META_IDS } from '../lib/trendingMedia';
 import {
   BUYER_CANNOT_CHANGE_PICTURE_MSG,
@@ -96,6 +102,8 @@ import {
   AnalyticsEvent,
   AppNotification,
   AppNotificationType,
+  BankPartnerInquiry,
+  BankPartnerInterestType,
   CartItem,
   CategoryRecord,
   DEFAULT_ADMIN_NOTIFICATION_SETTINGS,
@@ -113,6 +121,7 @@ import {
   MarketItem,
   NotificationTargetAudience,
   Order,
+  OrderBankPaymentMethod,
   OrderDeliveryType,
   OrderPaymentType,
   OrderPriceStatus,
@@ -133,6 +142,9 @@ import {
   TrendingHeroConfig,
   UserNotificationPreferences,
   VendorAccount,
+  VendorKycStatus,
+  VendorKycSubmission,
+  VendorLoanApplication,
   VendorOnboardingRequest,
   VendorPayoutBankDetails,
   VendorPlanId,
@@ -466,6 +478,7 @@ interface MarketContextValue {
     }
   ) => Promise<Market>;
   refreshMarketsFromSupabase: () => Promise<Market[]>;
+  refreshLiveData: () => Promise<void>;
   rejectPendingMarket: (marketId: string) => Promise<void>;
 
   vendorPlan: VendorPlanSubscription | null;
@@ -570,6 +583,8 @@ interface MarketContextValue {
     item: StallItem;
     quantity: number;
     paymentType: OrderPaymentType;
+    paymentMethod?: OrderBankPaymentMethod;
+    escrowBankName?: string;
     buyerName: string;
     buyerPhone: string;
     deliveryType?: OrderDeliveryType;
@@ -624,6 +639,37 @@ interface MarketContextValue {
 
   myVendorPayoutBank: VendorPayoutBankDetails | null;
   saveVendorPayoutBank: (payload: VendorPayoutBankDetails) => Promise<VendorPayoutBankDetails>;
+
+  vendorKycRecords: Record<string, VendorKycSubmission>;
+  submitVendorKyc: (payload: {
+    nin: string;
+    shopPhotoUrl: string;
+    phoneVerified: boolean;
+    phone?: string;
+    stallId?: string;
+    stallName?: string;
+  }) => Promise<VendorKycSubmission>;
+  adminReviewVendorKyc: (
+    vendorId: string,
+    status: VendorKycStatus,
+    reviewNote?: string
+  ) => Promise<void>;
+  bankPartnerInquiries: BankPartnerInquiry[];
+  submitBankPartnerInquiry: (payload: {
+    bankName: string;
+    contactPerson: string;
+    email: string;
+    interest: BankPartnerInterestType;
+    notes?: string;
+  }) => Promise<BankPartnerInquiry>;
+  vendorLoanApplications: VendorLoanApplication[];
+  submitVendorLoanApplication: (payload: {
+    requestedAmountNaira: number;
+    purpose: string;
+    repaymentMonths: number;
+    monthlySalesNaira: number;
+    stallName?: string;
+  }) => Promise<VendorLoanApplication>;
 
   alertsDrawerOpen: boolean;
   setAlertsDrawerOpen: (open: boolean) => void;
@@ -726,6 +772,9 @@ const LOCAL_TRENDING_HERO_KEY = 'ego_ole_trending_hero_v1';
 const LOCAL_MARKET_DAY_PICTURES_KEY = 'ego_ole_market_day_pictures_v1';
 const LOCAL_VENDOR_PAYOUT_BANKS_KEY = 'ego_ole_vendor_payout_banks_v1';
 const LOCAL_ANALYTICS_KEY = 'ego_ole_analytics_events_v2';
+const LOCAL_VENDOR_KYC_KEY = 'ego_ole_vendor_kyc_v1';
+const LOCAL_PARTNER_INQUIRIES_KEY = 'ego_ole_bank_partner_inquiries_v1';
+const LOCAL_VENDOR_LOANS_KEY = 'ego_ole_vendor_loan_applications_v1';
 
 function readLocalJson<T>(key: string, fallback: T): T {
   try {
@@ -1059,6 +1108,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [vendorPlans, setVendorPlans] = useState<VendorPlanSubscription[]>(() =>
     readLocalJson<VendorPlanSubscription[]>(LOCAL_VENDOR_PLANS_SUB_KEY, [])
   );
+  const [vendorKycRecords, setVendorKycRecords] = useState<Record<string, VendorKycSubmission>>(() =>
+    readLocalJson<Record<string, VendorKycSubmission>>(LOCAL_VENDOR_KYC_KEY, {})
+  );
+  const [bankPartnerInquiries, setBankPartnerInquiries] = useState<BankPartnerInquiry[]>(() => {
+    const list = readLocalJson<BankPartnerInquiry[]>(LOCAL_PARTNER_INQUIRIES_KEY, []);
+    return Array.isArray(list) ? list : [];
+  });
+  const [vendorLoanApplications, setVendorLoanApplications] = useState<VendorLoanApplication[]>(() => {
+    const list = readLocalJson<VendorLoanApplication[]>(LOCAL_VENDOR_LOANS_KEY, []);
+    return Array.isArray(list) ? list : [];
+  });
 
   const [seedStallOverrides, setSeedStallOverrides] = useState<
     Record<string, 'active' | 'suspended' | 'deleted'>
@@ -1102,8 +1162,52 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   >(() => readLocalJson(LOCAL_NOTIF_PHOTOS_KEY, {}));
   const [guestSubscriberId] = useState<string>(() => getOrCreateGuestSubscriberId());
 
-  const todayMarketDay = useMemo(() => getMarketDayForDate(new Date()), []);
+  const [lagosDateKey, setLagosDateKey] = useState<string>(
+    () => getLagosTodayParts(new Date()).ymdKey
+  );
+  const todayMarketDay = useMemo(() => {
+    void lagosDateKey;
+    return getMarketDayForDate(new Date());
+  }, [lagosDateKey]);
   const seedAttemptedRef = useRef(false);
+
+  // Automatically roll over Igbo Market Day at every Africa/Lagos midnight (and on wake/focus)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let midnightTimerId: number | undefined;
+
+    const syncDateKeyAndScheduleNext = () => {
+      const now = new Date();
+      const currentKey = getLagosTodayParts(now).ymdKey;
+      setLagosDateKey((prev) => (prev !== currentKey ? currentKey : prev));
+      if (midnightTimerId !== undefined) {
+        window.clearTimeout(midnightTimerId);
+      }
+      midnightTimerId = window.setTimeout(
+        syncDateKeyAndScheduleNext,
+        getMsUntilNextLagosMidnight(now)
+      );
+    };
+
+    syncDateKeyAndScheduleNext();
+    const fallbackPollId = window.setInterval(() => {
+      const currentKey = getLagosTodayParts(new Date()).ymdKey;
+      setLagosDateKey((prev) => (prev !== currentKey ? currentKey : prev));
+    }, 30000);
+
+    const handleWake = () => syncDateKeyAndScheduleNext();
+    window.addEventListener('focus', handleWake);
+    document.addEventListener('visibilitychange', handleWake);
+
+    return () => {
+      if (midnightTimerId !== undefined) {
+        window.clearTimeout(midnightTimerId);
+      }
+      window.clearInterval(fallbackPollId);
+      window.removeEventListener('focus', handleWake);
+      document.removeEventListener('visibilitychange', handleWake);
+    };
+  }, []);
 
   // Sync localStorage mirrors cleanly
   useEffect(() => {
@@ -1153,6 +1257,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => writeLocalJson(LOCAL_MARKET_DAY_PICTURES_KEY, marketDayPictures), [marketDayPictures]);
   useEffect(() => writeLocalJson(LOCAL_ANALYTICS_KEY, analyticsEvents.slice(0, 500)), [analyticsEvents]);
   useEffect(() => writeLocalJson(LOCAL_NOTIFICATIONS_KEY, localNotifications), [localNotifications]);
+  useEffect(() => writeLocalJson(LOCAL_VENDOR_KYC_KEY, vendorKycRecords), [vendorKycRecords]);
+  useEffect(() => writeLocalJson(LOCAL_PARTNER_INQUIRIES_KEY, bankPartnerInquiries), [bankPartnerInquiries]);
+  useEffect(() => writeLocalJson(LOCAL_VENDOR_LOANS_KEY, vendorLoanApplications), [vendorLoanApplications]);
 
   // Derived Admin / Owner Flags
   const adminEmailInfo = useMemo<AdminEmailInfo>(() => {
@@ -1369,6 +1476,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : prev.ownerId,
         image: norm.image || prev.image,
         profileImage: norm.profileImage ?? prev.profileImage,
+        updatedAtMs: norm.updatedAtMs ?? prev.updatedAtMs,
       };
     });
   }, []);
@@ -1426,6 +1534,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ? norm.ownerId
               : prev?.ownerId || parentStall?.ownerId || norm.ownerId,
           photo: norm.photo || prev?.photo || '',
+          updatedAtMs: norm.updatedAtMs ?? prev?.updatedAtMs,
         };
       });
     },
@@ -1478,8 +1587,29 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return freshProducts;
   }, [fsStallItems, fsStalls, mergeFetchedProducts]);
 
+  const flushPendingOfflineQueue = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const queue = readLocalJson<Array<{ table: 'products' | 'stalls' | 'markets'; row: Record<string, unknown> }>>(
+      'ego_ole_offline_sync_queue_v1',
+      []
+    );
+    if (!Array.isArray(queue) || queue.length === 0) return;
+
+    const remaining: typeof queue = [];
+    for (const entry of queue) {
+      try {
+        await upsertResilient(entry.table, entry.row);
+      } catch {
+        remaining.push(entry);
+      }
+    }
+    writeLocalJson('ego_ole_offline_sync_queue_v1', remaining);
+  }, []);
+
   // 2. Load Supabase Data & Auto-Seed When Empty + Realtime Subscriptions
   const refreshAllSupabaseTables = useCallback(async (allowSeed = false) => {
+    await flushPendingOfflineQueue();
+
     const [marketsRes, vendorsRes, stallsRes, productsRes, deliveriesRes, ordersRes, advertsRes, adminsRes] =
       await Promise.all([
         fetchTableRows('markets'),
@@ -1652,7 +1782,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       writeLocalJson(VENDOR_SESSION_KEY, matched);
       return matched;
     });
-  }, [normalizeFetchedMarketList, mergeFetchedStalls, mergeFetchedProducts]);
+  }, [flushPendingOfflineQueue, normalizeFetchedMarketList, mergeFetchedStalls, mergeFetchedProducts]);
+
+  const refreshLiveData = useCallback(async () => {
+    await refreshAllSupabaseTables(false);
+  }, [refreshAllSupabaseTables]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -1660,61 +1794,78 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     seedAttemptedRef.current = true;
     void refreshAllSupabaseTables(shouldSeed);
 
+    let realtimeDebounceTimer: number | undefined;
+    const scheduleRealtimeRefresh = () => {
+      if (realtimeDebounceTimer !== undefined) {
+        window.clearTimeout(realtimeDebounceTimer);
+      }
+      realtimeDebounceTimer = window.setTimeout(() => {
+        realtimeDebounceTimer = undefined;
+        void refreshAllSupabaseTables(false);
+      }, 150);
+    };
+
     const channel = supabase
       .channel('ego-ole-live-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'markets' }, () => {
-        void refreshAllSupabaseTables(false);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vendors' }, () => {
-        void refreshAllSupabaseTables(false);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'stalls' }, () => {
-        void refreshAllSupabaseTables(false);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
-        void refreshAllSupabaseTables(false);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'deliveries' }, () => {
-        void refreshAllSupabaseTables(false);
-      })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'adverts' }, () => {
-        void refreshAllSupabaseTables(false);
-      })
-      .subscribe();
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'markets' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vendors' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'stalls' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'deliveries' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'adverts' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'admins' }, scheduleRealtimeRefresh)
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          void refreshAllSupabaseTables(false);
+        }
+      });
 
     const handleVisibilityRefresh = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        void Promise.allSettled([
-          refreshMarketsFromSupabase(),
-          refreshStallsFromSupabase(),
-          refreshProductsFromSupabase(),
-        ]);
+        void refreshAllSupabaseTables(false);
       }
     };
     const handleFocusRefresh = () => {
-      void Promise.allSettled([
-        refreshMarketsFromSupabase(),
-        refreshStallsFromSupabase(),
-        refreshProductsFromSupabase(),
-      ]);
+      void refreshAllSupabaseTables(false);
     };
+    const handleOnlineRefresh = () => {
+      void refreshAllSupabaseTables(false);
+    };
+
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibilityRefresh);
     }
     if (typeof window !== 'undefined') {
       window.addEventListener('focus', handleFocusRefresh);
+      window.addEventListener('online', handleOnlineRefresh);
     }
 
+    // Periodic visible-tab safety poll (20s) so updates still arrive if Realtime WebSocket is blocked/inactive
+    const pollIntervalId = window.setInterval(() => {
+      if (
+        (typeof navigator === 'undefined' || navigator.onLine) &&
+        (typeof document === 'undefined' || document.visibilityState === 'visible')
+      ) {
+        void refreshAllSupabaseTables(false);
+      }
+    }, 20000);
+
     return () => {
+      if (realtimeDebounceTimer !== undefined) {
+        window.clearTimeout(realtimeDebounceTimer);
+      }
+      window.clearInterval(pollIntervalId);
       void supabase.removeChannel(channel);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityRefresh);
       }
       if (typeof window !== 'undefined') {
         window.removeEventListener('focus', handleFocusRefresh);
+        window.removeEventListener('online', handleOnlineRefresh);
       }
     };
-  }, [authReady, refreshAllSupabaseTables, refreshMarketsFromSupabase, refreshStallsFromSupabase, refreshProductsFromSupabase]);
+  }, [authReady, refreshAllSupabaseTables]);
 
   // Periodic vendor expiry check tick
   useEffect(() => {
@@ -1752,8 +1903,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         map.set(s.id, mod === 'suspended' ? { ...s, status: 'suspended' } : s);
       }
     }
-    return Array.from(map.values());
-  }, [fsStalls, seedStallOverrides]);
+    return Array.from(map.values()).map((st) => {
+      const kyc = vendorKycRecords[st.vendorId || st.ownerId] || vendorKycRecords[st.ownerId];
+      if (!kyc) return st;
+      return {
+        ...st,
+        kycStatus: kyc.status,
+        kycVerified: kyc.status === 'verified',
+        ninLast4: kyc.ninLast4,
+        ninSubmittedAtMs: kyc.submittedAtMs,
+        shopPhotoUrl: kyc.shopPhotoUrl || st.shopPhotoUrl,
+        phoneVerified: kyc.phoneVerified,
+      };
+    });
+  }, [fsStalls, seedStallOverrides, vendorKycRecords]);
 
   const rawMergedStallItems = useMemo<StallItem[]>(() => {
     const map = new Map<string, StallItem>();
@@ -3650,6 +3813,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
+      if (!isAdmin && currentVendor?.status === 'suspended') {
+        throw new Error('Your vendor account is suspended. Only verified active Vendors or Admin can update stalls.');
+      }
+
+      const nowMs = Date.now();
       const cleanStall: Stall = {
         id: stallId,
         slug: existing?.slug || makeStallSlug(payload.stallName || payload.vendorName, stallId),
@@ -3690,22 +3858,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         deliveryNote: payload.deliveryNote?.trim() || '',
         status: existing?.status || 'active',
         ownerId: existing?.ownerId || activeActorId,
+        updatedAtMs: nowMs,
       };
 
-      // Cache full rich Stall metadata locally before/after Supabase sync so core SQL columns never wipe rich client fields
-      setFsStalls((prev) => {
-        const next = prev.some((s) => s.id === cleanStall.id)
-          ? prev.map((s) => (s.id === cleanStall.id ? cleanStall : s))
-          : [cleanStall, ...prev];
-        writeLocalJson(LOCAL_STALLS_KEY, next);
-        return next;
-      });
-
+      // Save to Supabase database FIRST so all users worldwide receive verified data
       const savedRows = await upsertResilient('stalls', serializeStallRow(cleanStall));
       if (savedRows.length === 0) {
         throw new Error('Supabase did not confirm saving your stall. Check "stalls" table columns and RLS policy.');
       }
-      const confirmedStall = {
+      const confirmedStall: Stall = {
         ...cleanStall,
         ...normalizeStallRow(savedRows[0]),
         slug: cleanStall.slug,
@@ -3715,6 +3876,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         lga: cleanStall.lga,
         marketDay: cleanStall.marketDay,
         ownerId: cleanStall.ownerId,
+        updatedAtMs: nowMs,
       };
       if (payload.image?.trim() && (confirmedStall.image || '').trim() !== payload.image.trim()) {
         throw new Error(
@@ -3727,14 +3889,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         );
       }
 
+      setFsStalls((prev) => {
+        const next = prev.some((s) => s.id === confirmedStall.id)
+          ? prev.map((s) => (s.id === confirmedStall.id ? confirmedStall : s))
+          : [confirmedStall, ...prev];
+        writeLocalJson(LOCAL_STALLS_KEY, next);
+        return next;
+      });
+
       try {
         await refreshStallsFromSupabase();
       } catch {
-        setFsStalls((prev) =>
-          prev.some((s) => s.id === confirmedStall.id)
-            ? prev.map((s) => (s.id === confirmedStall.id ? confirmedStall : s))
-            : [confirmedStall, ...prev]
-        );
+        // state & localStorage already reflect confirmed Supabase row
       }
 
       if (!existing) {
@@ -3979,7 +4145,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         payload.stallItemId ||
         `si_${makeSafeId(cleanName)}_${Date.now().toString(36).slice(-4)}`;
       const existing = stallItems.find((si) => si.id === stallItemId);
+      if (existing && !isAdmin && existing.stallId !== targetStall.id) {
+        throw new Error(VENDOR_OWN_STALL_ONLY_MSG);
+      }
 
+      const nowMs = Date.now();
       const newRecord: StallItem = {
         id: stallItemId,
         stallId: targetStall.id,
@@ -4012,9 +4182,38 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : ['Eke', 'Orie', 'Afor', 'Nkwo'],
         status: 'active',
         ownerId: existing?.ownerId || targetStall.ownerId || activeActorId,
+        updatedAtMs: nowMs,
       };
 
-      // Preserve full product metadata locally alongside strict Supabase products sync
+      const serializedProduct = serializeProductRow(newRecord);
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const pendingQueue = readLocalJson<
+          Array<{ table: 'products' | 'stalls' | 'markets'; row: Record<string, unknown> }>
+        >('ego_ole_offline_sync_queue_v1', []);
+        const filteredQueue = pendingQueue.filter(
+          (q) => !(q.table === 'products' && q.row.id === stallItemId)
+        );
+        writeLocalJson('ego_ole_offline_sync_queue_v1', [
+          ...filteredQueue,
+          { table: 'products', row: serializedProduct },
+        ]);
+      } else {
+        // Save to Supabase database FIRST so all users worldwide see the same verified product & price
+        const savedProductRows = await upsertResilient('products', serializedProduct);
+        if (savedProductRows.length === 0) {
+          throw new Error('Supabase did not confirm saving this product. Check "products" table columns and RLS policy.');
+        }
+        if (newRecord.photo) {
+          const normalizedSaved = normalizeProductRow(savedProductRows[0]);
+          if ((normalizedSaved.photo || '').trim() !== newRecord.photo.trim()) {
+            throw new Error(
+              'Supabase saved the product, but did not save image_url. Ensure your Supabase "products" table has an image_url column.'
+            );
+          }
+        }
+      }
+
       setFsStallItems((prev) => {
         const next = prev.some((si) => si.id === stallItemId)
           ? prev.map((si) => (si.id === stallItemId ? newRecord : si))
@@ -4023,20 +4222,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return next;
       });
 
-      const savedProductRows = await upsertResilient('products', serializeProductRow(newRecord));
-      if (savedProductRows.length > 0 && newRecord.photo) {
-        const normalizedSaved = normalizeProductRow(savedProductRows[0]);
-        if ((normalizedSaved.photo || '').trim() !== newRecord.photo.trim()) {
-          throw new Error(
-            'Supabase saved the product, but did not save image_url. Ensure your Supabase "products" table has an image_url column.'
-          );
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        try {
+          await refreshProductsFromSupabase();
+        } catch {
+          // state & localStorage already reflect confirmed Supabase row
         }
-      }
-
-      try {
-        await refreshProductsFromSupabase();
-      } catch {
-        // already updated optimistically in state & localStorage above
       }
 
       if (!existing) {
@@ -4142,8 +4333,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? extraPhotos.map((p) => (p || '').trim()).filter((p) => p.length > 0).slice(0, 9)
         : undefined;
 
+      const nowMs = Date.now();
       let updatedRow = await updateResilient('products', stallItemId, {
         image_url: safePhoto,
+        updatedAtMs: nowMs,
+        updated_at_ms: nowMs,
+        updated_at: new Date(nowMs).toISOString(),
       });
 
       if (!updatedRow && targetItem) {
@@ -4152,6 +4347,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           serializeProductRow({
             ...targetItem,
             photo: safePhoto,
+            updatedAtMs: nowMs,
             ...(safeExtra !== undefined ? { extraPhotos: safeExtra } : {}),
           })
         );
@@ -4176,6 +4372,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ? {
                   ...si,
                   photo: safePhoto,
+                  updatedAtMs: nowMs,
                   ...(safeExtra !== undefined ? { extraPhotos: safeExtra } : {}),
                 }
               : si
@@ -4562,6 +4759,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       item: StallItem;
       quantity: number;
       paymentType: OrderPaymentType;
+      paymentMethod?: OrderBankPaymentMethod;
+      escrowBankName?: string;
       buyerName: string;
       buyerPhone: string;
       deliveryType?: OrderDeliveryType;
@@ -4621,6 +4820,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         safePayFee,
         totalAmount,
         paymentType: payload.paymentType,
+        paymentMethod: payload.paymentMethod || (payload.paymentType === 'safe_pay' ? 'bank_transfer' : undefined),
+        escrowBankName:
+          payload.escrowBankName ||
+          (payload.paymentType === 'safe_pay'
+            ? paymentSettings.bankName || 'EGO OLE Settlement Bank'
+            : undefined),
         buyerName: (payload.buyerName || 'Market Buyer').trim(),
         buyerPhone: (payload.buyerPhone || '').trim(),
         buyerState: payload.buyerState,
@@ -4659,7 +4864,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       return order;
     },
-    [activeActorId, guestSubscriberId, persistOrderRecord, emitAppNotification]
+    [activeActorId, guestSubscriberId, paymentSettings.bankName, persistOrderRecord, emitAppNotification]
   );
 
   const recordWhatsAppInquiryOrder = useCallback(
@@ -4873,6 +5078,260 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return clean;
     },
     [activeActorId]
+  );
+
+  const submitVendorKyc = useCallback(
+    async (payload: {
+      nin: string;
+      shopPhotoUrl: string;
+      phoneVerified: boolean;
+      phone?: string;
+      stallId?: string;
+      stallName?: string;
+    }): Promise<VendorKycSubmission> => {
+      if (!activeActorId || (!currentVendor && !isAdmin)) {
+        throw new Error('Please log in as a vendor to complete verification.');
+      }
+      const cleanNin = (payload.nin || '').replace(/\D/g, '');
+      if (cleanNin.length !== 11) {
+        throw new Error('Please enter a valid 11-digit National Identification Number (NIN).');
+      }
+      const cleanPhoto = (payload.shopPhotoUrl || '').trim();
+      if (!cleanPhoto) {
+        throw new Error('Please upload a clear photo of your shop or stall.');
+      }
+      if (!payload.phoneVerified) {
+        throw new Error('Please confirm your phone number verification code first.');
+      }
+
+      const vendorId = currentVendor?.id || activeActorId;
+      const ninLast4 = cleanNin.slice(-4);
+      const nowMs = Date.now();
+      const vendorStall = stalls.find(
+        (s) => s.id === payload.stallId || s.vendorId === vendorId || s.ownerId === vendorId
+      );
+
+      const record: VendorKycSubmission = {
+        vendorId,
+        stallId: payload.stallId || vendorStall?.id,
+        vendorName: currentVendor?.brandName || vendorStall?.vendorName || 'Verified Vendor',
+        stallName: payload.stallName || vendorStall?.stallName || currentVendor?.brandName || 'Market Stall',
+        phone: payload.phone || currentVendor?.phone || vendorStall?.phone || '',
+        ninLast4,
+        shopPhotoUrl: cleanPhoto,
+        phoneVerified: true,
+        status: 'verified',
+        submittedAtMs: nowMs,
+        reviewedAtMs: nowMs,
+        reviewedBy: 'automated_nin_shop_phone_check',
+      };
+
+      setVendorKycRecords((prev) => ({
+        ...prev,
+        [vendorId]: record,
+      }));
+
+      setVendors((prev) =>
+        prev.map((v) =>
+          v.id === vendorId
+            ? {
+                ...v,
+                kycStatus: 'verified',
+                kycVerified: true,
+                ninLast4,
+                ninSubmittedAtMs: nowMs,
+                shopPhotoUrl: cleanPhoto,
+                phoneVerified: true,
+              }
+            : v
+        )
+      );
+
+      if (currentVendor && currentVendor.id === vendorId) {
+        const updatedVendor: VendorAccount = {
+          ...currentVendor,
+          kycStatus: 'verified',
+          kycVerified: true,
+          ninLast4,
+          ninSubmittedAtMs: nowMs,
+          shopPhotoUrl: cleanPhoto,
+          phoneVerified: true,
+        };
+        setCurrentVendor(updatedVendor);
+        writeLocalJson(VENDOR_SESSION_KEY, updatedVendor);
+      }
+
+      if (vendorStall) {
+        const updatedStall: Stall = {
+          ...vendorStall,
+          kycStatus: 'verified',
+          kycVerified: true,
+          ninLast4,
+          ninSubmittedAtMs: nowMs,
+          shopPhotoUrl: cleanPhoto,
+          phoneVerified: true,
+          updatedAtMs: nowMs,
+        };
+        setFsStalls((prev) =>
+          prev.some((s) => s.id === updatedStall.id)
+            ? prev.map((s) => (s.id === updatedStall.id ? updatedStall : s))
+            : prev
+        );
+        void upsertResilient('stalls', serializeStallRow(updatedStall)).catch(() => {});
+      }
+
+      if (currentVendor) {
+        void upsertResilient(
+          'vendors',
+          serializeVendorRow({
+            ...currentVendor,
+            kycStatus: 'verified',
+            kycVerified: true,
+            ninLast4,
+            shopPhotoUrl: cleanPhoto,
+            phoneVerified: true,
+          })
+        ).catch(() => {});
+      }
+
+      return record;
+    },
+    [activeActorId, currentVendor, isAdmin, stalls]
+  );
+
+  const adminReviewVendorKyc = useCallback(
+    async (vendorId: string, status: VendorKycStatus, reviewNote?: string) => {
+      if (!isAdmin) throw new Error('Admin access required.');
+      const nowMs = Date.now();
+      const targetVendor = vendors.find((v) => v.id === vendorId);
+      const targetStall = stalls.find((s) => s.vendorId === vendorId || s.ownerId === vendorId);
+
+      setVendorKycRecords((prev) => {
+        const existing = prev[vendorId];
+        const nextRec: VendorKycSubmission = existing
+          ? {
+              ...existing,
+              status,
+              reviewedAtMs: nowMs,
+              reviewedBy: activeActorId || 'admin',
+              reviewNote: reviewNote?.trim() || undefined,
+            }
+          : {
+              vendorId,
+              stallId: targetStall?.id,
+              vendorName: targetVendor?.brandName || targetStall?.vendorName || 'Vendor',
+              stallName: targetStall?.stallName || targetVendor?.brandName || 'Market Stall',
+              phone: targetVendor?.phone || targetStall?.phone || '',
+              ninLast4: targetVendor?.ninLast4 || '0000',
+              shopPhotoUrl: targetStall?.shopPhotoUrl || targetStall?.image || '',
+              phoneVerified: true,
+              status,
+              submittedAtMs: nowMs,
+              reviewedAtMs: nowMs,
+              reviewedBy: activeActorId || 'admin',
+              reviewNote: reviewNote?.trim() || undefined,
+            };
+        return { ...prev, [vendorId]: nextRec };
+      });
+
+      const verified = status === 'verified';
+      setVendors((prev) =>
+        prev.map((v) =>
+          v.id === vendorId ? { ...v, kycStatus: status, kycVerified: verified } : v
+        )
+      );
+      if (currentVendor?.id === vendorId) {
+        const nextV = { ...currentVendor, kycStatus: status, kycVerified: verified };
+        setCurrentVendor(nextV);
+        writeLocalJson(VENDOR_SESSION_KEY, nextV);
+      }
+      if (targetStall) {
+        const nextStall = { ...targetStall, kycStatus: status, kycVerified: verified, updatedAtMs: nowMs };
+        setFsStalls((prev) => prev.map((s) => (s.id === targetStall.id ? nextStall : s)));
+        void upsertResilient('stalls', serializeStallRow(nextStall)).catch(() => {});
+      }
+    },
+    [isAdmin, vendors, stalls, activeActorId, currentVendor]
+  );
+
+  const submitBankPartnerInquiry = useCallback(
+    async (payload: {
+      bankName: string;
+      contactPerson: string;
+      email: string;
+      interest: BankPartnerInterestType;
+      notes?: string;
+    }): Promise<BankPartnerInquiry> => {
+      const bankName = (payload.bankName || '').trim().slice(0, 120);
+      const contactPerson = (payload.contactPerson || '').trim().slice(0, 100);
+      const email = (payload.email || '').trim().toLowerCase().slice(0, 120);
+      if (bankName.length < 2) throw new Error('Please enter your Bank or Institution name.');
+      if (contactPerson.length < 2) throw new Error('Please enter a Contact Person name.');
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        throw new Error('Please enter a valid corporate email address.');
+      }
+      const inquiry: BankPartnerInquiry = {
+        id: `bank_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        bankName,
+        contactPerson,
+        email,
+        interest: payload.interest,
+        notes: payload.notes?.trim().slice(0, 500) || undefined,
+        status: 'new',
+        createdAtMs: Date.now(),
+      };
+      setBankPartnerInquiries((prev) => [inquiry, ...prev]);
+      return inquiry;
+    },
+    []
+  );
+
+  const submitVendorLoanApplication = useCallback(
+    async (payload: {
+      requestedAmountNaira: number;
+      purpose: string;
+      repaymentMonths: number;
+      monthlySalesNaira: number;
+      stallName?: string;
+    }): Promise<VendorLoanApplication> => {
+      if (!activeActorId || (!currentVendor && !isAdmin)) {
+        throw new Error('Please log in to your Verified Vendor account to apply for a vendor loan.');
+      }
+      const vendorId = currentVendor?.id || activeActorId;
+      const myKyc = vendorKycRecords[vendorId];
+      const vendorStall = stalls.find((s) => s.vendorId === vendorId || s.ownerId === vendorId);
+      const isVerified =
+        myKyc?.status === 'verified' ||
+        Boolean(currentVendor?.kycVerified) ||
+        Boolean(vendorStall?.kycVerified);
+      if (!isVerified) {
+        throw new Error(
+          'Complete NIN + Shop Photo + Phone verification in your Vendor Dashboard first to apply for Vendor Loans.'
+        );
+      }
+      const amount = Math.max(10000, Math.round(Number(payload.requestedAmountNaira) || 0));
+      const purpose = (payload.purpose || '').trim().slice(0, 240);
+      if (purpose.length < 4) {
+        throw new Error('Please describe how the working capital loan will grow your stall.');
+      }
+      const app: VendorLoanApplication = {
+        id: `loan_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        vendorId,
+        vendorName: currentVendor?.brandName || vendorStall?.vendorName || 'Verified Vendor',
+        stallName: payload.stallName || vendorStall?.stallName || currentVendor?.brandName || 'Market Stall',
+        phone: currentVendor?.phone || vendorStall?.phone || '',
+        requestedAmountNaira: amount,
+        purpose,
+        repaymentMonths: Math.max(1, Math.min(24, Math.round(Number(payload.repaymentMonths) || 3))),
+        monthlySalesNaira: Math.max(0, Math.round(Number(payload.monthlySalesNaira) || 0)),
+        verifiedVendor: true,
+        status: 'submitted',
+        createdAtMs: Date.now(),
+      };
+      setVendorLoanApplications((prev) => [app, ...prev]);
+      return app;
+    },
+    [activeActorId, currentVendor, isAdmin, vendorKycRecords, stalls]
   );
 
   // =========================================================================
@@ -5618,6 +6077,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       approvePendingMarket,
       updateAdminMarket,
       refreshMarketsFromSupabase,
+      refreshLiveData,
       rejectPendingMarket,
       vendorPlan,
       vendorPlans,
@@ -5671,6 +6131,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       adminResolveOrderDispute,
       myVendorPayoutBank,
       saveVendorPayoutBank,
+      vendorKycRecords,
+      submitVendorKyc,
+      adminReviewVendorKyc,
+      bankPartnerInquiries,
+      submitBankPartnerInquiry,
+      vendorLoanApplications,
+      submitVendorLoanApplication,
       alertsDrawerOpen,
       setAlertsDrawerOpen,
       cart,
@@ -5797,6 +6264,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       approvePendingMarket,
       updateAdminMarket,
       refreshMarketsFromSupabase,
+      refreshLiveData,
       rejectPendingMarket,
       vendorPlan,
       vendorPlans,
@@ -5849,6 +6317,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       adminResolveOrderDispute,
       myVendorPayoutBank,
       saveVendorPayoutBank,
+      vendorKycRecords,
+      submitVendorKyc,
+      adminReviewVendorKyc,
+      bankPartnerInquiries,
+      submitBankPartnerInquiry,
+      vendorLoanApplications,
+      submitVendorLoanApplication,
       alertsDrawerOpen,
       cart,
       cartCount,

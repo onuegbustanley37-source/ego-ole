@@ -75,6 +75,7 @@ export interface PriceEntry {
 }
 
 export type StallLocationType = 'in_market' | 'home_shop' | 'online_only';
+export type VendorKycStatus = 'unverified' | 'pending' | 'verified' | 'rejected';
 
 export interface Stall {
   id: string;
@@ -113,6 +114,16 @@ export interface Stall {
   deliveryNote?: string;
   status: 'active' | 'suspended' | 'archived';
   ownerId: string;
+  updatedAtMs?: number;
+  kycStatus?: VendorKycStatus;
+  kycVerified?: boolean;
+  ninLast4?: string;
+  ninSubmittedAtMs?: number;
+  shopPhotoUrl?: string;
+  phoneVerified?: boolean;
+  trustScore?: number;
+  salesCount?: number;
+  rating?: number;
 }
 
 export type ProductPricingMode = 'single' | 'variants';
@@ -151,6 +162,7 @@ export interface StallItem {
   availableDays: MarketDay[];
   status: 'active' | 'archived';
   ownerId: string;
+  updatedAtMs?: number;
 }
 
 export interface PriceAlert {
@@ -243,6 +255,59 @@ export interface VendorAccount {
   plan?: 'platinum' | 'gold' | 'silver' | 'free' | string;
   planExpiresAt?: number;
   productLimit?: number;
+  kycStatus?: VendorKycStatus;
+  kycVerified?: boolean;
+  ninLast4?: string;
+  ninSubmittedAtMs?: number;
+  shopPhotoUrl?: string;
+  phoneVerified?: boolean;
+  trustScore?: number;
+  salesCount?: number;
+  rating?: number;
+}
+
+export interface VendorKycSubmission {
+  vendorId: string;
+  stallId?: string;
+  vendorName: string;
+  stallName?: string;
+  phone: string;
+  ninLast4: string;
+  shopPhotoUrl: string;
+  phoneVerified: boolean;
+  status: VendorKycStatus;
+  submittedAtMs: number;
+  reviewedAtMs?: number;
+  reviewedBy?: string;
+  reviewNote?: string;
+}
+
+export type BankPartnerInterestType = 'Loans' | 'Payments' | 'Escrow';
+
+export interface BankPartnerInquiry {
+  id: string;
+  bankName: string;
+  contactPerson: string;
+  email: string;
+  interest: BankPartnerInterestType;
+  notes?: string;
+  status: 'new' | 'contacted';
+  createdAtMs: number;
+}
+
+export interface VendorLoanApplication {
+  id: string;
+  vendorId: string;
+  vendorName: string;
+  stallName: string;
+  phone: string;
+  requestedAmountNaira: number;
+  purpose: string;
+  repaymentMonths: number;
+  monthlySalesNaira: number;
+  verifiedVendor: boolean;
+  status: 'submitted' | 'under_review' | 'approved' | 'declined';
+  createdAtMs: number;
 }
 
 export interface VendorPayoutBankDetails {
@@ -253,6 +318,7 @@ export interface VendorPayoutBankDetails {
 }
 
 export type OrderPaymentType = 'safe_pay' | 'pay_on_delivery' | 'direct';
+export type OrderBankPaymentMethod = 'bank_transfer' | 'card' | 'ussd' | 'opay_moniepoint';
 export type OrderStatus = 'pending' | 'confirmed' | 'completed' | 'cancelled';
 export type OrderPriceStatus = 'pending' | 'confirmed' | 'price_changed';
 export type OrderDeliveryStatus = 'preparing' | 'delivered' | 'confirmed_by_buyer' | 'disputed';
@@ -282,6 +348,8 @@ export interface Order {
   safePayFee: number;
   totalAmount: number;
   paymentType: OrderPaymentType;
+  paymentMethod?: OrderBankPaymentMethod;
+  escrowBankName?: string;
   buyerName: string;
   buyerPhone: string;
   buyerState?: string;

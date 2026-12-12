@@ -68,6 +68,13 @@ export function canVendorOrAdminEditStall(params: {
     };
   }
 
+  if (params.currentVendor.status === 'suspended') {
+    return {
+      allowed: false,
+      reason: 'Your vendor account is suspended. Only verified active Vendors or Admin can edit stalls.',
+    };
+  }
+
   const stall = params.stall;
   if (!stall) {
     return { allowed: false, reason: VENDOR_OWN_STALL_ONLY_MSG };

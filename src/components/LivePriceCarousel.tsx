@@ -11,12 +11,13 @@ import {
   Sparkles,
   Store,
 } from 'lucide-react';
+import { BuyerProtectionNotice, VerifiedVendorBadge } from './TrustSignals';
 import { MarketImage } from './MarketImage';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { FormattedProductPrice } from '../lib/pricingUtils';
 import { getDefaultCategoryImage } from '../lib/trendingMedia';
-import { formatNaira } from '../lib/utils';
+import { formatNaira, formatLastUpdatedTime } from '../lib/utils';
 
 export type LivePriceVendorTier = 'platinum' | 'gold' | 'silver' | 'free' | string;
 
@@ -43,6 +44,9 @@ export interface LivePriceCardItem {
   tier?: LivePriceVendorTier;
   stallPhone?: string;
   inStock?: boolean;
+  updatedAtMs?: number;
+  isVerifiedVendor?: boolean;
+  trustLine?: string;
 }
 
 interface LivePriceCarouselProps {
@@ -465,9 +469,25 @@ export const LivePriceCarousel: React.FC<LivePriceCarouselProps> = ({
                       </div>
 
                       {/* Stall and Vendor info */}
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
-                        <Store className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
-                        <span className="truncate">{prod.stallName}</span>
+                      <div className="space-y-1 pt-0.5">
+                        <div className="flex items-center justify-between gap-1.5 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Store className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+                            <span className="truncate">{prod.stallName}</span>
+                            {prod.isVerifiedVendor && (
+                              <VerifiedVendorBadge compact label="Verified" />
+                            )}
+                          </div>
+                          <span className="text-[10px] font-mono font-normal text-[#666666] dark:text-[#F5F5F5]/60 shrink-0">
+                            Last updated: {formatLastUpdatedTime(prod.updatedAtMs)}
+                          </span>
+                        </div>
+                        {prod.trustLine && (
+                          <p className="text-[10px] font-semibold text-[#15803D] dark:text-[#4ADE80] truncate tabular-nums">
+                            {prod.trustLine}
+                          </p>
+                        )}
+                        <BuyerProtectionNotice compact />
                       </div>
                     </div>
 

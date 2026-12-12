@@ -66,9 +66,16 @@ import {
   getPriceItemImage,
   resolveProductImage,
 } from '../lib/trendingMedia';
-import { formatNaira, formatWhatsAppUrl, getStallLocationBadgeText, makeStallSlug } from '../lib/utils';
+import { formatLastUpdatedTime, formatNaira, formatWhatsAppUrl, getStallLocationBadgeText, makeStallSlug } from '../lib/utils';
+import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
 import type { ProductPricingMode, StallItem } from '../types/market';
+import {
+  BuyerProtectionNotice,
+  EscrowProgressStepper,
+  VendorTrustLine,
+  VerifiedVendorBadge,
+} from '../components/TrustSignals';
 import { StallMapPreview } from '../components/LocationMapPicker';
 import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { PlanExpiryBanner } from '../components/PlanExpiryBanner';
@@ -112,6 +119,8 @@ export const StallDetailPage: React.FC = () => {
     recordProductView,
     recordWhatsAppInquiryOrder,
     paymentSettings,
+    orders,
+    vendorKycRecords,
   } = useMarket();
 
   const paymentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
@@ -190,6 +199,16 @@ export const StallDetailPage: React.FC = () => {
     : undefined;
   const ownerPlanStatus = ownerVendor
     ? computeVendorPlanStatus(ownerVendor, null, Date.now(), vendorPlanDefinitions)
+    : null;
+  const stallTrust = stall
+    ? getVendorTrustSummary({
+        stall,
+        vendor: ownerVendor,
+        kycRecord:
+          vendorKycRecords[stall.vendorId || stall.ownerId] ||
+          vendorKycRecords[stall.ownerId],
+        orders,
+      })
     : null;
   const isExpiredForPublic = Boolean(ownerPlanStatus?.isExpired && !isStallOwner && !isAdmin);
   const canViewRejected = Boolean(stall) && (isAdmin || isStallOwner);
@@ -589,13 +608,22 @@ export const StallDetailPage: React.FC = () => {
                   <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#FFFFFF]">
                     {stall.stallName}
                   </h1>
-                  {ownerPlanStatus?.isVerifiedPremium && (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-[#D4AF37] px-2.5 py-1 text-xs font-extrabold text-[#0A0A0A]">
-                      <BadgeCheck className="h-3.5 w-3.5" />
-                      Verified
-                    </span>
+                  {(stallTrust?.isVerified || ownerPlanStatus?.isVerifiedPremium) && (
+                    <VerifiedVendorBadge label="Verified Vendor" />
                   )}
                 </div>
+
+                {stallTrust && (
+                  <div className="space-y-2">
+                    <VendorTrustLine
+                      trustScore={stallTrust.trustScore}
+                      salesCount={stallTrust.salesCount}
+                      rating={stallTrust.rating}
+                      className="!text-[#E2E8F0]"
+                    />
+                    <BuyerProtectionNotice />
+                  </div>
+                )}
 
                 {ownerPlanStatus?.isExpired && (
                   <div
@@ -810,9 +838,9 @@ export const StallDetailPage: React.FC = () => {
                 {showSafePay && firstCheckoutItem && (
                   <Link
                     to={`/checkout?stallId=${stall.id}&itemId=${firstCheckoutItem.id}`}
-                    className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#FFFFFF] hover:bg-[#F5F5F5] text-[#0A0A0A] text-sm font-bold transition-colors"
+                    className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-sm font-extrabold whitespace-nowrap transition-colors"
                   >
-                    Safe Pay Checkout
+                    Pay Safely via EGO OLE
                   </Link>
                 )}
                 <a
@@ -1237,14 +1265,18 @@ export const StallDetailPage: React.FC = () => {
                           )}
                         </div>
 
-                        <div className="hidden sm:flex items-center justify-between gap-2">
-                          <p className="text-xs text-[#333333] truncate">
-                            Days: {item.availableDays.join(', ')}
+                        <div className="flex items-center justify-between gap-2 pt-0.5">
+                          <p className="text-[10px] sm:text-xs font-mono text-[#666666] truncate">
+                            Last updated: {formatLastUpdatedTime(item.updatedAtMs)}
                           </p>
-                          <span className="text-[11px] font-bold text-[#D4AF37] whitespace-nowrap">
+                          <span className="hidden sm:inline text-[11px] font-bold text-[#D4AF37] whitespace-nowrap">
                             Details →
                           </span>
                         </div>
+                        <p className="hidden sm:block text-xs text-[#333333] truncate">
+                          Days: {item.availableDays.join(', ')}
+                        </p>
+                        <BuyerProtectionNotice compact />
                       </div>
                     </div>
 
@@ -1468,9 +1500,9 @@ export const StallDetailPage: React.FC = () => {
                               e.stopPropagation();
                               openProductDetail(item);
                             }}
-                            className="w-full inline-flex items-center justify-center h-7 sm:h-9 px-2 sm:px-3 rounded-lg bg-[#0A0A0A] hover:bg-[#0A0A0A]/90 text-[#FFFFFF] text-[10px] sm:text-xs font-bold transition-colors cursor-pointer"
+                            className="w-full inline-flex items-center justify-center h-7 sm:h-9 px-2 sm:px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-[10px] sm:text-xs font-extrabold whitespace-nowrap transition-colors cursor-pointer"
                           >
-                            Safe Pay Checkout
+                            Pay Safely via EGO OLE
                           </button>
                         ) : (
                           <Link
@@ -1480,9 +1512,9 @@ export const StallDetailPage: React.FC = () => {
                                 : ''
                             }`}
                             onClick={(e) => e.stopPropagation()}
-                            className="w-full inline-flex items-center justify-center h-7 sm:h-9 px-2 sm:px-3 rounded-lg bg-[#0A0A0A] hover:bg-[#0A0A0A]/90 text-[#FFFFFF] text-[10px] sm:text-xs font-bold transition-colors"
+                            className="w-full inline-flex items-center justify-center h-7 sm:h-9 px-2 sm:px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-[10px] sm:text-xs font-extrabold whitespace-nowrap transition-colors"
                           >
-                            Safe Pay Checkout
+                            Pay Safely via EGO OLE
                           </Link>
                         )
                       )}
@@ -1799,6 +1831,9 @@ export const StallDetailPage: React.FC = () => {
                         </p>
                       </div>
 
+                      <BuyerProtectionNotice compact />
+                      <EscrowProgressStepper previewMode compact />
+
                       {isDetailInStock && (
                         <div className="flex items-center justify-between gap-3 pt-1">
                           <span className="text-xs font-extrabold uppercase tracking-wider text-[#0A0A0A]">
@@ -1881,9 +1916,9 @@ export const StallDetailPage: React.FC = () => {
                             ? `&variant=${encodeURIComponent(activeVariant.label)}`
                             : ''
                         }`}
-                        className="inline-flex items-center justify-center h-12 px-5 rounded-lg bg-[#0A0A0A] hover:bg-[#0A0A0A]/90 text-[#FFFFFF] text-sm font-extrabold transition-colors"
+                        className="inline-flex items-center justify-center h-12 px-5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-sm font-extrabold whitespace-nowrap transition-colors"
                       >
-                        Safe Pay Checkout
+                        Pay Safely via EGO OLE
                       </Link>
                     )}
 

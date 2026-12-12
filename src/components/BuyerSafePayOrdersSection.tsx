@@ -17,7 +17,9 @@ import {
   formatSnapshotTimestamp,
 } from '../lib/orderSnapshot';
 import { formatNaira, formatWhatsAppUrl } from '../lib/utils';
+import { getShortPaymentMethodLabel } from '../lib/trustAndWallet';
 import { Order } from '../types/market';
+import { EscrowProgressStepper } from './TrustSignals';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 
@@ -238,12 +240,15 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
                     Items {formatNaira(ord.productPrice)} + Delivery{' '}
                     {formatNaira(ord.deliveryFee || 0)}
                   </p>
-                  <p className="text-[10px] font-bold uppercase text-[#333333] dark:text-[#F5F5F5]/75 inline-flex items-center gap-1">
+                  <p className="text-[10px] font-bold uppercase text-[#15803D] dark:text-[#4ADE80] inline-flex items-center gap-1">
                     <Lock className="h-3 w-3" />
-                    Locked Total
+                    {getShortPaymentMethodLabel(ord.paymentMethod)} · Secured by{' '}
+                    {ord.escrowBankName || paymentSettings.bankName || 'Partner Bank'}
                   </p>
                 </div>
               </div>
+
+              <EscrowProgressStepper order={ord} compact />
 
               {/* Message 4a when vendor marked delivered */}
               {isDelivered && (

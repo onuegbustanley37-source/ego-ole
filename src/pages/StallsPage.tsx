@@ -23,7 +23,9 @@ import {
   getStallLocationBadgeText,
 } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
+import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import { ItemCategory, MarketDay, StallLocationType } from '../types/market';
+import { VerifiedVendorBadge, VendorTrustLine } from '../components/TrustSignals';
 import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
@@ -51,6 +53,8 @@ export const StallsPage: React.FC = () => {
     vendorPlanDefinitions,
     userNotificationPrefs,
     toggleFollowVendor,
+    orders,
+    vendorKycRecords,
   } = useMarket();
   const [queryText, setQueryText] = useState('');
   const [marketDay, setMarketDay] = useState<MarketDay | 'All'>('All');
@@ -388,8 +392,17 @@ export const StallsPage: React.FC = () => {
               const ownerPlanStatus = ownerVendor
                 ? computeVendorPlanStatus(ownerVendor, null, Date.now(), vendorPlanDefinitions)
                 : null;
+              const stallTrust = getVendorTrustSummary({
+                stall,
+                vendor: ownerVendor,
+                kycRecord:
+                  vendorKycRecords[stall.vendorId || stall.ownerId] ||
+                  vendorKycRecords[stall.ownerId],
+                orders,
+              });
               const isVerified = Boolean(
-                ownerPlanStatus?.isVerifiedPremium ||
+                stallTrust.isVerified ||
+                  ownerPlanStatus?.isVerifiedPremium ||
                   stall.approvalStatus === 'approved' ||
                   (!stall.approvalStatus && stall.status === 'active')
               );
@@ -422,10 +435,7 @@ export const StallsPage: React.FC = () => {
                       </div>
                     )}
                     {isVerified && (
-                      <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded bg-[#D4AF37] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#0A0A0A]">
-                        <BadgeCheck className="h-2.5 w-2.5" />
-                        Verified
-                      </span>
+                      <VerifiedVendorBadge compact label="Verified" className="absolute top-1.5 left-1.5" />
                     )}
                     <span
                       className={`absolute top-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${
@@ -453,6 +463,12 @@ export const StallsPage: React.FC = () => {
                           ? `${stall.marketName} · ${stall.state}`
                           : `${vendorTown} · ${stall.marketName} · ${stall.state}`}
                       </p>
+                      <VendorTrustLine
+                        trustScore={stallTrust.trustScore}
+                        salesCount={stallTrust.salesCount}
+                        rating={stallTrust.rating}
+                        compact
+                      />
                       <p className="text-[10px] text-[#D4AF37] font-semibold truncate">
                         {resolvedCats.slice(0, 2).join(' · ')}
                       </p>

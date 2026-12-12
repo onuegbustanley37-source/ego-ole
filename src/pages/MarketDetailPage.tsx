@@ -20,11 +20,17 @@ import {
 import { useMarket } from '../context/MarketContext';
 import { ONLY_ADMIN_CAN_CHANGE_MSG } from '../lib/picturePermissions';
 import { resolveMarketCity } from '../data/igboMarkets';
-import { getMarketScheduleSummary, MARKET_DAY_DESCRIPTIONS } from '../lib/igboCalendar';
+import {
+  getLagosTodayParts,
+  getMarketScheduleSummary,
+  MARKET_DAY_DESCRIPTIONS,
+} from '../lib/igboCalendar';
 import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, isVendorUploadedPhoto, resolveProductImage } from '../lib/trendingMedia';
 import { formatNaira, getEffectiveStallLocationType, getStallLocationBadgeText } from '../lib/utils';
+import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
+import { VerifiedVendorBadge, VendorTrustLine } from '../components/TrustSignals';
 import { MarketCoverVisual, MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { LivePriceCarousel } from '../components/LivePriceCarousel';
 import { Button } from '../components/ui/button';
@@ -46,6 +52,8 @@ export const MarketDetailPage: React.FC = () => {
     userNotificationPrefs,
     toggleMarketNotifyMe,
     setSelectedCity,
+    orders,
+    vendorKycRecords,
   } = useMarket();
 
   const allMarkets = useMemo(
@@ -58,17 +66,24 @@ export const MarketDetailPage: React.FC = () => {
     [allMarkets, id]
   );
 
+  const [now, setNow] = useState(() => new Date());
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
   const [coverLockMsg, setCoverLockMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     setCoverLockMsg(null);
   }, [id]);
 
   const city = market ? resolveMarketCity(market) : 'All SE';
+  const lagosToday = getLagosTodayParts(now);
   const scheduleSummary = useMemo(
-    () => (market ? getMarketScheduleSummary(market) : null),
-    [market]
+    () => (market ? getMarketScheduleSummary(market, now) : null),
+    [market, now]
   );
   const galleryImages = useMemo(
     () =>
@@ -128,6 +143,19 @@ export const MarketDetailPage: React.FC = () => {
           si.previousPrice > 0 && bounds.minPrice > 0 && si.previousPrice !== bounds.minPrice
             ? Math.round(((bounds.minPrice - si.previousPrice) / si.previousPrice) * 100)
             : 0;
+        const ownerVendor = stall
+          ? vendors.find((v) => v.id === (stall.vendorId || stall.ownerId))
+          : undefined;
+        const trust = stall
+          ? getVendorTrustSummary({
+              stall,
+              vendor: ownerVendor,
+              kycRecord:
+                vendorKycRecords[stall.vendorId || stall.ownerId] ||
+                vendorKycRecords[stall.ownerId],
+              orders,
+            })
+          : null;
         return {
           key: si.id,
           itemName: si.itemName,
@@ -159,6 +187,9 @@ export const MarketDetailPage: React.FC = () => {
           pctChange,
           availableDays: si.availableDays,
           inStock: si.inStock !== false,
+          updatedAtMs: si.updatedAtMs,
+          isVerifiedVendor: Boolean(trust?.isVerified),
+          trustLine: trust?.trustLine,
         };
       });
 
@@ -201,11 +232,12 @@ export const MarketDetailPage: React.FC = () => {
           pctChange,
           availableDays: [p.marketDay],
           inStock: true,
+          updatedAtMs: p.date && Number.isFinite(Date.parse(p.date)) ? Date.parse(p.date) : undefined,
         };
       });
 
     return [...itemCards, ...extraPriceCards].sort((a, b) => a.minPrice - b.minPrice);
-  }, [market, marketVendors, stallItems, prices, stalls, vendors, vendorPlanDefinitions, resolveCategory]);
+  }, [market, marketVendors, stallItems, prices, stalls, vendors, vendorPlanDefinitions, resolveCategory, orders, vendorKycRecords]);
 
   const siblingCityMarkets = useMemo(() => {
     if (!market) return [];
@@ -263,8 +295,29 @@ export const MarketDetailPage: React.FC = () => {
         </Link>
       </div>
 
+      {/* Bold Green Banner when Market is Selling Today */}
+      {scheduleSummary?.isOpenToday && (
+        <div className="rounded-xl border-2 border-[#16A34A] bg-[#16A34A] text-[#FFFFFF] px-4 py-3 shadow-[0_0_20px_rgba(22,163,74,0.3)] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold">
+            <span className="rounded bg-[#0A0A0A] border border-[#D4AF37] px-2 py-0.5 text-[10px] font-mono text-[#D4AF37]">
+              ● SELLING TODAY
+            </span>
+            <span>This market is selling TODAY — Open Now - Traders are selling</span>
+          </div>
+          <span className="text-[11px] font-bold text-[#DCFCE7]">
+            {lagosToday.fullBannerText}
+          </span>
+        </div>
+      )}
+
       {/* Black #0A0A0A Market Header */}
-      <section className="rounded-2xl border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-5 sm:p-8 shadow-md space-y-6">
+      <section
+        className={`rounded-2xl bg-[#0A0A0A] text-[#FFFFFF] p-5 sm:p-8 shadow-md space-y-6 ${
+          scheduleSummary?.isOpenToday
+            ? 'border-2 border-[#16A34A] shadow-[0_0_24px_rgba(22,163,74,0.3)]'
+            : 'border-2 border-[#D4AF37]'
+        }`}
+      >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="flex flex-col sm:flex-row sm:items-center gap-5 min-w-0 flex-1">
             {/* Market Cover Picture / Admin-Only Lock */}
@@ -304,28 +357,23 @@ export const MarketDetailPage: React.FC = () => {
 
             <div className="space-y-2.5 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                {scheduleSummary?.isDaily ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-md bg-[#16A34A] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-white">
-                    <CalendarDays className="h-3.5 w-3.5" />
-                    OPEN TODAY • EVERYDAY
-                  </span>
-                ) : scheduleSummary?.isOpenToday ? (
+                {scheduleSummary?.isOpenToday ? (
                   <>
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-[#0A0A0A]">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-[#16A34A] border border-[#D4AF37] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-white">
                       <CalendarDays className="h-3.5 w-3.5" />
-                      OPEN TODAY • {todayMarketDay.toUpperCase()}
+                      ● SELLING TODAY • {scheduleSummary.isDaily ? 'EVERYDAY' : todayMarketDay.toUpperCase()}
                     </span>
-                    <span className="rounded-md bg-[#D4AF37]/20 border border-[#D4AF37] px-2.5 py-1 text-xs font-extrabold text-[#D4AF37]">
-                      NEXT: {scheduleSummary.nextDateFormatted}
+                    <span className="rounded-md bg-[#16A34A]/20 border border-[#16A34A] px-2.5 py-1 text-xs font-extrabold text-[#4ADE80]">
+                      Open Now - Traders are selling
                     </span>
                   </>
                 ) : (
                   <>
-                    <span className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-[#0A0A0A]">
+                    <span className="inline-flex items-center gap-1.5 rounded-md bg-[#262626] border border-[#4B5563] px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-[#E5E7EB]">
                       <CalendarDays className="h-3.5 w-3.5" />
-                      Opens on {(scheduleSummary?.nextDay || market.marketDay).toUpperCase()}
+                      {scheduleSummary?.inDaysLabel || 'Upcoming'} · Opens {(scheduleSummary?.nextDay || market.marketDay).toUpperCase()}
                     </span>
-                    <span className="rounded-md bg-[#141414] border border-[#D4AF37]/50 px-2.5 py-1 text-xs font-extrabold text-[#D4AF37]">
+                    <span className="rounded-md bg-[#141414] border border-[#333333] px-2.5 py-1 text-xs font-extrabold text-[#9CA3AF]">
                       {scheduleSummary?.daysSummaryLabel.toUpperCase()} • NEXT: {scheduleSummary?.nextDateFormatted}
                     </span>
                   </>
@@ -567,6 +615,15 @@ export const MarketDetailPage: React.FC = () => {
               const safeProfile = stall.pictureHidden ? '' : stall.profileImage;
               const locBadge = getStallLocationBadgeText(stall);
               const locType = getEffectiveStallLocationType(stall);
+              const ownerVendor = vendors.find((v) => v.id === (stall.vendorId || stall.ownerId));
+              const stallTrust = getVendorTrustSummary({
+                stall,
+                vendor: ownerVendor,
+                kycRecord:
+                  vendorKycRecords[stall.vendorId || stall.ownerId] ||
+                  vendorKycRecords[stall.ownerId],
+                orders,
+              });
 
               return (
                 <Card
@@ -590,10 +647,9 @@ export const MarketDetailPage: React.FC = () => {
                         />
                       </div>
                     )}
-                    <span className="absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded bg-[#D4AF37] px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-[#0A0A0A]">
-                      <BadgeCheck className="h-2.5 w-2.5" />
-                      Verified
-                    </span>
+                    {stallTrust.isVerified && (
+                      <VerifiedVendorBadge compact label="Verified" className="absolute top-1.5 left-1.5" />
+                    )}
                     <span
                       className={`absolute top-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${
                         locType === 'in_market'
@@ -606,13 +662,19 @@ export const MarketDetailPage: React.FC = () => {
                   </div>
 
                   <div className="p-3.5 space-y-2">
-                    <div>
+                    <div className="space-y-0.5">
                       <h3 className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-1">
                         {stall.stallName}
                       </h3>
                       <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80 truncate">
                         {stall.vendorName} · {city}
                       </p>
+                      <VendorTrustLine
+                        trustScore={stallTrust.trustScore}
+                        salesCount={stallTrust.salesCount}
+                        rating={stallTrust.rating}
+                        compact
+                      />
                       <p className="text-[11px] font-semibold text-[#D4AF37] truncate mt-0.5">
                         {resolvedCats.slice(0, 3).join(' · ')}
                       </p>

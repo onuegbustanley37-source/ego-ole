@@ -5,6 +5,7 @@ import { useMarket } from '../context/MarketContext';
 import { ONLY_ADMIN_CAN_CHANGE_MSG } from '../lib/picturePermissions';
 import { resolveMarketCity, SE_CITY_FILTERS } from '../data/igboMarkets';
 import {
+  getLagosTodayParts,
   getMarketScheduleSummary,
   getNext30DaysCalendar,
   isMarketOpenOnDay,
@@ -43,10 +44,17 @@ export const MarketsPage: React.FC = () => {
     }
     return 'All';
   });
+  const [sellingTodayOnly, setSellingTodayOnly] = useState(false);
+  const [now, setNow] = useState(() => new Date());
   const [queryText, setQueryText] = useState('');
   const [showFullCalendar, setShowFullCalendar] = useState(false);
   const [showAllMarkets, setShowAllMarkets] = useState(false);
   const [lockedMarketNoticeId, setLockedMarketNoticeId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNow(new Date()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
 
   useEffect(() => {
     const cityParam = searchParams.get('city');
@@ -55,17 +63,19 @@ export const MarketsPage: React.FC = () => {
     }
   }, [searchParams, setSelectedCity]);
 
-  const calendar30 = useMemo(() => getNext30DaysCalendar(new Date()), []);
+  const lagosToday = getLagosTodayParts(now);
+  const calendar30 = useMemo(() => getNext30DaysCalendar(now), [lagosToday.ymdKey]);
 
   const filteredMarkets = useMemo(() => {
     const q = queryText.trim().toLowerCase();
-    return markets.filter((m) => {
+    const matched = markets.filter((m) => {
       if (m.status !== 'active') return false;
       const mCity = resolveMarketCity(m);
       if (selectedCity !== 'All SE' && mCity !== selectedCity) return false;
       if (selectedState !== 'All' && m.state !== selectedState) return false;
       if (selectedLga !== 'All' && m.lga !== selectedLga) return false;
       if (activeDay !== 'All' && !isMarketOpenOnDay(m, activeDay)) return false;
+      if (sellingTodayOnly && !getMarketScheduleSummary(m, now).isOpenToday) return false;
       if (
         q &&
         !m.name.toLowerCase().includes(q) &&
@@ -77,10 +87,23 @@ export const MarketsPage: React.FC = () => {
       }
       return true;
     });
-  }, [markets, selectedCity, selectedState, selectedLga, activeDay, queryText]);
+
+    return matched.sort((a, b) => {
+      const sa = getMarketScheduleSummary(a, now);
+      const sb = getMarketScheduleSummary(b, now);
+      if (sa.isOpenToday !== sb.isOpenToday) {
+        return sa.isOpenToday ? -1 : 1;
+      }
+      if (sa.daysUntil !== sb.daysUntil) {
+        return sa.daysUntil - sb.daysUntil;
+      }
+      return a.name.localeCompare(b.name);
+    });
+  }, [markets, selectedCity, selectedState, selectedLga, activeDay, sellingTodayOnly, queryText, now]);
 
   const handleSelectDay = (day: MarketDay | 'All') => {
     setActiveDay(day);
+    setSellingTodayOnly(false);
     const next = new URLSearchParams(searchParams);
     if (day === 'All') {
       next.delete('day');
@@ -101,7 +124,7 @@ export const MarketsPage: React.FC = () => {
     setSearchParams(next);
   };
 
-  const visibleLimit = selectedCity !== 'All SE' ? filteredMarkets.length : 12;
+  const visibleLimit = selectedCity !== 'All SE' || sellingTodayOnly ? filteredMarkets.length : 12;
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8 space-y-6">
@@ -110,9 +133,6 @@ export const MarketsPage: React.FC = () => {
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
             South East Markets & 4-Day Calendar
           </h1>
-          <p className="text-sm text-[#333333] dark:text-[#F5F5F5] mt-1">
-            Today is <span className="font-bold text-[#D4AF37]">{todayMarketDay}</span>. Explore Eke, Orie, Afor & Nkwo markets Across South East — Awka, Onitsha, Nnewi, Enugu, Owerri, Aba, Umuahia & Abakaliki.
-          </p>
         </div>
         {activeDay !== 'All' && (
           <button
@@ -182,7 +202,7 @@ export const MarketsPage: React.FC = () => {
 
         <div className="grid grid-cols-4 sm:grid-cols-5 md:grid-cols-8 lg:grid-cols-10 gap-2">
           {(showFullCalendar ? calendar30 : calendar30.slice(0, 8)).map((entry) => {
-            const isSelected = activeDay === entry.marketDay;
+            const isSelected = activeDay === entry.marketDay && !sellingTodayOnly;
             return (
               <button
                 key={entry.isoDate}
@@ -190,25 +210,25 @@ export const MarketsPage: React.FC = () => {
                 onClick={() => handleSelectDay(entry.marketDay)}
                 className={`rounded-xl border p-2.5 text-left transition-colors cursor-pointer ${
                   entry.isToday
-                    ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0A]'
+                    ? 'border-2 border-[#16A34A] bg-[#16A34A] text-[#FFFFFF] shadow-[0_0_16px_rgba(22,163,74,0.35)]'
                     : isSelected
                       ? 'border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0A0A0A] dark:text-[#FFFFFF]'
-                      : 'border-[#F5F5F5] dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5] hover:border-[#D4AF37]'
+                      : 'border-[#F5F5F5] dark:border-[#333333] bg-[#F5F5F5] dark:bg-[#1E1E1E] text-[#666666] dark:text-[#A3A3A3] opacity-80 hover:opacity-100 hover:border-[#D4AF37]'
                 }`}
               >
                 <div className="flex items-center justify-between text-[11px]">
                   <span>{entry.weekday}</span>
                   {entry.isToday && (
-                    <span className="font-mono font-bold text-[#0A0A0A]">NOW</span>
+                    <span className="font-mono font-extrabold text-[#D4AF37]">TODAY</span>
                   )}
                 </div>
                 <p className="text-xs font-mono font-semibold mt-0.5">{entry.label}</p>
                 <p
                   className={`text-sm font-extrabold mt-1 ${
                     entry.isToday
-                      ? 'text-[#0A0A0A]'
+                      ? 'text-[#FFFFFF]'
                       : entry.marketDay === todayMarketDay
-                        ? 'text-[#D4AF37]'
+                        ? 'text-[#16A34A] dark:text-[#4ADE80]'
                         : 'text-[#0A0A0A] dark:text-[#FFFFFF]'
                   }`}
                 >
@@ -226,9 +246,28 @@ export const MarketsPage: React.FC = () => {
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
             <button
               type="button"
+              onClick={() => {
+                setSellingTodayOnly((prev) => !prev);
+                if (activeDay !== 'All') {
+                  setActiveDay('All');
+                  const next = new URLSearchParams(searchParams);
+                  next.delete('day');
+                  setSearchParams(next);
+                }
+              }}
+              className={`px-3.5 py-2 rounded-lg text-xs font-extrabold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                sellingTodayOnly
+                  ? 'bg-[#16A34A] text-[#FFFFFF] border border-[#D4AF37] shadow-[0_0_14px_rgba(22,163,74,0.35)]'
+                  : 'bg-[#16A34A]/15 text-[#15803D] dark:text-[#4ADE80] border border-[#16A34A]/60 hover:bg-[#16A34A]/25'
+              }`}
+            >
+              ● Selling Today Only
+            </button>
+            <button
+              type="button"
               onClick={() => handleSelectDay('All')}
               className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                activeDay === 'All'
+                activeDay === 'All' && !sellingTodayOnly
                   ? 'bg-[#D4AF37] text-[#0A0A0A]'
                   : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
               }`}
@@ -241,12 +280,14 @@ export const MarketsPage: React.FC = () => {
                 type="button"
                 onClick={() => handleSelectDay(day)}
                 className={`px-3.5 py-2 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeDay === day
-                    ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                  activeDay === day && !sellingTodayOnly
+                    ? day === todayMarketDay
+                      ? 'bg-[#16A34A] text-[#FFFFFF] border border-[#D4AF37]'
+                      : 'bg-[#D4AF37] text-[#0A0A0A]'
                     : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
                 }`}
               >
-                {day} {day === todayMarketDay ? '(Today)' : ''}
+                {day} {day === todayMarketDay ? '(Selling Today)' : ''}
               </button>
             ))}
           </div>
@@ -294,14 +335,16 @@ export const MarketsPage: React.FC = () => {
                 const livePriceCount = stallItems.filter(
                   (si) => si.marketId === mkt.id && si.status === 'active' && !si.hiddenByAdmin
                 ).length;
-                const sched = getMarketScheduleSummary(mkt);
+                const sched = getMarketScheduleSummary(mkt, now);
                 const isNotifying = userNotificationPrefs.notifyMarketIds.includes(mkt.id);
 
                 return (
                   <Card
                     key={mkt.id}
-                    className={`overflow-hidden flex flex-col justify-between ${
-                      sched.isOpenToday ? 'border-[#D4AF37] border-2' : ''
+                    className={`overflow-hidden flex flex-col justify-between transition-all ${
+                      sched.isOpenToday
+                        ? 'border-2 border-[#16A34A] shadow-[0_0_20px_rgba(22,163,74,0.3)]'
+                        : 'border border-[#E5E7EB] dark:border-[#2A2A2A] opacity-80 hover:opacity-100'
                     }`}
                   >
                     <Link
@@ -317,26 +360,22 @@ export const MarketsPage: React.FC = () => {
                     <div className="p-4 flex-1 flex flex-col justify-between gap-3">
                       <div className="space-y-1.5">
                         <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                          {sched.isDaily ? (
-                            <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#16A34A] text-white">
-                              OPEN TODAY • EVERYDAY
-                            </span>
-                          ) : sched.isOpenToday ? (
+                          {sched.isOpenToday ? (
                             <>
-                              <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#D4AF37] text-[#0A0A0A]">
-                                OPEN TODAY • {sched.todayDay.toUpperCase()}
+                              <span className="rounded bg-[#16A34A] border border-[#D4AF37] px-2 py-0.5 text-[10px] font-extrabold text-white">
+                                ● SELLING TODAY
                               </span>
-                              <span className="font-mono text-[10px] font-bold text-[#D4AF37]">
-                                NEXT: {sched.nextDateFormatted}
+                              <span className="font-mono text-[10px] font-extrabold text-[#15803D] dark:text-[#4ADE80]">
+                                {sched.isDaily ? 'EVERYDAY' : sched.todayDay.toUpperCase()}
                               </span>
                             </>
                           ) : (
                             <>
-                              <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300">
-                                Opens on {sched.nextDay.toUpperCase()}
+                              <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#E5E7EB] dark:bg-[#262626] text-[#374151] dark:text-[#D1D5DB]">
+                                {sched.inDaysLabel}
                               </span>
-                              <span className="font-mono text-[10px] font-bold text-[#D4AF37]">
-                                {sched.daysSummaryLabel.toUpperCase()} • NEXT: {sched.nextDateFormatted}
+                              <span className="font-mono text-[10px] font-bold text-[#6B7280] dark:text-[#9CA3AF]">
+                                Opens {sched.nextDay.toUpperCase()} · {sched.nextDateFormatted}
                               </span>
                             </>
                           )}
@@ -344,10 +383,15 @@ export const MarketsPage: React.FC = () => {
 
                         <Link
                           to={`/market/${mkt.id}`}
-                          className="block text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D4AF37] transition-colors"
+                          className="block text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#16A34A] transition-colors"
                         >
                           {mkt.name}
                         </Link>
+                        {sched.isOpenToday && (
+                          <p className="text-xs font-extrabold text-[#15803D] dark:text-[#4ADE80]">
+                            Open Now - Traders are selling
+                          </p>
+                        )}
                         <p className="text-xs text-[#333333] dark:text-[#F5F5F5] flex items-center gap-1">
                           <MapPin className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
                           {mkt.lga} - {mkt.location}
@@ -365,19 +409,22 @@ export const MarketsPage: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => void toggleMarketNotifyMe(mkt.id, mkt.marketDay)}
-                              className={`inline-flex items-center gap-1 h-7 px-2.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                              className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
                                 isNotifying
                                   ? 'bg-[#25D366] text-[#FFFFFF]'
-                                  : 'border border-[#D4AF37] text-[#8A6213] dark:text-[#D4AF37] hover:bg-[#D4AF37]/15'
+                                  : 'bg-[#E5E7EB] dark:bg-[#262626] text-[#374151] dark:text-[#D1D5DB] border border-[#D1D5DB] dark:border-[#3F3F46] hover:bg-[#D1D5DB] dark:hover:bg-[#333333]'
                               }`}
                             >
                               <Bell className="h-3 w-3" />
                               <span>{isNotifying ? 'Notifying' : 'Notify Me'}</span>
                             </button>
                           ) : (
-                            <span className="text-[11px] font-bold text-[#16A34A] dark:text-emerald-400">
-                              Trading Today
-                            </span>
+                            <Link
+                              to={`/market/${mkt.id}`}
+                              className="inline-flex items-center justify-center rounded-md h-8 px-3 text-[11px] font-extrabold bg-[#16A34A] text-[#FFFFFF] border border-[#D4AF37] hover:bg-[#15803D]"
+                            >
+                              Shop Now - Selling Today
+                            </Link>
                           )}
                           <div className="flex items-center gap-2">
                             {isAdmin ? (
@@ -401,12 +448,14 @@ export const MarketsPage: React.FC = () => {
                                 Cover
                               </button>
                             )}
-                            <Link
-                              to={`/market/${mkt.id}`}
-                              className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D4AF37]"
-                            >
-                              See Market →
-                            </Link>
+                            {!sched.isOpenToday && (
+                              <Link
+                                to={`/market/${mkt.id}`}
+                                className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D4AF37]"
+                              >
+                                See Market →
+                              </Link>
+                            )}
                           </div>
                         </div>
                         {lockedMarketNoticeId === mkt.id && !isAdmin && (
@@ -424,7 +473,7 @@ export const MarketsPage: React.FC = () => {
                 );
               })}
             </div>
-            {selectedCity === 'All SE' && filteredMarkets.length > visibleLimit && (
+            {selectedCity === 'All SE' && !sellingTodayOnly && filteredMarkets.length > visibleLimit && (
               <div className="flex justify-center pt-1">
                 <Button
                   type="button"

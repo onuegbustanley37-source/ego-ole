@@ -27,7 +27,7 @@ export const PrivacyPolicyPage: React.FC = () => {
             </div>
             <div>
               <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#D4AF37]">
-                EGO OLE? Marketplace — Nigeria
+                EGO OLE Ltd · RC Number: Pending Registration · Lagos, Nigeria
               </p>
               <h1 className="text-xl sm:text-2xl font-extrabold text-[#FFFFFF]">
                 Privacy Policy &amp; Data Protection
@@ -42,11 +42,13 @@ export const PrivacyPolicyPage: React.FC = () => {
               1. Overview
             </h2>
             <p>
-              EGO OLE (accessible at <strong>https://www.egooleapp.com.ng</strong>) provides live
-              Nigerian market prices, Igbo 4-day market calendar tracking (Eke, Orie, Afor, Nkwo),
-              and verified vendor stalls across Southeast Nigeria (Awka, Onitsha, Enugu, Owerri,
-              Aba, and surrounding markets). We respect your privacy and collect only the data
-              strictly required to operate the marketplace safely.
+              EGO OLE (accessible at <strong>https://www.egooleapp.com.ng</strong>), operated by{' '}
+              <strong>EGO OLE Ltd</strong> (RC Number: Pending Registration), Lagos, Nigeria,
+              provides live Nigerian market prices, Igbo 4-day market calendar tracking (Eke, Orie,
+              Afor, Nkwo), Safe Pay buyer-protected escrow, and verified vendor stalls across
+              Southeast Nigeria (Awka, Onitsha, Enugu, Owerri, Aba, and surrounding markets). We
+              respect your privacy and collect only the data strictly required to operate the
+              marketplace safely.
             </p>
           </section>
 
@@ -64,8 +66,11 @@ export const PrivacyPolicyPage: React.FC = () => {
                 price, timestamp).
               </li>
               <li>
-                <strong>Vendors:</strong> Stall name, vendor display name, business phone number,
-                market location, product listings, and prices. Your 4-digit PIN is salted and hashed
+                <strong>Vendors &amp; KYC Verification:</strong> Stall name, vendor display name,
+                business phone number, market location, product listings, and prices. For Verified
+                Vendor status, vendors provide shop photographs, phone verification, and an
+                11-digit NIN that is immediately masked so only the last 4 digits (<code>ninLast4</code>)
+                are retained for verification display. Your 4-digit PIN is salted and hashed
                 client-side using PBKDF2 before storage and is never stored in plain text.
               </li>
               <li>
@@ -128,16 +133,19 @@ export const PrivacyPolicyPage: React.FC = () => {
               You can clear your saved alerts, notification opt-ins, or vendor listings at any
               time from your Profile or Vendor Dashboard. To request permanent account or data
               deletion, or to report a privacy concern, contact us at{' '}
-              <strong>hello@egooleapp.com.ng</strong> or on our official WhatsApp:
+              <strong>support@egooleapp.com.ng</strong> or on our official WhatsApp:
             </p>
             <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 border border-[#D4AF37]/50 space-y-1.5 text-xs">
               <p>
+                <strong>Entity:</strong> EGO OLE Ltd · RC Number: Pending Registration · Lagos, Nigeria
+              </p>
+              <p>
                 <strong>Email:</strong>{' '}
                 <a
-                  href="mailto:hello@egooleapp.com.ng"
+                  href="mailto:support@egooleapp.com.ng"
                   className="text-[#D4AF37] hover:underline font-mono"
                 >
-                  hello@egooleapp.com.ng
+                  support@egooleapp.com.ng
                 </a>
               </p>
               <p className="flex items-center gap-1.5">
