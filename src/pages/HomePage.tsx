@@ -1228,29 +1228,35 @@ export const HomePage: React.FC = () => {
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
-          <div
-            className="absolute top-[12px] right-[12px] z-30 flex items-center gap-1.5 bg-[#0A0A0A]/60 backdrop-blur-sm px-2 py-1 rounded-full"
-            role="tablist"
-            aria-label="Trending slides"
-          >
-            {bannerSlides.map((slide, index) => (
-              <button
-                key={slide.id}
-                type="button"
-                role="tab"
-                aria-selected={index === activeSlide}
-                aria-label={`Slide ${index + 1}`}
-                onClick={() => setActiveSlide(index)}
-                className="p-0.5 cursor-pointer"
-              >
-                <span
-                  className={`block h-2 rounded-full transition-all duration-300 ${
-                    index === activeSlide ? 'w-6 bg-[#D4AF37]' : 'w-2 bg-[#FFFFFF]/50'
-                  }`}
-                />
-              </button>
-            ))}
-          </div>
+        </div>
+
+        {/* Centered Pagination Dots Below Advert / Hero Banner Image */}
+        <div
+          className="flex items-center justify-center gap-2 py-1"
+          role="tablist"
+          aria-label="Trending slides"
+        >
+          {bannerSlides.map((slide, index) => (
+            <button
+              key={slide.id}
+              type="button"
+              role="tab"
+              aria-selected={index === activeSlide}
+              aria-label={`Slide ${index + 1}`}
+              onClick={() => {
+                handleBannerInteractionStart();
+                setActiveSlide(index);
+                handleBannerInteractionEnd();
+              }}
+              className="p-1 cursor-pointer"
+            >
+              <span
+                className={`block h-2 rounded-full transition-all duration-300 ${
+                  index === activeSlide ? 'w-6 bg-[#D4AF37]' : 'w-2 bg-[#666666]/60 dark:bg-[#FFFFFF]/40'
+                }`}
+              />
+            </button>
+          ))}
         </div>
 
         {/* Quick Action Row: 2x2 grid on mobile, horizontal row on sm+ */}
