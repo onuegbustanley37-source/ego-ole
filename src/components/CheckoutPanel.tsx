@@ -12,8 +12,10 @@ import {
   Minus,
   Plus,
   ShieldCheck,
+  WifiOff,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   DELIVERY_RESPONSIBILITY_NOTE,
   getAvailableDeliveryOptions,
@@ -76,6 +78,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     buyerConfirmDelivery,
     buyerReportOrderIssue,
   } = useMarket();
+  const isOnline = useOnlineStatus();
 
   const paymentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
   const allowDirectPay = Boolean(paymentSettings.allowDirectPay);
@@ -241,6 +244,10 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
 
   const handlePay = async () => {
     if (!selectedType || savingOrder) return;
+    if (!isOnline) {
+      setOrderError('Internet connection is required to place an order or open WhatsApp chat.');
+      return;
+    }
     if (!isPriceLocked || effectiveUnitPrice <= 0) {
       setOrderError('Please select a size/variant first to lock the exact price.');
       return;
@@ -377,7 +384,12 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     }`
   )}`;
 
-  const handleWhatsAppInterestedClick = () => {
+  const handleWhatsAppInterestedClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!isOnline) {
+      e.preventDefault();
+      setOrderError('Internet connection is required for Orders & WhatsApp Chat.');
+      return;
+    }
     if (!isPriceLocked || effectiveUnitPrice <= 0) return;
     createAndSavePriceSnapshot({
       orderId: displayOrderCode,
@@ -418,6 +430,18 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
 
   return (
     <div className="space-y-6">
+      {!isOnline && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="rounded-xl border border-[#D4AF37] bg-[#0A0A0A] px-4 py-3 text-xs font-bold text-[#FFFFFF] flex items-center gap-2.5"
+        >
+          <WifiOff className="h-4 w-4 text-[#D4AF37] shrink-0" />
+          <span>
+            Showing saved prices - Offline Mode · Internet connection is required for Orders &amp; WhatsApp Chat.
+          </span>
+        </div>
+      )}
       {/* Order Item & Size Lock Card */}
       <Card className="p-5 sm:p-6 border-2 border-[#D4AF37]/50">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
@@ -736,16 +760,27 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               </div>
 
               {isPriceLocked ? (
-                <a
-                  href={whatsappVendorInterestedUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={handleWhatsAppInterestedClick}
-                  className="inline-flex w-full items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-sm font-extrabold transition-colors"
-                >
-                  <MessageCircle className="h-4 w-4" />
-                  I&apos;m Interested (WhatsApp)
-                </a>
+                isOnline ? (
+                  <a
+                    href={whatsappVendorInterestedUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    onClick={handleWhatsAppInterestedClick}
+                    className="inline-flex w-full items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-sm font-extrabold transition-colors"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                    I&apos;m Interested (WhatsApp)
+                  </a>
+                ) : (
+                  <Button
+                    type="button"
+                    disabled
+                    className="w-full h-10 bg-[#333333] text-[#FFFFFF] opacity-75"
+                  >
+                    <WifiOff className="h-4 w-4" />
+                    Internet Needed for Chat
+                  </Button>
+                )
               ) : (
                 <Button type="button" disabled className="w-full opacity-50">
                   Pick Size First
@@ -1125,24 +1160,28 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
           <Button
             type="button"
             size="lg"
-            disabled={!selectedType || !isPriceLocked || savingOrder}
+            disabled={!isOnline || !selectedType || !isPriceLocked || savingOrder}
             onClick={handlePay}
             className="w-full"
           >
             {savingOrder ? (
               <Loader2 className="h-4 w-4 animate-spin" />
+            ) : !isOnline ? (
+              <WifiOff className="h-4 w-4" />
             ) : (
               <ShieldCheck className="h-4 w-4" />
             )}
-            {savingOrder
-              ? 'Locking Price & Saving Order...'
-              : !isPriceLocked
-                ? 'Select Size Above First'
-                : !selectedType
-                  ? 'Select Checkout Option Above'
-                  : selectedType === 'safe_pay'
-                    ? `Pay Safely via EGO OLE · ${formatNaira(finalTotal)}`
-                    : `Lock Price & Save Order (${formatNaira(finalTotal)})`}
+            {!isOnline
+              ? 'Internet Required to Place Order'
+              : savingOrder
+                ? 'Locking Price & Saving Order...'
+                : !isPriceLocked
+                  ? 'Select Size Above First'
+                  : !selectedType
+                    ? 'Select Checkout Option Above'
+                    : selectedType === 'safe_pay'
+                      ? `Pay Safely via EGO OLE · ${formatNaira(finalTotal)}`
+                      : `Lock Price & Save Order (${formatNaira(finalTotal)})`}
           </Button>
 
           {orderSubmitted && liveSavedOrder && selectedType && (

@@ -10,7 +10,9 @@ import {
   Play,
   Sparkles,
   Store,
+  WifiOff,
 } from 'lucide-react';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { BuyerProtectionNotice, VerifiedVendorBadge } from './TrustSignals';
 import { MarketImage } from './MarketImage';
 import { Button } from './ui/button';
@@ -73,6 +75,8 @@ export const LivePriceCarousel: React.FC<LivePriceCarouselProps> = ({
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isManualPaused, setIsManualPaused] = useState(false);
   const [isInteracting, setIsInteracting] = useState(false);
+  const [offlineOrderHintKey, setOfflineOrderHintKey] = useState<string | null>(null);
+  const isOnline = useOnlineStatus();
   const [visibleCount, setVisibleCount] = useState<number>(() => {
     if (typeof window === 'undefined') return 3;
     if (window.innerWidth >= 1024) return 3;
@@ -493,16 +497,35 @@ export const LivePriceCarousel: React.FC<LivePriceCarouselProps> = ({
 
                     {/* Card Actions: WhatsApp & Visit Stall */}
                     <div className="pt-2.5 border-t border-[#333333]/20 dark:border-[#333333] flex items-center justify-between gap-2">
-                      <a
-                        href={waHref}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="Chat on WhatsApp 0911 658 6105"
-                        className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-xs font-bold bg-[#25D366]/15 hover:bg-[#25D366]/25 border border-[#25D366]/40 text-[#25D366] transition-colors shrink-0"
-                      >
-                        <MessageCircle className="h-3.5 w-3.5" />
-                        <span className="hidden xs:inline">Order</span>
-                      </a>
+                      {isOnline ? (
+                        <a
+                          href={waHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          title="Chat on WhatsApp 0911 658 6105"
+                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-xs font-bold bg-[#25D366]/15 hover:bg-[#25D366]/25 border border-[#25D366]/40 text-[#25D366] transition-colors shrink-0"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          <span className="hidden xs:inline">Order</span>
+                        </a>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOfflineOrderHintKey(prod.key || String(index));
+                            window.setTimeout(() => setOfflineOrderHintKey(null), 2500);
+                          }}
+                          title="Internet connection required for Orders & WhatsApp Chat"
+                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg text-[11px] font-bold bg-[#0A0A0A]/80 border border-[#D4AF37]/60 text-[#FFFFFF] shrink-0 cursor-pointer"
+                        >
+                          <WifiOff className="h-3 w-3 text-[#D4AF37]" />
+                          <span>
+                            {offlineOrderHintKey === (prod.key || String(index))
+                              ? 'Internet needed'
+                              : 'Order (Online)'}
+                          </span>
+                        </button>
+                      )}
 
                       <Button
                         asChild

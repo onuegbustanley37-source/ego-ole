@@ -276,6 +276,8 @@ interface MarketContextValue {
   activeActorId: string | null;
   vendors: VendorAccount[];
   authReady: boolean;
+  isOnline: boolean;
+  lastSyncedAtMs: number | null;
   isAppOwner: boolean;
   isAdmin: boolean;
   adminViewMode: 'admin' | 'buyer' | 'vendor';
@@ -803,6 +805,8 @@ const LOCAL_VENDOR_KYC_KEY = 'ego_ole_vendor_kyc_v1';
 const LOCAL_PARTNER_INQUIRIES_KEY = 'ego_ole_bank_partner_inquiries_v1';
 const LOCAL_VENDOR_LOANS_KEY = 'ego_ole_vendor_loan_applications_v1';
 const LOCAL_BLACKLISTED_BANKS_KEY = 'ego_ole_blacklisted_banks_v1';
+const LOCAL_FS_ORDERS_KEY = 'ego_ole_fs_orders_v1';
+const LOCAL_LAST_SYNC_KEY = 'ego_ole_last_sync_ms_v1';
 
 function readLocalJson<T>(key: string, fallback: T): T {
   try {
@@ -994,6 +998,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const [adminViewMode, setAdminViewMode] = useState<'admin' | 'buyer' | 'vendor'>('admin');
   const [authReady, setAuthReady] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [lastSyncedAtMs, setLastSyncedAtMs] = useState<number | null>(() => {
+    const saved = readLocalJson<number | null>(LOCAL_LAST_SYNC_KEY, null);
+    return typeof saved === 'number' && Number.isFinite(saved) ? saved : null;
+  });
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<'buyer' | 'vendor'>('buyer');
   const [alertsDrawerOpen, setAlertsDrawerOpen] = useState(false);
@@ -1091,7 +1102,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [fsCategories, setFsCategories] = useState<CategoryRecord[]>(() =>
     readLocalJson<CategoryRecord[]>(LOCAL_CATEGORIES_KEY, [])
   );
-  const [fsOrders, setFsOrders] = useState<Order[]>([]);
+  const [fsOrders, setFsOrders] = useState<Order[]>(() => {
+    const list = readLocalJson<Order[]>(LOCAL_FS_ORDERS_KEY, []);
+    return Array.isArray(list) ? list : [];
+  });
   const [localOrders, setLocalOrders] = useState<Order[]>(() => {
     const list = readLocalJson<Order[]>(LOCAL_ORDERS_KEY, []);
     return Array.isArray(list) ? list : [];
@@ -1297,6 +1311,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => writeLocalJson(LOCAL_PARTNER_INQUIRIES_KEY, bankPartnerInquiries), [bankPartnerInquiries]);
   useEffect(() => writeLocalJson(LOCAL_VENDOR_LOANS_KEY, vendorLoanApplications), [vendorLoanApplications]);
   useEffect(() => writeLocalJson(LOCAL_BLACKLISTED_BANKS_KEY, blacklistedAccounts), [blacklistedAccounts]);
+  useEffect(() => writeLocalJson(LOCAL_FS_ORDERS_KEY, fsOrders), [fsOrders]);
 
   // Derived Admin / Owner Flags
   const adminEmailInfo = useMemo<AdminEmailInfo>(() => {
@@ -1386,9 +1401,29 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return map[activeActorId] || null;
   }, [activeActorId]);
 
-  // 1. Supabase Auth Session Bootstrap & Listener
+  // Reactive online/offline state tracking
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onOnline = () => setIsOnline(true);
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // 1. Supabase Auth Session Bootstrap & Listener (non-blocking offline)
   useEffect(() => {
     let mounted = true;
+    const offlineFallbackTimer =
+      typeof window !== 'undefined'
+        ? window.setTimeout(() => {
+            if (mounted) setAuthReady(true);
+          }, typeof navigator !== 'undefined' && !navigator.onLine ? 100 : 1500)
+        : undefined;
+
     supabase.auth
       .getSession()
       .then(({ data }) => {
@@ -1420,12 +1455,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
     return () => {
       mounted = false;
+      if (offlineFallbackTimer !== undefined) {
+        window.clearTimeout(offlineFallbackTimer);
+      }
       authSub?.subscription?.unsubscribe();
     };
   }, []);
 
-  // Push config sync from server on boot
+  // Push config sync from server on boot (skip when offline)
   useEffect(() => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     void fetchPublicPushConfig().then((cfg) => {
       if (cfg) {
         setPushSettings((prev) => {
@@ -1579,6 +1618,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   const refreshMarketsFromSupabase = useCallback(async (): Promise<Market[]> => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return fsMarkets.length > 0 ? fsMarkets : readLocalJson<Market[]>(LOCAL_MARKETS_KEY, SEED_MARKETS);
+    }
     const marketsRes = await fetchTableRows('markets');
     if (marketsRes.error) {
       throw new Error(marketsRes.error);
@@ -1593,6 +1635,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [fsMarkets, normalizeFetchedMarketList]);
 
   const refreshStallsFromSupabase = useCallback(async (): Promise<Stall[]> => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return fsStalls.length > 0 ? fsStalls : readLocalJson<Stall[]>(LOCAL_STALLS_KEY, SEED_STALLS);
+    }
     const stallsRes = await fetchTableRows('stalls');
     if (stallsRes.error) {
       throw new Error(stallsRes.error);
@@ -1601,12 +1646,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return fsStalls;
     }
     const freshStalls = mergeFetchedStalls(stallsRes.rows);
-    setFsStalls(freshStalls);
-    writeLocalJson(LOCAL_STALLS_KEY, freshStalls);
-    return freshStalls;
+    if (freshStalls.length > 0 || fsStalls.length === 0) {
+      setFsStalls(freshStalls);
+      writeLocalJson(LOCAL_STALLS_KEY, freshStalls);
+    }
+    return freshStalls.length > 0 ? freshStalls : fsStalls;
   }, [fsStalls, mergeFetchedStalls]);
 
   const refreshProductsFromSupabase = useCallback(async (): Promise<StallItem[]> => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return fsStallItems.length > 0
+        ? fsStallItems
+        : readLocalJson<StallItem[]>(LOCAL_STALL_ITEMS_KEY, SEED_STALL_ITEMS);
+    }
     const productsRes = await fetchTableRows('products');
     if (productsRes.error) {
       throw new Error(productsRes.error);
@@ -1619,9 +1671,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       productsRes.rows,
       fsStalls.length > 0 ? fsStalls : cachedStalls
     );
-    setFsStallItems(freshProducts);
-    writeLocalJson(LOCAL_STALL_ITEMS_KEY, freshProducts);
-    return freshProducts;
+    if (freshProducts.length > 0 || fsStallItems.length === 0) {
+      setFsStallItems(freshProducts);
+      writeLocalJson(LOCAL_STALL_ITEMS_KEY, freshProducts);
+    }
+    return freshProducts.length > 0 ? freshProducts : fsStallItems;
   }, [fsStallItems, fsStalls, mergeFetchedProducts]);
 
   const flushPendingOfflineQueue = useCallback(async () => {
@@ -1645,6 +1699,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   // 2. Load Supabase Data & Auto-Seed When Empty + Realtime Subscriptions
   const refreshAllSupabaseTables = useCallback(async (allowSeed = false) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return;
+    }
     await flushPendingOfflineQueue();
 
     const [marketsRes, vendorsRes, stallsRes, productsRes, deliveriesRes, ordersRes, advertsRes, adminsRes] =
@@ -1814,14 +1871,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setVendors(resolvedVendors);
     writeLocalJson(LOCAL_VENDORS_KEY, resolvedVendors);
 
-    // Stalls (Auto-seed 1 stall per vendor if empty on initial boot)
-    let resolvedStalls: Stall[] = [];
+    // Stalls (Auto-seed 1 stall per vendor if empty on initial boot; preserve cached stalls if remote empty)
+    let resolvedStalls: Stall[] = readLocalJson<Stall[]>(LOCAL_STALLS_KEY, []);
     if (!stallsRes.missingTable && !stallsRes.error) {
-      if (stallsRes.rows.length > 0 || !allowSeed) {
+      if (stallsRes.rows.length > 0) {
         resolvedStalls = mergeFetchedStalls(stallsRes.rows);
         setFsStalls(resolvedStalls);
         writeLocalJson(LOCAL_STALLS_KEY, resolvedStalls);
-      } else {
+      } else if (allowSeed) {
         const autoStalls = buildAutoSeedStallsForVendors(resolvedVendors, []);
         try {
           await upsertResilient('stalls', autoStalls.map(serializeStallRow));
@@ -1834,13 +1891,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }
 
-    // Products (Auto-seed 12 staple products if empty on initial boot)
+    // Products (Auto-seed 12 staple products if empty on initial boot; preserve cached products if remote empty)
     if (!productsRes.missingTable && !productsRes.error) {
-      if (productsRes.rows.length > 0 || !allowSeed) {
+      if (productsRes.rows.length > 0) {
         const loadedProducts = mergeFetchedProducts(productsRes.rows, resolvedStalls);
         setFsStallItems(loadedProducts);
         writeLocalJson(LOCAL_STALL_ITEMS_KEY, loadedProducts);
-      } else {
+      } else if (allowSeed) {
         const targetStalls = resolvedStalls.length > 0 ? resolvedStalls : SEED_STALLS;
         const twelveProducts = buildTwelveSeedProductsForStalls(targetStalls);
         try {
@@ -1864,14 +1921,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const normalized = normalizeDeliveryRow(r);
         orderMap.set(normalized.id, normalized);
       }
-      setFsOrders(Array.from(orderMap.values()));
+      const nextOrders = Array.from(orderMap.values());
+      setFsOrders(nextOrders);
+      writeLocalJson(LOCAL_FS_ORDERS_KEY, nextOrders);
     }
 
     // Adverts (Never auto-seed fake adverts — keep empty if table is empty)
-    if (!advertsRes.missingTable) {
+    if (!advertsRes.missingTable && !advertsRes.error) {
       const liveAdverts = advertsRes.rows.map(normalizeAdvertRow);
       setFsAdverts(liveAdverts);
+      writeLocalJson(LOCAL_ADVERTS_KEY, liveAdverts);
     }
+
+    const syncedNow = Date.now();
+    setLastSyncedAtMs(syncedNow);
+    writeLocalJson(LOCAL_LAST_SYNC_KEY, syncedNow);
 
     // Also update active currentVendor if updated in vendors
     setCurrentVendor((prev) => {
@@ -5059,6 +5123,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       paidAtMs?: number;
       snapshotTimestamp?: number;
     }): Promise<Order> => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        throw new Error('Internet connection is required to place an order. Please reconnect and try again.');
+      }
       const safeQty = Math.max(1, Math.round(payload.quantity || 1));
       const unitPrice = Math.max(1, Math.round(payload.item.price || 1));
       const productPrice = unitPrice * safeQty;
@@ -6347,6 +6414,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       activeActorId,
       vendors,
       authReady,
+      isOnline,
+      lastSyncedAtMs,
       isAppOwner,
       isAdmin,
       adminViewMode,
@@ -6546,6 +6615,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       activeActorId,
       vendors,
       authReady,
+      isOnline,
+      lastSyncedAtMs,
       isAppOwner,
       isAdmin,
       adminViewMode,

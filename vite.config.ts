@@ -15,10 +15,27 @@ function readPackageVersion(): string {
   }
 }
 
+function getEmbeddedImageManifestEntries(revision: string): Array<{ url: string; revision: string }> {
+  try {
+    const imagesDir = path.resolve(process.cwd(), 'src/assets/images');
+    if (!fs.existsSync(imagesDir)) return [];
+    return fs
+      .readdirSync(imagesDir)
+      .filter((name) => /\.(png|jpe?g|webp|svg|ico)$/i.test(name))
+      .map((name) => ({
+        url: `/src/assets/images/${name}`,
+        revision,
+      }));
+  } catch {
+    return [];
+  }
+}
+
 export default defineConfig(({ command }) => {
   const appVersion = readPackageVersion();
   const buildId =
     command === 'build' ? `${appVersion}-${Date.now()}` : `${appVersion}-dev`;
+  const embeddedAssetEntries = getEmbeddedImageManifestEntries(buildId);
   const versionPayload = {
     version: appVersion,
     buildId,
@@ -52,9 +69,14 @@ export default defineConfig(({ command }) => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: false,
-          navigateFallback: null,
-          globPatterns: ['**/*.{js,css,ico,png,svg,jpg,woff,woff2}'],
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [
+            /^\/api\//i,
+            /\/(version\.json|manifest\.json|manifest\.webmanifest|sw\.js|registerSW\.js)(\?.*)?$/i,
+          ],
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
           globIgnores: ['**/version.json', '**/manifest.json', '**/manifest.webmanifest'],
+          additionalManifestEntries: embeddedAssetEntries,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
             {
@@ -62,19 +84,22 @@ export default defineConfig(({ command }) => {
               handler: 'NetworkOnly',
             },
             {
-              urlPattern: ({ request }) => request.mode === 'navigate',
-              handler: 'NetworkFirst',
+              urlPattern: /^\/api(\/|$)/i,
+              handler: 'NetworkOnly',
+            },
+            {
+              urlPattern: /^\/(src\/assets|assets)\/.*/i,
+              handler: 'CacheFirst',
               options: {
-                cacheName: 'ego-ole-html-network-first',
-                networkTimeoutSeconds: 3,
+                cacheName: 'ego-ole-local-assets',
+                expiration: {
+                  maxEntries: 150,
+                  maxAgeSeconds: 60 * 60 * 24 * 30,
+                },
                 cacheableResponse: {
                   statuses: [0, 200],
                 },
               },
-            },
-            {
-              urlPattern: /^\/(ego-ole-owner-2026|stanon-owner-0911|vendor|admin|api)(\/|$)/i,
-              handler: 'NetworkOnly',
             },
             {
               urlPattern: /^https:\/\/.*\.supabase\.co\/auth\/v1\/.*/i,
@@ -92,7 +117,7 @@ export default defineConfig(({ command }) => {
                 networkTimeoutSeconds: 4,
                 expiration: {
                   maxEntries: 60,
-                  maxAgeSeconds: 60 * 60 * 24,
+                  maxAgeSeconds: 60 * 60 * 24 * 7,
                 },
                 cacheableResponse: {
                   statuses: [0, 200],

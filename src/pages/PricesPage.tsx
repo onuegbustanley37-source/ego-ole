@@ -17,6 +17,7 @@ import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import { ItemCategory, MarketDay, SEState } from '../types/market';
 import { BuyerProtectionNotice, VerifiedVendorBadge } from '../components/TrustSignals';
 import { MarketImage } from '../components/MarketImage';
+import { OfflinePricesBadge } from '../components/OfflineIndicator';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { Input } from '../components/ui/input';
@@ -187,7 +188,7 @@ export const PricesPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-7xl px-3 sm:px-6 py-4 sm:py-6 space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <div>
+        <div className="space-y-1">
           <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
             Live Market Prices
           </h1>
@@ -199,6 +200,7 @@ export const PricesPage: React.FC = () => {
                 ? 'Across South East markets'
                 : `in ${stateFilter} State`}
           </p>
+          <OfflinePricesBadge />
         </div>
         <Button size="sm" onClick={() => setAlertsDrawerOpen(true)} className="h-8 px-2.5 text-xs shrink-0">
           <BellPlus className="h-3.5 w-3.5" />

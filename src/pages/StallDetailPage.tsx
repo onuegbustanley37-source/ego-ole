@@ -24,8 +24,10 @@ import {
   Search,
   ShoppingCart,
   Trash2,
+  WifiOff,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   getAvailableDeliveryOptions,
   getEffectiveVendorTown,
@@ -78,6 +80,7 @@ import {
 } from '../components/TrustSignals';
 import { StallMapPreview } from '../components/LocationMapPicker';
 import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
+import { OfflinePricesBadge } from '../components/OfflineIndicator';
 import { PlanExpiryBanner } from '../components/PlanExpiryBanner';
 import {
   Dialog,
@@ -127,6 +130,8 @@ export const StallDetailPage: React.FC = () => {
   const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
   const showSafePay = paymentMode !== 'whatsapp_only';
   const showWhatsApp = paymentMessagesEnabled && paymentMode !== 'safe_pay_only';
+  const isOnline = useOnlineStatus();
+  const [offlineActionNotice, setOfflineActionNotice] = useState(false);
 
   const [searchText, setSearchText] = useState('');
   const [priceBracket, setPriceBracket] = useState<PriceBracketFilter>('all');
@@ -790,7 +795,13 @@ export const StallDetailPage: React.FC = () => {
                       href={formatWhatsAppUrl(stall.phone, headerWaMsg)}
                       target="_blank"
                       rel="noreferrer"
-                      onClick={() => {
+                      onClick={(e) => {
+                        if (!isOnline) {
+                          e.preventDefault();
+                          setOfflineActionNotice(true);
+                          window.setTimeout(() => setOfflineActionNotice(false), 3000);
+                          return;
+                        }
                         createAndSavePriceSnapshot({
                           orderId: firstLockedOrder,
                           stallId: stall.id,
@@ -836,12 +847,26 @@ export const StallDetailPage: React.FC = () => {
                   );
                 })()}
                 {showSafePay && firstCheckoutItem && (
-                  <Link
-                    to={`/checkout?stallId=${stall.id}&itemId=${firstCheckoutItem.id}`}
-                    className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-sm font-extrabold whitespace-nowrap transition-colors"
-                  >
-                    Pay Safely via EGO OLE
-                  </Link>
+                  isOnline ? (
+                    <Link
+                      to={`/checkout?stallId=${stall.id}&itemId=${firstCheckoutItem.id}`}
+                      className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-sm font-extrabold whitespace-nowrap transition-colors"
+                    >
+                      Pay Safely via EGO OLE
+                    </Link>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOfflineActionNotice(true);
+                        window.setTimeout(() => setOfflineActionNotice(false), 3000);
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 h-11 px-5 rounded-lg bg-[#333333] text-[#FFFFFF] text-sm font-extrabold whitespace-nowrap cursor-pointer"
+                    >
+                      <WifiOff className="h-4 w-4 text-[#D4AF37]" />
+                      Internet Needed for Order
+                    </button>
+                  )
                 )}
                 <a
                   href={`tel:${stall.phone}`}
@@ -896,6 +921,14 @@ export const StallDetailPage: React.FC = () => {
       {/* LOCKED WHITE BODY */}
       <main className="bg-[#FFFFFF] text-[#0A0A0A]">
         <section className="mx-auto max-w-7xl px-4 sm:px-6 py-8 sm:py-10 space-y-6">
+          {(!isOnline || offlineActionNotice) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#D4AF37] bg-[#0A0A0A] px-3.5 py-2.5 text-xs font-bold text-[#FFFFFF]">
+              <OfflinePricesBadge className="border-0 px-0 py-0 shadow-none" />
+              <span className="text-[#D4AF37]">
+                Internet connection is required for Orders &amp; WhatsApp Chat.
+              </span>
+            </div>
+          )}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-3">
               <h2 className="text-xl font-extrabold text-[#0A0A0A]">
@@ -1448,6 +1481,12 @@ export const StallDetailPage: React.FC = () => {
                             rel="noreferrer"
                             onClick={(e) => {
                               e.stopPropagation();
+                              if (!isOnline) {
+                                e.preventDefault();
+                                setOfflineActionNotice(true);
+                                window.setTimeout(() => setOfflineActionNotice(false), 3000);
+                                return;
+                              }
                               createAndSavePriceSnapshot({
                                 orderId: cardOrderCode,
                                 stallId: stall.id,
@@ -1488,7 +1527,9 @@ export const StallDetailPage: React.FC = () => {
                             className="w-full inline-flex items-center justify-center gap-1.5 h-8 sm:h-10 px-2.5 sm:px-4 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-[11px] sm:text-sm font-extrabold transition-colors"
                           >
                             <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
-                            <span className="truncate">I&apos;M INTERESTED</span>
+                            <span className="truncate">
+                              {isOnline ? "I'M INTERESTED" : 'Chat (Online Only)'}
+                            </span>
                           </a>
                         )
                       )}
@@ -1504,7 +1545,7 @@ export const StallDetailPage: React.FC = () => {
                           >
                             Pay Safely via EGO OLE
                           </button>
-                        ) : (
+                        ) : isOnline ? (
                           <Link
                             to={`/checkout?stallId=${stall.id}&itemId=${item.id}${
                               cardSelectedVariant
@@ -1516,6 +1557,19 @@ export const StallDetailPage: React.FC = () => {
                           >
                             Pay Safely via EGO OLE
                           </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOfflineActionNotice(true);
+                              window.setTimeout(() => setOfflineActionNotice(false), 3000);
+                            }}
+                            className="w-full inline-flex items-center justify-center gap-1 h-7 sm:h-9 px-2 sm:px-3 rounded-lg bg-[#333333] text-[#FFFFFF]/85 text-[10px] sm:text-xs font-extrabold whitespace-nowrap cursor-pointer"
+                          >
+                            <WifiOff className="h-3 w-3 text-[#D4AF37]" />
+                            <span>Order (Online Only)</span>
+                          </button>
                         )
                       )}
                     </div>
@@ -1910,24 +1964,36 @@ export const StallDetailPage: React.FC = () => {
                     </button>
 
                     {showSafePay && isDetailInStock && detailIsPriceLocked && (
-                      <Link
-                        to={`/checkout?stallId=${stall.id}&itemId=${selectedProduct.id}&qty=${detailQty}${
-                          activeVariant
-                            ? `&variant=${encodeURIComponent(activeVariant.label)}`
-                            : ''
-                        }`}
-                        className="inline-flex items-center justify-center h-12 px-5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-sm font-extrabold whitespace-nowrap transition-colors"
-                      >
-                        Pay Safely via EGO OLE
-                      </Link>
+                      isOnline ? (
+                        <Link
+                          to={`/checkout?stallId=${stall.id}&itemId=${selectedProduct.id}&qty=${detailQty}${
+                            activeVariant
+                              ? `&variant=${encodeURIComponent(activeVariant.label)}`
+                              : ''
+                          }`}
+                          className="inline-flex items-center justify-center h-12 px-5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-sm font-extrabold whitespace-nowrap transition-colors"
+                        >
+                          Pay Safely via EGO OLE
+                        </Link>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled
+                          className="inline-flex items-center justify-center gap-1.5 h-12 px-5 rounded-lg bg-[#333333] text-[#FFFFFF]/80 text-sm font-extrabold whitespace-nowrap opacity-75 cursor-not-allowed"
+                        >
+                          <WifiOff className="h-4 w-4 text-[#D4AF37]" />
+                          Order Needs Internet
+                        </button>
+                      )
                     )}
 
                     {showWhatsApp && detailIsPriceLocked && (
-                      <a
-                        href={formatWhatsAppUrl(stall.phone, detailWaMessage)}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={() => {
+                      isOnline ? (
+                        <a
+                          href={formatWhatsAppUrl(stall.phone, detailWaMessage)}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={() => {
                           createAndSavePriceSnapshot({
                             orderId: detailOrderCode,
                             stallId: stall.id,
@@ -1970,6 +2036,16 @@ export const StallDetailPage: React.FC = () => {
                         <MessageCircle className="h-4 w-4" />
                         I&apos;m Interested
                       </a>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled
+                          className="inline-flex items-center justify-center gap-1.5 h-12 px-4 rounded-lg bg-[#333333] text-[#FFFFFF]/80 text-sm font-extrabold opacity-75 cursor-not-allowed"
+                        >
+                          <WifiOff className="h-4 w-4 text-[#D4AF37]" />
+                          Chat Needs Internet
+                        </button>
+                      )
                     )}
                   </div>
                 </div>

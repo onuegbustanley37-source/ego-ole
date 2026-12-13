@@ -52,6 +52,7 @@ import {
 import { BrandLogo } from '../components/BrandLogo';
 import { MarketCoverVisual, MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { LivePriceCarousel } from '../components/LivePriceCarousel';
+import { OfflinePricesBadge } from '../components/OfflineIndicator';
 import { VerifiedVendorBadge } from '../components/TrustSignals';
 import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
 import { getVendorTrustSummary } from '../lib/trustAndWallet';
@@ -919,6 +920,7 @@ export const HomePage: React.FC = () => {
           <p className="text-[11px] sm:text-xs font-bold text-[#D4AF37] mt-1" style={{ fontFamily: 'Tahoma, sans-serif' }}>
             Shop Safe. Shop Ego Ole.
           </p>
+          <OfflinePricesBadge className="mt-1.5" />
 
           {/* Row 6: Secondary Browse Markets Button & Advertise Link */}
           <div className="w-full mt-2 pt-2 border-t border-[#262626] flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">

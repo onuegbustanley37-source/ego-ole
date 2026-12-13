@@ -27,6 +27,7 @@ import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import { ItemCategory, MarketDay, StallLocationType } from '../types/market';
 import { VerifiedVendorBadge, VendorTrustLine } from '../components/TrustSignals';
 import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
+import { OfflinePricesBadge } from '../components/OfflineIndicator';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { Input } from '../components/ui/input';
@@ -166,7 +167,7 @@ export const StallsPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-7xl px-3 sm:px-6 py-4 sm:py-6 space-y-4">
       <div className="flex items-center justify-between gap-2">
-        <div>
+        <div className="space-y-1">
           <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
             Online Market Stalls
           </h1>
@@ -174,6 +175,7 @@ export const StallsPage: React.FC = () => {
             {filteredStalls.length} verified stalls{' '}
             {selectedCity !== 'All SE' ? `in ${selectedCity}` : 'Across South East'} · Direct WhatsApp order
           </p>
+          <OfflinePricesBadge />
         </div>
         <Button asChild size="sm" className="h-8 px-2.5 text-xs shrink-0">
           <Link to="/vendor/dashboard">

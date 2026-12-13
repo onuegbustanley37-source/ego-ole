@@ -1,7 +1,8 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import { MessageCircle, Minus, Plus, ShoppingCart, Trash2 } from 'lucide-react';
+import { MessageCircle, Minus, Plus, ShoppingCart, Trash2, WifiOff } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import { getEffectiveVendorTown } from '../lib/deliveryUtils';
 import { buildLockedWhatsAppMessage, createAndSavePriceSnapshot, generateEgoOrderId } from '../lib/orderSnapshot';
 import { formatProductPriceDisplay } from '../lib/pricingUtils';
@@ -26,6 +27,7 @@ export const CartDialog: React.FC = () => {
     paymentSettings,
     recordWhatsAppInquiryOrder,
   } = useMarket();
+  const isOnline = useOnlineStatus();
 
   const paymentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
   const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
@@ -53,6 +55,18 @@ export const CartDialog: React.FC = () => {
         </div>
 
         <div className="p-5 sm:p-6 space-y-4 max-h-[75vh] overflow-y-auto">
+          {!isOnline && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="rounded-lg border border-[#D4AF37] bg-[#0A0A0A] px-3.5 py-2.5 text-xs font-bold text-[#FFFFFF] flex items-center gap-2"
+            >
+              <WifiOff className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+              <span>
+                Internet connection is required for Orders &amp; WhatsApp Chat. Your saved cart works offline.
+              </span>
+            </div>
+          )}
           {cart.length === 0 ? (
             <div className="py-8 text-center space-y-3">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#F5F5F5] dark:bg-[#333333] text-[#D4AF37]">
@@ -172,54 +186,71 @@ export const CartDialog: React.FC = () => {
 
                         <div className="flex items-center gap-2">
                           {showWhatsApp && ci.price > 0 && (
-                            <a
-                              href={formatWhatsAppUrl(ci.vendorPhone, waMessage)}
-                              target="_blank"
-                              rel="noreferrer"
-                              onClick={() => {
-                                createAndSavePriceSnapshot({
-                                  orderId: lockedOrderId,
-                                  stallId: ci.stallId,
-                                  stallName: ci.stallName,
-                                  itemId: ci.stallItemId,
-                                  itemName: ci.itemName,
-                                  sizeLabel: unitLabel,
-                                  lockedUnitPrice: ci.price,
-                                  qty: ci.quantity,
-                                  timestampMs: lockedTimeMs,
-                                });
-                                void recordWhatsAppInquiryOrder({
-                                  orderCode: lockedOrderId,
-                                  stallId: ci.stallId,
-                                  stallName: ci.stallName,
-                                  vendorName: liveStall?.vendorName || ci.stallName,
-                                  vendorPhone: ci.vendorPhone,
-                                  vendorOwnerId: liveStall?.ownerId || liveStall?.vendorId,
-                                  vendorState: liveStall?.state,
-                                  vendorTown: liveStall ? getEffectiveVendorTown(liveStall) : undefined,
-                                  stallItemId: ci.stallItemId,
-                                  itemId: liveItem?.itemId || ci.stallItemId,
-                                  itemName: ci.itemName,
-                                  sizeLabel: unitLabel,
-                                  unitPrice: ci.price,
-                                  quantity: ci.quantity,
-                                  timestampMs: lockedTimeMs,
-                                });
-                              }}
-                              className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-bold hover:bg-[#25D366]/90"
-                            >
-                              <MessageCircle className="h-3.5 w-3.5" />
-                              WhatsApp
-                            </a>
+                            isOnline ? (
+                              <a
+                                href={formatWhatsAppUrl(ci.vendorPhone, waMessage)}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={() => {
+                                  createAndSavePriceSnapshot({
+                                    orderId: lockedOrderId,
+                                    stallId: ci.stallId,
+                                    stallName: ci.stallName,
+                                    itemId: ci.stallItemId,
+                                    itemName: ci.itemName,
+                                    sizeLabel: unitLabel,
+                                    lockedUnitPrice: ci.price,
+                                    qty: ci.quantity,
+                                    timestampMs: lockedTimeMs,
+                                  });
+                                  void recordWhatsAppInquiryOrder({
+                                    orderCode: lockedOrderId,
+                                    stallId: ci.stallId,
+                                    stallName: ci.stallName,
+                                    vendorName: liveStall?.vendorName || ci.stallName,
+                                    vendorPhone: ci.vendorPhone,
+                                    vendorOwnerId: liveStall?.ownerId || liveStall?.vendorId,
+                                    vendorState: liveStall?.state,
+                                    vendorTown: liveStall ? getEffectiveVendorTown(liveStall) : undefined,
+                                    stallItemId: ci.stallItemId,
+                                    itemId: liveItem?.itemId || ci.stallItemId,
+                                    itemName: ci.itemName,
+                                    sizeLabel: unitLabel,
+                                    unitPrice: ci.price,
+                                    quantity: ci.quantity,
+                                    timestampMs: lockedTimeMs,
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-bold hover:bg-[#25D366]/90"
+                              >
+                                <MessageCircle className="h-3.5 w-3.5" />
+                                WhatsApp
+                              </a>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#333333]/80 text-[#FFFFFF]/80 text-[11px] font-bold">
+                                <WifiOff className="h-3 w-3 text-[#D4AF37]" />
+                                Offline
+                              </span>
+                            )
                           )}
                           {showSafePay && ci.price > 0 && (
-                            <Link
-                              to={`/checkout?stallId=${ci.stallId}&itemId=${ci.stallItemId}&qty=${ci.quantity}${variantQuery}`}
-                              onClick={() => setCartDrawerOpen(false)}
-                              className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors"
-                            >
-                              Pay Safely via EGO OLE
-                            </Link>
+                            isOnline ? (
+                              <Link
+                                to={`/checkout?stallId=${ci.stallId}&itemId=${ci.stallItemId}&qty=${ci.quantity}${variantQuery}`}
+                                onClick={() => setCartDrawerOpen(false)}
+                                className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors"
+                              >
+                                Pay Safely via EGO OLE
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled
+                                className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#333333] text-[#FFFFFF]/70 text-xs font-extrabold whitespace-nowrap shrink-0 opacity-75 cursor-not-allowed"
+                              >
+                                Internet Needed
+                              </button>
+                            )
                           )}
                         </div>
                       </div>
@@ -249,6 +280,18 @@ export const CartDialog: React.FC = () => {
                   {(() => {
                     const firstPriced = cart.find((ci) => ci.price > 0);
                     if (!firstPriced) return null;
+                    if (!isOnline) {
+                      return (
+                        <Button
+                          type="button"
+                          disabled
+                          className="bg-[#333333] text-[#FFFFFF] opacity-75 whitespace-nowrap"
+                        >
+                          <WifiOff className="h-3.5 w-3.5" />
+                          Internet Needed for Order
+                        </Button>
+                      );
+                    }
                     const variantQuery = firstPriced.variantLabel
                       ? `&variant=${encodeURIComponent(firstPriced.variantLabel)}`
                       : '';

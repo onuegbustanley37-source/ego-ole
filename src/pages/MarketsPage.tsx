@@ -14,6 +14,7 @@ import {
 } from '../lib/igboCalendar';
 import { MarketDay, SECityFilter } from '../types/market';
 import { MarketCoverVisual } from '../components/MarketImage';
+import { OfflinePricesBadge } from '../components/OfflineIndicator';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 import { Input } from '../components/ui/input';
@@ -129,10 +130,11 @@ export const MarketsPage: React.FC = () => {
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-        <div>
+        <div className="space-y-1.5">
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
             South East Markets & 4-Day Calendar
           </h1>
+          <OfflinePricesBadge />
         </div>
         {activeDay !== 'All' && (
           <button
