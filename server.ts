@@ -444,10 +444,11 @@ async function startServer() {
 
   app.post('/api/admin/send-invite-email', async (req: Request, res: Response) => {
     try {
-      const { email, name, inviteUrl } = req.body || {};
+      const { email, name, inviteUrl, inviteCode } = req.body || {};
       const cleanEmail = String(email || '').trim().toLowerCase();
       const cleanName = String(name || 'Admin').trim().slice(0, 80);
       const cleanUrl = String(inviteUrl || '').trim();
+      const cleanCode = String(inviteCode || '').trim();
 
       if (!cleanEmail || !cleanUrl) {
         res.status(400).json({ error: 'Email and inviteUrl are required.' });
@@ -455,11 +456,14 @@ async function startServer() {
       }
 
       console.log(`[Admin Invite Dispatched] Recipient: ${cleanName} <${cleanEmail}>`);
+      if (cleanCode) {
+        console.log(`[Admin Invite Code] ${cleanCode} (Code expires in 24 hours)`);
+      }
       console.log(`[Admin Invite Link] ${cleanUrl}`);
 
       res.json({
         success: true,
-        message: `Admin invite created for ${cleanEmail}. Link is active for 24 hours.`,
+        message: `Admin invite created for ${cleanEmail}. Code expires in 24 hours.`,
         inviteUrl: cleanUrl,
       });
     } catch (err) {

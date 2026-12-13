@@ -98,8 +98,10 @@ import {
   SUPER_ADMIN_EMAIL,
 } from '../lib/utils';
 import {
+  buildAdminInviteCopyMessage,
   buildAdminInviteWhatsAppUrl,
   getInviteUrl,
+  resolveInviteCode,
 } from '../lib/adminInvites';
 import {
   formatDurationLabelFromHours,
@@ -180,6 +182,7 @@ export const AdminDashboardPage: React.FC = () => {
     managedAdmins,
     adminInvites,
     createAdminInvite,
+    resendAdminInviteCode,
     createAdminByPhone,
     revokeAdminInvite,
     deleteAdminInvite,
@@ -189,6 +192,7 @@ export const AdminDashboardPage: React.FC = () => {
     signInWithAdminEmailPassword,
     createOrResetAdminEmailAccount,
     activateAdminSession,
+    acceptAdminInviteByEmailCode,
     signInWithGoogleAdmin,
     adminResetVendorPin,
     adminBulkResetVendorPins,
@@ -301,12 +305,24 @@ export const AdminDashboardPage: React.FC = () => {
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [inviteSuccessData, setInviteSuccessData] = useState<{
     token: string;
+    inviteCode: string;
     inviteUrl: string;
     emailSent: boolean;
     name: string;
     email: string;
   } | null>(null);
   const [copiedInviteToken, setCopiedInviteToken] = useState<string | null>(null);
+  const [copiedInviteCodeKey, setCopiedInviteCodeKey] = useState<string | null>(null);
+  const [revealedInviteCodes, setRevealedInviteCodes] = useState<Record<string, boolean>>({});
+  const [resendBusyToken, setResendBusyToken] = useState<string | null>(null);
+
+  // Admin Invite Code Activation on Login Form State
+  const [showActivateInviteCode, setShowActivateInviteCode] = useState(false);
+  const [activateCodeEmail, setActivateCodeEmail] = useState('');
+  const [activateCodeValue, setActivateCodeValue] = useState('');
+  const [activateCodeName, setActivateCodeName] = useState('');
+  const [activateCodePassword, setActivateCodePassword] = useState('');
+  const [activateCodeConfirm, setActivateCodeConfirm] = useState('');
 
   // Admin Removal State
   const [adminToRemove, setAdminToRemove] = useState<ManagedAdminItem | null>(null);
@@ -1209,14 +1225,18 @@ export const AdminDashboardPage: React.FC = () => {
       });
       setInviteSuccessData({
         token: res.token,
+        inviteCode: res.inviteCode,
         inviteUrl: res.inviteUrl,
         emailSent: res.emailSent,
         name: cleanName,
         email: cleanEmail,
       });
+      setRevealedInviteCodes((prev) => ({ ...prev, [res.token]: true }));
       setInviteName('');
       setInviteEmail('');
-      setAdminAcctMsg(`Invite link created for ${cleanEmail} (valid for 24 hours).`);
+      setAdminAcctMsg(
+        `Invite created for ${cleanName} (${cleanEmail}). Your Admin Code is: ${res.inviteCode} (Code expires in 24 hours).`
+      );
     } catch (err) {
       setInviteError(err instanceof Error ? err.message : 'Unable to generate admin invite.');
     } finally {
@@ -1224,14 +1244,82 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
-  const handleCopyInviteLink = async (token: string) => {
-    const url = getInviteUrl(token);
+  const handleCopyInviteLink = async (params: {
+    token: string;
+    email: string;
+    name?: string;
+    inviteCode?: string;
+  }) => {
+    const message = buildAdminInviteCopyMessage(params);
     try {
-      await navigator.clipboard.writeText(url);
-      setCopiedInviteToken(token);
+      await navigator.clipboard.writeText(message);
+      setCopiedInviteToken(params.token);
       setTimeout(() => setCopiedInviteToken(null), 3000);
     } catch {
       // fallback
+    }
+  };
+
+  const handleCopyInviteCode = async (key: string, code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedInviteCodeKey(key);
+      setTimeout(() => setCopiedInviteCodeKey(null), 3000);
+    } catch {
+      // fallback
+    }
+  };
+
+  const handleResendInviteCode = async (admin: ManagedAdminItem) => {
+    const key = admin.inviteToken || admin.id;
+    setAdminAcctError(null);
+    setAdminAcctMsg(null);
+    setResendBusyToken(key);
+    try {
+      const res = await resendAdminInviteCode(key);
+      setRevealedInviteCodes((prev) => ({
+        ...prev,
+        [admin.id]: true,
+        [res.token]: true,
+      }));
+      setAdminAcctMsg(
+        `New 6-digit code generated for ${res.name} (${res.email}): ${res.inviteCode} — Code expires in 24 hours.`
+      );
+    } catch (err) {
+      setAdminAcctError(err instanceof Error ? err.message : 'Unable to generate new invite code.');
+    } finally {
+      setResendBusyToken(null);
+    }
+  };
+
+  const handleActivateByEmailCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    if (!isValidAdminPassword(activateCodePassword)) {
+      setLoginError('Password must be at least 6 characters.');
+      return;
+    }
+    if (activateCodePassword !== activateCodeConfirm) {
+      setLoginError('Passwords do not match.');
+      return;
+    }
+    setLoginBusy(true);
+    try {
+      await acceptAdminInviteByEmailCode({
+        email: activateCodeEmail,
+        code: activateCodeValue,
+        password: activateCodePassword,
+        displayName: activateCodeName.trim() || undefined,
+      });
+      setShowActivateInviteCode(false);
+      navigate(
+        location.pathname === '/stanon-owner-0911' ? '/stanon-owner-0911' : '/ego-ole-owner-2026',
+        { replace: true }
+      );
+    } catch (err) {
+      setLoginError(err instanceof Error ? err.message : 'Invalid or expired invite code.');
+    } finally {
+      setLoginBusy(false);
     }
   };
 
@@ -2714,6 +2802,109 @@ export const AdminDashboardPage: React.FC = () => {
                     </button>
                   </form>
                 ) : (
+                showActivateInviteCode ? (
+                  <form onSubmit={handleActivateByEmailCode} className="space-y-4">
+                    <div className="rounded-xl border border-[#D4AF37] bg-[#D4AF37]/10 p-3.5 text-xs text-[#0A0A0A] space-y-1">
+                      <p className="font-extrabold">Activate Pending Admin Invite</p>
+                      <p>Enter your invited email, the 6-digit Admin Code from the Owner, and create your password. Code expires in 24 hours.</p>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-extrabold text-[#0A0A0A] block">Invited Admin Email</label>
+                      <Input
+                        required
+                        type="email"
+                        value={activateCodeEmail}
+                        onChange={(e) => setActivateCodeEmail(e.target.value)}
+                        placeholder="e.g. paschalchisom080@gmail.com"
+                        className="h-12 text-base bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-extrabold text-[#0A0A0A] flex items-center justify-between">
+                        <span>6-Digit Admin Code</span>
+                        <span className="text-[11px] font-bold text-amber-700">Code expires in 24 hours</span>
+                      </label>
+                      <Input
+                        required
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={activateCodeValue}
+                        onChange={(e) => setActivateCodeValue(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+                        placeholder="6-digit code"
+                        className="h-12 text-lg font-mono tracking-[0.3em] text-center bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-extrabold text-[#0A0A0A] block">Full Name (Optional)</label>
+                      <Input
+                        type="text"
+                        value={activateCodeName}
+                        onChange={(e) => setActivateCodeName(e.target.value)}
+                        placeholder="e.g. Pascal Agwuna"
+                        className="h-11 text-sm bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-extrabold text-[#0A0A0A] block">Create Password</label>
+                        <Input
+                          required
+                          type="password"
+                          minLength={6}
+                          value={activateCodePassword}
+                          onChange={(e) => setActivateCodePassword(e.target.value)}
+                          placeholder="Min 6 chars"
+                          className="h-11 text-sm bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <label className="text-sm font-extrabold text-[#0A0A0A] block">Confirm Password</label>
+                        <Input
+                          required
+                          type="password"
+                          minLength={6}
+                          value={activateCodeConfirm}
+                          onChange={(e) => setActivateCodeConfirm(e.target.value)}
+                          placeholder="Re-enter"
+                          className="h-11 text-sm bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
+                        />
+                      </div>
+                    </div>
+
+                    {loginError && (
+                      <div
+                        role="alert"
+                        className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-3.5 py-2.5 text-sm font-bold text-[#DC2626]"
+                      >
+                        {loginError}
+                      </div>
+                    )}
+
+                    <Button
+                      type="submit"
+                      disabled={loginBusy}
+                      className="w-full h-12 rounded-xl bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-sm font-extrabold"
+                    >
+                      {loginBusy ? 'Activating...' : 'Verify Code & Activate Admin'}
+                    </Button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowActivateInviteCode(false);
+                        setLoginError(null);
+                      }}
+                      className="w-full h-10 rounded-xl border border-[#333333]/30 text-xs font-extrabold text-[#0A0A0A] hover:bg-[#F5F5F5] cursor-pointer"
+                    >
+                      Back to Admin Login
+                    </button>
+                  </form>
+                ) : (
                   <div className="space-y-4">
                     <form onSubmit={handleAdminEmailLogin} className="space-y-4">
                       <div className="space-y-1.5">
@@ -2775,7 +2966,20 @@ export const AdminDashboardPage: React.FC = () => {
                       </Button>
                     </form>
 
-                    <div className="pt-1">
+                    <div className="space-y-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowActivateInviteCode(true);
+                          setActivateCodeEmail((prev) => prev || adminLoginEmail);
+                          setLoginError(null);
+                        }}
+                        className="w-full h-11 rounded-xl border-2 border-[#16A34A] bg-[#16A34A]/10 text-[#15803D] hover:bg-[#16A34A]/20 text-xs sm:text-sm font-extrabold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                        Have a 6-digit Admin Invite Code? Activate Here
+                      </button>
+
                       <button
                         type="button"
                         onClick={() => {
@@ -2804,6 +3008,7 @@ export const AdminDashboardPage: React.FC = () => {
                       </Button>
                     </div>
                   </div>
+                )
                 )
               ) : (
                 <div className="space-y-4">
@@ -8312,179 +8517,271 @@ export const AdminDashboardPage: React.FC = () => {
                   const isExpired = admin.status === 'expired';
                   const isPhoneAdminRow = admin.accountType === 'phone';
                   const isCurrentPhoneSession = isPhoneAdminRow && currentVendor?.id === admin.id;
+                  const inviteKey = admin.inviteToken || admin.id;
+                  const resolvedCode = resolveInviteCode({
+                    inviteCode: admin.inviteCode,
+                    token: admin.inviteToken,
+                    id: admin.id,
+                    email: admin.email,
+                  });
+                  const isCodeRevealed = Boolean(
+                    revealedInviteCodes[inviteKey] || revealedInviteCodes[admin.id]
+                  );
 
                   return (
                     <div
                       key={admin.id}
-                      className="py-3 px-3 sm:px-4 rounded-xl flex flex-col sm:grid sm:grid-cols-12 gap-3 items-start sm:items-center hover:bg-[#F9F9F9] dark:hover:bg-[#161616] transition-colors"
+                      className="py-3 px-3 sm:px-4 rounded-xl space-y-3 hover:bg-[#F9F9F9] dark:hover:bg-[#161616] transition-colors"
                     >
-                      {/* Name & Email/Phone */}
-                      <div className="sm:col-span-4 min-w-0 w-full">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
-                            {admin.displayName}
+                      <div className="flex flex-col sm:grid sm:grid-cols-12 gap-3 items-start sm:items-center">
+                        {/* Name & Email/Phone */}
+                        <div className="sm:col-span-4 min-w-0 w-full">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                              {admin.displayName}
+                            </p>
+                            {isOwnerAccount && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#D4AF37] text-[#0A0A0A] shrink-0">
+                                Owner
+                              </span>
+                            )}
+                            {isPhoneAdminRow && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37]/60 shrink-0">
+                                Phone Admin
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-[#666666] dark:text-[#AAAAAA] font-mono truncate">
+                            {isPhoneAdminRow ? admin.phone || admin.email : admin.email}
                           </p>
-                          {isOwnerAccount && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#D4AF37] text-[#0A0A0A] shrink-0">
-                              Owner
+                        </div>
+
+                        {/* Date */}
+                        <div className="sm:col-span-3 text-xs text-[#333333] dark:text-[#F5F5F5]/80 flex items-center gap-1.5">
+                          {isPhoneAdminRow ? (
+                            <Phone className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+                          ) : (
+                            <Clock className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+                          )}
+                          <span>{admin.dateAdded}</span>
+                        </div>
+
+                        {/* Status */}
+                        <div className="sm:col-span-2">
+                          {admin.status === 'active' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#25D366]/15 text-[#25D366] border border-[#25D366]/30">
+                              <Check className="h-3 w-3" /> Active
                             </span>
                           )}
-                          {isPhoneAdminRow && (
-                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37]/60 shrink-0">
-                              Phone Admin
+                          {admin.status === 'pending' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#D4AF37]/15 text-[#D4AF37] border border-[#D4AF37]/30">
+                              <Clock className="h-3 w-3" /> Pending
+                            </span>
+                          )}
+                          {admin.status === 'expired' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#DC2626]/15 text-[#DC2626] border border-[#DC2626]/30">
+                              Expired
+                            </span>
+                          )}
+                          {admin.status === 'revoked' && (
+                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#DC2626]/15 text-[#DC2626] border border-[#DC2626]/30">
+                              {isPhoneAdminRow ? 'Suspended' : 'Revoked'}
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-[#666666] dark:text-[#AAAAAA] font-mono truncate">
-                          {isPhoneAdminRow ? admin.phone || admin.email : admin.email}
-                        </p>
-                      </div>
 
-                      {/* Date */}
-                      <div className="sm:col-span-3 text-xs text-[#333333] dark:text-[#F5F5F5]/80 flex items-center gap-1.5">
-                        {isPhoneAdminRow ? (
-                          <Phone className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
-                        ) : (
-                          <Clock className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
-                        )}
-                        <span>{admin.dateAdded}</span>
-                      </div>
-
-                      {/* Status */}
-                      <div className="sm:col-span-2">
-                        {admin.status === 'active' && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#25D366]/15 text-[#25D366] border border-[#25D366]/30">
-                            <Check className="h-3 w-3" /> Active
-                          </span>
-                        )}
-                        {admin.status === 'pending' && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#D4AF37]/15 text-[#D4AF37] border border-[#D4AF37]/30">
-                            <Clock className="h-3 w-3" /> Pending
-                          </span>
-                        )}
-                        {admin.status === 'expired' && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#DC2626]/15 text-[#DC2626] border border-[#DC2626]/30">
-                            Expired
-                          </span>
-                        )}
-                        {admin.status === 'revoked' && (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-[#DC2626]/15 text-[#DC2626] border border-[#DC2626]/30">
-                            {isPhoneAdminRow ? 'Suspended' : 'Revoked'}
-                          </span>
-                        )}
-                      </div>
-
-                      {/* Actions */}
-                      <div className="sm:col-span-3 w-full flex items-center justify-start sm:justify-end gap-2 flex-wrap">
-                        {isOwnerAccount ? (
-                          <span className="text-xs font-semibold text-[#888888] italic">
-                            Owner Account
-                          </span>
-                        ) : isPhoneAdminRow ? (
-                          isCurrentPhoneSession ? (
-                            <span className="text-xs font-semibold text-[#25D366]">
-                              Current Session
+                        {/* Actions */}
+                        <div className="sm:col-span-3 w-full flex items-center justify-start sm:justify-end gap-2 flex-wrap">
+                          {isOwnerAccount ? (
+                            <span className="text-xs font-semibold text-[#888888] italic">
+                              Owner Account
                             </span>
-                          ) : isAdmin ? (
-                            <Button
-                              type="button"
-                              disabled={phoneAdminActionBusyId === admin.id}
-                              onClick={() => handleTogglePhoneAdminStatus(admin)}
-                              variant="outline"
-                              className={
-                                admin.status === 'active'
-                                  ? 'border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold h-8 px-3'
-                                  : 'border-[#25D366] text-[#25D366] hover:bg-[#25D366]/10 text-xs font-extrabold h-8 px-3'
-                              }
-                            >
-                              {phoneAdminActionBusyId === admin.id
-                                ? 'Saving...'
-                                : admin.status === 'active'
-                                  ? 'Suspend'
-                                  : 'Reactivate'}
-                            </Button>
-                          ) : (
-                            <span className="text-xs text-[#888888]">Protected</span>
-                          )
-                        ) : isPending || isExpired ? (
-                          <>
-                            {admin.inviteToken && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => handleCopyInviteLink(admin.inviteToken!)}
-                                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#D4AF37] bg-[#D4AF37]/10 text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D4AF37]/20 cursor-pointer"
-                                  title="Copy 24h Invite Link"
-                                >
-                                  {copiedInviteToken === admin.inviteToken ? (
-                                    <>
-                                      <Check className="h-3.5 w-3.5 text-[#25D366]" />
-                                      <span className="text-[#25D366]">Copied</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <Copy className="h-3.5 w-3.5 text-[#D4AF37]" />
-                                      <span>Copy Link</span>
-                                    </>
-                                  )}
-                                </button>
+                          ) : isPhoneAdminRow ? (
+                            isCurrentPhoneSession ? (
+                              <span className="text-xs font-semibold text-[#25D366]">
+                                Current Session
+                              </span>
+                            ) : isAdmin ? (
+                              <Button
+                                type="button"
+                                disabled={phoneAdminActionBusyId === admin.id}
+                                onClick={() => handleTogglePhoneAdminStatus(admin)}
+                                variant="outline"
+                                className={
+                                  admin.status === 'active'
+                                    ? 'border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold h-8 px-3'
+                                    : 'border-[#25D366] text-[#25D366] hover:bg-[#25D366]/10 text-xs font-extrabold h-8 px-3'
+                                }
+                              >
+                                {phoneAdminActionBusyId === admin.id
+                                  ? 'Saving...'
+                                  : admin.status === 'active'
+                                    ? 'Suspend'
+                                    : 'Reactivate'}
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-[#888888]">Protected</span>
+                            )
+                          ) : isPending || isExpired ? (
+                            <>
+                              {admin.inviteToken && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setRevealedInviteCodes((prev) => ({
+                                        ...prev,
+                                        [inviteKey]: !isCodeRevealed,
+                                      }))
+                                    }
+                                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#D4AF37] hover:bg-[#1A1A1A] text-xs font-extrabold cursor-pointer"
+                                    title="Show 6-digit Admin Invite Code"
+                                  >
+                                    {isCodeRevealed ? (
+                                      <>
+                                        <EyeOff className="h-3.5 w-3.5" />
+                                        <span>HIDE CODE</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Eye className="h-3.5 w-3.5" />
+                                        <span>SHOW CODE</span>
+                                      </>
+                                    )}
+                                  </button>
 
-                                <a
-                                  href={buildAdminInviteWhatsAppUrl({
-                                    name: admin.displayName,
-                                    email: admin.email,
-                                    token: admin.inviteToken,
-                                  })}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-extrabold hover:bg-[#25D366]/90"
-                                  title="Share Invite via WhatsApp"
-                                >
-                                  <MessageCircle className="h-3.5 w-3.5" />
-                                  <span>WhatsApp</span>
-                                </a>
-                              </>
-                            )}
+                                  <button
+                                    type="button"
+                                    disabled={resendBusyToken === inviteKey}
+                                    onClick={() => void handleResendInviteCode(admin)}
+                                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#3B82F6] bg-[#3B82F6]/10 text-[#1D4ED8] dark:text-[#60A5FA] hover:bg-[#3B82F6]/20 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                                    title="Generate a fresh 6-digit Admin Code"
+                                  >
+                                    <RefreshCw className={`h-3.5 w-3.5 ${resendBusyToken === inviteKey ? 'animate-spin' : ''}`} />
+                                    <span>{resendBusyToken === inviteKey ? 'Generating...' : 'Resend Code'}</span>
+                                  </button>
 
-                            {isAdmin && admin.inviteToken && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => setAdminToRemove(admin)}
-                                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold cursor-pointer"
-                                  title="Revoke Invite"
-                                >
-                                  <span>Revoke</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={inviteDeleteBusyToken === admin.inviteToken}
-                                  onClick={() => handleDeleteInviteRow(admin.inviteToken!, admin.email)}
-                                  className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#DC2626] text-[#FFFFFF] hover:bg-[#DC2626]/90 text-xs font-extrabold cursor-pointer disabled:opacity-50"
-                                  title="Delete Invite Document"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                  <span>{inviteDeleteBusyToken === admin.inviteToken ? '...' : 'Delete'}</span>
-                                </button>
-                              </>
-                            )}
-                          </>
-                        ) : (
-                          isAppOwner ? (
-                            <Button
-                              type="button"
-                              onClick={() => setAdminToRemove(admin)}
-                              variant="outline"
-                              className="border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold h-8 px-3"
-                            >
-                              <Trash2 className="h-3.5 w-3.5 mr-1" />
-                              Remove
-                            </Button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleCopyInviteLink({
+                                        token: admin.inviteToken!,
+                                        email: admin.email,
+                                        name: admin.displayName,
+                                        inviteCode: resolvedCode,
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#D4AF37] bg-[#D4AF37]/10 text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D4AF37]/20 cursor-pointer"
+                                    title="Copy Invite Link & 6-Digit Code"
+                                  >
+                                    {copiedInviteToken === admin.inviteToken ? (
+                                      <>
+                                        <Check className="h-3.5 w-3.5 text-[#25D366]" />
+                                        <span className="text-[#25D366]">Copied Link + Code</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="h-3.5 w-3.5 text-[#D4AF37]" />
+                                        <span>Copy Link</span>
+                                      </>
+                                    )}
+                                  </button>
+
+                                  <a
+                                    href={buildAdminInviteWhatsAppUrl({
+                                      name: admin.displayName,
+                                      email: admin.email,
+                                      token: admin.inviteToken,
+                                      inviteCode: resolvedCode,
+                                    })}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-extrabold hover:bg-[#25D366]/90"
+                                    title="Share Invite & Admin Code via WhatsApp"
+                                  >
+                                    <MessageCircle className="h-3.5 w-3.5" />
+                                    <span>WhatsApp</span>
+                                  </a>
+                                </>
+                              )}
+
+                              {isAdmin && admin.inviteToken && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => setAdminToRemove(admin)}
+                                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold cursor-pointer"
+                                    title="Revoke Invite"
+                                  >
+                                    <span>Revoke</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={inviteDeleteBusyToken === admin.inviteToken}
+                                    onClick={() => handleDeleteInviteRow(admin.inviteToken!, admin.email)}
+                                    className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#DC2626] text-[#FFFFFF] hover:bg-[#DC2626]/90 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                                    title="Delete Invite Document"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <span>{inviteDeleteBusyToken === admin.inviteToken ? '...' : 'Delete'}</span>
+                                  </button>
+                                </>
+                              )}
+                            </>
                           ) : (
-                            <span className="text-xs text-[#888888]">Protected</span>
-                          )
-                        )}
+                            isAppOwner ? (
+                              <Button
+                                type="button"
+                                onClick={() => setAdminToRemove(admin)}
+                                variant="outline"
+                                className="border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold h-8 px-3"
+                              >
+                                <Trash2 className="h-3.5 w-3.5 mr-1" />
+                                Remove
+                              </Button>
+                            ) : (
+                              <span className="text-xs text-[#888888]">Protected</span>
+                            )
+                          )}
+                        </div>
                       </div>
+
+                      {/* Revealed 6-Digit Invite Code Panel under Pending Admin */}
+                      {(isPending || isExpired) && isCodeRevealed && (
+                        <div className="rounded-xl border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          <div className="space-y-1">
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-[#D4AF37]">
+                              Admin Approval Code for {admin.displayName}
+                            </p>
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <span className="font-mono text-2xl sm:text-3xl font-black tracking-[0.25em] text-[#FFFFFF] bg-[#1A1A1A] px-3 py-1 rounded-lg border border-[#D4AF37]/50">
+                                {resolvedCode}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => void handleCopyInviteCode(inviteKey, resolvedCode)}
+                                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-extrabold hover:bg-[#D4AF37]/90 cursor-pointer"
+                              >
+                                {copiedInviteCodeKey === inviteKey ? (
+                                  <>
+                                    <Check className="h-3.5 w-3.5" />
+                                    <span>Copied!</span>
+                                  </>
+                                ) : (
+                                  <>
+                                    <Copy className="h-3.5 w-3.5" />
+                                    <span>Copy Code</span>
+                                  </>
+                                )}
+                              </button>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 rounded-lg border border-amber-500/50 bg-amber-500/15 px-3 py-1.5 text-xs font-extrabold text-amber-300 shrink-0">
+                            <Clock className="h-3.5 w-3.5 shrink-0" />
+                            <span>Code expires in 24 hours</span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -8922,19 +9219,58 @@ export const AdminDashboardPage: React.FC = () => {
                 <div className="rounded-xl border border-[#25D366] bg-[#25D366]/10 p-4 space-y-2">
                   <div className="flex items-center gap-2 text-[#25D366] font-extrabold text-sm">
                     <Check className="h-4 w-4 shrink-0" />
-                    <span>Invite Link Created Successfully!</span>
+                    <span>Invite Created Successfully!</span>
                   </div>
                   <p className="text-xs text-[#0A0A0A] dark:text-[#FFFFFF]">
                     Invited: <strong>{inviteSuccessData.name}</strong> ({inviteSuccessData.email})
                   </p>
-                  <p className="text-[11px] text-[#666666] dark:text-[#AAAAAA]">
-                    Valid for 24 hours (one-time use). Once the admin sets their password, they can log in via the secret admin URL anytime.
+                  <p className="text-[11px] font-bold text-amber-700 dark:text-amber-300">
+                    Code expires in 24 hours (one-time use). Share the 6-digit code and link with the invited admin.
                   </p>
+                </div>
+
+                {/* 6-Digit Admin Code Box */}
+                <div className="rounded-xl border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
+                      Your Admin Code is:
+                    </span>
+                    <span className="text-[10px] font-bold text-amber-300">
+                      Code expires in 24 hours
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-2xl sm:text-3xl font-black tracking-[0.25em] text-[#FFFFFF]">
+                      {inviteSuccessData.inviteCode}
+                    </span>
+                    <Button
+                      type="button"
+                      onClick={() =>
+                        void handleCopyInviteCode(
+                          inviteSuccessData.token,
+                          inviteSuccessData.inviteCode
+                        )
+                      }
+                      className="bg-[#D4AF37] text-[#0A0A0A] font-extrabold hover:bg-[#D4AF37]/90 h-10 px-4 shrink-0"
+                    >
+                      {copiedInviteCodeKey === inviteSuccessData.token ? (
+                        <>
+                          <Check className="h-4 w-4 mr-1" />
+                          Copied!
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-4 w-4 mr-1" />
+                          Copy Code
+                        </>
+                      )}
+                    </Button>
+                  </div>
                 </div>
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                    Invite Link
+                    Invite Link &amp; Code Message
                   </label>
                   <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                     <Input
@@ -8944,13 +9280,20 @@ export const AdminDashboardPage: React.FC = () => {
                     />
                     <Button
                       type="button"
-                      onClick={() => handleCopyInviteLink(inviteSuccessData.token)}
+                      onClick={() =>
+                        void handleCopyInviteLink({
+                          token: inviteSuccessData.token,
+                          email: inviteSuccessData.email,
+                          name: inviteSuccessData.name,
+                          inviteCode: inviteSuccessData.inviteCode,
+                        })
+                      }
                       className="bg-[#D4AF37] text-[#0A0A0A] font-extrabold hover:bg-[#D4AF37]/90 shrink-0 min-h-[44px] px-4"
                     >
                       {copiedInviteToken === inviteSuccessData.token ? (
                         <>
                           <Check className="h-4 w-4 mr-1 text-[#0A0A0A]" />
-                          Copied!
+                          Copied Link + Code!
                         </>
                       ) : (
                         <>
@@ -8980,6 +9323,7 @@ export const AdminDashboardPage: React.FC = () => {
                     name: inviteSuccessData.name,
                     email: inviteSuccessData.email,
                     token: inviteSuccessData.token,
+                    inviteCode: inviteSuccessData.inviteCode,
                   })}
                   target="_blank"
                   rel="noopener noreferrer"

@@ -25,6 +25,7 @@ import { StallsPage } from './pages/StallsPage';
 import { VendorDashboardPage } from './pages/VendorDashboardPage';
 import { VendorTransactionsPage } from './pages/VendorTransactionsPage';
 import { LegalDocumentPage } from './pages/LegalDocumentPage';
+import { AdvertisePage } from './pages/AdvertisePage';
 
 function VendorAutoRedirect() {
   const { authReady, currentVendor, currentBuyer, activeAdminAccount } = useMarket();
@@ -89,6 +90,7 @@ export default function App() {
               <Route path="/download" element={<DownloadPage />} />
               <Route path="/install" element={<Navigate to="/download" replace />} />
               <Route path="/partners" element={<PartnersPage />} />
+              <Route path="/advertise" element={<AdvertisePage />} />
               <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
               <Route path="/privacy" element={<Navigate to="/privacy-policy" replace />} />
               <Route path="/terms" element={<LegalDocumentPage docType="terms" />} />

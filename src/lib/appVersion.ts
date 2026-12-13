@@ -1,8 +1,8 @@
 export const APP_VERSION: string =
-  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.7';
+  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.8';
 
 export const APP_BUILD_ID: string =
-  typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : '1.2.7-dev';
+  typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : '1.2.8-dev';
 
 const VERSION_STORAGE_KEY = 'ego_ole_app_version_v1';
 

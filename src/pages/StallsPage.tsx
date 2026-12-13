@@ -137,7 +137,12 @@ export const StallsPage: React.FC = () => {
       const v = vendors.find((vn) => vn.id === (s.vendorId || s.ownerId));
       return Boolean(v && computeVendorPlanStatus(v, null, Date.now(), vendorPlanDefinitions).isVerifiedPremium);
     };
-    return [...matched].sort((a, b) => Number(isPrem(b)) - Number(isPrem(a)));
+    return [...matched].sort((a, b) => {
+      // Real stalls (not isSample) come before sample stalls
+      const sampleDiff = Number(Boolean(a.isSample)) - Number(Boolean(b.isSample));
+      if (sampleDiff !== 0) return sampleDiff;
+      return Number(isPrem(b)) - Number(isPrem(a));
+    });
   }, [
     stalls,
     stallItems,
@@ -446,6 +451,11 @@ export const StallsPage: React.FC = () => {
                     >
                       {locBadge}
                     </span>
+                    {stall.isSample && (
+                      <span className="absolute bottom-1.5 right-1.5 rounded bg-[#0A0A0A]/90 border border-[#D4AF37] px-1.5 py-0.5 text-[8px] font-mono font-bold text-[#D4AF37]">
+                        Sample Stall
+                      </span>
+                    )}
                   </div>
 
                   <div className="flex-1 p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 min-w-0">

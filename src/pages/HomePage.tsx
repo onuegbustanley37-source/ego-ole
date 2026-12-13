@@ -920,29 +920,22 @@ export const HomePage: React.FC = () => {
             Shop Safe. Shop Ego Ole.
           </p>
 
-          {/* Row 6: Secondary Browse Markets Button & Subtle Sponsored Banner */}
+          {/* Row 6: Secondary Browse Markets Button & Advertise Link */}
           <div className="w-full mt-2 pt-2 border-t border-[#262626] flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 min-w-0">
-              <span className="rounded bg-[#262626] text-[#A3A3A3] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 border border-[#404040]">
-                Sponsored
-              </span>
               <span className="text-[#A3A3A3] truncate text-[11px] font-medium">
                 {currentAdvert.advertiserName}
               </span>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {currentAdvertHref && (
-                <a
-                  href={currentAdvertHref}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 rounded bg-[#1A1A1A] hover:bg-[#262626] border border-[#333333] px-2.5 py-0.5 text-[10px] font-semibold text-[#CCCCCC]"
-                >
-                  <span>{hasActiveAdverts ? "I'm Interested" : 'Advertise Here'}</span>
-                  <ExternalLink className="h-2.5 w-2.5 text-[#D4AF37]" />
-                </a>
-              )}
+              <Link
+                to="/advertise"
+                className="inline-flex items-center gap-1 rounded bg-[#1A1A1A] hover:bg-[#262626] border border-[#333333] px-2.5 py-0.5 text-[10px] font-semibold text-[#D4AF37]"
+              >
+                <span>Advertise Here</span>
+                <ExternalLink className="h-2.5 w-2.5 text-[#D4AF37]" />
+              </Link>
               <Button asChild size="sm" className="h-7 px-3 rounded-lg bg-[#222222] text-[#D4AF37] hover:bg-[#333333] border border-[#D4AF37]/40 font-bold text-xs">
                 <Link to="/markets">Browse Markets →</Link>
               </Button>
@@ -1070,34 +1063,6 @@ export const HomePage: React.FC = () => {
 
           {/* Carousel Controls */}
           <div className="absolute bottom-[12px] right-[12px] z-30 flex items-center gap-[8px]">
-            <button
-              type="button"
-              aria-label={isPaused ? 'Resume auto-scroll' : 'Pause auto-scroll'}
-              onClick={() => {
-                if (isPaused) {
-                  setIsPaused(false);
-                  if (bannerResumeTimerRef.current) {
-                    clearTimeout(bannerResumeTimerRef.current);
-                    bannerResumeTimerRef.current = null;
-                  }
-                } else {
-                  handleBannerInteractionStart();
-                }
-              }}
-              className="h-[32px] px-2.5 rounded-full bg-[rgba(0,0,0,0.65)] border border-[#FFFFFF]/40 text-[#FFFFFF] flex items-center gap-1 hover:bg-[rgba(0,0,0,0.85)] cursor-pointer text-[11px] font-bold"
-            >
-              {isPaused ? (
-                <>
-                  <Play className="h-3 w-3 text-[#25D366] fill-[#25D366]" />
-                  <span>Play</span>
-                </>
-              ) : (
-                <>
-                  <Pause className="h-3 w-3 text-[#D4AF37]" />
-                  <span>Pause</span>
-                </>
-              )}
-            </button>
             <button
               type="button"
               aria-label="Previous slide"
@@ -1617,7 +1582,7 @@ export const HomePage: React.FC = () => {
         ) : (
           <div
             key={`vendors-rot-${rotationTick}`}
-            className="flex overflow-x-auto snap-x snap-mandatory gap-2.5 pb-1 lg:grid lg:grid-cols-6 lg:gap-3 lg:overflow-visible animate-rotate-in"
+            className="grid grid-cols-2 gap-2.5 sm:flex sm:overflow-x-auto sm:snap-x sm:snap-mandatory sm:gap-3 lg:grid-cols-6 lg:overflow-visible animate-rotate-in"
           >
             {topVendors.map((stall) => {
               const count = stallItems.filter(
@@ -1644,10 +1609,10 @@ export const HomePage: React.FC = () => {
               return (
                 <Card
                   key={stall.id}
-                  className="min-w-[158px] w-[44vw] max-w-[190px] lg:w-auto lg:min-w-0 lg:max-w-none shrink-0 snap-start overflow-hidden flex flex-col justify-between"
+                  className="w-full sm:min-w-[175px] sm:w-[44vw] sm:max-w-[210px] lg:w-auto lg:min-w-0 lg:max-w-none shrink-0 snap-start overflow-hidden flex flex-col justify-between border-2 border-[#D4AF37]/30 bg-[#FFFFFF] dark:bg-[#111111]"
                 >
                   <div>
-                    <div className="relative h-24 w-full overflow-hidden bg-[#0A0A0A]">
+                    <div className="relative h-32 sm:h-36 w-full overflow-hidden bg-[#0A0A0A]">
                       <MarketImage
                         src={safeCover}
                         alt={stall.stallName}

@@ -1,5 +1,3 @@
-import type { AdminInvite } from '../types/market';
-
 /**
  * 24-hour expiration duration in milliseconds (24 hours).
  */
@@ -25,6 +23,52 @@ export function generateInviteToken(): string {
 }
 
 /**
+ * Generates a 6-digit numeric verification code (100000 - 999999).
+ */
+export function generateAdminInviteCode(): string {
+  try {
+    if (typeof window !== 'undefined' && window.crypto && window.crypto.getRandomValues) {
+      const arr = new Uint32Array(1);
+      window.crypto.getRandomValues(arr);
+      const code = 100000 + (arr[0] % 900000);
+      return String(code);
+    }
+  } catch {
+    // fallback
+  }
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+/**
+ * Deterministic 6-digit fallback code derived from a token/email seed so legacy pending
+ * invites created before inviteCode existed still display and validate a consistent 6-digit code.
+ */
+export function deriveFallbackAdminCode(seed: string): string {
+  const clean = (seed || 'egoole_admin_invite').trim();
+  let hash = 2166136261;
+  for (let i = 0; i < clean.length; i++) {
+    hash ^= clean.charCodeAt(i);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  const code = 100000 + (hash % 900000);
+  return String(code);
+}
+
+/**
+ * Resolves the 6-digit code for any invite record cleanly.
+ */
+export function resolveInviteCode(invite?: {
+  inviteCode?: string;
+  token?: string;
+  id?: string;
+  email?: string;
+} | null): string {
+  const raw = (invite?.inviteCode || '').trim();
+  if (/^\d{6}$/.test(raw)) return raw;
+  return deriveFallbackAdminCode(invite?.token || invite?.id || invite?.email || '');
+}
+
+/**
  * Constructs the absolute URL for the admin invite link.
  */
 export function getInviteUrl(token: string): string {
@@ -40,23 +84,57 @@ export function isInviteExpired(expiresAtMs: number): boolean {
 }
 
 /**
- * Builds a pre-filled WhatsApp share URL for the invite.
+ * Builds the copyable invite message containing the invite URL, 6-digit Admin Code, and 24-hour expiry notice.
+ */
+export function buildAdminInviteCopyMessage(params: {
+  name?: string;
+  email: string;
+  token: string;
+  inviteCode?: string;
+}): string {
+  const inviteUrl = getInviteUrl(params.token);
+  const code = resolveInviteCode({
+    inviteCode: params.inviteCode,
+    token: params.token,
+    email: params.email,
+  });
+
+  return [
+    `Admin Invite for ${params.name?.trim() || params.email.trim()}:`,
+    `Invite Link: ${inviteUrl}`,
+    `Your Admin Code is: ${code}`,
+    `Code expires in 24 hours.`,
+  ].join('\n');
+}
+
+/**
+ * Builds a pre-filled WhatsApp share URL for the invite including the 6-digit Admin Code.
  */
 export function buildAdminInviteWhatsAppUrl(params: {
   name: string;
   email: string;
   token: string;
+  inviteCode?: string;
 }): string {
   const inviteUrl = getInviteUrl(params.token);
+  const code = resolveInviteCode({
+    inviteCode: params.inviteCode,
+    token: params.token,
+    email: params.email,
+  });
+
   const msg = [
     `Hello ${params.name.trim() || 'Admin'},`,
     ``,
     `You have been invited as an Admin for EGO OLE (${params.email.trim()}).`,
     ``,
-    `Click the link below to set your password and activate your Admin access (valid for 24 hours, one-time use):`,
+    `Your Admin Code is: ${code}`,
+    `Code expires in 24 hours.`,
+    ``,
+    `Click the link below to enter your Admin Code, set your password, and activate your Admin access (one-time use):`,
     inviteUrl,
     ``,
-    `After setting your password, you can log in at the secret admin URL using your email and password.`,
+    `After activating, log in anytime using your email and password.`,
   ].join('\n');
 
   return `https://wa.me/?text=${encodeURIComponent(msg)}`;
@@ -71,8 +149,14 @@ export async function sendAdminInviteEmail(payload: {
   email: string;
   name: string;
   token: string;
+  inviteCode?: string;
 }): Promise<{ success: boolean; message: string; inviteUrl: string }> {
   const inviteUrl = getInviteUrl(payload.token);
+  const inviteCode = resolveInviteCode({
+    inviteCode: payload.inviteCode,
+    token: payload.token,
+    email: payload.email,
+  });
   try {
     const res = await fetch('/api/admin/send-invite-email', {
       method: 'POST',
@@ -83,6 +167,7 @@ export async function sendAdminInviteEmail(payload: {
         email: payload.email,
         name: payload.name,
         inviteUrl,
+        inviteCode,
       }),
     });
     if (!res.ok) {

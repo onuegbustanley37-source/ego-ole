@@ -521,6 +521,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <Link to="/partners" className="hover:text-[#4ADE80] transition-colors font-semibold text-[#4ADE80]">
               Banking Partners
             </Link>
+            <Link to="/advertise" className="hover:text-[#D4AF37] transition-colors font-semibold text-[#D4AF37]">
+              Advertise With Us
+            </Link>
             <Link to="/notifications" className="hover:text-[#D4AF37] transition-colors">
               Notifications
             </Link>
@@ -530,62 +533,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <Link to="/vendor/dashboard" className="hover:text-[#D4AF37] transition-colors">
               My Stall
             </Link>
-            <Link to="/terms" className="hover:text-[#D4AF37] transition-colors">
-              Terms
-            </Link>
-            <Link to="/privacy-policy" className="hover:text-[#D4AF37] transition-colors">
-              Privacy
-            </Link>
-            <Link to="/refund-policy" className="hover:text-[#D4AF37] transition-colors">
-              Refund Policy
-            </Link>
-            <button
-              type="button"
-              onClick={() => {
-                void handleManualCheckUpdate();
-              }}
-              disabled={checkingUpdate}
-              className="inline-flex items-center gap-1 hover:text-[#D4AF37] transition-colors font-semibold text-[#D4AF37] cursor-pointer disabled:opacity-60"
-            >
-              <RefreshCw className={`h-3 w-3 ${checkingUpdate ? 'animate-spin' : ''}`} />
-              <span>Refresh / Check for Update (v{APP_VERSION})</span>
-            </button>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-3">
-            <a
-              href="https://wa.me/2349116586105?text=Hello%20EGO%20OLE%2C%20I%20need%20help"
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center justify-center gap-2 rounded-lg bg-[#25D366] px-4 py-2 text-xs font-bold text-[#FFFFFF] hover:bg-[#25D366]/90 transition-colors"
-            >
-              <MessageCircle className="h-4 w-4 shrink-0" />
-              <span>Chat on WhatsApp - 0911 658 6105</span>
-            </a>
-            <a
-              href="mailto:support@egooleapp.com.ng"
-              className="inline-flex items-center justify-center rounded-lg border border-[#16A34A]/60 px-3.5 py-2 text-xs font-semibold text-[#4ADE80] hover:bg-[#16A34A]/10 transition-colors"
-            >
-              support@egooleapp.com.ng
-            </a>
-          </div>
-
-          <div className="text-[11px] text-[#9CA3AF] pt-2 border-t border-[#222222] w-full max-w-3xl space-y-1">
-            <p>EGO OLE Ltd · RC Number: Pending Registration · Lagos, Nigeria</p>
-            <p>
-              <a href="mailto:support@egooleapp.com.ng" className="text-[#4ADE80] hover:underline">
-                support@egooleapp.com.ng
-              </a>{' '}
-              ·{' '}
-              <Link to="/terms" className="hover:text-[#FFFFFF] underline-offset-2 hover:underline">
+          <div className="text-xs text-[#9CA3AF] pt-2 border-t border-[#222222] w-full max-w-md mx-auto">
+            <p className="flex items-center justify-center gap-2">
+              <Link to="/terms" className="hover:text-[#FFFFFF] transition-colors">
                 Terms
-              </Link>{' '}
-              ·{' '}
-              <Link to="/privacy-policy" className="hover:text-[#FFFFFF] underline-offset-2 hover:underline">
+              </Link>
+              <span>•</span>
+              <Link to="/privacy-policy" className="hover:text-[#FFFFFF] transition-colors">
                 Privacy
-              </Link>{' '}
-              ·{' '}
-              <Link to="/refund-policy" className="hover:text-[#FFFFFF] underline-offset-2 hover:underline">
+              </Link>
+              <span>•</span>
+              <Link to="/refund-policy" className="hover:text-[#FFFFFF] transition-colors">
                 Refund Policy
               </Link>
             </p>

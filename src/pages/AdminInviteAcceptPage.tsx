@@ -41,6 +41,7 @@ export function AdminInviteAcceptPage() {
   const [googleBusy, setGoogleBusy] = useState(false);
 
   const [displayName, setDisplayName] = useState('');
+  const [adminCode, setAdminCode] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -148,6 +149,12 @@ export function AdminInviteAcceptPage() {
       return;
     }
 
+    const cleanCode = adminCode.replace(/\D+/g, '').trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setSubmitError('Please enter the 6-digit Admin Code from the App Owner.');
+      return;
+    }
+
     if (!isValidAdminPassword(password)) {
       setSubmitError('Password must be at least 6 characters.');
       return;
@@ -162,6 +169,7 @@ export function AdminInviteAcceptPage() {
     try {
       await acceptAdminInvite({
         token,
+        code: cleanCode,
         password,
         displayName: displayName.trim() || invite?.name || 'Admin',
       });
@@ -390,6 +398,29 @@ export function AdminInviteAcceptPage() {
                     value={invite?.email || ''}
                     disabled
                     className="bg-[#F5F5F5] dark:bg-[#1C1C1C] font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-not-allowed opacity-90"
+                  />
+                </div>
+
+                {/* 6-Digit Admin Code */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5">
+                      <KeyRound className="h-3.5 w-3.5 text-[#D4AF37]" />
+                      6-Digit Admin Code (from Owner)
+                    </span>
+                    <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                      Code expires in 24 hours
+                    </span>
+                  </label>
+                  <Input
+                    required
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    value={adminCode}
+                    onChange={(e) => setAdminCode(e.target.value.replace(/\D+/g, '').slice(0, 6))}
+                    placeholder="Enter 6-digit code"
+                    className="font-mono text-lg tracking-[0.3em] font-extrabold text-center"
                   />
                 </div>
 

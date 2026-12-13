@@ -416,7 +416,7 @@ export const PartnersPage: React.FC = () => {
                 Become a Partner Bank — Contact Us
               </h2>
               <p className="text-xs text-[#4B5563] dark:text-[#9CA3AF]">
-                Connect directly with EGO OLE Ltd (Lagos, Nigeria) for escrow settlement accounts,
+                Connect directly with EGO OLE (Awka, Anambra State) for escrow settlement accounts,
                 instant collection rails, or SME merchant loan origination.
               </p>
             </div>
@@ -437,7 +437,7 @@ export const PartnersPage: React.FC = () => {
                   Partnership Inquiry Logged — Ref {bankSubmittedRef}
                 </p>
                 <p>
-                  Our Lagos partnerships desk will reach out within 1 business day via{' '}
+                  Our partnerships desk will reach out within 1 business day via{' '}
                   <strong>support@egooleapp.com.ng</strong>.
                 </p>
               </div>

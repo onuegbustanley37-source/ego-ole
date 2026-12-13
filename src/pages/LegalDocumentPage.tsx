@@ -21,7 +21,7 @@ export const LegalDocumentPage: React.FC<LegalDocumentPageProps> = ({ docType })
           Back to Home
         </Link>
         <span className="text-[11px] font-mono font-bold text-[#6B7280] dark:text-[#9CA3AF]">
-          EGO OLE Ltd · Lagos, Nigeria
+          EGO OLE - Awka, Anambra State
         </span>
       </div>
 
@@ -37,7 +37,7 @@ export const LegalDocumentPage: React.FC<LegalDocumentPageProps> = ({ docType })
             </div>
             <div>
               <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#4ADE80]">
-                EGO OLE Ltd · RC Number: Pending Registration
+                EGO OLE - Awka, Anambra State
               </p>
               <h1 className="text-xl sm:text-2xl font-extrabold text-[#FFFFFF]">
                 {isTerms ? 'Terms of Service' : 'Safe Pay Escrow & Refund Policy'}
@@ -51,11 +51,11 @@ export const LegalDocumentPage: React.FC<LegalDocumentPageProps> = ({ docType })
             <>
               <section className="space-y-2">
                 <h2 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  1. Corporate Entity &amp; Marketplace Scope
+                  1. Entity &amp; Marketplace Scope
                 </h2>
                 <p>
-                  EGO OLE (<strong>https://www.egooleapp.com.ng</strong>) is operated by{' '}
-                  <strong>EGO OLE Ltd</strong> (RC Number: Pending Registration), Lagos, Nigeria.
+                  EGO OLE (<strong>https://www.egooleapp.com.ng</strong>) operates from{' '}
+                  <strong>EGO OLE - Awka, Anambra State</strong>.
                   The platform connects Nigerian buyers with verified market merchants across Ariaria
                   (Aba), Onitsha Main, Ogbete (Enugu), Relief (Owerri), Eke Awka, and neighboring
                   regional markets.
@@ -81,7 +81,7 @@ export const LegalDocumentPage: React.FC<LegalDocumentPageProps> = ({ docType })
                 </h2>
                 <p>
                   All Safe Pay transactions follow the 4-stage Escrow lifecycle (Paid → In Escrow →
-                  Delivered → Released). EGO OLE Ltd reserves the right to pause payouts, suspend
+                  Delivered → Released). EGO OLE reserves the right to pause payouts, suspend
                   unverified stalls, or intervene in pricing/delivery disputes to protect buyers and
                   settlement banking partners.
                 </p>
@@ -148,7 +148,7 @@ export const LegalDocumentPage: React.FC<LegalDocumentPageProps> = ({ docType })
           <div className="rounded-xl bg-[#F9FAFB] dark:bg-[#0A0A0A] border border-[#E5E7EB] dark:border-[#262626] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div>
               <p className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                EGO OLE Ltd · RC Number: Pending Registration · Lagos, Nigeria
+                EGO OLE - Awka, Anambra State
               </p>
               <p className="text-[#4B5563] dark:text-[#9CA3AF] mt-0.5">
                 Support Desk:{' '}

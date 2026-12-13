@@ -27,7 +27,7 @@ export const PrivacyPolicyPage: React.FC = () => {
             </div>
             <div>
               <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#D4AF37]">
-                EGO OLE Ltd · RC Number: Pending Registration · Lagos, Nigeria
+                EGO OLE - Awka, Anambra State
               </p>
               <h1 className="text-xl sm:text-2xl font-extrabold text-[#FFFFFF]">
                 Privacy Policy &amp; Data Protection
@@ -42,8 +42,8 @@ export const PrivacyPolicyPage: React.FC = () => {
               1. Overview
             </h2>
             <p>
-              EGO OLE (accessible at <strong>https://www.egooleapp.com.ng</strong>), operated by{' '}
-              <strong>EGO OLE Ltd</strong> (RC Number: Pending Registration), Lagos, Nigeria,
+              EGO OLE (accessible at <strong>https://www.egooleapp.com.ng</strong>), operating from{' '}
+              <strong>EGO OLE - Awka, Anambra State</strong>,
               provides live Nigerian market prices, Igbo 4-day market calendar tracking (Eke, Orie,
               Afor, Nkwo), Safe Pay buyer-protected escrow, and verified vendor stalls across
               Southeast Nigeria (Awka, Onitsha, Enugu, Owerri, Aba, and surrounding markets). We
@@ -137,7 +137,7 @@ export const PrivacyPolicyPage: React.FC = () => {
             </p>
             <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 border border-[#D4AF37]/50 space-y-1.5 text-xs">
               <p>
-                <strong>Entity:</strong> EGO OLE Ltd · RC Number: Pending Registration · Lagos, Nigeria
+                <strong>Entity:</strong> EGO OLE - Awka, Anambra State
               </p>
               <p>
                 <strong>Email:</strong>{' '}

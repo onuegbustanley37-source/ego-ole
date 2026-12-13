@@ -124,6 +124,8 @@ export interface Stall {
   trustScore?: number;
   salesCount?: number;
   rating?: number;
+  isSample?: boolean;
+  isOwnerStall?: boolean;
 }
 
 export type ProductPricingMode = 'single' | 'variants';
@@ -218,6 +220,7 @@ export interface AdminInvite {
   token: string;
   email: string;
   name: string;
+  inviteCode?: string;
   invitedBy: string;
   status: AdminInviteStatus;
   expiresAtMs: number;
@@ -236,6 +239,7 @@ export interface ManagedAdminItem {
   createdAtMs: number;
   isOwner: boolean;
   inviteToken?: string;
+  inviteCode?: string;
   expiresAtMs?: number;
   phone?: string;
   accountType?: 'email' | 'phone';
@@ -264,6 +268,24 @@ export interface VendorAccount {
   trustScore?: number;
   salesCount?: number;
   rating?: number;
+  isBlacklisted?: boolean;
+  blacklistReason?: 'Default' | 'Scam' | 'Fraud';
+  blacklistedAtMs?: number;
+}
+
+export type BlacklistReason = 'Default' | 'Scam' | 'Fraud';
+
+export interface BlacklistedBankAccount {
+  id: string;
+  vendorId: string;
+  vendorName: string;
+  stallName?: string;
+  bankName: string;
+  accountNumber: string;
+  accountName: string;
+  reason: BlacklistReason;
+  blacklistedBy: string;
+  createdAtMs: number;
 }
 
 export interface VendorKycSubmission {

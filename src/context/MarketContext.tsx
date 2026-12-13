@@ -104,6 +104,8 @@ import {
   AppNotificationType,
   BankPartnerInquiry,
   BankPartnerInterestType,
+  BlacklistedBankAccount,
+  BlacklistReason,
   CartItem,
   CategoryRecord,
   DEFAULT_ADMIN_NOTIFICATION_SETTINGS,
@@ -153,8 +155,10 @@ import {
 import {
   ADMIN_INVITE_DURATION_MS,
   formatAdminDate,
+  generateAdminInviteCode,
   generateInviteToken,
   isInviteExpired,
+  resolveInviteCode,
   sendAdminInviteEmail,
 } from '../lib/adminInvites';
 import {
@@ -374,7 +378,15 @@ interface MarketContextValue {
   createAdminInvite: (payload: {
     email: string;
     name: string;
-  }) => Promise<{ token: string; inviteUrl: string; emailSent: boolean }>;
+  }) => Promise<{ token: string; inviteCode: string; inviteUrl: string; emailSent: boolean }>;
+  resendAdminInviteCode: (tokenOrId: string) => Promise<{
+    token: string;
+    inviteCode: string;
+    inviteUrl: string;
+    expiresAtMs: number;
+    email: string;
+    name: string;
+  }>;
   createAdminByPhone: (payload: {
     fullName: string;
     phone: string;
@@ -386,6 +398,13 @@ interface MarketContextValue {
   removeAdmin: (email: string) => Promise<void>;
   acceptAdminInvite: (payload: {
     token: string;
+    code?: string;
+    password: string;
+    displayName?: string;
+  }) => Promise<AdminCredentialSession>;
+  acceptAdminInviteByEmailCode: (payload: {
+    email: string;
+    code: string;
     password: string;
     displayName?: string;
   }) => Promise<AdminCredentialSession>;
@@ -671,6 +690,14 @@ interface MarketContextValue {
     stallName?: string;
   }) => Promise<VendorLoanApplication>;
 
+  blacklistedAccounts: BlacklistedBankAccount[];
+  reportVendorBankAccount: (
+    vendorId: string,
+    reason: BlacklistReason,
+    bankDetails?: Partial<VendorPayoutBankDetails>
+  ) => Promise<void>;
+  unblacklistBankAccount: (id: string) => Promise<void>;
+
   alertsDrawerOpen: boolean;
   setAlertsDrawerOpen: (open: boolean) => void;
 
@@ -775,6 +802,7 @@ const LOCAL_ANALYTICS_KEY = 'ego_ole_analytics_events_v2';
 const LOCAL_VENDOR_KYC_KEY = 'ego_ole_vendor_kyc_v1';
 const LOCAL_PARTNER_INQUIRIES_KEY = 'ego_ole_bank_partner_inquiries_v1';
 const LOCAL_VENDOR_LOANS_KEY = 'ego_ole_vendor_loan_applications_v1';
+const LOCAL_BLACKLISTED_BANKS_KEY = 'ego_ole_blacklisted_banks_v1';
 
 function readLocalJson<T>(key: string, fallback: T): T {
   try {
@@ -949,7 +977,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
   const [adminInvites, setAdminInvites] = useState<AdminInvite[]>(() => {
     const list = readLocalJson<AdminInvite[]>(LOCAL_ADMIN_INVITES_KEY, []);
-    return Array.isArray(list) ? list : [];
+    if (!Array.isArray(list)) return [];
+    return list.map((inv) => ({
+      ...inv,
+      inviteCode: resolveInviteCode(inv),
+    }));
   });
   const [adminProfiles, setAdminProfiles] = useState<
     Record<string, { displayName: string; status: 'active' | 'revoked'; createdAtMs: number }>
@@ -1119,6 +1151,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const list = readLocalJson<VendorLoanApplication[]>(LOCAL_VENDOR_LOANS_KEY, []);
     return Array.isArray(list) ? list : [];
   });
+  const [blacklistedAccounts, setBlacklistedAccounts] = useState<BlacklistedBankAccount[]>(() => {
+    const list = readLocalJson<BlacklistedBankAccount[]>(LOCAL_BLACKLISTED_BANKS_KEY, []);
+    return Array.isArray(list) ? list : [];
+  });
 
   const [seedStallOverrides, setSeedStallOverrides] = useState<
     Record<string, 'active' | 'suspended' | 'deleted'>
@@ -1260,6 +1296,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => writeLocalJson(LOCAL_VENDOR_KYC_KEY, vendorKycRecords), [vendorKycRecords]);
   useEffect(() => writeLocalJson(LOCAL_PARTNER_INQUIRIES_KEY, bankPartnerInquiries), [bankPartnerInquiries]);
   useEffect(() => writeLocalJson(LOCAL_VENDOR_LOANS_KEY, vendorLoanApplications), [vendorLoanApplications]);
+  useEffect(() => writeLocalJson(LOCAL_BLACKLISTED_BANKS_KEY, blacklistedAccounts), [blacklistedAccounts]);
 
   // Derived Admin / Owner Flags
   const adminEmailInfo = useMemo<AdminEmailInfo>(() => {
@@ -1622,11 +1659,49 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         fetchTableRows('admins'),
       ]);
 
-    // Extract admin auth secrets if stored on Supabase admins rows
+    // Extract admin auth secrets & synced invite records from Supabase admins rows
+    const remoteSyncedInvites: AdminInvite[] = [];
     if (!adminsRes.missingTable && adminsRes.rows.length > 0) {
       const localAuth = readLocalJson<Record<string, StoredVendorAuth>>(LOCAL_VENDOR_AUTH_KEY, {});
       let authChanged = false;
       for (const row of adminsRes.rows) {
+        const rowRole = String(row.role || '').toLowerCase().trim();
+        if (rowRole === 'invite') {
+          try {
+            const rawMarket = typeof row.market === 'string' ? row.market.trim() : '';
+            if (rawMarket.startsWith('{')) {
+              const parsed = JSON.parse(rawMarket) as Partial<AdminInvite>;
+              if (parsed.token && parsed.email) {
+                remoteSyncedInvites.push({
+                  id: String(parsed.id || parsed.token),
+                  token: String(parsed.token),
+                  email: String(parsed.email).trim().toLowerCase(),
+                  name: String(parsed.name || row.full_name || 'Admin'),
+                  inviteCode: resolveInviteCode({
+                    inviteCode: parsed.inviteCode,
+                    token: String(parsed.token),
+                    email: String(parsed.email),
+                  }),
+                  invitedBy: String(parsed.invitedBy || SUPER_ADMIN_EMAIL),
+                  status:
+                    parsed.status === 'accepted' ||
+                    parsed.status === 'revoked' ||
+                    parsed.status === 'expired'
+                      ? parsed.status
+                      : 'pending',
+                  expiresAtMs: Number(parsed.expiresAtMs || 0),
+                  createdAtMs: Number(parsed.createdAtMs || Date.now()),
+                  acceptedAtMs: parsed.acceptedAtMs ? Number(parsed.acceptedAtMs) : undefined,
+                  revokedAtMs: parsed.revokedAtMs ? Number(parsed.revokedAtMs) : undefined,
+                });
+              }
+            }
+          } catch {
+            // ignore malformed invite JSON
+          }
+          continue;
+        }
+
         const vid = String(row.id || '');
         const salt = String(row.pinSalt ?? row.pin_salt ?? '');
         const hash = String(row.pinHash ?? row.pin_hash ?? '');
@@ -1646,6 +1721,30 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (authChanged) {
         writeLocalJson(LOCAL_VENDOR_AUTH_KEY, localAuth);
       }
+    }
+
+    if (remoteSyncedInvites.length > 0) {
+      setAdminInvites((prev) => {
+        const merged = new Map<string, AdminInvite>();
+        for (const localInv of prev) {
+          merged.set(localInv.token, {
+            ...localInv,
+            inviteCode: resolveInviteCode(localInv),
+          });
+        }
+        for (const rem of remoteSyncedInvites) {
+          const existing = merged.get(rem.token);
+          const remoteNewer =
+            !existing ||
+            rem.status === 'accepted' ||
+            rem.status === 'revoked' ||
+            (rem.expiresAtMs || 0) >= (existing.expiresAtMs || 0);
+          if (remoteNewer) {
+            merged.set(rem.token, rem);
+          }
+        }
+        return Array.from(merged.values()).sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+      });
     }
 
     // Extract vendor auth secrets if stored on Supabase vendors rows
@@ -1694,14 +1793,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let resolvedVendors: VendorAccount[] = [];
     const remoteVendors = !vendorsRes.missingTable && !vendorsRes.error ? vendorsRes.rows.map(normalizeVendorRow) : [];
     const remoteAdmins: VendorAccount[] = !adminsRes.missingTable && !adminsRes.error
-      ? adminsRes.rows.map((row) => ({
-          id: String(row.id || makeVendorDocId(String(row.phone || ''))),
-          brandName: String(row.fullName ?? row.full_name ?? row.name ?? 'Admin'),
-          phone: normalizeVendorPhone(String(row.phone ?? '')),
-          role: 'admin' as const,
-          status: 'active' as const,
-          ownerId: 'admin',
-        }))
+      ? adminsRes.rows
+          .filter((row) => String(row.role || '').toLowerCase().trim() !== 'invite')
+          .map((row) => ({
+            id: String(row.id || makeVendorDocId(String(row.phone || ''))),
+            brandName: String(row.fullName ?? row.full_name ?? row.name ?? 'Admin'),
+            phone: normalizeVendorPhone(String(row.phone ?? '')),
+            role: 'admin' as const,
+            status: 'active' as const,
+            ownerId: 'admin',
+          }))
       : [];
 
     const localSavedVendors = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
@@ -2887,6 +2988,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   // Admin Invites & Phone Admin Creation
+  const syncInviteToSupabase = useCallback(async (inviteRecord: AdminInvite) => {
+    try {
+      await upsertResilient('admins', {
+        id: toDeterministicUuid(`invite_${inviteRecord.token}`),
+        full_name: inviteRecord.name,
+        phone: inviteRecord.email.toLowerCase(),
+        role: 'invite',
+        market: JSON.stringify(inviteRecord),
+      });
+    } catch {
+      // Non-fatal fallback if remote invite persistence is unavailable
+    }
+  }, []);
+
   const createAdminInvite = useCallback(
     async (payload: { email: string; name: string }) => {
       if (!isAdmin) {
@@ -2902,12 +3017,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const token = generateInviteToken();
+      const inviteCode = generateAdminInviteCode();
       const nowMs = Date.now();
       const inviteRecord: AdminInvite = {
         id: token,
         token,
         email: cleanEmail,
         name: cleanName,
+        inviteCode,
         invitedBy: userEmailLower || activeAdminEmailLower || SUPER_ADMIN_EMAIL,
         status: 'pending',
         createdAtMs: nowMs,
@@ -2919,31 +3036,107 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ...prev.filter((inv) => inv.email.toLowerCase() !== cleanEmail || inv.status === 'accepted'),
       ]);
 
+      await syncInviteToSupabase(inviteRecord);
+
       const emailRes = await sendAdminInviteEmail({
         email: cleanEmail,
         name: cleanName,
         token,
+        inviteCode,
       });
 
       return {
         token,
+        inviteCode,
         inviteUrl: emailRes.inviteUrl,
         emailSent: emailRes.success,
       };
     },
-    [isAdmin, userEmailLower, activeAdminEmailLower]
+    [isAdmin, userEmailLower, activeAdminEmailLower, syncInviteToSupabase]
+  );
+
+  const resendAdminInviteCode = useCallback(
+    async (tokenOrId: string) => {
+      if (!isAdmin) {
+        throw new Error('Only an authenticated Owner or Admin can resend invite codes.');
+      }
+      const cleanKey = (tokenOrId || '').trim();
+      const existing = adminInvites.find((inv) => inv.token === cleanKey || inv.id === cleanKey);
+      if (!existing) {
+        throw new Error('Pending admin invite not found.');
+      }
+
+      const nextCode = generateAdminInviteCode();
+      const nowMs = Date.now();
+      const nextExpiresAtMs = nowMs + ADMIN_INVITE_DURATION_MS;
+      const updatedRecord: AdminInvite = {
+        ...existing,
+        inviteCode: nextCode,
+        status: 'pending',
+        expiresAtMs: nextExpiresAtMs,
+        revokedAtMs: undefined,
+      };
+
+      setAdminInvites((prev) =>
+        prev.map((inv) =>
+          inv.token === existing.token || inv.id === existing.id ? updatedRecord : inv
+        )
+      );
+
+      await syncInviteToSupabase(updatedRecord);
+
+      const emailRes = await sendAdminInviteEmail({
+        email: updatedRecord.email,
+        name: updatedRecord.name,
+        token: updatedRecord.token,
+        inviteCode: nextCode,
+      });
+
+      return {
+        token: updatedRecord.token,
+        inviteCode: nextCode,
+        inviteUrl: emailRes.inviteUrl,
+        expiresAtMs: nextExpiresAtMs,
+        email: updatedRecord.email,
+        name: updatedRecord.name,
+      };
+    },
+    [isAdmin, adminInvites, syncInviteToSupabase]
   );
 
   const getAdminInviteByToken = useCallback(
     async (token: string): Promise<AdminInvite | null> => {
       const cleanToken = (token || '').trim();
       if (!cleanToken) return null;
-      const found = adminInvites.find((inv) => inv.token === cleanToken || inv.id === cleanToken);
-      if (!found) return null;
-      if (found.status === 'pending' && isInviteExpired(found.expiresAtMs)) {
-        return { ...found, status: 'expired' };
+      let found = adminInvites.find((inv) => inv.token === cleanToken || inv.id === cleanToken) || null;
+
+      if (!found) {
+        try {
+          const remoteRes = await fetchTableRows('admins');
+          for (const row of remoteRes.rows) {
+            if (String(row.role || '').toLowerCase().trim() !== 'invite') continue;
+            const rawMarket = typeof row.market === 'string' ? row.market.trim() : '';
+            if (!rawMarket.startsWith('{')) continue;
+            const parsed = JSON.parse(rawMarket) as AdminInvite;
+            if (parsed.token === cleanToken || parsed.id === cleanToken) {
+              found = {
+                ...parsed,
+                inviteCode: resolveInviteCode(parsed),
+              };
+              break;
+            }
+          }
+        } catch {
+          // fallback to local lookup result
+        }
       }
-      return found;
+
+      if (!found) return null;
+      const normalized = { ...found, inviteCode: resolveInviteCode(found) };
+      if (normalized.status === 'pending' && isInviteExpired(normalized.expiresAtMs)) {
+        return { ...normalized, status: 'expired' };
+      }
+      return normalized;
     },
     [adminInvites]
   );
@@ -2951,6 +3144,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const acceptAdminInvite = useCallback(
     async (payload: {
       token: string;
+      code?: string;
       password: string;
       displayName?: string;
     }): Promise<AdminCredentialSession> => {
@@ -2965,7 +3159,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('This invite link has already been used.');
       }
       if (isInviteExpired(inv.expiresAtMs) || inv.status === 'expired') {
-        throw new Error('Invite expired, ask Owner to resend');
+        throw new Error('Code expired (24 hours). Ask Owner to click Resend Code.');
+      }
+
+      const expectedCode = resolveInviteCode(inv);
+      const enteredCode = (payload.code || '').replace(/\D+/g, '').trim();
+      if (!enteredCode || enteredCode !== expectedCode) {
+        throw new Error('Invalid 6-digit Admin Code. Ask Owner to check SHOW CODE or Resend Code.');
       }
 
       const session = await createOrResetAdminEmailAccount({
@@ -2974,22 +3174,83 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         displayName: payload.displayName || inv.name,
       });
 
+      const acceptedInvite: AdminInvite = {
+        ...inv,
+        status: 'accepted',
+        acceptedAtMs: Date.now(),
+      };
+
       setAdminInvites((prev) =>
         prev.map((i) =>
-          i.token === inv.token || i.id === inv.id
-            ? { ...i, status: 'accepted', acceptedAtMs: Date.now() }
-            : i
+          i.token === inv.token || i.id === inv.id ? acceptedInvite : i
         )
       );
+      await syncInviteToSupabase(acceptedInvite);
       activateAdminSession(session);
       return session;
     },
-    [getAdminInviteByToken, createOrResetAdminEmailAccount, activateAdminSession]
+    [getAdminInviteByToken, createOrResetAdminEmailAccount, activateAdminSession, syncInviteToSupabase]
+  );
+
+  const acceptAdminInviteByEmailCode = useCallback(
+    async (payload: {
+      email: string;
+      code: string;
+      password: string;
+      displayName?: string;
+    }): Promise<AdminCredentialSession> => {
+      const cleanEmail = normalizeAdminEmail(payload.email);
+      const enteredCode = (payload.code || '').replace(/\D+/g, '').trim();
+      if (!isValidAdminEmail(cleanEmail)) {
+        throw new Error('Please enter your invited Admin Email.');
+      }
+      if (!/^\d{6}$/.test(enteredCode)) {
+        throw new Error('Please enter the 6-digit Admin Code.');
+      }
+
+      let target = adminInvites.find(
+        (inv) => inv.email.toLowerCase() === cleanEmail && inv.status === 'pending'
+      );
+
+      if (!target) {
+        try {
+          const remoteRes = await fetchTableRows('admins');
+          for (const row of remoteRes.rows) {
+            if (String(row.role || '').toLowerCase().trim() !== 'invite') continue;
+            const rawMarket = typeof row.market === 'string' ? row.market.trim() : '';
+            if (!rawMarket.startsWith('{')) continue;
+            const parsed = JSON.parse(rawMarket) as AdminInvite;
+            if (
+              parsed.email?.toLowerCase() === cleanEmail &&
+              parsed.status === 'pending'
+            ) {
+              target = { ...parsed, inviteCode: resolveInviteCode(parsed) };
+              break;
+            }
+          }
+        } catch {
+          // ignore
+        }
+      }
+
+      if (!target) {
+        throw new Error('No active pending invite found for this email. Ask Owner to resend invite.');
+      }
+
+      return acceptAdminInvite({
+        token: target.token,
+        code: enteredCode,
+        password: payload.password,
+        displayName: payload.displayName || target.name,
+      });
+    },
+    [adminInvites, acceptAdminInvite]
   );
 
   const revokeAdminInvite = useCallback(
     async (tokenOrId: string) => {
       if (!isAdmin) throw new Error('Admin access required.');
+      const existing = adminInvites.find((inv) => inv.token === tokenOrId || inv.id === tokenOrId);
       setAdminInvites((prev) =>
         prev.map((inv) =>
           inv.token === tokenOrId || inv.id === tokenOrId
@@ -2997,18 +3258,32 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : inv
         )
       );
+      if (existing) {
+        await syncInviteToSupabase({
+          ...existing,
+          status: 'revoked',
+          revokedAtMs: Date.now(),
+        });
+      }
     },
-    [isAdmin]
+    [isAdmin, adminInvites, syncInviteToSupabase]
   );
 
   const deleteAdminInvite = useCallback(
     async (tokenOrId: string) => {
       if (!isAdmin) throw new Error('Admin access required.');
+      const existing = adminInvites.find((inv) => inv.token === tokenOrId || inv.id === tokenOrId);
       setAdminInvites((prev) =>
         prev.filter((inv) => inv.token !== tokenOrId && inv.id !== tokenOrId)
       );
+      const tokenToDelete = existing?.token || tokenOrId;
+      try {
+        await deleteResilient('admins', toDeterministicUuid(`invite_${tokenToDelete}`));
+      } catch {
+        // non-fatal
+      }
     },
-    [isAdmin]
+    [isAdmin, adminInvites]
   );
 
   const removeAdmin = useCallback(
@@ -3195,6 +3470,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createdAtMs: inv.createdAtMs,
         isOwner: false,
         inviteToken: inv.token,
+        inviteCode: resolveInviteCode(inv),
         expiresAtMs: inv.expiresAtMs,
         accountType: 'email',
       });
@@ -4634,6 +4910,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isValidTenPlusPhone(cleanPhone)) throw new Error('Please enter a valid 10-15 digit phone number.');
       if (!isValidPin(pinUsed)) throw new Error('PIN must be 4 digits.');
 
+      const isBlacklisted = blacklistedAccounts.some(
+        (b) => b.accountNumber.includes(cleanPhone) || b.accountNumber === `PHONE:${cleanPhone}`
+      );
+      if (isBlacklisted) {
+        throw new Error('This phone number or associated bank account has been blacklisted. Registration not permitted.');
+      }
+
       const vendorId = makeVendorDocId(cleanPhone);
       const pinSalt = generatePinSalt();
       const pinHash = await hashPinWithSalt(pinUsed, pinSalt);
@@ -4705,7 +4988,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       return { request: req, vendor, stall: confirmedStall, pinUsed, autoCreatedAccount: true };
     },
-    [markets, refreshStallsFromSupabase]
+    [markets, refreshStallsFromSupabase, blacklistedAccounts]
   );
 
   const approveVendorOnboardingRequest = useCallback(
@@ -5072,12 +5355,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         accountNumber: payload.accountNumber.trim(),
         updatedAtMs: Date.now(),
       };
+      const isBlacklisted = blacklistedAccounts.some(
+        (b) => b.accountNumber === clean.accountNumber || (clean.accountNumber && b.accountNumber.endsWith(clean.accountNumber.slice(-10)))
+      );
+      if (isBlacklisted) {
+        throw new Error('This bank account has been flagged and blacklisted. Payout registration not permitted.');
+      }
       const map = readLocalJson<Record<string, VendorPayoutBankDetails>>(LOCAL_VENDOR_PAYOUT_BANKS_KEY, {});
       map[activeActorId] = clean;
       writeLocalJson(LOCAL_VENDOR_PAYOUT_BANKS_KEY, map);
       return clean;
     },
-    [activeActorId]
+    [activeActorId, blacklistedAccounts]
   );
 
   const submitVendorKyc = useCallback(
@@ -5332,6 +5621,72 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return app;
     },
     [activeActorId, currentVendor, isAdmin, vendorKycRecords, stalls]
+  );
+
+  const reportVendorBankAccount = useCallback(
+    async (
+      vendorId: string,
+      reason: BlacklistReason,
+      bankDetails?: Partial<VendorPayoutBankDetails>
+    ): Promise<void> => {
+      if (!isAdmin) throw new Error('Only Admin or Owner can report vendor bank accounts.');
+      const vendor = vendors.find((v) => v.id === vendorId);
+      if (!vendor) throw new Error('Vendor not found.');
+
+      const bankMap = readLocalJson<Record<string, VendorPayoutBankDetails>>(LOCAL_VENDOR_PAYOUT_BANKS_KEY, {});
+      const existingBank = bankMap[vendorId];
+      const bankName = (bankDetails?.bankName || existingBank?.bankName || 'Direct Account').trim();
+      const accountNumber = (bankDetails?.accountNumber || existingBank?.accountNumber || '').trim();
+      const accountName = (bankDetails?.accountName || existingBank?.accountName || vendor.brandName).trim();
+
+      const newBlacklistEntry: BlacklistedBankAccount = {
+        id: `blk_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        vendorId,
+        vendorName: vendor.brandName,
+        stallName: stalls.find((s) => s.vendorId === vendorId || s.ownerId === vendorId)?.stallName,
+        bankName,
+        accountNumber: accountNumber || `PHONE:${vendor.phone}`,
+        accountName,
+        reason,
+        blacklistedBy: activeActorId || 'Admin',
+        createdAtMs: Date.now(),
+      };
+
+      // 1. Immediately suspend vendor account & mark blacklisted
+      await adminSetVendorStatus(vendorId, 'suspended');
+      setVendors((prev) =>
+        prev.map((v) =>
+          v.id === vendorId
+            ? { ...v, status: 'suspended', isBlacklisted: true, blacklistReason: reason, blacklistedAtMs: Date.now() }
+            : v
+        )
+      );
+
+      // 2. Immediately suspend all stalls belonging to this vendor
+      const vendorStalls = stalls.filter((s) => s.vendorId === vendorId || s.ownerId === vendorId);
+      for (const st of vendorStalls) {
+        try {
+          await adminSetStallSuspended(st.id, true);
+        } catch {
+          // non-fatal
+        }
+      }
+
+      // 3. Save to blacklisted accounts list
+      setBlacklistedAccounts((prev) => [
+        newBlacklistEntry,
+        ...prev.filter((b) => b.accountNumber !== newBlacklistEntry.accountNumber),
+      ]);
+    },
+    [isAdmin, vendors, stalls, adminSetVendorStatus, adminSetStallSuspended, activeActorId]
+  );
+
+  const unblacklistBankAccount = useCallback(
+    async (id: string): Promise<void> => {
+      if (!isAdmin) throw new Error('Only Admin or Owner can manage blacklisted accounts.');
+      setBlacklistedAccounts((prev) => prev.filter((b) => b.id !== id));
+    },
+    [isAdmin]
   );
 
   // =========================================================================
@@ -6059,11 +6414,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       adminInvites,
       managedAdmins,
       createAdminInvite,
+      resendAdminInviteCode,
       createAdminByPhone,
       revokeAdminInvite,
       deleteAdminInvite,
       removeAdmin,
       acceptAdminInvite,
+      acceptAdminInviteByEmailCode,
       getAdminInviteByToken,
       adminResetVendorPin,
       adminBulkResetVendorPins,
@@ -6138,6 +6495,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       submitBankPartnerInquiry,
       vendorLoanApplications,
       submitVendorLoanApplication,
+      blacklistedAccounts,
+      reportVendorBankAccount,
+      unblacklistBankAccount,
       alertsDrawerOpen,
       setAlertsDrawerOpen,
       cart,
@@ -6246,11 +6606,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       adminInvites,
       managedAdmins,
       createAdminInvite,
+      resendAdminInviteCode,
       createAdminByPhone,
       revokeAdminInvite,
       deleteAdminInvite,
       removeAdmin,
       acceptAdminInvite,
+      acceptAdminInviteByEmailCode,
       getAdminInviteByToken,
       adminResetVendorPin,
       adminBulkResetVendorPins,
@@ -6324,6 +6686,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       submitBankPartnerInquiry,
       vendorLoanApplications,
       submitVendorLoanApplication,
+      blacklistedAccounts,
+      reportVendorBankAccount,
+      unblacklistBankAccount,
       alertsDrawerOpen,
       cart,
       cartCount,
