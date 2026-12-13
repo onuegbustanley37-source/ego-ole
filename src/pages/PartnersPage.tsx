@@ -438,7 +438,7 @@ export const PartnersPage: React.FC = () => {
                 </p>
                 <p>
                   Our partnerships desk will reach out within 1 business day via{' '}
-                  <strong>support@egooleapp.com.ng</strong>.
+                  <strong>info@egooleapp.com.ng</strong>.
                 </p>
               </div>
             )}

@@ -72,7 +72,7 @@ export default defineConfig(({ command }) => {
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [
             /^\/api\//i,
-            /\/(version\.json|manifest\.json|manifest\.webmanifest|sw\.js|registerSW\.js)(\?.*)?$/i,
+            /\/(version\.json|manifest\.json|manifest\.webmanifest|sw\.js|dev-sw\.js|sw-push\.js|OneSignalSDKWorker\.js|registerSW\.js)(\?.*)?$/i,
           ],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
           globIgnores: ['**/version.json', '**/manifest.json', '**/manifest.webmanifest'],
@@ -80,7 +80,7 @@ export default defineConfig(({ command }) => {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
             {
-              urlPattern: /^\/(version\.json|manifest\.json|manifest\.webmanifest|sw\.js|registerSW\.js)(\?.*)?$/i,
+              urlPattern: /^\/(version\.json|manifest\.json|manifest\.webmanifest|sw\.js|dev-sw\.js|sw-push\.js|OneSignalSDKWorker\.js|registerSW\.js)(\?.*)?$/i,
               handler: 'NetworkOnly',
             },
             {
@@ -170,7 +170,7 @@ export default defineConfig(({ command }) => {
         },
         devOptions: {
           enabled: true,
-          type: 'module',
+          type: 'classic',
         },
       }),
       {

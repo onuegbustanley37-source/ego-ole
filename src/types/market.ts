@@ -124,6 +124,7 @@ export interface Stall {
   trustScore?: number;
   salesCount?: number;
   rating?: number;
+  plan?: string;
   isSample?: boolean;
   isOwnerStall?: boolean;
 }
@@ -519,7 +520,11 @@ export const ADVERT_PAYMENT_DETAILS = {
 export interface Advert {
   id: string;
   advertiserName: string;
+  businessName?: string;
+  contactPhone?: string;
+  planMonths?: number;
   imageUrl: string;
+  proofOfPaymentUrl?: string;
   linkOrWhatsapp: string;
   position: AdvertPosition;
   startDate: string; // YYYY-MM-DD

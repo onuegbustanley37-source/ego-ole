@@ -64,7 +64,7 @@ export async function checkForAppUpdate(options?: {
     let remoteVersion = APP_VERSION;
     let remoteBuildMismatch = false;
 
-    if ('serviceWorker' in navigator) {
+    if ('serviceWorker' in navigator && import.meta.env.PROD && navigator.onLine) {
       try {
         const regs = await navigator.serviceWorker.getRegistrations();
         await Promise.all(

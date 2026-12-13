@@ -718,7 +718,11 @@ interface MarketContextValue {
   saveAdvert: (payload: {
     advertId?: string;
     advertiserName: string;
+    businessName?: string;
+    contactPhone?: string;
+    planMonths?: number;
     imageUrl: string;
+    proofOfPaymentUrl?: string;
     linkOrWhatsapp?: string;
     position: AdvertPosition;
     startDate: string;
@@ -1926,9 +1930,34 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       writeLocalJson(LOCAL_FS_ORDERS_KEY, nextOrders);
     }
 
-    // Adverts (Never auto-seed fake adverts — keep empty if table is empty)
+    // Adverts (Never auto-seed fake adverts — keep empty if table is empty, preserve cached proof/metadata if columns stripped)
     if (!advertsRes.missingTable && !advertsRes.error) {
-      const liveAdverts = advertsRes.rows.map(normalizeAdvertRow);
+      const cachedAdverts = readLocalJson<Advert[]>(LOCAL_ADVERTS_KEY, []);
+      const cachedMap = new Map<string, Advert>(cachedAdverts.map((a) => [a.id, a]));
+      const liveAdverts = advertsRes.rows.map((row) => {
+        const norm = normalizeAdvertRow(row);
+        const prev = cachedMap.get(norm.id);
+        if (!prev) return norm;
+        return {
+          ...prev,
+          ...norm,
+          businessName: norm.businessName || prev.businessName,
+          contactPhone: norm.contactPhone || prev.contactPhone,
+          planMonths: norm.planMonths ?? prev.planMonths,
+          imageUrl: norm.imageUrl || prev.imageUrl,
+          proofOfPaymentUrl: norm.proofOfPaymentUrl || prev.proofOfPaymentUrl,
+          startDate: row.startDate || row.start_date ? norm.startDate : prev.startDate,
+          endDate: row.endDate || row.end_date ? norm.endDate : prev.endDate,
+          monthlyPrice:
+            row.monthlyPrice != null || row.monthly_price != null
+              ? norm.monthlyPrice
+              : prev.monthlyPrice,
+          amountPaid:
+            row.amountPaid != null || row.amount_paid != null
+              ? norm.amountPaid
+              : prev.amountPaid,
+        };
+      });
       setFsAdverts(liveAdverts);
       writeLocalJson(LOCAL_ADVERTS_KEY, liveAdverts);
     }
@@ -2059,14 +2088,22 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const stalls = useMemo<Stall[]>(() => {
     const map = new Map<string, Stall>();
-    if (fsStalls.length > 0) {
-      for (const s of fsStalls) map.set(s.id, s);
-    } else {
-      for (const s of SEED_STALLS) {
-        const mod = seedStallOverrides[s.id];
-        if (mod === 'deleted') continue;
-        map.set(s.id, mod === 'suspended' ? { ...s, status: 'suspended' } : s);
+    const fsIds = new Set(fsStalls.map((s) => s.id));
+    const fsNames = new Set(fsStalls.map((s) => s.stallName.toLowerCase().trim()));
+    for (const s of SEED_STALLS) {
+      const mod = seedStallOverrides[s.id];
+      if (mod === 'deleted') continue;
+      if (
+        fsIds.has(s.id) ||
+        fsIds.has(toDeterministicUuid(s.id)) ||
+        fsNames.has(s.stallName.toLowerCase().trim())
+      ) {
+        continue;
       }
+      map.set(s.id, mod === 'suspended' ? { ...s, status: 'suspended' } : s);
+    }
+    for (const s of fsStalls) {
+      map.set(s.id, s);
     }
     return Array.from(map.values()).map((st) => {
       const kyc = vendorKycRecords[st.vendorId || st.ownerId] || vendorKycRecords[st.ownerId];
@@ -2085,14 +2122,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const rawMergedStallItems = useMemo<StallItem[]>(() => {
     const map = new Map<string, StallItem>();
-    if (fsStallItems.length > 0) {
-      for (const si of fsStallItems) map.set(si.id, si);
-    } else {
-      for (const si of SEED_STALL_ITEMS) {
-        const mod = seedItemOverrides[si.id];
-        if (mod?.deleted) continue;
-        map.set(si.id, mod ? { ...si, ...mod } : si);
-      }
+    const fsItemIds = new Set(fsStallItems.map((si) => si.id));
+    for (const si of SEED_STALL_ITEMS) {
+      const mod = seedItemOverrides[si.id];
+      if (mod?.deleted) continue;
+      if (fsItemIds.has(si.id) || fsItemIds.has(toDeterministicUuid(si.id))) continue;
+      map.set(si.id, mod ? { ...si, ...mod } : si);
+    }
+    for (const si of fsStallItems) {
+      map.set(si.id, si);
     }
     return Array.from(map.values()).filter((si) => si.status === 'active');
   }, [fsStallItems, seedItemOverrides]);
@@ -6157,7 +6195,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     async (payload: {
       advertId?: string;
       advertiserName: string;
+      businessName?: string;
+      contactPhone?: string;
+      planMonths?: number;
       imageUrl: string;
+      proofOfPaymentUrl?: string;
       linkOrWhatsapp?: string;
       position: AdvertPosition;
       startDate: string;
@@ -6166,12 +6208,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       monthlyPrice?: number;
       amountPaid?: number;
     }): Promise<string> => {
-      if (!isAdmin) throw new Error('Admin access required to manage adverts.');
+      const isPublicPendingSubmission = !payload.advertId && payload.status === 'pending';
+      if (!isAdmin && !isPublicPendingSubmission) {
+        throw new Error('Admin access required to manage adverts.');
+      }
       const cleanName = (payload.advertiserName || '').trim().slice(0, 100);
       if (cleanName.length < 2) throw new Error('Advertiser Name must be at least 2 characters.');
       const safeImage = (payload.imageUrl || '').trim();
       if (safeImage.length < 10) throw new Error('Please upload an advert banner picture.');
-      if (safeImage.length > 480000) throw new Error('Picture too big, pick smaller one');
+      if (safeImage.startsWith('data:') && safeImage.length > 900000) {
+        throw new Error('Picture too big, pick smaller one');
+      }
+      const safeProof = (payload.proofOfPaymentUrl || '').trim();
+      if (safeProof.startsWith('data:') && safeProof.length > 900000) {
+        throw new Error('Proof of payment image too big, pick smaller one');
+      }
 
       const startDate = (payload.startDate || '').trim();
       const endDate = (payload.endDate || '').trim();
@@ -6186,7 +6237,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const advertId =
         payload.advertId || `adv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       const existing = fsAdverts.find((a) => a.id === advertId);
-      const resolvedStatus: AdvertStatus = payload.status || existing?.status || 'active';
+      const resolvedStatus: AdvertStatus = isAdmin
+        ? payload.status || existing?.status || 'active'
+        : 'pending';
       const monthlyPrice =
         typeof payload.monthlyPrice === 'number' && payload.monthlyPrice >= 0
           ? Math.round(payload.monthlyPrice)
@@ -6199,7 +6252,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nextRecord: Advert = {
         id: advertId,
         advertiserName: cleanName,
+        businessName: payload.businessName?.trim() || existing?.businessName,
+        contactPhone: payload.contactPhone?.trim() || existing?.contactPhone,
+        planMonths: payload.planMonths ?? existing?.planMonths,
         imageUrl: safeImage,
+        proofOfPaymentUrl: safeProof || existing?.proofOfPaymentUrl,
         linkOrWhatsapp: (payload.linkOrWhatsapp || '').trim().slice(0, 300),
         position: 'hero_background',
         startDate,
@@ -6207,7 +6264,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         status: resolvedStatus,
         monthlyPrice,
         amountPaid: resolvedAmountPaid,
-        ownerId: existing?.ownerId || activeActorId || SUPER_ADMIN_EMAIL,
+        ownerId: existing?.ownerId || activeActorId || 'public_advertiser',
       };
 
       try {
@@ -6218,11 +6275,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      setFsAdverts((prev) =>
-        prev.some((a) => a.id === advertId)
+      setFsAdverts((prev) => {
+        const next = prev.some((a) => a.id === advertId)
           ? prev.map((a) => (a.id === advertId ? nextRecord : a))
-          : [nextRecord, ...prev]
-      );
+          : [nextRecord, ...prev];
+        writeLocalJson(LOCAL_ADVERTS_KEY, next);
+        return next;
+      });
       return advertId;
     },
     [isAdmin, fsAdverts, advertMonthlyPrice, activeActorId]
@@ -6238,7 +6297,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         target?.startDate && target?.endDate
           ? diffYmdDays(target.startDate, target.endDate)
           : ADVERT_DEFAULT_DURATION_DAYS;
-      const months = Math.max(1, Math.round(daysSpan / ADVERT_DEFAULT_DURATION_DAYS));
+      const months = Math.max(1, target?.planMonths ?? Math.round(daysSpan / ADVERT_DEFAULT_DURATION_DAYS));
       const dueAmount = monthlyPrice * months;
       const nextAmountPaid = Math.max(dueAmount, target?.amountPaid ?? 0);
       const needsFreshDates = !target?.endDate || target.endDate < todayYmd;
@@ -6263,20 +6322,22 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!isMissingTableError(err)) throw err;
       }
 
-      setFsAdverts((prev) =>
-        prev.map((a) =>
+      setFsAdverts((prev) => {
+        const next = prev.map((a) =>
           a.id === advertId
             ? {
                 ...a,
-                status: 'active',
+                status: 'active' as const,
                 monthlyPrice,
                 amountPaid: nextAmountPaid,
                 startDate: nextStartDate,
                 endDate: nextEndDate,
               }
             : a
-        )
-      );
+        );
+        writeLocalJson(LOCAL_ADVERTS_KEY, next);
+        return next;
+      });
       return nextAmountPaid;
     },
     [isAdmin, fsAdverts, advertMonthlyPrice]
@@ -6312,20 +6373,22 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (!isMissingTableError(err)) throw err;
       }
 
-      setFsAdverts((prev) =>
-        prev.map((a) =>
+      setFsAdverts((prev) => {
+        const next = prev.map((a) =>
           a.id === advertId
             ? {
                 ...a,
-                status: 'active',
+                status: 'active' as const,
                 startDate: nextStartDate,
                 endDate: nextEndDate,
                 monthlyPrice: currentRate,
                 amountPaid: nextAmountPaid,
               }
             : a
-        )
-      );
+        );
+        writeLocalJson(LOCAL_ADVERTS_KEY, next);
+        return next;
+      });
       return currentRate;
     },
     [isAdmin, fsAdverts, advertMonthlyPrice]
@@ -6339,7 +6402,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } catch (err) {
         if (!isMissingTableError(err)) throw err;
       }
-      setFsAdverts((prev) => prev.map((a) => (a.id === advertId ? { ...a, status } : a)));
+      setFsAdverts((prev) => {
+        const next = prev.map((a) => (a.id === advertId ? { ...a, status } : a));
+        writeLocalJson(LOCAL_ADVERTS_KEY, next);
+        return next;
+      });
     },
     [isAdmin]
   );
@@ -6352,7 +6419,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } catch (err) {
         if (!isMissingTableError(err)) throw err;
       }
-      setFsAdverts((prev) => prev.filter((a) => a.id !== advertId));
+      setFsAdverts((prev) => {
+        const next = prev.filter((a) => a.id !== advertId);
+        writeLocalJson(LOCAL_ADVERTS_KEY, next);
+        return next;
+      });
     },
     [isAdmin]
   );

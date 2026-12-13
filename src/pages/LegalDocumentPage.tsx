@@ -153,10 +153,10 @@ export const LegalDocumentPage: React.FC<LegalDocumentPageProps> = ({ docType })
               <p className="text-[#4B5563] dark:text-[#9CA3AF] mt-0.5">
                 Support Desk:{' '}
                 <a
-                  href="mailto:support@egooleapp.com.ng"
+                  href="mailto:info@egooleapp.com.ng"
                   className="text-[#16A34A] font-bold hover:underline"
                 >
-                  support@egooleapp.com.ng
+                  info@egooleapp.com.ng
                 </a>
               </p>
             </div>

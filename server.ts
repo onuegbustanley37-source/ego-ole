@@ -211,6 +211,8 @@ async function startServer() {
       p === '/manifest.json' ||
       p === '/manifest.webmanifest' ||
       p === '/sw.js' ||
+      p === '/dev-sw.js' ||
+      p === '/sw-push.js' ||
       p === '/registerSW.js' ||
       p.startsWith('/api/')
     ) {

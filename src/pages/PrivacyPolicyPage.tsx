@@ -133,7 +133,7 @@ export const PrivacyPolicyPage: React.FC = () => {
               You can clear your saved alerts, notification opt-ins, or vendor listings at any
               time from your Profile or Vendor Dashboard. To request permanent account or data
               deletion, or to report a privacy concern, contact us at{' '}
-              <strong>support@egooleapp.com.ng</strong> or on our official WhatsApp:
+              <strong>info@egooleapp.com.ng</strong> or on our official WhatsApp:
             </p>
             <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 border border-[#D4AF37]/50 space-y-1.5 text-xs">
               <p>
@@ -142,10 +142,10 @@ export const PrivacyPolicyPage: React.FC = () => {
               <p>
                 <strong>Email:</strong>{' '}
                 <a
-                  href="mailto:support@egooleapp.com.ng"
+                  href="mailto:info@egooleapp.com.ng"
                   className="text-[#D4AF37] hover:underline font-mono"
                 >
-                  support@egooleapp.com.ng
+                  info@egooleapp.com.ng
                 </a>
               </p>
               <p className="flex items-center gap-1.5">

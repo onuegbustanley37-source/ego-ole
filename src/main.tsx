@@ -5,7 +5,6 @@ import {
   applyAppUpdateNow,
   checkForAppUpdate,
   markCurrentVersionActive,
-  notifyAppUpdateAvailable,
   registerUpdateSW,
 } from './lib/appVersion';
 import './index.css';
@@ -17,15 +16,14 @@ if (typeof window !== 'undefined') {
     const updateSW = registerSW({
       immediate: true,
       onNeedRefresh() {
-        notifyAppUpdateAvailable();
+        // Silent background update; do not show bottom-right refresh pill
       },
       onRegisteredSW(_url, r) {
-        if (r) {
-          void r.update();
+        if (r && import.meta.env.PROD) {
           window.setInterval(() => {
             if (navigator.onLine) {
-              void r.update();
-              void checkForAppUpdate({ dispatchToast: true });
+              void r.update().catch(() => {});
+              void checkForAppUpdate({ dispatchToast: false });
             }
           }, 30000);
         }
@@ -38,26 +36,28 @@ if (typeof window !== 'undefined') {
     registerUpdateSW(updateSW);
   }
 
-  // Check for new version immediately when app opens, returns online, or regains focus
-  void checkForAppUpdate({ dispatchToast: true });
+  if (import.meta.env.PROD) {
+    // Check for new version quietly in production without showing bottom-right refresh toast
+    void checkForAppUpdate({ dispatchToast: false });
 
-  window.addEventListener('online', () => {
-    void checkForAppUpdate({ dispatchToast: true });
-  });
+    window.addEventListener('online', () => {
+      void checkForAppUpdate({ dispatchToast: false });
+    });
 
-  window.addEventListener('focus', () => {
-    void checkForAppUpdate({ dispatchToast: true });
-  });
+    window.addEventListener('focus', () => {
+      void checkForAppUpdate({ dispatchToast: false });
+    });
 
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      void checkForAppUpdate({ dispatchToast: true });
-    }
-  });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        void checkForAppUpdate({ dispatchToast: false });
+      }
+    });
+  }
 
   // Expose manual check & apply helpers globally
   (window as unknown as Record<string, unknown>).__egoOleCheckForUpdate = () =>
-    checkForAppUpdate({ dispatchToast: true });
+    checkForAppUpdate({ dispatchToast: false });
   (window as unknown as Record<string, unknown>).__egoOleApplyUpdateNow = applyAppUpdateNow;
 }
 

@@ -483,6 +483,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [copiedBank, setCopiedBank] = useState(false);
   const [deleteTargetAdvert, setDeleteTargetAdvert] = useState<Advert | null>(null);
   const [deleteAdvertBusy, setDeleteAdvertBusy] = useState(false);
+  const [previewAdvert, setPreviewAdvert] = useState<Advert | null>(null);
 
   // Analytics State & Derived Data
   const [analyticsTimeFilter, setAnalyticsTimeFilter] = useState<'today' | 'week' | 'month' | 'all'>('week');
@@ -2816,7 +2817,7 @@ export const AdminDashboardPage: React.FC = () => {
                         type="email"
                         value={activateCodeEmail}
                         onChange={(e) => setActivateCodeEmail(e.target.value)}
-                        placeholder="e.g. paschalchisom080@gmail.com"
+                        placeholder="e.g. admin@egooleapp.com.ng"
                         className="h-12 text-base bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
                       />
                     </div>
@@ -6764,7 +6765,7 @@ export const AdminDashboardPage: React.FC = () => {
                       {editingAdvertId ? 'Edit Advert' : 'Add New Advert'}
                     </h2>
                     <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
-                      Hero background adverts auto-slide every 5 seconds on Home and stop automatically after End Date.
+                      Approved adverts fade in and out smoothly on Home as a Sponsored digital display and stop automatically after End Date.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -7077,11 +7078,33 @@ export const AdminDashboardPage: React.FC = () => {
                                 fallbackLabel="No Image"
                               />
                             </div>
+                            {ad.proofOfPaymentUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewAdvert(ad)}
+                                className="h-20 w-16 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] border-2 border-[#16A34A] relative cursor-pointer group"
+                                title="View Proof of Payment"
+                              >
+                                <img
+                                  src={ad.proofOfPaymentUrl}
+                                  alt={`Proof for ${ad.advertiserName}`}
+                                  className="w-full h-full object-cover group-hover:opacity-80 transition-opacity"
+                                />
+                                <span className="absolute inset-x-0 bottom-0 bg-[#16A34A] text-[#FFFFFF] text-[8px] font-extrabold text-center py-0.5 uppercase">
+                                  Proof
+                                </span>
+                              </button>
+                            )}
                             <div className="min-w-0 space-y-1">
                               <div className="flex flex-wrap items-center gap-2">
                                 <p className="text-sm sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
                                   {ad.advertiserName}
                                 </p>
+                                {ad.businessName && ad.businessName !== ad.advertiserName && (
+                                  <span className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]/80">
+                                    ({ad.businessName})
+                                  </span>
+                                )}
                                 <span
                                   className={`rounded px-2 py-0.5 text-[10px] font-extrabold uppercase ${
                                     computed === 'Active'
@@ -7091,8 +7114,13 @@ export const AdminDashboardPage: React.FC = () => {
                                         : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#333333]'
                                   }`}
                                 >
-                                  {computed === 'Pending' ? 'Pending Payment' : computed}
+                                  {computed === 'Pending' ? 'Pending Review' : computed}
                                 </span>
+                                {ad.proofOfPaymentUrl && (
+                                  <span className="rounded px-2 py-0.5 text-[10px] font-extrabold uppercase bg-[#16A34A]/15 text-[#16A34A] border border-[#16A34A]/40">
+                                    Proof Attached
+                                  </span>
+                                )}
                                 <span className="rounded px-2 py-0.5 text-[10px] font-mono font-bold bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF]">
                                   Amount Paid: {formatNaira(amountPaid)}
                                   {computed === 'Pending' ? ` (${formatNaira(dueAmount)} due)` : ''}
@@ -7110,21 +7138,36 @@ export const AdminDashboardPage: React.FC = () => {
                                   {daysRemaining} {daysRemaining === 1 ? 'day' : 'days'} remaining
                                 </span>
                               </p>
-                              {resolvedHref && (
-                                <a
-                                  href={resolvedHref}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#D4AF37] hover:underline truncate max-w-full"
-                                >
-                                  <ExternalLink className="h-3 w-3 shrink-0" />
-                                  {ad.linkOrWhatsapp}
-                                </a>
-                              )}
+                              <div className="flex flex-wrap items-center gap-3">
+                                {ad.contactPhone && (
+                                  <span className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]">
+                                    WhatsApp: {ad.contactPhone}
+                                  </span>
+                                )}
+                                {resolvedHref && (
+                                  <a
+                                    href={resolvedHref}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#D4AF37] hover:underline truncate max-w-full"
+                                  >
+                                    <ExternalLink className="h-3 w-3 shrink-0" />
+                                    {ad.linkOrWhatsapp}
+                                  </a>
+                                )}
+                              </div>
                             </div>
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewAdvert(ad)}
+                              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] text-xs font-extrabold cursor-pointer transition-colors"
+                            >
+                              <Eye className="h-3.5 w-3.5" />
+                              Review Flier &amp; Proof
+                            </button>
                             {computed === 'Pending' ? (
                               <Button
                                 type="button"
@@ -8838,7 +8881,7 @@ export const AdminDashboardPage: React.FC = () => {
                     type="email"
                     value={settingsNewAdminEmail}
                     onChange={(e) => setSettingsNewAdminEmail(e.target.value)}
-                    placeholder="e.g. admin@egoole.ng"
+                    placeholder="e.g. admin@egooleapp.com.ng"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -8934,6 +8977,99 @@ export const AdminDashboardPage: React.FC = () => {
                   </button>
                 </div>
               )}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Advert Flier & Proof of Payment Review Dialog */}
+      <Dialog
+        open={Boolean(previewAdvert)}
+        onOpenChange={(open) => {
+          if (!open) setPreviewAdvert(null);
+        }}
+      >
+        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#D4AF37] max-w-2xl">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-5 py-4 border-b border-[#D4AF37]">
+            <DialogHeader>
+              <DialogTitle className="text-base font-extrabold text-[#FFFFFF]">
+                Advert Review — {previewAdvert?.advertiserName}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#F5F5F5]/80">
+                {previewAdvert
+                  ? `${previewAdvert.businessName || previewAdvert.advertiserName} · ${previewAdvert.startDate} to ${previewAdvert.endDate}${previewAdvert.contactPhone ? ` · WhatsApp: ${previewAdvert.contactPhone}` : ''}`
+                  : ''}
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          {previewAdvert && (
+            <div className="p-4 sm:p-5 space-y-4 max-h-[75vh] overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-[#0A0A0A] dark:text-[#D4AF37]">
+                    Advert Banner / Flier
+                  </p>
+                  <div className="rounded-xl overflow-hidden bg-[#0A0A0A] border border-[#333333] aspect-[4/3] flex items-center justify-center">
+                    <MarketImage
+                      src={previewAdvert.imageUrl}
+                      alt={previewAdvert.advertiserName}
+                      className="w-full h-full object-contain"
+                      fallbackLabel="No Flier"
+                    />
+                  </div>
+                </div>
+                <div className="space-y-1.5">
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-[#16A34A]">
+                    Proof of Payment
+                  </p>
+                  {previewAdvert.proofOfPaymentUrl ? (
+                    <div className="rounded-xl overflow-hidden bg-[#0A0A0A] border border-[#16A34A] aspect-[4/3] flex items-center justify-center">
+                      <img
+                        src={previewAdvert.proofOfPaymentUrl}
+                        alt={`Payment proof for ${previewAdvert.advertiserName}`}
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border border-dashed border-[#333333]/30 bg-[#F5F5F5] dark:bg-[#111111] aspect-[4/3] flex items-center justify-center p-4 text-center">
+                      <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/75">
+                        No proof of payment image uploaded for this advert.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#F5F5F5] dark:border-[#333333]">
+                {previewAdvert.status === 'pending' && (
+                  <Button
+                    type="button"
+                    disabled={advertBusy}
+                    onClick={async () => {
+                      const target = previewAdvert;
+                      setPreviewAdvert(null);
+                      await handleConfirmAdvertPayment(target);
+                    }}
+                    className="bg-[#16A34A] hover:bg-[#16A34A]/90 text-[#FFFFFF] font-extrabold"
+                  >
+                    <Check className="h-4 w-4" />
+                    Approve &amp; Publish to Hero
+                  </Button>
+                )}
+                <button
+                  type="button"
+                  disabled={advertBusy}
+                  onClick={() => {
+                    const target = previewAdvert;
+                    setPreviewAdvert(null);
+                    setDeleteTargetAdvert(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-[#DC2626] text-[#FFFFFF] text-xs font-extrabold cursor-pointer"
+                >
+                  <Trash2 className="h-4 w-4" />
+                  Delete / Reject
+                </button>
+              </div>
             </div>
           )}
         </DialogContent>

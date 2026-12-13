@@ -1381,14 +1381,23 @@ export function serializeProductRow(p: StallItem): Record<string, unknown> {
   return filterPayloadToKnownColumns('products', extended);
 }
 
-export function normalizeAdvertRow(row: Record<string, unknown>): Advert {
+export function normalizeAdvertRow(rawRow: Record<string, unknown>): Advert {
+  const embedded =
+    rawRow.payload && typeof rawRow.payload === 'object' && !Array.isArray(rawRow.payload)
+      ? (rawRow.payload as Record<string, unknown>)
+      : {};
+  const row: Record<string, unknown> = { ...embedded, ...rawRow };
   const rawStatus = str(row.status, 'active').toLowerCase();
   const status: Advert['status'] =
     rawStatus === 'pending' || rawStatus === 'paused' ? rawStatus : 'active';
   return {
     id: str(row.id) || `ad_${Date.now()}`,
     advertiserName: str(row.advertiserName ?? row.advertiser_name ?? row.title ?? row.name) || 'Sponsored Business',
+    businessName: str(row.businessName ?? row.business_name) || undefined,
+    contactPhone: str(row.contactPhone ?? row.contact_phone) || undefined,
+    planMonths: row.planMonths != null || row.plan_months != null ? num(row.planMonths ?? row.plan_months, 1) : undefined,
     imageUrl: str(row.imageUrl ?? row.image_url ?? row.image ?? row.photo) || '',
+    proofOfPaymentUrl: str(row.proofOfPaymentUrl ?? row.proof_of_payment_url ?? row.paymentProofUrl ?? row.payment_proof_url ?? row.proofImage ?? row.proof_image) || undefined,
     linkOrWhatsapp: str(row.linkOrWhatsapp ?? row.link_or_whatsapp ?? row.link ?? row.whatsapp) || '',
     position: 'hero_background',
     startDate: str(row.startDate ?? row.start_date) || '2026-01-01',
@@ -1401,13 +1410,34 @@ export function normalizeAdvertRow(row: Record<string, unknown>): Advert {
 }
 
 export function serializeAdvertRow(ad: Advert): Record<string, unknown> {
+  const payload = {
+    advertiserName: ad.advertiserName,
+    businessName: ad.businessName,
+    contactPhone: ad.contactPhone,
+    planMonths: ad.planMonths,
+    proofOfPaymentUrl: ad.proofOfPaymentUrl,
+    startDate: ad.startDate,
+    endDate: ad.endDate,
+    monthlyPrice: ad.monthlyPrice ?? 5000,
+    amountPaid: ad.amountPaid ?? ad.monthlyPrice ?? 5000,
+  };
   return {
     id: ad.id,
     advertiserName: ad.advertiserName,
     advertiser_name: ad.advertiserName,
+    businessName: ad.businessName,
+    business_name: ad.businessName,
+    contactPhone: ad.contactPhone,
+    contact_phone: ad.contactPhone,
+    planMonths: ad.planMonths,
+    plan_months: ad.planMonths,
     title: ad.advertiserName,
     imageUrl: ad.imageUrl,
     image_url: ad.imageUrl,
+    proofOfPaymentUrl: ad.proofOfPaymentUrl,
+    proof_of_payment_url: ad.proofOfPaymentUrl,
+    paymentProofUrl: ad.proofOfPaymentUrl,
+    payment_proof_url: ad.proofOfPaymentUrl,
     linkOrWhatsapp: ad.linkOrWhatsapp,
     link_or_whatsapp: ad.linkOrWhatsapp,
     link: ad.linkOrWhatsapp,
@@ -1423,6 +1453,7 @@ export function serializeAdvertRow(ad: Advert): Record<string, unknown> {
     amount_paid: ad.amountPaid ?? ad.monthlyPrice ?? 5000,
     ownerId: ad.ownerId || 'admin',
     owner_id: ad.ownerId || 'admin',
+    payload,
   };
 }
 

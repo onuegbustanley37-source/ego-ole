@@ -776,6 +776,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Foodstuff', 'Provisions'],
     status: 'active',
     ownerId: 'seed_vendor_1',
+    plan: 'platinum',
     isSample: true,
   },
   {
@@ -803,6 +804,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Foodstuff', 'Vegetables'],
     status: 'active',
     ownerId: 'seed_vendor_9',
+    plan: 'silver',
     isSample: true,
   },
   {
@@ -830,6 +832,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Livestock', 'Foodstuff'],
     status: 'active',
     ownerId: 'seed_vendor_awka_meat',
+    plan: 'free',
     isSample: true,
   },
 
@@ -859,6 +862,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Vegetables', 'Foodstuff'],
     status: 'active',
     ownerId: 'seed_vendor_2',
+    plan: 'platinum',
   },
   {
     id: 'stall_ochanja_onitsha',
@@ -885,6 +889,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Provisions', 'Foodstuff', 'Meat & Fish'],
     status: 'active',
     ownerId: 'seed_vendor_10',
+    plan: 'silver',
   },
   {
     id: 'stall_ogidi_provisions_hub',
@@ -911,6 +916,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Provisions', 'Foodstuff', 'Livestock', 'Building Materials'],
     status: 'active',
     ownerId: 'seed_vendor_8',
+    plan: 'free',
   },
 
   // NNEWI
@@ -939,6 +945,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Building Materials', 'Electronics'],
     status: 'active',
     ownerId: 'seed_vendor_4',
+    plan: 'gold',
   },
   {
     id: 'stall_nnewi_spares_hub',
@@ -965,6 +972,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Electronics', 'Building Materials'],
     status: 'active',
     ownerId: 'seed_vendor_11',
+    plan: 'free',
   },
 
   // ENUGU
@@ -993,6 +1001,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Vegetables', 'Foodstuff', 'Meat & Fish'],
     status: 'active',
     ownerId: 'seed_vendor_6',
+    plan: 'gold',
   },
   {
     id: 'stall_emene_enugu_foods',
@@ -1019,6 +1028,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Foodstuff', 'Vegetables'],
     status: 'active',
     ownerId: 'seed_vendor_12',
+    plan: 'silver',
   },
 
   // OWERRI
@@ -1047,6 +1057,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Meat & Fish', 'Foodstuff', 'Provisions'],
     status: 'active',
     ownerId: 'seed_vendor_3',
+    plan: 'gold',
   },
   {
     id: 'stall_relief_owerri_groceries',
@@ -1073,6 +1084,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Vegetables', 'Foodstuff'],
     status: 'active',
     ownerId: 'seed_vendor_13',
+    plan: 'silver',
   },
 
   // ABA
@@ -1101,6 +1113,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Clothes', 'Electronics', 'Provisions'],
     status: 'active',
     ownerId: 'seed_vendor_7',
+    plan: 'platinum',
   },
   {
     id: 'stall_ekeoha_aba_fashion',
@@ -1127,6 +1140,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Clothes', 'Foodstuff', 'Provisions'],
     status: 'active',
     ownerId: 'seed_vendor_14',
+    plan: 'free',
   },
 
   // UMUAHIA
@@ -1155,6 +1169,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Foodstuff', 'Vegetables'],
     status: 'active',
     ownerId: 'seed_vendor_15',
+    plan: 'silver',
   },
   {
     id: 'stall_isi_gate_umuahia_mart',
@@ -1181,6 +1196,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Provisions', 'Meat & Fish', 'Foodstuff'],
     status: 'active',
     ownerId: 'seed_vendor_16',
+    plan: 'free',
   },
 
   // ABAKALIKI
@@ -1209,6 +1225,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Foodstuff', 'Livestock'],
     status: 'active',
     ownerId: 'seed_vendor_5',
+    plan: 'gold',
   },
   {
     id: 'stall_kpirikpiri_ebonyi_yams',
@@ -1235,6 +1252,7 @@ export const SEED_STALLS: Stall[] = [
     categories: ['Foodstuff', 'Vegetables'],
     status: 'active',
     ownerId: 'seed_vendor_17',
+    plan: 'free',
   },
 ];
 

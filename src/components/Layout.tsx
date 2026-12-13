@@ -24,7 +24,6 @@ import { SE_STATES, STATE_LGAS } from '../data/igboMarkets';
 import { useMarket } from '../context/MarketContext';
 import { SEState } from '../types/market';
 import { AlertsDialog } from './AlertsDialog';
-import { AppUpdateToast } from './AppUpdateToast';
 import { AuthDialog } from './AuthDialog';
 import { BrandLogo } from './BrandLogo';
 import { CartDialog } from './CartDialog';
@@ -491,7 +490,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1">{children}</main>
+      <main className="flex-1 w-full overflow-x-hidden">{children}</main>
 
       {/* Compact Footer */}
       <footer className="border-t border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] py-6 mt-6">
@@ -535,7 +534,15 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             </Link>
           </div>
 
-          <div className="text-xs text-[#9CA3AF] pt-2 border-t border-[#222222] w-full max-w-md mx-auto">
+          <div className="text-xs text-[#9CA3AF] pt-2 border-t border-[#222222] w-full max-w-md mx-auto space-y-1">
+            <p>
+              <a
+                href="mailto:info@egooleapp.com.ng"
+                className="text-[#D4AF37] hover:underline font-semibold"
+              >
+                info@egooleapp.com.ng
+              </a>
+            </p>
             <p className="flex items-center justify-center gap-2">
               <Link to="/terms" className="hover:text-[#FFFFFF] transition-colors">
                 Terms
@@ -614,7 +621,6 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       <AlertsDialog />
       <CartDialog />
       <OfflineIndicator />
-      <AppUpdateToast />
     </div>
   );
 };

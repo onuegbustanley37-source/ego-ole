@@ -209,7 +209,7 @@ export const PrintableStatementModal: React.FC<PrintableStatementModalProps> = (
           </div>
 
           <p className="text-[11px] text-[#64748B] border-t border-[#E2E8F0] pt-3">
-            Issued electronically by EGO OLE Ltd (Lagos, Nigeria) · support@egooleapp.com.ng · Escrow records reflect verified buyer orders and settlements.
+            Issued electronically by EGO OLE (Awka, Anambra State) · info@egooleapp.com.ng · Escrow records reflect verified buyer orders and settlements.
           </p>
         </div>
       </DialogContent>
