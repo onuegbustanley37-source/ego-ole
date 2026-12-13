@@ -88,7 +88,7 @@ import {
   makeStallSlug,
   SUPER_ADMIN_EMAIL,
 } from '../lib/utils';
-import { normalizeVariants } from '../lib/pricingUtils';
+import { getEffectivePriceBounds, normalizeVariants } from '../lib/pricingUtils';
 import {
   AdminCredentialSession,
   AdminEmailInfo,
@@ -1570,15 +1570,24 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const norm = normalizeProductRow(row);
         const prev = cachedById.get(norm.id);
         const parentStall = stallById.get(norm.stallId);
+        const prevPriceVal = prev?.price || 0;
+        const detectedRemoteDrop =
+          Boolean(prev) && norm.price > 0 && prevPriceVal > 0 && norm.price < prevPriceVal;
+        const hasPriceChanged = Boolean(prev) && norm.price !== prevPriceVal;
+        const resolvedPreviousPrice =
+          row.previousPrice != null || row.previous_price != null
+            ? norm.previousPrice
+            : detectedRemoteDrop
+              ? prevPriceVal
+              : prev?.previousPrice && prev.previousPrice > norm.price
+                ? prev.previousPrice
+                : norm.price;
         return {
           ...(prev || {}),
           ...norm,
           category: row.category ? norm.category : prev?.category || norm.category,
           unit: row.unit ? norm.unit : prev?.unit || norm.unit,
-          previousPrice:
-            row.previousPrice != null || row.previous_price != null
-              ? norm.previousPrice
-              : prev?.previousPrice ?? norm.price,
+          previousPrice: resolvedPreviousPrice,
           pricingMode:
             row.pricingMode || row.pricing_mode
               ? norm.pricingMode
@@ -1614,7 +1623,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ? norm.ownerId
               : prev?.ownerId || parentStall?.ownerId || norm.ownerId,
           photo: norm.photo || prev?.photo || '',
-          updatedAtMs: norm.updatedAtMs ?? prev?.updatedAtMs,
+          updatedAtMs: hasPriceChanged
+            ? Math.max(norm.updatedAtMs || 0, Date.now())
+            : norm.updatedAtMs ?? prev?.updatedAtMs,
         };
       });
     },
@@ -4527,6 +4538,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error(VENDOR_OWN_STALL_ONLY_MSG);
       }
 
+      const oldEffectivePrice = existing
+        ? getEffectivePriceBounds(existing).hasValidPrice
+          ? getEffectivePriceBounds(existing).minPrice
+          : existing.price
+        : 0;
+      const effectivePrevPrice =
+        existing && oldEffectivePrice > 0 && primaryPrice < oldEffectivePrice && prevPrice <= primaryPrice
+          ? oldEffectivePrice
+          : prevPrice;
+
       const nowMs = Date.now();
       const newRecord: StallItem = {
         id: stallItemId,
@@ -4536,7 +4557,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         category: resolvedCategory,
         unit: (payload.unit || 'unit').trim().slice(0, 40),
         price: primaryPrice,
-        previousPrice: prevPrice,
+        previousPrice: effectivePrevPrice,
         priceVaries: Boolean(payload.priceVaries),
         pricingMode,
         minPrice: payload.minPrice,

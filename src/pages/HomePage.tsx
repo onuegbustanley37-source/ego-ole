@@ -31,7 +31,7 @@ import {
   isAdvertCurrentlyActive,
 } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
-import { type SEState, type StallLocationType } from '../types/market';
+import { type SEState, type Stall, type StallLocationType } from '../types/market';
 import { rankCheapestItems } from '../lib/cheapestEngine';
 import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
 import {
@@ -218,6 +218,7 @@ export const HomePage: React.FC = () => {
   const [isPaused, setIsPaused] = useState(false);
   const [vendorRotationTick, setVendorRotationTick] = useState(0);
   const [priceRotationTick, setPriceRotationTick] = useState(0);
+  const [showAllPriceDrops, setShowAllPriceDrops] = useState(false);
   const [lastUpdatedMs, setLastUpdatedMs] = useState(() => Date.now() - 2 * 60 * 1000);
   const mountTimeRef = useRef<number>(Date.now());
   const touchStartXRef = useRef<number | null>(null);
@@ -249,7 +250,7 @@ export const HomePage: React.FC = () => {
     }, 10000);
     const priceTimer = window.setInterval(() => {
       setPriceRotationTick((t) => t + 1);
-    }, 9000);
+    }, 5 * 60 * 1000);
     return () => {
       window.clearInterval(vendorTimer);
       window.clearInterval(priceTimer);
@@ -517,11 +518,10 @@ export const HomePage: React.FC = () => {
     });
   }, [visibleStalls, selectedCity, selectedState, selectedMarketId]);
 
-  // Dynamic Price Drops Today: pulls directly from individual vendor stall items, prioritizes live price drops, and rotates periodically
+  // Dynamic Price Drops Today: pulls directly from all vendor stall items with a price drop and rotates every 5 minutes
   const carouselPriceDeals = useMemo(() => {
     const activeStallMap = new Map(cityVisibleStalls.map((s) => [s.id, s]));
-    const fallbackStallMap = new Map(visibleStalls.map((s) => [s.id, s]));
-    const targetStallMap = activeStallMap.size > 0 ? activeStallMap : fallbackStallMap;
+    const allStallMap = new Map(visibleStalls.map((s) => [s.id, s]));
 
     const tierPriority: Record<VendorPlanTier, number> = {
       platinum: 4,
@@ -530,94 +530,129 @@ export const HomePage: React.FC = () => {
       free: 1,
     };
 
-    const rawEntries = stallItems
-      .filter((si) => {
-        if (si.status !== 'active' || si.hiddenByAdmin || si.inStock === false) return false;
-        const stall = targetStallMap.get(si.stallId);
-        if (!stall) return false;
-        return getEffectivePriceBounds(si).hasValidPrice;
-      })
-      .map((si) => {
-        const stall = targetStallMap.get(si.stallId)!;
-        const ownerVendor = vendors.find((v) => v.id === (stall.vendorId || stall.ownerId));
-        const dealTier = resolveStallPlanTier(stall, vendors);
-        const bounds = getEffectivePriceBounds(si);
-        const hasDrop = si.previousPrice > bounds.minPrice && si.previousPrice > 0;
-        const dropPct = hasDrop
-          ? Math.round(((si.previousPrice - bounds.minPrice) / si.previousPrice) * 100)
-          : 0;
-        const dealPhoto =
-          (isVendorUploadedPhoto(si.photo) ? si.photo : '') ||
-          si.photo ||
-          si.extraPhotos?.[0] ||
-          getDefaultCategoryImage(si.category);
-        const dealPriceDisplay = formatProductPriceDisplay({
-          price: bounds.minPrice,
-          previousPrice: si.previousPrice,
-          pricingMode: si.pricingMode,
-          minPrice: bounds.minPrice,
-          maxPrice: bounds.maxPrice,
-          priceRangeNote: si.priceRangeNote,
-          priceVariants: si.priceVariants,
-          priceVaries: si.priceVaries,
-          unit: si.unit,
-        });
+    const buildDropEntries = (stallMap: Map<string, Stall>) =>
+      stallItems
+        .filter((si) => {
+          if (si.status !== 'active' || si.hiddenByAdmin || si.inStock === false) return false;
+          const stall = stallMap.get(si.stallId);
+          if (!stall) return false;
+          const isTagSponsored = Boolean(
+            si.tags?.some((t) => /\b(sponsored|advert|ad)\b/i.test(t)) ||
+              /sponsored|advert/i.test(si.category) ||
+              /^\[?sponsored\b/i.test(si.itemName.trim())
+          );
+          if (isTagSponsored) return Boolean(si.photo || si.extraPhotos?.[0]);
+          const bounds = getEffectivePriceBounds(si);
+          if (!bounds.hasValidPrice) return false;
+          return si.previousPrice > bounds.minPrice && si.previousPrice > 0;
+        })
+        .map((si) => {
+          const stall = stallMap.get(si.stallId)!;
+          const ownerVendor = vendors.find((v) => v.id === (stall.vendorId || stall.ownerId));
+          const dealTier = resolveStallPlanTier(stall, vendors);
+          const bounds = getEffectivePriceBounds(si);
+          const isSponsored = Boolean(
+            si.tags?.some((t) => /\b(sponsored|advert|ad)\b/i.test(t)) ||
+              /sponsored|advert/i.test(si.category) ||
+              /^\[?sponsored\b/i.test(si.itemName.trim())
+          );
+          const hasDrop = !isSponsored && si.previousPrice > bounds.minPrice && si.previousPrice > 0;
+          const dropPct = hasDrop
+            ? Math.round(((si.previousPrice - bounds.minPrice) / si.previousPrice) * 100)
+            : 0;
+          const dealPhoto =
+            (isVendorUploadedPhoto(si.photo) ? si.photo : '') ||
+            si.photo ||
+            si.extraPhotos?.[0] ||
+            getDefaultCategoryImage(si.category);
+          const dealPriceDisplay = formatProductPriceDisplay({
+            price: bounds.minPrice,
+            previousPrice: si.previousPrice,
+            pricingMode: si.pricingMode,
+            minPrice: bounds.minPrice,
+            maxPrice: bounds.maxPrice,
+            priceRangeNote: si.priceRangeNote,
+            priceVariants: si.priceVariants,
+            priceVaries: si.priceVaries,
+            unit: si.unit,
+          });
 
-        const trust = getVendorTrustSummary({
-          stall,
-          vendor: ownerVendor,
-          kycRecord:
-            vendorKycRecords[stall.vendorId || stall.ownerId] ||
-            vendorKycRecords[stall.ownerId],
-          orders,
-        });
+          const trust = getVendorTrustSummary({
+            stall,
+            vendor: ownerVendor,
+            kycRecord:
+              vendorKycRecords[stall.vendorId || stall.ownerId] ||
+              vendorKycRecords[stall.ownerId],
+            orders,
+          });
 
-        return {
-          key: si.id,
-          itemName: si.itemName,
-          category: si.category,
-          unit: si.unit,
-          stallId: stall.id,
-          stallSlug: stall.slug || stall.id,
-          stallName: stall.stallName,
-          vendorName: ownerVendor?.brandName || stall.vendorName,
-          photo: dealPhoto,
-          priceDisplay: dealPriceDisplay,
-          previousPrice: si.previousPrice,
-          minPrice: bounds.minPrice,
-          pctChange: hasDrop && dropPct > 0 ? -dropPct : 0,
-          hasDrop,
-          dropPct,
-          marketName: si.marketName || stall.marketName,
-          tier: dealTier,
-          tierWeight: tierPriority[dealTier],
-          stallPhone: stall.phone || ownerVendor?.phone,
-          updatedAtMs: si.updatedAtMs || 0,
-          isVerifiedVendor: Boolean(trust.isVerified),
-          trustLine: trust.trustLine,
-        };
-      });
+          return {
+            key: si.id,
+            isSponsored,
+            externalHref: null as string | null,
+            itemName: si.itemName,
+            category: si.category,
+            unit: si.unit,
+            stallId: stall.id,
+            stallSlug: stall.slug || stall.id,
+            stallName: stall.stallName,
+            vendorName: ownerVendor?.brandName || stall.vendorName,
+            photo: dealPhoto,
+            priceDisplay: dealPriceDisplay,
+            previousPrice: si.previousPrice,
+            minPrice: bounds.minPrice,
+            pctChange: dropPct > 0 ? -dropPct : 0,
+            hasDrop,
+            dropPct,
+            marketName: si.marketName || stall.marketName,
+            tier: dealTier,
+            tierWeight: tierPriority[dealTier],
+            stallPhone: stall.phone || ownerVendor?.phone,
+            updatedAtMs: si.updatedAtMs || 0,
+            isVerifiedVendor: Boolean(trust.isVerified),
+            trustLine: trust.trustLine,
+          };
+        })
+        .filter((e) => e.isSponsored || (e.hasDrop && e.dropPct > 0));
 
-    if (rawEntries.length === 0) return [];
+    const cityDrops = buildDropEntries(activeStallMap);
+    const actualDrops = (cityDrops.length > 0 ? cityDrops : buildDropEntries(allStallMap)).sort((a, b) => {
+      const recentDiff = b.updatedAtMs - a.updatedAtMs;
+      if (Math.abs(recentDiff) > 60000) return recentDiff;
+      if (b.dropPct !== a.dropPct) return b.dropPct - a.dropPct;
+      return b.tierWeight - a.tierWeight;
+    });
 
-    // Separate live vendor price drops from other circulating vendor stall products
-    const actualDrops = rawEntries
-      .filter((e) => e.hasDrop && e.dropPct > 0)
-      .sort((a, b) => {
-        const recentDiff = b.updatedAtMs - a.updatedAtMs;
-        if (Math.abs(recentDiff) > 60000) return recentDiff;
-        if (b.dropPct !== a.dropPct) return b.dropPct - a.dropPct;
-        return b.tierWeight - a.tierWeight;
-      });
+    const sponsoredEntries = activeHeroAdverts.map((ad, idx) => ({
+      key: `grid-sponsored-${ad.id}-${idx}`,
+      isSponsored: true,
+      externalHref: formatAdvertHref(ad.linkOrWhatsapp),
+      itemName: ad.advertiserName,
+      category: 'Sponsored',
+      unit: '',
+      stallId: `advert_${ad.id}`,
+      stallSlug: '',
+      stallName: ad.advertiserName,
+      vendorName: ad.advertiserName,
+      photo: ad.imageUrl,
+      priceDisplay: formatProductPriceDisplay({ price: 0, previousPrice: 0, unit: '' }),
+      previousPrice: 0,
+      minPrice: 0,
+      pctChange: 0,
+      hasDrop: false,
+      dropPct: 0,
+      marketName: '',
+      tier: 'platinum' as VendorPlanTier,
+      tierWeight: tierPriority.platinum,
+      stallPhone: ad.contactPhone || '',
+      updatedAtMs: 0,
+      isVerifiedVendor: false,
+      trustLine: '',
+    }));
 
-    const otherStallItems = rawEntries
-      .filter((e) => !e.hasDrop || e.dropPct <= 0)
-      .sort((a, b) => {
-        if (b.tierWeight !== a.tierWeight) return b.tierWeight - a.tierWeight;
-        return b.updatedAtMs - a.updatedAtMs;
-      });
+    if (actualDrops.length === 0 && sponsoredEntries.length === 0) return [];
 
-    // Interleave by stallId so products from different individual vendor stalls circulate fairly
+    // Interleave by stallId so discounted products from different vendor stalls circulate evenly
     const interleaveByStall = <T extends { stallId: string }>(list: T[]): T[] => {
       const queues = new Map<string, T[]>();
       for (const entry of list) {
@@ -641,33 +676,60 @@ export const HomePage: React.FC = () => {
     };
 
     const dropsSpread = interleaveByStall(actualDrops);
-    const othersSpread = interleaveByStall(otherStallItems);
+    const fiveMinsAgo = Date.now() - 5 * 60 * 1000;
+    const freshlyUpdatedDrops = actualDrops.filter((d) => !d.isSponsored && d.updatedAtMs >= fiveMinsAgo);
 
-    // Rotate periodically across both drops and stall products so every vendor's drops circulate
-    const rotatedDrops = rotateArray(dropsSpread, priceRotationTick * 2);
-    const rotatedOthers = rotateArray(othersSpread, priceRotationTick * 3);
+    // Advance every 5 minutes so different vendor discounted items rotate into view automatically
+    const rotationStep = dropsSpread.length > 8 ? 8 : Math.max(2, Math.floor(dropsSpread.length / 2));
+    const rotatedDrops = rotateArray(dropsSpread, priceRotationTick * rotationStep);
 
-    const TARGET_DEALS = 10;
-    const selected: typeof rawEntries = [];
+    const orderedDrops: typeof actualDrops = [];
     const seenKeys = new Set<string>();
 
+    // Reflect freshly updated vendor price drops immediately
+    for (const fresh of freshlyUpdatedDrops) {
+      if (!seenKeys.has(fresh.key)) {
+        orderedDrops.push(fresh);
+        seenKeys.add(fresh.key);
+      }
+    }
     for (const d of rotatedDrops) {
-      if (selected.length >= TARGET_DEALS) break;
       if (!seenKeys.has(d.key)) {
-        selected.push(d);
+        orderedDrops.push(d);
         seenKeys.add(d.key);
       }
     }
-    for (const o of rotatedOthers) {
-      if (selected.length >= TARGET_DEALS) break;
-      if (!seenKeys.has(o.key)) {
-        selected.push(o);
-        seenKeys.add(o.key);
+
+    if (sponsoredEntries.length === 0) return orderedDrops;
+    if (orderedDrops.length === 0) return rotateArray(sponsoredEntries, priceRotationTick);
+
+    // Interleave active approved Sponsored Ads cleanly into the 4-column grid
+    const rotatedAds = rotateArray(sponsoredEntries, priceRotationTick);
+    const combined: typeof actualDrops = [];
+    let adIdx = 0;
+    orderedDrops.forEach((entry, idx) => {
+      combined.push(entry);
+      if ((idx + 1) % 3 === 0 && adIdx < rotatedAds.length) {
+        combined.push(rotatedAds[adIdx]);
+        adIdx += 1;
       }
+    });
+    while (adIdx < rotatedAds.length) {
+      combined.push(rotatedAds[adIdx]);
+      adIdx += 1;
     }
 
-    return selected;
-  }, [cityVisibleStalls, visibleStalls, stallItems, vendors, vendorKycRecords, orders, priceRotationTick]);
+    return combined;
+  }, [
+    cityVisibleStalls,
+    visibleStalls,
+    stallItems,
+    vendors,
+    vendorKycRecords,
+    orders,
+    priceRotationTick,
+    activeHeroAdverts,
+  ]);
 
   const newVendorsThisWeek = useMemo(() => {
     const customVendorCount = cityVisibleStalls.filter((s) => !s.id.startsWith('stall_')).length;
@@ -1044,45 +1106,21 @@ export const HomePage: React.FC = () => {
               const isActive = index === activeSlide;
               const extHref = (slide as any).externalHref;
 
-              const trendingSummaryText = trendingDrop
-                ? `Trending Price: ${trendingDrop.shortName} ${formatNaira(trendingDrop.price)}/${trendingDrop.unit} at ${trendingDrop.marketName}`
-                : 'Trending: Live market prices across South East Nigeria';
-
               const slideInner = slide.isSponsored ? (
-                /* Approved Sponsored Advert Digital Display: separate image zone + bottom-left trending text bar so zero overlap */
-                <div className="flex flex-col h-full w-full bg-[#0A0A0A]">
-                  <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-[#0A0A0A] flex items-center justify-center p-2 sm:p-3">
-                    <span
-                      data-testid="carousel-sponsored-badge"
-                      className="absolute top-3 left-3 z-20 inline-flex items-center rounded-md bg-[#0A0A0A]/90 border border-[#D4AF37] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#D4AF37] shadow-md"
-                    >
-                      Sponsored
-                    </span>
-                    <img
-                      src={slide.imageUrl}
-                      alt={slide.imageAlt}
-                      referrerPolicy="no-referrer"
-                      className="max-h-full max-w-full w-full h-full object-contain rounded-lg"
-                    />
-                  </div>
-
-                  {/* Unobstructed Bottom-Left Write-Up & Trending Price Bar */}
-                  <div className="relative z-20 shrink-0 w-full bg-[#0A0A0A] border-t border-[#D4AF37]/40 px-3.5 py-2.5 sm:px-5 sm:py-3 pr-[96px] sm:pr-[112px] flex flex-col gap-0.5">
-                    <p className="text-[10px] sm:text-xs font-extrabold text-[#D4AF37] leading-tight line-clamp-1">
-                      {trendingSummaryText}
-                    </p>
-                    <h2 className="text-xs sm:text-base font-extrabold text-[#FFFFFF] leading-tight line-clamp-1">
-                      {slide.headline}
-                    </h2>
-                    <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[#4ADE80] leading-none mt-0.5">
-                      {slide.cta}
-                      {extHref ? (
-                        <ExternalLink className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-                      ) : (
-                        <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-                      )}
-                    </span>
-                  </div>
+                /* Approved Sponsored Advert Digital Display: clean full advert image + small corner Sponsored badge only (no text/price overlap) */
+                <div className="relative h-full w-full overflow-hidden bg-[#0A0A0A]">
+                  <span
+                    data-testid="carousel-sponsored-badge"
+                    className="absolute top-3 left-3 z-20 inline-flex items-center rounded-md bg-[#0A0A0A]/85 border border-[#D4AF37] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#D4AF37] shadow-md"
+                  >
+                    Sponsored
+                  </span>
+                  <img
+                    src={slide.imageUrl}
+                    alt={slide.imageAlt}
+                    referrerPolicy="no-referrer"
+                    className="h-full w-full object-contain"
+                  />
                 </div>
               ) : (
                 /* Standard Market Trending Slide with readable bottom-left overlay */
@@ -1775,24 +1813,24 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
-      {/* 4. Price Drops Today: Dynamic Circulating Responsive Grid (Phone 3/row, Desktop 4-5/row, smaller than Top Vendors, NO carousel, NO sliding) */}
-      <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2.5">
+      {/* 4. Price Drops Today: 4-Column Big Cards Grid on All Devices, Auto-Rotates Every 5 Mins from Vendor Stall Drops */}
+      <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
-              {selectedCity !== 'All SE' ? `Live Prices in ${selectedCity}` : 'Price Drops Today'}
+              {selectedCity !== 'All SE' ? `Price Drops in ${selectedCity}` : 'Price Drops Today'}
             </h2>
             <p className="text-[11px] sm:text-xs text-[#333333] dark:text-[#F5F5F5]/80">
               {selectedCity !== 'All SE'
-                ? `Circulating live vendor prices in ${selectedCity}`
-                : 'Circulating live drops & products from vendor stalls Across South East'}
+                ? `Live vendor stall discounts in ${selectedCity} · rotates every 5 mins`
+                : 'Live vendor stall price drops · rotates every 5 mins automatically'}
             </p>
           </div>
           <Link
             to="/prices"
             className="text-xs font-extrabold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
           >
-            See All →
+            View All ({carouselPriceDeals.filter((d) => !d.isSponsored).length}) →
           </Link>
         </div>
 
@@ -1801,73 +1839,157 @@ export const HomePage: React.FC = () => {
             No live price drops available for this filter yet.
           </Card>
         ) : (
-          <div className="grid grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-2 sm:gap-2.5">
-            {carouselPriceDeals.map((prod, index) => {
-              const hasDiscount =
-                (prod.pctChange && prod.pctChange < 0) ||
-                (prod.previousPrice && prod.minPrice && prod.previousPrice > prod.minPrice);
-
-              const displayPct =
-                prod.pctChange !== undefined && prod.pctChange !== 0
-                  ? prod.pctChange
-                  : prod.previousPrice && prod.minPrice && prod.previousPrice > prod.minPrice
-                    ? Math.round(((prod.minPrice - prod.previousPrice) / prod.previousPrice) * 100)
-                    : 0;
-
-              const stallLink = prod.stallSlug
-                ? `/stall/${prod.stallSlug}`
-                : `/stall/${prod.stallId}`;
-
-              return (
-                <Link
-                  key={`home-deal-${prod.key || index}`}
-                  to={stallLink}
-                  className="block min-w-0 group"
-                >
-                  <Card className="h-full overflow-hidden flex flex-col justify-between border border-[#333333]/30 dark:border-[#333333] hover:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111] transition-colors shadow-sm">
-                    <div className="relative h-16 sm:h-20 w-full overflow-hidden bg-[#0A0A0A]">
-                      <MarketImage
-                        src={prod.photo || ''}
-                        fallbackSrc={getDefaultCategoryImage(prod.category)}
-                        alt={prod.itemName}
-                        fallbackLabel={prod.category}
-                        className="w-full h-full object-cover"
-                      />
-                      {hasDiscount && displayPct < 0 && (
-                        <span className="absolute top-1 right-1 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/90 border border-[#25D366] px-1 py-0.5 text-[8px] sm:text-[9px] font-mono font-black text-[#25D366]">
-                          <ArrowDownRight className="h-2 w-2 hidden sm:inline" />
-                          {displayPct}%
+          <div className="space-y-3">
+            <div className="w-full overflow-x-auto pb-2">
+              <div className="grid grid-cols-4 gap-2.5 sm:gap-4 min-w-[680px] md:min-w-0">
+                {(showAllPriceDrops ? carouselPriceDeals : carouselPriceDeals.slice(0, 12)).map((prod, index) => {
+                  if (prod.isSponsored) {
+                    const adInner = (
+                      <Card className="w-full h-full min-h-[250px] sm:min-h-[290px] md:min-h-[320px] overflow-hidden border-2 border-[#D4AF37]/60 hover:border-[#D4AF37] bg-[#0A0A0A] transition-colors shadow-md relative">
+                        <span className="absolute top-2 left-2 z-20 inline-flex items-center rounded bg-[#0A0A0A]/85 border border-[#D4AF37] px-2 py-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#D4AF37] shadow">
+                          Sponsored
                         </span>
-                      )}
-                    </div>
+                        <img
+                          src={prod.photo || ''}
+                          alt={prod.itemName}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-contain bg-[#0A0A0A]"
+                        />
+                      </Card>
+                    );
 
-                    <div className="p-1.5 sm:p-2 flex-1 flex flex-col justify-between gap-0.5 min-w-0">
-                      <div className="space-y-0.5 min-w-0">
-                        <h3 className="text-[10px] sm:text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] leading-tight line-clamp-1 group-hover:text-[#D4AF37]">
-                          {prod.itemName.split(' (')[0]}
-                        </h3>
-                        <p className="font-mono tabular-nums text-[11px] sm:text-xs font-black text-[#D4AF37] truncate">
-                          {prod.priceDisplay.headline}
-                        </p>
-                        {prod.previousPrice &&
-                          prod.previousPrice > 0 &&
-                          prod.previousPrice !== prod.minPrice && (
-                            <p className="font-mono tabular-nums text-[8px] sm:text-[9px] line-through text-[#666666] dark:text-[#9CA3AF] truncate">
-                              {formatNaira(prod.previousPrice)}
-                            </p>
+                    if (prod.externalHref) {
+                      return (
+                        <a
+                          key={`home-deal-${prod.key || index}`}
+                          href={prod.externalHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block h-full group"
+                        >
+                          {adInner}
+                        </a>
+                      );
+                    }
+
+                    return (
+                      <Link
+                        key={`home-deal-${prod.key || index}`}
+                        to={prod.stallId && !prod.stallId.startsWith('advert_') ? `/stall/${prod.stallSlug || prod.stallId}` : '/advertise'}
+                        className="block h-full group"
+                      >
+                        {adInner}
+                      </Link>
+                    );
+                  }
+
+                  const hasDiscount =
+                    (prod.pctChange && prod.pctChange < 0) ||
+                    (prod.previousPrice && prod.minPrice && prod.previousPrice > prod.minPrice);
+
+                  const displayPct =
+                    prod.pctChange !== undefined && prod.pctChange !== 0
+                      ? prod.pctChange
+                      : prod.previousPrice && prod.minPrice && prod.previousPrice > prod.minPrice
+                        ? Math.round(((prod.minPrice - prod.previousPrice) / prod.previousPrice) * 100)
+                        : 0;
+
+                  const stallLink = prod.stallSlug
+                    ? `/stall/${prod.stallSlug}`
+                    : `/stall/${prod.stallId}`;
+
+                  return (
+                    <Card
+                      key={`home-deal-${prod.key || index}`}
+                      className="w-full h-full overflow-hidden flex flex-col justify-between border-2 border-[#333333]/25 dark:border-[#333333] hover:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111] transition-colors shadow-md"
+                    >
+                      <Link to={stallLink} className="group flex-1 flex flex-col">
+                        <div className="relative h-28 sm:h-32 md:h-36 w-full overflow-hidden bg-[#0A0A0A]">
+                          <MarketImage
+                            src={prod.photo || ''}
+                            fallbackSrc={getDefaultCategoryImage(prod.category)}
+                            alt={prod.itemName}
+                            fallbackLabel={prod.category}
+                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          />
+                          {hasDiscount && displayPct < 0 && (
+                            <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/90 border border-[#25D366] px-2 py-0.5 text-[10px] sm:text-xs font-mono font-black text-[#25D366] shadow">
+                              <ArrowDownRight className="h-3 w-3" />
+                              {displayPct}%
+                            </span>
                           )}
-                      </div>
+                          <span className="absolute top-1.5 left-1.5 rounded bg-[#0A0A0A]/85 border border-[#D4AF37]/70 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
+                            Price Drop
+                          </span>
+                        </div>
 
-                      <div className="pt-0.5 border-t border-[#333333]/15 dark:border-[#333333] min-w-0">
-                        <p className="text-[8px] sm:text-[10px] font-semibold text-[#555555] dark:text-[#CCCCCC] truncate">
-                          {prod.stallName}
-                        </p>
+                        <div className="p-2.5 sm:p-3.5 flex-1 flex flex-col justify-between gap-2 min-w-0">
+                          <div className="space-y-1 min-w-0">
+                            <h3 className="text-xs sm:text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] leading-snug line-clamp-2 group-hover:text-[#D4AF37] transition-colors">
+                              {prod.itemName.split(' (')[0]}
+                            </h3>
+                            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                              <p className="font-mono tabular-nums text-sm sm:text-base font-black text-[#D4AF37] truncate">
+                                {prod.priceDisplay.headline}
+                              </p>
+                              {prod.previousPrice &&
+                                prod.previousPrice > 0 &&
+                                prod.previousPrice !== prod.minPrice && (
+                                  <p className="font-mono tabular-nums text-[11px] sm:text-xs line-through text-[#666666] dark:text-[#9CA3AF] truncate">
+                                    {formatNaira(prod.previousPrice)}
+                                  </p>
+                                )}
+                            </div>
+                          </div>
+
+                          <div className="pt-1.5 border-t border-[#333333]/15 dark:border-[#333333] min-w-0 space-y-0.5">
+                            <p className="text-[11px] sm:text-xs font-bold text-[#333333] dark:text-[#E5E5E5] truncate">
+                              {prod.stallName}
+                            </p>
+                            <p className="text-[10px] sm:text-[11px] text-[#666666] dark:text-[#9CA3AF] truncate">
+                              {prod.marketName}
+                            </p>
+                          </div>
+                        </div>
+                      </Link>
+
+                      <div className="px-2.5 pb-2.5 sm:px-3.5 sm:pb-3.5">
+                        <Button
+                          asChild
+                          size="sm"
+                          className="h-8 w-full text-[11px] sm:text-xs font-extrabold bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 rounded-lg"
+                        >
+                          <Link to={stallLink}>Visit Stall →</Link>
+                        </Button>
                       </div>
-                    </div>
-                  </Card>
-                </Link>
-              );
-            })}
+                    </Card>
+                  );
+                })}
+              </div>
+            </div>
+
+            {carouselPriceDeals.length > 12 && (
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowAllPriceDrops((v) => !v)}
+                  className="h-9 px-4 text-xs font-extrabold border-[#D4AF37]/70 text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D4AF37]/15"
+                >
+                  {showAllPriceDrops
+                    ? 'Show Fewer Deals'
+                    : `View All ${carouselPriceDeals.length} Price Drops`}
+                </Button>
+                <Button
+                  asChild
+                  size="sm"
+                  className="h-9 px-4 text-xs font-extrabold bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90"
+                >
+                  <Link to="/prices">Open Full Prices Page →</Link>
+                </Button>
+              </div>
+            )}
           </div>
         )}
       </section>
