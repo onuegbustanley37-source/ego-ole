@@ -30,6 +30,7 @@ import {
 import {
   fetchPushSystemData,
   historyPushActionApi,
+  sanitizePushErrorMessage,
   schedulePushNotification,
   sendCustomPushNotification,
   triggerPushCronCheckApi,
@@ -164,13 +165,13 @@ export const AdminCustomPushSystem: React.FC = () => {
       } else {
         setStatusMessage({
           type: 'error',
-          text: res.error || 'Failed to dispatch notification.',
+          text: sanitizePushErrorMessage(res.error || 'Failed to dispatch notification.'),
         });
       }
     } catch (err) {
       setStatusMessage({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Error sending push notification.',
+        text: sanitizePushErrorMessage(err),
       });
     } finally {
       setDispatching(false);
@@ -211,13 +212,13 @@ export const AdminCustomPushSystem: React.FC = () => {
       } else {
         setStatusMessage({
           type: 'error',
-          text: res.error || 'Failed to schedule push notification.',
+          text: sanitizePushErrorMessage(res.error || 'Failed to schedule push notification.'),
         });
       }
     } catch (err) {
       setStatusMessage({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Error scheduling push notification.',
+        text: sanitizePushErrorMessage(err),
       });
     } finally {
       setDispatching(false);
@@ -337,7 +338,7 @@ export const AdminCustomPushSystem: React.FC = () => {
     } catch (err) {
       setStatusMessage({
         type: 'error',
-        text: err instanceof Error ? err.message : 'Action failed.',
+        text: sanitizePushErrorMessage(err),
       });
     }
   };

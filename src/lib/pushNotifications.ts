@@ -96,17 +96,54 @@ export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistrati
   return resolved;
 }
 
+export function sanitizePushErrorMessage(msg: unknown): string {
+  if (!msg) return 'An unexpected error occurred. Please try again.';
+  const str = msg instanceof Error ? msg.message : String(msg);
+  if (
+    str.includes('Unexpected token') ||
+    str.includes('is not valid JSON') ||
+    str.includes('The page c') ||
+    str.includes('<!DOCTYPE') ||
+    str.includes('<html>')
+  ) {
+    return 'Push notification service temporarily unavailable. Please retry in a few moments.';
+  }
+  return str;
+}
+
+export async function safeParsePushJson<T>(resp: Response, fallback: T): Promise<T> {
+  try {
+    const text = await resp.text();
+    if (!text || !text.trim()) {
+      return fallback;
+    }
+    const clean = text.trim();
+    if (clean.startsWith('<') || clean.startsWith('The page') || (!clean.startsWith('{') && !clean.startsWith('['))) {
+      console.warn('[SafePushJson] Non-JSON payload received:', clean.slice(0, 100));
+      return fallback;
+    }
+    return JSON.parse(clean) as T;
+  } catch (err) {
+    console.warn('[SafePushJson] Parse error handled safely:', err);
+    return fallback;
+  }
+}
+
 export async function fetchPublicPushConfig(forceRefresh = false): Promise<PublicPushConfig | null> {
   if (typeof window === 'undefined') return null;
   if (cachedPublicPushConfig && !forceRefresh) {
     return cachedPublicPushConfig;
   }
   try {
-    const resp = await fetch('/api/push/public-config');
+    const resp = await fetch('/api/push/public-config', {
+      headers: { Accept: 'application/json' },
+    });
     if (!resp.ok) return cachedPublicPushConfig;
-    const data = (await resp.json()) as PublicPushConfig;
-    cachedPublicPushConfig = data;
-    return data;
+    const data = await safeParsePushJson<PublicPushConfig | null>(resp, null);
+    if (data) {
+      cachedPublicPushConfig = data;
+    }
+    return cachedPublicPushConfig;
   } catch {
     return cachedPublicPushConfig;
   }
@@ -121,16 +158,20 @@ export async function saveAdminPushConfigToServer(payload: {
   clearOneSignalRestApiKey?: boolean;
   fcmVapidKey: string;
 }): Promise<PublicPushConfig | null> {
-  const resp = await fetch('/api/push/admin-config', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  if (!resp.ok) {
-    const errBody = (await resp.json().catch(() => ({}))) as { error?: string };
-    throw new Error(errBody.error || 'Failed to save push notification configuration.');
+  try {
+    const resp = await fetch('/api/push/admin-config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    if (!resp.ok) {
+      const errBody = await safeParsePushJson<{ error?: string }>(resp, {});
+      throw new Error(errBody.error || `Server error (${resp.status}) saving push configuration.`);
+    }
+    return fetchPublicPushConfig(true);
+  } catch (err) {
+    throw new Error(sanitizePushErrorMessage(err));
   }
-  return fetchPublicPushConfig(true);
 }
 
 export async function initOneSignalWebSdk(onesignalAppId: string): Promise<string> {
@@ -367,7 +408,7 @@ export async function sendServerPushNotification(params: {
   try {
     const resp = await fetch('/api/push/send', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify({
         title: params.title,
         body: params.body,
@@ -381,10 +422,10 @@ export async function sendServerPushNotification(params: {
     });
 
     if (resp.ok) {
-      const result = (await resp.json()) as {
+      const result = await safeParsePushJson<{
         webPushSent?: number;
         onesignalSent?: number;
-      };
+      }>(resp, { webPushSent: 0, onesignalSent: 0 });
       const webPushSent = Number(result.webPushSent) || 0;
       const onesignalSent = Number(result.onesignalSent) || 0;
       if (params.fallbackLocalPreview && webPushSent === 0 && onesignalSent === 0) {
@@ -424,9 +465,11 @@ export async function fetchPushSystemData(): Promise<{
   };
 } | null> {
   try {
-    const resp = await fetch('/api/push/system');
+    const resp = await fetch('/api/push/system', {
+      headers: { Accept: 'application/json' },
+    });
     if (!resp.ok) return null;
-    return await resp.json();
+    return await safeParsePushJson(resp, null);
   } catch {
     return null;
   }
@@ -442,16 +485,24 @@ export async function sendCustomPushNotification(params: {
   try {
     const resp = await fetch('/api/push/custom-send', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(params),
     });
-    const data = await resp.json();
-    if (!resp.ok) {
-      return { ok: false, error: data.error || 'Failed to dispatch custom push.' };
+    const data = await safeParsePushJson<any>(resp, null);
+    if (!data) {
+      return {
+        ok: false,
+        error: resp.ok
+          ? 'Invalid server response. Please try again.'
+          : `Server returned status ${resp.status}. Please try again.`,
+      };
+    }
+    if (!resp.ok || !data.ok) {
+      return { ok: false, error: sanitizePushErrorMessage(data.error || 'Failed to dispatch custom push.') };
     }
     return data;
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Network error dispatching push.' };
+    return { ok: false, error: sanitizePushErrorMessage(err) };
   }
 }
 
@@ -466,16 +517,24 @@ export async function schedulePushNotification(params: {
   try {
     const resp = await fetch('/api/push/schedule', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(params),
     });
-    const data = await resp.json();
-    if (!resp.ok) {
-      return { ok: false, error: data.error || 'Failed to schedule push.' };
+    const data = await safeParsePushJson<any>(resp, null);
+    if (!data) {
+      return {
+        ok: false,
+        error: resp.ok
+          ? 'Invalid server response while scheduling push.'
+          : `Server error (${resp.status}) while scheduling push.`,
+      };
+    }
+    if (!resp.ok || !data.ok) {
+      return { ok: false, error: sanitizePushErrorMessage(data.error || 'Failed to schedule push.') };
     }
     return data;
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Network error scheduling push.' };
+    return { ok: false, error: sanitizePushErrorMessage(err) };
   }
 }
 
@@ -490,12 +549,16 @@ export async function updatePushTemplateApi(params: {
   try {
     const resp = await fetch('/api/push/templates/update', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(params),
     });
-    return await resp.json();
+    const data = await safeParsePushJson<any>(resp, null);
+    if (!data || !resp.ok || !data.ok) {
+      return { ok: false, error: sanitizePushErrorMessage(data?.error || 'Failed to update template.') };
+    }
+    return data;
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Failed to update template.' };
+    return { ok: false, error: sanitizePushErrorMessage(err) };
   }
 }
 
@@ -506,19 +569,27 @@ export async function historyPushActionApi(params: {
   try {
     const resp = await fetch('/api/push/history/action', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(params),
     });
-    return await resp.json();
+    const data = await safeParsePushJson<any>(resp, null);
+    if (!data || !resp.ok || !data.ok) {
+      return { ok: false, error: sanitizePushErrorMessage(data?.error || 'Failed to execute history action.') };
+    }
+    return data;
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : 'Failed to execute history action.' };
+    return { ok: false, error: sanitizePushErrorMessage(err) };
   }
 }
 
 export async function triggerPushCronCheckApi(): Promise<{ ok: boolean; scheduled?: any[]; history?: any[] }> {
   try {
-    const resp = await fetch('/api/push/cron-run', { method: 'POST' });
-    return await resp.json();
+    const resp = await fetch('/api/push/cron-run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    });
+    const data = await safeParsePushJson<any>(resp, { ok: false });
+    return data;
   } catch {
     return { ok: false };
   }

@@ -1799,12 +1799,29 @@ async function startServer() {
 
   app.post('/api/push/cron-run', async (_req: Request, res: Response) => {
     try {
+      res.setHeader('Content-Type', 'application/json');
       await checkAndSendDuePushes();
       res.json({ ok: true, scheduled: pushStore.scheduled, history: pushStore.history });
     } catch (err) {
       console.error('Failed to trigger cron check manually:', err);
-      res.status(500).json({ error: 'Unable to run push cron check.' });
+      res.status(500).json({ ok: false, error: 'Unable to run push cron check.' });
     }
+  });
+
+  // Guarantee that all /api/* routes ALWAYS return valid JSON and never fall through to HTML/Vite
+  app.all('/api/*', (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.status(404).json({ ok: false, error: `API endpoint not found: ${req.method} ${req.originalUrl}` });
+  });
+
+  // Global API error handler ensuring JSON error response
+  app.use('/api', (err: any, _req: Request, res: Response, _next: any) => {
+    console.error('[Unhandled API Exception]', err);
+    res.setHeader('Content-Type', 'application/json');
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'Internal Server Error',
+    });
   });
 
   if (process.env.NODE_ENV === 'production') {

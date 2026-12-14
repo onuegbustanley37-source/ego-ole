@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BellRing, Check, KeyRound, Radio, RefreshCw, Send, ShieldCheck } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
-import { fetchPublicPushConfig, PublicPushConfig } from '../lib/pushNotifications';
+import { fetchPublicPushConfig, PublicPushConfig, sanitizePushErrorMessage } from '../lib/pushNotifications';
 import { PushProviderMode } from '../types/market';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
@@ -64,7 +64,7 @@ export const AdminPushSettingsCard: React.FC = () => {
       setStatusMsg('Notifications push setup saved (OneSignal / FCM / PWA Web Push).');
       window.setTimeout(() => setStatusMsg(null), 4000);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to save push setup.');
+      setErrorMsg(sanitizePushErrorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -82,7 +82,7 @@ export const AdminPushSettingsCard: React.FC = () => {
       await refreshServerStatus();
       setStatusMsg('Test push notification dispatched! Check your phone/browser notification bar.');
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : 'Unable to send test push.');
+      setErrorMsg(sanitizePushErrorMessage(err));
     } finally {
       setTesting(false);
     }
