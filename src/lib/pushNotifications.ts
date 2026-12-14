@@ -411,3 +411,116 @@ export async function sendServerPushNotification(params: {
   }
   return { webPushSent: 0, onesignalSent: 0 };
 }
+
+export async function fetchPushSystemData(): Promise<{
+  templates: any[];
+  scheduled: any[];
+  history: any[];
+  config: {
+    pushEnabled: boolean;
+    pushProvider: string;
+    onesignalAppId: string;
+    hasOneSignalRestApiKey: boolean;
+  };
+} | null> {
+  try {
+    const resp = await fetch('/api/push/system');
+    if (!resp.ok) return null;
+    return await resp.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function sendCustomPushNotification(params: {
+  title: string;
+  message: string;
+  audience: string;
+  imageUrl?: string;
+  templateId?: string;
+}): Promise<{ ok: boolean; record?: any; error?: string; onesignalSent?: number; webPushSent?: number }> {
+  try {
+    const resp = await fetch('/api/push/custom-send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      return { ok: false, error: data.error || 'Failed to dispatch custom push.' };
+    }
+    return data;
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error dispatching push.' };
+  }
+}
+
+export async function schedulePushNotification(params: {
+  title: string;
+  message: string;
+  audience: string;
+  scheduledFor: string;
+  imageUrl?: string;
+  templateId?: string;
+}): Promise<{ ok: boolean; record?: any; error?: string }> {
+  try {
+    const resp = await fetch('/api/push/schedule', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const data = await resp.json();
+    if (!resp.ok) {
+      return { ok: false, error: data.error || 'Failed to schedule push.' };
+    }
+    return data;
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Network error scheduling push.' };
+  }
+}
+
+export async function updatePushTemplateApi(params: {
+  templateId?: string;
+  category?: string;
+  title?: string;
+  message?: string;
+  enabled?: boolean;
+  defaultAudience?: string;
+}): Promise<{ ok: boolean; templates?: any[]; error?: string }> {
+  try {
+    const resp = await fetch('/api/push/templates/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    return await resp.json();
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Failed to update template.' };
+  }
+}
+
+export async function historyPushActionApi(params: {
+  action: 'resend' | 'duplicate' | 'delete';
+  recordId: string;
+}): Promise<{ ok: boolean; history?: any[]; scheduled?: any[]; error?: string }> {
+  try {
+    const resp = await fetch('/api/push/history/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    return await resp.json();
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Failed to execute history action.' };
+  }
+}
+
+export async function triggerPushCronCheckApi(): Promise<{ ok: boolean; scheduled?: any[]; history?: any[] }> {
+  try {
+    const resp = await fetch('/api/push/cron-run', { method: 'POST' });
+    return await resp.json();
+  } catch {
+    return { ok: false };
+  }
+}
+

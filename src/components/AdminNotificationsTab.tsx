@@ -19,6 +19,7 @@ import { AdminNotificationSettings, NotificationTargetAudience } from '../types/
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { Input } from './ui/input';
+import { AdminCustomPushSystem } from './AdminCustomPushSystem';
 
 const ADMIN_WA_TOGGLES: Array<{
   key: keyof AdminNotificationSettings;
@@ -80,6 +81,7 @@ export const AdminNotificationsTab: React.FC = () => {
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [previewNotifId, setPreviewNotifId] = useState<string | null>(null);
+  const [activeSubTab, setActiveSubTab] = useState<'onesignal_push' | 'whatsapp_broadcasts'>('onesignal_push');
 
   const totals = useMemo(() => {
     let appSent = 0;
@@ -225,8 +227,41 @@ export const AdminNotificationsTab: React.FC = () => {
         </Card>
       </div>
 
-      {/* Global Admin WhatsApp Type Toggles */}
-      <Card className="p-5 border-2 border-[#0A0A0A] dark:border-[#333333] space-y-4">
+      {/* Subtab Switcher */}
+      <div className="flex flex-wrap items-center gap-2 border-b-2 border-[#D4AF37]/30 pb-3">
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('onesignal_push')}
+          className={`h-10 px-5 rounded-xl text-xs font-black cursor-pointer transition-all flex items-center gap-2 ${
+            activeSubTab === 'onesignal_push'
+              ? 'bg-[#D4AF37] text-[#0A0A0A] shadow-md scale-[1.01]'
+              : 'bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#555555] dark:text-[#CCCCCC] hover:text-[#0A0A0A] dark:hover:text-[#FFFFFF]'
+          }`}
+        >
+          <Smartphone className="h-4 w-4" />
+          <span>OneSignal Push System (Manual &amp; 21 Automated)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveSubTab('whatsapp_broadcasts')}
+          className={`h-10 px-5 rounded-xl text-xs font-black cursor-pointer transition-all flex items-center gap-2 ${
+            activeSubTab === 'whatsapp_broadcasts'
+              ? 'bg-[#25D366] text-[#FFFFFF] shadow-md scale-[1.01]'
+              : 'bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#555555] dark:text-[#CCCCCC] hover:text-[#0A0A0A] dark:hover:text-[#FFFFFF]'
+          }`}
+        >
+          <MessageCircle className="h-4 w-4" />
+          <span>WhatsApp &amp; In-App Alerts</span>
+        </button>
+      </div>
+
+      {activeSubTab === 'onesignal_push' && <AdminCustomPushSystem />}
+
+      {activeSubTab === 'whatsapp_broadcasts' && (
+        <div className="space-y-6">
+          {/* Global Admin WhatsApp Type Toggles */}
+          <Card className="p-5 border-2 border-[#0A0A0A] dark:border-[#333333] space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#E5E5E5] dark:border-[#333333]">
           <div>
             <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
@@ -541,5 +576,7 @@ export const AdminNotificationsTab: React.FC = () => {
         </div>
       </Card>
     </div>
+  )}
+</div>
   );
 };

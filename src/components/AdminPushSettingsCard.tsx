@@ -6,6 +6,7 @@ import { PushProviderMode } from '../types/market';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { Input } from './ui/input';
+import { AdminCustomPushSystem } from './AdminCustomPushSystem';
 
 export const AdminPushSettingsCard: React.FC = () => {
   const {
@@ -88,10 +89,11 @@ export const AdminPushSettingsCard: React.FC = () => {
   };
 
   return (
-    <Card
-      id="admin-settings-notifications"
-      className="p-4 sm:p-6 space-y-5 border-2 border-[#D4AF37]"
-    >
+    <>
+      <Card
+        id="admin-settings-notifications"
+        className="p-4 sm:p-6 space-y-5 border-2 border-[#D4AF37]"
+      >
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
         <div>
           <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
@@ -279,5 +281,9 @@ export const AdminPushSettingsCard: React.FC = () => {
         </div>
       </form>
     </Card>
+
+    {/* Complete EGO OLE Push Notification System: Manual Sender, 21 Automated Templates & History */}
+    <AdminCustomPushSystem />
+    </>
   );
 };
