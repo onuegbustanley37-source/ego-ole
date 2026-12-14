@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowDownRight, ArrowUpRight, BellPlus, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
+import { BellPlus, RotateCcw, Search, SlidersHorizontal } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { SE_CITY_FILTERS, SE_STATES } from '../data/igboMarkets';
 import { rankCheapestItems } from '../lib/cheapestEngine';
@@ -13,9 +13,7 @@ import {
 } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, pickOfferProductImage } from '../lib/trendingMedia';
 import { formatNaira, formatLastUpdatedTime } from '../lib/utils';
-import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import { ItemCategory, MarketDay, SEState } from '../types/market';
-import { BuyerProtectionNotice, VerifiedVendorBadge } from '../components/TrustSignals';
 import { MarketImage } from '../components/MarketImage';
 import { OfflinePricesBadge } from '../components/OfflineIndicator';
 import { Button } from '../components/ui/button';
@@ -37,9 +35,6 @@ export const PricesPage: React.FC = () => {
     createAlert,
     setAlertsDrawerOpen,
     toggleSaveProduct,
-    vendors,
-    orders,
-    vendorKycRecords,
   } = useMarket();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -427,21 +422,6 @@ export const PricesPage: React.FC = () => {
                 unit: row.unit,
               });
 
-              const cheapestStall = stalls.find((s) => s.id === row.cheapestStallId);
-              const cheapestVendor = cheapestStall
-                ? vendors.find((v) => v.id === (cheapestStall.vendorId || cheapestStall.ownerId))
-                : undefined;
-              const vendorTrust = cheapestStall
-                ? getVendorTrustSummary({
-                    stall: cheapestStall,
-                    vendor: cheapestVendor,
-                    kycRecord:
-                      vendorKycRecords[cheapestStall.vendorId || cheapestStall.ownerId] ||
-                      vendorKycRecords[cheapestStall.ownerId],
-                    orders,
-                  })
-                : null;
-
               return (
                 <Card
                   key={row.itemId}
@@ -455,23 +435,12 @@ export const PricesPage: React.FC = () => {
                       fallbackLabel={row.category}
                       className="w-full h-full"
                     />
-                    {row.trend === 'down' && row.trendPercent > 0 ? (
-                      <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/85 border border-[#25D366] px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#25D366]">
-                        <ArrowDownRight className="h-3 w-3" />
-                        -{row.trendPercent}%
-                      </span>
-                    ) : row.trend === 'up' && row.trendPercent > 0 ? (
-                      <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/85 border border-[#D4AF37] px-1.5 py-0.5 text-[10px] font-mono font-bold text-[#D4AF37]">
-                        <ArrowUpRight className="h-3 w-3" />
-                        +{row.trendPercent}%
-                      </span>
-                    ) : null}
                   </div>
 
                   <div className="flex-1 p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 min-w-0">
                     <div className="space-y-0.5 min-w-0">
                       <p className="text-[10px] text-[#333333] dark:text-[#F5F5F5]/75 truncate">
-                        {row.category} · {row.unit}
+                        {row.unit}
                       </p>
                       <h2 className="text-xs sm:text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-1 leading-snug">
                         {row.itemName}
@@ -481,20 +450,7 @@ export const PricesPage: React.FC = () => {
                         <span className="font-mono tabular-nums text-sm sm:text-base font-extrabold text-[#D4AF37]">
                           {priceDisplay.headline}
                         </span>
-                        {row.previousPrice > 0 &&
-                          row.previousPrice !== row.cheapestPrice &&
-                          priceDisplay.mode === 'single' && (
-                            <span className="font-mono tabular-nums text-[10px] line-through text-[#333333] dark:text-[#F5F5F5]/60">
-                              {formatNaira(row.previousPrice)}
-                            </span>
-                          )}
                       </div>
-
-                      {priceDisplay.tagLabel && (
-                        <span className="inline-block rounded bg-[#0A0A0A] dark:bg-[#FFFFFF]/15 px-1 py-0.5 text-[9px] font-bold text-[#FFFFFF]">
-                          {priceDisplay.tagLabel}
-                        </span>
-                      )}
 
                       {priceDisplay.variants.length > 0 && (
                         <p className="text-[10px] font-semibold text-[#333333] dark:text-[#F5F5F5]/85 truncate">
@@ -505,20 +461,9 @@ export const PricesPage: React.FC = () => {
                         </p>
                       )}
 
-                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                        <p className="text-[10px] sm:text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
-                          {row.cheapestMarketName} · {row.offers.length} stall{row.offers.length > 1 ? 's' : ''}
-                        </p>
-                        {vendorTrust?.isVerified && (
-                          <VerifiedVendorBadge compact label="Verified" />
-                        )}
-                      </div>
-                      {vendorTrust && (
-                        <p className="text-[10px] font-semibold text-[#15803D] dark:text-[#4ADE80] truncate tabular-nums">
-                          {vendorTrust.trustLine}
-                        </p>
-                      )}
-                      <BuyerProtectionNotice compact />
+                      <p className="text-[10px] sm:text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] truncate pt-0.5">
+                        {row.cheapestMarketName}
+                      </p>
                       <p className="text-[10px] font-mono text-[#666666] dark:text-[#F5F5F5]/65 truncate">
                         Last updated: {formatLastUpdatedTime(row.updatedAtMs)}
                       </p>

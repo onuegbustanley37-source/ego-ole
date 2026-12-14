@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowDownRight,
   ArrowRight,
   Bell,
   Calendar,
@@ -10,7 +9,6 @@ import {
   ChevronRight,
   ExternalLink,
   MapPin,
-  Sparkles,
   Store,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
@@ -24,10 +22,10 @@ import {
 } from '../lib/igboCalendar';
 import {
   formatAdvertHref,
+  formatLastUpdatedTime,
   formatNaira,
   getEffectiveStallLocationType,
   getLocalYmdDate,
-  getStallLocationBadgeText,
   isAdvertCurrentlyActive,
 } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
@@ -41,9 +39,8 @@ import {
   getTrendingItemImage,
   isVendorUploadedPhoto,
 } from '../lib/trendingMedia';
-import { MarketCoverVisual, MarketImage, StallProfileAvatar } from '../components/MarketImage';
+import { MarketCoverVisual, MarketImage } from '../components/MarketImage';
 import { OfflinePricesBadge } from '../components/OfflineIndicator';
-import { VerifiedVendorBadge } from '../components/TrustSignals';
 import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
 import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import { Button } from '../components/ui/button';
@@ -782,16 +779,14 @@ export const HomePage: React.FC = () => {
     const primaryTrendingTitle =
       customTrendingTitle ||
       (trendingDrop
-        ? `${trendingDrop.shortName} price dropped in ${trendingDrop.state}`
-        : 'Tomatoes price dropped in Enugu');
+        ? `${trendingDrop.shortName} in ${trendingDrop.state}`
+        : 'Tomatoes in Enugu');
 
     const primaryTrendingDetail =
       customTrendingDesc ||
       (trendingDrop
-        ? `Now ${formatNaira(trendingDrop.price)}/${trendingDrop.unit} at ${
-            trendingDrop.marketName
-          } (down ${trendingDrop.dropPct}%).`
-        : 'Track fresh produce and foodstuff price drops across the Southeast.');
+        ? `Now ${formatNaira(trendingDrop.price)}/${trendingDrop.unit} at ${trendingDrop.marketName}.`
+        : 'Track fresh produce and foodstuff prices across the Southeast.');
 
     const primaryTrendingImage =
       customTrendingImage ||
@@ -801,13 +796,11 @@ export const HomePage: React.FC = () => {
       );
 
     const secondaryTitle = secondaryTrendingDrop
-      ? `${secondaryTrendingDrop.shortName} price dropped in ${secondaryTrendingDrop.state}`
-      : 'White Yam price dropped in Ebonyi';
+      ? `${secondaryTrendingDrop.shortName} in ${secondaryTrendingDrop.state}`
+      : 'White Yam in Ebonyi';
 
     const secondaryDetail = secondaryTrendingDrop
-      ? `Now ${formatNaira(secondaryTrendingDrop.price)}/${secondaryTrendingDrop.unit} at ${
-          secondaryTrendingDrop.marketName
-        } (down ${secondaryTrendingDrop.dropPct}%).`
+      ? `Now ${formatNaira(secondaryTrendingDrop.price)}/${secondaryTrendingDrop.unit} at ${secondaryTrendingDrop.marketName}.`
       : 'Compare fresh yam, pepper, rice, garri, and stockfish prices.';
 
     const secondaryImage = getTrendingItemImage(
@@ -828,7 +821,7 @@ export const HomePage: React.FC = () => {
       {
         id: 'trending-drop',
         isSponsored: false as const,
-        kicker: 'TRENDING PRICE DROP',
+        kicker: 'LIVE MARKET PRICE',
         headline: primaryTrendingTitle,
         detail: primaryTrendingDetail,
         cta: 'See live prices',
@@ -862,15 +855,15 @@ export const HomePage: React.FC = () => {
       {
         id: 'cheapest-today',
         isSponsored: false as const,
-        kicker: 'CHEAPEST TODAY',
+        kicker: 'MARKET COMPARISON',
         headline: garriDeal
           ? `${garriDeal.itemName.split(' (')[0]} ${formatNaira(
               garriDeal.cheapestPrice
             )}/${garriDeal.unit}`
           : 'Live Garri, Yam & Tomato Prices',
         detail: garriDeal
-          ? `Lowest at ${garriDeal.cheapestMarketName} (${garriDeal.cheapestState}).`
-          : 'Compare verified trader prices Across South East.',
+          ? `Available at ${garriDeal.cheapestMarketName} (${garriDeal.cheapestState}).`
+          : 'Compare trader prices Across South East.',
         cta: 'Compare prices',
         to: '/prices',
         externalHref: null as string | null,
@@ -883,7 +876,7 @@ export const HomePage: React.FC = () => {
         kicker: 'PRICE WATCH',
         headline: secondaryTitle,
         detail: secondaryDetail,
-        cta: 'See price trends',
+        cta: 'See live prices',
         to: '/prices',
         externalHref: null as string | null,
         imageUrl: secondaryImage,
@@ -1024,41 +1017,119 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="space-y-4 sm:space-y-6 pt-2 pb-16 sm:pb-20">
-      {/* Part 1: TOP HEADER - Compact Pronounced Big Logo Hero Showcase */}
+      {/* Part 1: TOP HEADER - Compact Pronounced Big Logo Hero Showcase with Smooth Animations */}
       <section className="ego-hero-container mx-auto max-w-7xl px-2.5 sm:px-6">
+        <style>{`
+          @keyframes egoFloatAndGlow {
+            0%, 100% {
+              transform: translateY(0px);
+              filter: drop-shadow(0 0 15px rgba(212,175,55,0.45));
+            }
+            50% {
+              transform: translateY(-8px);
+              filter: drop-shadow(0 0 28px rgba(212,175,55,0.85));
+            }
+          }
+          @keyframes egoRingRotate {
+            from { transform: rotate(0deg); }
+            to { transform: rotate(360deg); }
+          }
+          @keyframes egoZoomInBounce {
+            0% { transform: scale(0.4); opacity: 0; }
+            60% { transform: scale(1.08); opacity: 1; }
+            80% { transform: scale(0.95); }
+            100% { transform: scale(1); opacity: 1; }
+          }
+          @keyframes egoSlideUpFade {
+            0% { transform: translateY(20px); opacity: 0; }
+            100% { transform: translateY(0); opacity: 1; }
+          }
+          @keyframes egoShineSweep {
+            0% { background-position: -200% 0; }
+            100% { background-position: 200% 0; }
+          }
+          @keyframes egoFadeLine {
+            0% { opacity: 0; transform: translateY(10px); }
+            100% { opacity: 1; transform: translateY(0); }
+          }
+          @keyframes egoButtonPulse {
+            0%, 100% { transform: scale(1); box-shadow: 0 0 0 rgba(212,175,55,0); }
+            50% { transform: scale(1.03); box-shadow: 0 0 16px rgba(212,175,55,0.4); }
+          }
+          .animate-ego-logo {
+            animation: egoZoomInBounce 0.9s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards, egoFloatAndGlow 4s ease-in-out 0.9s infinite;
+          }
+          .animate-ego-ring {
+            animation: egoRingRotate 14s linear infinite;
+          }
+          .animate-ego-title {
+            animation: egoSlideUpFade 0.7s ease-out 0.2s forwards;
+            opacity: 0;
+          }
+          .animate-ego-ole {
+            background: linear-gradient(90deg, #D4AF37 0%, #FFF5CC 35%, #D4AF37 70%, #997A15 100%);
+            background-size: 200% auto;
+            color: transparent;
+            -webkit-background-clip: text;
+            background-clip: text;
+            animation: egoSlideUpFade 0.7s ease-out 0.3s forwards, egoShineSweep 3s linear infinite;
+            opacity: 0;
+          }
+          .animate-ego-tagline {
+            animation: egoFadeLine 0.7s ease-out 0.4s forwards;
+            opacity: 0;
+          }
+          .animate-ego-desc {
+            animation: egoFadeLine 0.7s ease-out 0.55s forwards;
+            opacity: 0;
+          }
+          .animate-ego-slogan {
+            animation: egoZoomInBounce 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) 0.7s forwards;
+            opacity: 0;
+          }
+          .animate-ego-footer {
+            animation: egoFadeLine 0.7s ease-out 0.85s forwards;
+            opacity: 0;
+          }
+          .animate-ego-browse-pulse {
+            animation: egoButtonPulse 4s ease-in-out infinite;
+          }
+        `}</style>
+
         <div className="rounded-2xl overflow-hidden p-2.5 sm:p-5 bg-[#0F0F0F] border-2 border-[#D4AF37] text-[#FFFFFF] shadow-xl flex flex-col items-center text-center">
-          {/* Row 1: Direct Uploaded Logo Image */}
-          <div className="flex items-center justify-center shrink-0 my-0.5">
+          {/* Row 1: Logo with rotating ring and float animation */}
+          <div className="relative flex items-center justify-center shrink-0 my-1">
+            <div className="absolute w-[130px] h-[130px] sm:w-[155px] sm:h-[155px] rounded-full border border-dashed border-[#D4AF37]/50 animate-ego-ring pointer-events-none" />
             <img
               src="/my-uploaded-logo.png"
               alt="EGO OLE"
-              className="w-[110px] sm:w-[130px] h-auto object-contain drop-shadow-[0_0_20px_rgba(255,193,7,0.6)]"
+              className="w-[110px] sm:w-[130px] h-auto object-contain animate-ego-logo"
             />
           </div>
 
-          {/* Row 2: Big Bold "EGO OLE" Title (OLE in gold) */}
-          <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-[#FFFFFF] mt-1.5">
-            EGO <span className="text-[#D4AF37]">OLE</span>
+          {/* Row 2: Title with slide up & shine sweep on OLE */}
+          <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-[#FFFFFF] mt-1.5 animate-ego-title">
+            EGO <span className="animate-ego-ole inline-block">OLE</span>
           </h1>
 
           {/* Row 3: Tagline */}
-          <p className="text-xs sm:text-sm font-extrabold text-[#D4AF37] tracking-wide mt-0.5">
+          <p className="text-xs sm:text-sm font-extrabold text-[#D4AF37] tracking-wide mt-0.5 animate-ego-tagline">
             Know Before You Buy
           </p>
 
           {/* Row 4: Paragraph */}
-          <p className="text-[10px] sm:text-xs font-medium text-[#E5E5E5] leading-snug max-w-xl mx-auto mt-1">
+          <p className="text-[10px] sm:text-xs font-medium text-[#E5E5E5] leading-snug max-w-xl mx-auto mt-1 animate-ego-desc">
             Live market prices for Eke, Orie, Afor, Nkwo across Awka, Onitsha, Enugu, Owerri, Aba, Abakaliki, Umuahia &amp; all South East.
           </p>
 
           {/* Row 5: Slogan */}
-          <p className="text-[11px] sm:text-xs font-bold text-[#D4AF37] mt-1" style={{ fontFamily: 'Tahoma, sans-serif' }}>
+          <p className="text-[11px] sm:text-xs font-bold text-[#D4AF37] mt-1 animate-ego-slogan" style={{ fontFamily: 'Tahoma, sans-serif' }}>
             Shop Safe. Shop Ego Ole.
           </p>
           <OfflinePricesBadge className="mt-1.5" />
 
-          {/* Row 6: Secondary Browse Markets Button & Advertise Link */}
-          <div className="w-full mt-2 pt-2 border-t border-[#262626] flex flex-col sm:flex-row items-center justify-between gap-2 text-xs">
+          {/* Row 6: Buttons with fade-in and gentle pulse on Browse Markets */}
+          <div className="w-full mt-2 pt-2 border-t border-[#262626] flex flex-col sm:flex-row items-center justify-between gap-2 text-xs animate-ego-footer">
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-[#A3A3A3] truncate text-[11px] font-medium">
                 {featuredAdvertLabel}
@@ -1073,7 +1144,7 @@ export const HomePage: React.FC = () => {
                 <span>Advertise Here</span>
                 <ExternalLink className="h-2.5 w-2.5 text-[#D4AF37]" />
               </Link>
-              <Button asChild size="sm" className="h-7 px-3 rounded-lg bg-[#222222] text-[#D4AF37] hover:bg-[#333333] border border-[#D4AF37]/40 font-bold text-xs">
+              <Button asChild size="sm" className="h-7 px-3 rounded-lg bg-[#222222] text-[#D4AF37] hover:bg-[#333333] border border-[#D4AF37]/40 font-bold text-xs animate-ego-browse-pulse">
                 <Link to="/markets">Browse Markets →</Link>
               </Button>
             </div>
@@ -1607,7 +1678,7 @@ export const HomePage: React.FC = () => {
                     <p className="text-xs sm:text-sm text-[#666666] dark:text-neutral-400 flex items-center gap-1.5 min-w-0">
                       <MapPin className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
                       <span className="truncate">
-                        {featuredTodayMarket.lga} - {featuredTodayMarket.location}
+                        {featuredTodayMarket.lga}, {featuredTodayMarket.state} · {featuredTodayMarket.location}
                       </span>
                     </p>
                   </div>
@@ -1665,7 +1736,7 @@ export const HomePage: React.FC = () => {
               {selectedCity !== 'All SE' ? `Vendors in ${selectedCity}` : 'Top Vendors Across South East'}
             </h2>
             <p className="text-[11px] sm:text-xs text-[#333333] dark:text-[#F5F5F5]">
-              Featured stalls rotating by vendor plan · direct WhatsApp order
+              Featured stalls across South East · direct WhatsApp order
             </p>
           </div>
           <Button asChild size="sm" className="h-8 px-3 text-xs font-extrabold shrink-0">
@@ -1722,22 +1793,6 @@ export const HomePage: React.FC = () => {
               }
 
               const safeCover = stall.pictureHidden ? '' : stall.image;
-              const safeProfile = stall.pictureHidden ? '' : stall.profileImage;
-              const locBadge = getStallLocationBadgeText(stall);
-              const locType = getEffectiveStallLocationType(stall);
-              const ownerVendor = vendors.find((v) => v.id === (stall.vendorId || stall.ownerId));
-              const stallTier = resolveStallPlanTier(stall, vendors);
-              const ownerPlanStatus = ownerVendor
-                ? computeVendorPlanStatus(ownerVendor, null, Date.now(), vendorPlanDefinitions)
-                : null;
-              const stallTrust = getVendorTrustSummary({
-                stall,
-                vendor: ownerVendor,
-                kycRecord:
-                  vendorKycRecords[stall.vendorId || stall.ownerId] ||
-                  vendorKycRecords[stall.ownerId],
-                orders,
-              });
 
               return (
                 <Card
@@ -1752,40 +1807,6 @@ export const HomePage: React.FC = () => {
                         fallbackLabel="No Picture Yet"
                         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                       />
-                      {safeProfile && (
-                        <div className="absolute bottom-1.5 left-1.5">
-                          <StallProfileAvatar
-                            src={safeProfile}
-                            alt={`${stall.stallName} profile`}
-                            sizeClass="h-7 w-7 sm:h-8 sm:w-8"
-                          />
-                        </div>
-                      )}
-                      {stallTier !== 'free' ? (
-                        <span
-                          className={`absolute top-1.5 left-1.5 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[8px] sm:text-[9px] font-black uppercase tracking-wider shadow-md ${
-                            stallTier === 'platinum'
-                              ? 'bg-gradient-to-r from-slate-100 via-sky-100 to-indigo-100 text-slate-950 border border-white/80'
-                              : stallTier === 'gold'
-                                ? 'bg-gradient-to-r from-amber-300 via-yellow-400 to-[#D4AF37] text-slate-950 border border-amber-200'
-                                : 'bg-slate-300 text-slate-900 border border-slate-200'
-                          }`}
-                        >
-                          <Sparkles className="h-2.5 w-2.5" />
-                          {stallTier.toUpperCase()}
-                        </span>
-                      ) : stallTrust.isVerified || ownerPlanStatus?.isVerifiedPremium ? (
-                        <VerifiedVendorBadge compact label="Verified" className="absolute top-1.5 left-1.5" />
-                      ) : null}
-                      <span
-                        className={`hidden sm:inline-block absolute top-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${
-                          locType === 'in_market'
-                            ? 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D4AF37]'
-                            : 'bg-[#D4AF37] text-[#0A0A0A]'
-                        }`}
-                      >
-                        {locBadge}
-                      </span>
                     </div>
 
                     <div className="p-2 sm:p-3 space-y-0.5">
@@ -1819,17 +1840,17 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
-      {/* 4. Price Drops Today: 4-Column Big Cards Grid on All Devices, Auto-Rotates Every 5 Mins from Vendor Stall Drops */}
+      {/* 4. Live Market Prices: 4-Column Big Cards Grid on All Devices, Auto-Rotates Every 5 Mins from Vendor Stalls */}
       <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
-              {selectedCity !== 'All SE' ? `Price Drops in ${selectedCity}` : 'Price Drops Today'}
+              {selectedCity !== 'All SE' ? `Live Market Prices in ${selectedCity}` : 'Live Market Prices Today'}
             </h2>
             <p className="text-[11px] sm:text-xs text-[#333333] dark:text-[#F5F5F5]/80">
               {selectedCity !== 'All SE'
-                ? `Live vendor stall discounts in ${selectedCity} · rotates every 5 mins`
-                : 'Live vendor stall price drops · rotates every 5 mins automatically'}
+                ? `Live vendor stall prices in ${selectedCity} · rotates every 5 mins`
+                : 'Live vendor stall prices · rotates every 5 mins automatically'}
             </p>
           </div>
           <Link
@@ -1842,7 +1863,7 @@ export const HomePage: React.FC = () => {
 
         {carouselPriceDeals.length === 0 ? (
           <Card className="p-4 text-center text-xs font-semibold text-[#666666] dark:text-[#AAAAAA]">
-            No live price drops available for this filter yet.
+            No live market prices available for this filter yet.
           </Card>
         ) : (
           <div className="space-y-3">
@@ -1889,17 +1910,6 @@ export const HomePage: React.FC = () => {
                     );
                   }
 
-                  const hasDiscount =
-                    (prod.pctChange && prod.pctChange < 0) ||
-                    (prod.previousPrice && prod.minPrice && prod.previousPrice > prod.minPrice);
-
-                  const displayPct =
-                    prod.pctChange !== undefined && prod.pctChange !== 0
-                      ? prod.pctChange
-                      : prod.previousPrice && prod.minPrice && prod.previousPrice > prod.minPrice
-                        ? Math.round(((prod.minPrice - prod.previousPrice) / prod.previousPrice) * 100)
-                        : 0;
-
                   const stallLink = prod.stallSlug
                     ? `/stall/${prod.stallSlug}`
                     : `/stall/${prod.stallId}`;
@@ -1918,15 +1928,6 @@ export const HomePage: React.FC = () => {
                             fallbackLabel={prod.category}
                             className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                           />
-                          {hasDiscount && displayPct < 0 && (
-                            <span className="absolute top-1.5 right-1.5 inline-flex items-center gap-0.5 rounded bg-[#0A0A0A]/90 border border-[#25D366] px-2 py-0.5 text-[10px] sm:text-xs font-mono font-black text-[#25D366] shadow">
-                              <ArrowDownRight className="h-3 w-3" />
-                              {displayPct}%
-                            </span>
-                          )}
-                          <span className="absolute top-1.5 left-1.5 rounded bg-[#0A0A0A]/85 border border-[#D4AF37]/70 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
-                            Price Drop
-                          </span>
                         </div>
 
                         <div className="p-2.5 sm:p-3.5 flex-1 flex flex-col justify-between gap-2 min-w-0">
@@ -1934,26 +1935,24 @@ export const HomePage: React.FC = () => {
                             <h3 className="text-xs sm:text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] leading-snug line-clamp-2 group-hover:text-[#D4AF37] transition-colors">
                               {prod.itemName.split(' (')[0]}
                             </h3>
-                            <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
                               <p className="font-mono tabular-nums text-sm sm:text-base font-black text-[#D4AF37] truncate">
                                 {prod.priceDisplay.headline}
                               </p>
-                              {prod.previousPrice &&
-                                prod.previousPrice > 0 &&
-                                prod.previousPrice !== prod.minPrice && (
-                                  <p className="font-mono tabular-nums text-[11px] sm:text-xs line-through text-[#666666] dark:text-[#9CA3AF] truncate">
-                                    {formatNaira(prod.previousPrice)}
-                                  </p>
-                                )}
+                              {prod.unit && (
+                                <span className="text-[10px] sm:text-xs font-semibold text-[#555555] dark:text-[#CCCCCC] truncate">
+                                  / {prod.unit}
+                                </span>
+                              )}
                             </div>
                           </div>
 
                           <div className="pt-1.5 border-t border-[#333333]/15 dark:border-[#333333] min-w-0 space-y-0.5">
-                            <p className="text-[11px] sm:text-xs font-bold text-[#333333] dark:text-[#E5E5E5] truncate">
-                              {prod.stallName}
-                            </p>
-                            <p className="text-[10px] sm:text-[11px] text-[#666666] dark:text-[#9CA3AF] truncate">
+                            <p className="text-[10px] sm:text-[11px] font-semibold text-[#333333] dark:text-[#E5E5E5] truncate">
                               {prod.marketName}
+                            </p>
+                            <p className="text-[10px] font-mono text-[#666666] dark:text-[#9CA3AF] truncate">
+                              Updated: {formatLastUpdatedTime(prod.updatedAtMs)}
                             </p>
                           </div>
                         </div>
@@ -1984,8 +1983,8 @@ export const HomePage: React.FC = () => {
                   className="h-9 px-4 text-xs font-extrabold border-[#D4AF37]/70 text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D4AF37]/15"
                 >
                   {showAllPriceDrops
-                    ? 'Show Fewer Deals'
-                    : `View All ${carouselPriceDeals.length} Price Drops`}
+                    ? 'Show Fewer Prices'
+                    : `View All ${carouselPriceDeals.length} Live Prices`}
                 </Button>
                 <Button
                   asChild

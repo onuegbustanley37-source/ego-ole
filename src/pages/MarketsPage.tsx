@@ -81,6 +81,7 @@ export const MarketsPage: React.FC = () => {
         q &&
         !m.name.toLowerCase().includes(q) &&
         !mCity.toLowerCase().includes(q) &&
+        !m.state.toLowerCase().includes(q) &&
         !m.lga.toLowerCase().includes(q) &&
         !m.location.toLowerCase().includes(q)
       ) {
@@ -396,7 +397,10 @@ export const MarketsPage: React.FC = () => {
                         )}
                         <p className="text-xs text-[#333333] dark:text-[#F5F5F5] flex items-center gap-1">
                           <MapPin className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
-                          {mkt.lga} - {mkt.location}
+                          <span>
+                            {mkt.lga ? `${mkt.lga}, ${mkt.state}` : mkt.state}
+                            {mkt.location ? ` · ${mkt.location}` : ''}
+                          </span>
                         </p>
                         <p className="text-[11px] font-semibold text-[#8A6213] dark:text-[#D4AF37]">
                           {livePriceCount > 0

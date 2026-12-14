@@ -1,19 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ArrowDownRight,
-  ArrowUpRight,
   ChevronLeft,
   ChevronRight,
   MessageCircle,
   Pause,
   Play,
-  Sparkles,
-  Store,
   WifiOff,
 } from 'lucide-react';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
-import { BuyerProtectionNotice, VerifiedVendorBadge } from './TrustSignals';
 import { MarketImage } from './MarketImage';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
@@ -353,17 +348,6 @@ export const LivePriceCarousel: React.FC<LivePriceCarouselProps> = ({
           }}
         >
           {items.map((prod, index) => {
-            const hasDiscount =
-              (prod.pctChange && prod.pctChange < 0) ||
-              (prod.previousPrice && prod.minPrice && prod.previousPrice > prod.minPrice);
-
-            const displayPct =
-              prod.pctChange !== undefined && prod.pctChange !== 0
-                ? prod.pctChange
-                : prod.previousPrice && prod.minPrice && prod.previousPrice > prod.minPrice
-                ? Math.round(((prod.minPrice - prod.previousPrice) / prod.previousPrice) * 100)
-                : 0;
-
             const stallLink = prod.stallSlug ? `/stall/${prod.stallSlug}` : `/stall/${prod.stallId}`;
             const whatsAppNumber = prod.stallPhone || '09116586105';
             const cleanPhone = whatsAppNumber.replace(/\D/g, '');
@@ -394,72 +378,25 @@ export const LivePriceCarousel: React.FC<LivePriceCarouselProps> = ({
                       fallbackLabel={prod.category}
                       className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                     />
-
-                    {/* Tier Badge */}
-                    {prod.tier && prod.tier !== 'free' && (
-                      <span
-                        className={`absolute top-2 left-2 inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[9px] font-black uppercase tracking-wider z-10 shadow-md ${
-                          prod.tier === 'platinum'
-                            ? 'bg-gradient-to-r from-slate-100 via-sky-100 to-indigo-100 text-slate-950 border border-white/80'
-                            : prod.tier === 'gold'
-                            ? 'bg-[#D4AF37] text-slate-950 border border-amber-200 font-extrabold'
-                            : 'bg-slate-300 text-slate-900 border border-slate-200'
-                        }`}
-                      >
-                        <Sparkles className="h-2.5 w-2.5" />
-                        {prod.tier.toUpperCase()}
-                      </span>
-                    )}
-
-                    {/* Discount Tag */}
-                    {hasDiscount && displayPct < 0 && (
-                      <span className="absolute top-2 right-2 inline-flex items-center gap-0.5 rounded-md bg-[#0A0A0A]/90 border border-[#25D366] px-2 py-0.5 text-[11px] font-mono font-black text-[#25D366] shadow-md">
-                        <ArrowDownRight className="h-3.5 w-3.5" />
-                        {displayPct}% DROP
-                      </span>
-                    )}
-                    {displayPct > 0 && (
-                      <span className="absolute top-2 right-2 inline-flex items-center gap-0.5 rounded-md bg-[#0A0A0A]/90 border border-[#D4AF37] px-2 py-0.5 text-[11px] font-mono font-bold text-[#D4AF37] shadow-md">
-                        <ArrowUpRight className="h-3.5 w-3.5" />
-                        +{displayPct}%
-                      </span>
-                    )}
-
-                    {/* Market overlay pill at bottom of image */}
-                    {prod.marketName && (
-                      <div className="absolute bottom-2 left-2 right-2">
-                        <span className="inline-block rounded-md bg-[#0A0A0A]/85 border border-[#333333] px-2 py-0.5 text-[10px] font-bold text-[#FFFFFF] truncate max-w-full">
-                          📍 {prod.marketName}
-                        </span>
-                      </div>
-                    )}
                   </div>
 
                   {/* Card Content & Big Bold Price */}
                   <div className="flex-1 p-3.5 sm:p-4 flex flex-col justify-between gap-2.5">
                     <div className="space-y-1.5">
                       <div className="flex items-center justify-between text-[11px] text-[#333333] dark:text-[#F5F5F5]/75">
-                        <span className="font-bold uppercase tracking-wider">{prod.category}</span>
-                        <span className="font-semibold">Unit: {prod.unit}</span>
+                        <span className="font-semibold truncate">{prod.marketName || prod.stallName}</span>
+                        <span className="font-semibold shrink-0">Unit: {prod.unit}</span>
                       </div>
 
                       <h3 className="text-sm sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] leading-snug line-clamp-1 group-hover:text-[#D4AF37] transition-colors">
                         {prod.itemName}
                       </h3>
 
-                      {/* BIG AND CLEAR PRICE TEXT (Requirement 6) */}
                       <div className="pt-1 pb-0.5">
                         <div className="flex flex-wrap items-baseline gap-2">
                           <span className="font-mono tabular-nums text-xl sm:text-2xl font-black text-[#D4AF37] tracking-tight">
                             {prod.priceDisplay.headline}
                           </span>
-                          {prod.previousPrice &&
-                            prod.previousPrice > 0 &&
-                            prod.previousPrice !== prod.minPrice && (
-                              <span className="font-mono tabular-nums text-xs sm:text-sm line-through text-[#666666] dark:text-[#F5F5F5]/50">
-                                {formatNaira(prod.previousPrice)}
-                              </span>
-                            )}
                         </div>
 
                         {prod.priceDisplay.variants && prod.priceDisplay.variants.length > 0 && (
@@ -472,26 +409,10 @@ export const LivePriceCarousel: React.FC<LivePriceCarouselProps> = ({
                         )}
                       </div>
 
-                      {/* Stall and Vendor info */}
-                      <div className="space-y-1 pt-0.5">
-                        <div className="flex items-center justify-between gap-1.5 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <Store className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
-                            <span className="truncate">{prod.stallName}</span>
-                            {prod.isVerifiedVendor && (
-                              <VerifiedVendorBadge compact label="Verified" />
-                            )}
-                          </div>
-                          <span className="text-[10px] font-mono font-normal text-[#666666] dark:text-[#F5F5F5]/60 shrink-0">
-                            Last updated: {formatLastUpdatedTime(prod.updatedAtMs)}
-                          </span>
-                        </div>
-                        {prod.trustLine && (
-                          <p className="text-[10px] font-semibold text-[#15803D] dark:text-[#4ADE80] truncate tabular-nums">
-                            {prod.trustLine}
-                          </p>
-                        )}
-                        <BuyerProtectionNotice compact />
+                      <div className="pt-0.5">
+                        <span className="text-[10px] font-mono font-normal text-[#666666] dark:text-[#F5F5F5]/60">
+                          Last updated: {formatLastUpdatedTime(prod.updatedAtMs)}
+                        </span>
                       </div>
                     </div>
 

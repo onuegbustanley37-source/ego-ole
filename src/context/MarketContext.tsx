@@ -958,6 +958,51 @@ const DEFAULT_SEED_ANALYTICS: AnalyticsEvent[] = [
   { id: 'ev_6', type: 'market_day_view', title: 'Eke Market Day', marketDay: 'Eke', timestamp: Date.now() - 40 * 60 * 1000 },
 ];
 
+const SEED_MARKET_BY_ID = new Map<string, Market>(SEED_MARKETS.map((m) => [m.id, m]));
+
+const LEGACY_WRONG_MARKET_LGAS: Record<string, string[]> = {
+  mkt_afor_adazi: ['Awka South', 'Anocha'],
+  mkt_onitsha_main: ['Onitsha South'],
+  mkt_relief_onitsha: ['Onitsha North'],
+  mkt_orie_akabo_owerri: ['Owerri North'],
+  mkt_afor_oru_owerri: ['Owerri Municipal'],
+  mkt_relief_owerri: ['Owerri North'],
+  mkt_ariaria_aba: ['Aba North'],
+  mkt_ahia_ohuru: ['Umuahia North'],
+  mkt_kpirikpiri_ebonyi: ['Abakaliki'],
+  mkt_eke_imoha_abakaliki: ['Abakaliki'],
+};
+
+function reconcileSeedMarketGeography(mkt: Market): Market {
+  const fixedSpellingLga = mkt.lga === 'Anocha' ? 'Aniocha' : mkt.lga;
+  const seedMatch = SEED_MARKET_BY_ID.get(mkt.id);
+  if (!seedMatch) {
+    return fixedSpellingLga !== mkt.lga ? { ...mkt, lga: fixedSpellingLga } : mkt;
+  }
+  const legacyWrong = LEGACY_WRONG_MARKET_LGAS[mkt.id] || [];
+  const hasWrongLegacyLga = !fixedSpellingLga || legacyWrong.includes(fixedSpellingLga);
+  const resolvedLga = hasWrongLegacyLga ? seedMatch.lga : fixedSpellingLga;
+  const resolvedState =
+    mkt.id === 'mkt_ahia_ohuru' || !mkt.state ? seedMatch.state : mkt.state;
+  const resolvedCity =
+    mkt.id === 'mkt_ahia_ohuru' || !mkt.city ? seedMatch.city : mkt.city;
+  const resolvedLocation =
+    hasWrongLegacyLga || !mkt.location ? seedMatch.location : mkt.location;
+  const resolvedName =
+    mkt.id === 'mkt_orie_abagana' && mkt.name === 'Orie Agbana Market'
+      ? seedMatch.name
+      : mkt.name;
+
+  return {
+    ...mkt,
+    name: resolvedName,
+    lga: resolvedLga,
+    state: resolvedState,
+    city: resolvedCity,
+    location: resolvedLocation,
+  };
+}
+
 export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<AppUser | null>(null);
   const [currentVendor, setCurrentVendor] = useState<VendorAccount | null>(() =>
@@ -1504,7 +1549,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       registerMarketDbRowId(canonicalId, rawId);
       const seedMatch = SEED_MARKETS.find((s) => s.id === canonicalId);
       const resolvedImg = normalized.image || seedMatch?.image;
-      return {
+      return reconcileSeedMarketGeography({
         ...(seedMatch || {}),
         ...normalized,
         id: canonicalId,
@@ -1530,7 +1575,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         image: resolvedImg,
         imageUrl: resolvedImg,
         coverImage: resolvedImg,
-      };
+      });
     });
   }, []);
 
@@ -2084,7 +2129,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     for (const m of SEED_MARKETS) map.set(m.id, m);
     for (const m of fsMarkets) {
       if (m.status !== 'pending' && m.status !== 'archived') {
-        map.set(m.id, m);
+        map.set(m.id, reconcileSeedMarketGeography(m));
       } else if (m.status === 'archived') {
         map.delete(m.id);
       }
@@ -2099,6 +2144,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const stalls = useMemo<Stall[]>(() => {
     const map = new Map<string, Stall>();
+    const marketById = new Map<string, Market>(markets.map((m) => [m.id, m]));
     const fsIds = new Set(fsStalls.map((s) => s.id));
     const fsNames = new Set(fsStalls.map((s) => s.stallName.toLowerCase().trim()));
     for (const s of SEED_STALLS) {
@@ -2117,10 +2163,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       map.set(s.id, s);
     }
     return Array.from(map.values()).map((st) => {
+      const parentMkt = st.marketId ? marketById.get(st.marketId) : undefined;
+      const legacyWrong = st.marketId ? LEGACY_WRONG_MARKET_LGAS[st.marketId] || [] : [];
+      const fixedStLga = st.lga === 'Anocha' ? 'Aniocha' : st.lga;
+      const syncedLga =
+        parentMkt && (!fixedStLga || legacyWrong.includes(fixedStLga))
+          ? parentMkt.lga
+          : fixedStLga || parentMkt?.lga || '';
+      const syncedState =
+        parentMkt && (st.marketId === 'mkt_ahia_ohuru' || !st.state)
+          ? parentMkt.state
+          : st.state || parentMkt?.state || 'Anambra';
+      const syncedBase =
+        syncedLga !== st.lga || syncedState !== st.state
+          ? { ...st, lga: syncedLga, state: syncedState }
+          : st;
+
       const kyc = vendorKycRecords[st.vendorId || st.ownerId] || vendorKycRecords[st.ownerId];
-      if (!kyc) return st;
+      if (!kyc) return syncedBase;
       return {
-        ...st,
+        ...syncedBase,
         kycStatus: kyc.status,
         kycVerified: kyc.status === 'verified',
         ninLast4: kyc.ninLast4,
@@ -2129,7 +2191,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         phoneVerified: kyc.phoneVerified,
       };
     });
-  }, [fsStalls, seedStallOverrides, vendorKycRecords]);
+  }, [fsStalls, seedStallOverrides, vendorKycRecords, markets]);
 
   const rawMergedStallItems = useMemo<StallItem[]>(() => {
     const map = new Map<string, StallItem>();

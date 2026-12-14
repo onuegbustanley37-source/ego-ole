@@ -1,14 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BadgeCheck, Heart, Search, SlidersHorizontal, Store } from 'lucide-react';
+import { Heart, Search, SlidersHorizontal, Store } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { resolveMarketCity, SE_CITY_FILTERS } from '../data/igboMarkets';
 import { normalizeCategoryKey } from '../lib/categoryUtils';
-import {
-  getEffectiveVendorTown,
-  getLowestDeliveryFeeForStall,
-  resolveStallDeliveryConfig,
-} from '../lib/deliveryUtils';
 import { MARKET_DAYS } from '../lib/igboCalendar';
 import {
   getEffectivePriceBounds,
@@ -20,13 +15,10 @@ import { getDefaultCategoryImage, isVendorUploadedPhoto } from '../lib/trendingM
 import {
   formatNaira,
   getEffectiveStallLocationType,
-  getStallLocationBadgeText,
 } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
-import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import { ItemCategory, MarketDay, StallLocationType } from '../types/market';
-import { VerifiedVendorBadge, VendorTrustLine } from '../components/TrustSignals';
-import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
+import { MarketImage } from '../components/MarketImage';
 import { OfflinePricesBadge } from '../components/OfflineIndicator';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
@@ -54,8 +46,6 @@ export const StallsPage: React.FC = () => {
     vendorPlanDefinitions,
     userNotificationPrefs,
     toggleFollowVendor,
-    orders,
-    vendorKycRecords,
   } = useMarket();
   const [queryText, setQueryText] = useState('');
   const [marketDay, setMarketDay] = useState<MarketDay | 'All'>('All');
@@ -113,6 +103,8 @@ export const StallsPage: React.FC = () => {
           s.stallName.toLowerCase().includes(q) ||
           s.vendorName.toLowerCase().includes(q) ||
           s.marketName.toLowerCase().includes(q) ||
+          s.lga.toLowerCase().includes(q) ||
+          s.state.toLowerCase().includes(q) ||
           (s.areaName && s.areaName.toLowerCase().includes(q)) ||
           (s.landmark && s.landmark.toLowerCase().includes(q)) ||
           s.categories.some((c) => resolveCategory(c).toLowerCase().includes(q));
@@ -374,7 +366,6 @@ export const StallsPage: React.FC = () => {
                 pricedItems.length > 0
                   ? Math.min(...pricedItems.map((i) => getEffectivePriceBounds(i).minPrice))
                   : null;
-              const hasVaryingItems = pricedItems.some((i) => i.priceVaries);
               const resolvedCats = Array.from(
                 new Set([
                   ...stall.categories.map((c) => resolveCategory(c) || c),
@@ -389,30 +380,6 @@ export const StallsPage: React.FC = () => {
                 : stall.image?.trim() ||
                   firstVendorProductPhoto ||
                   getDefaultCategoryImage(resolvedCats[0]);
-              const safeProfile = stall.pictureHidden ? '' : stall.profileImage;
-              const locBadge = getStallLocationBadgeText(stall);
-              const locType = getEffectiveStallLocationType(stall);
-              const vendorTown = getEffectiveVendorTown(stall);
-              const deliveryCfg = resolveStallDeliveryConfig(stall);
-              const lowestDeliveryFee = getLowestDeliveryFeeForStall(stall);
-              const ownerVendor = vendors.find((v) => v.id === (stall.vendorId || stall.ownerId));
-              const ownerPlanStatus = ownerVendor
-                ? computeVendorPlanStatus(ownerVendor, null, Date.now(), vendorPlanDefinitions)
-                : null;
-              const stallTrust = getVendorTrustSummary({
-                stall,
-                vendor: ownerVendor,
-                kycRecord:
-                  vendorKycRecords[stall.vendorId || stall.ownerId] ||
-                  vendorKycRecords[stall.ownerId],
-                orders,
-              });
-              const isVerified = Boolean(
-                stallTrust.isVerified ||
-                  ownerPlanStatus?.isVerifiedPremium ||
-                  stall.approvalStatus === 'approved' ||
-                  (!stall.approvalStatus && stall.status === 'active')
-              );
 
               const vKey = stall.ownerId || stall.vendorId || stall.id;
               const following =
@@ -432,80 +399,27 @@ export const StallsPage: React.FC = () => {
                       fallbackLabel="No Picture Yet"
                       className="w-full h-full"
                     />
-                    {safeProfile && (
-                      <div className="absolute bottom-1.5 left-1.5">
-                        <StallProfileAvatar
-                          src={safeProfile}
-                          alt={`${stall.stallName} profile`}
-                          sizeClass="h-8 w-8 sm:h-10 sm:w-10"
-                        />
-                      </div>
-                    )}
-                    {isVerified && (
-                      <VerifiedVendorBadge compact label="Verified" className="absolute top-1.5 left-1.5" />
-                    )}
-                    <span
-                      className={`absolute top-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${
-                        locType === 'in_market'
-                          ? 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D4AF37]'
-                          : 'bg-[#D4AF37] text-[#0A0A0A]'
-                      }`}
-                    >
-                      {locBadge}
-                    </span>
-                    {stall.isSample && (
-                      <span className="absolute bottom-1.5 right-1.5 rounded bg-[#0A0A0A]/90 border border-[#D4AF37] px-1.5 py-0.5 text-[8px] font-mono font-bold text-[#D4AF37]">
-                        Sample Stall
-                      </span>
-                    )}
                   </div>
 
                   <div className="flex-1 p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 min-w-0">
                     <div className="space-y-0.5 min-w-0">
-                      {ownerPlanStatus?.isExpired && (
-                        <p className="text-[10px] font-extrabold text-[#DC2626] truncate">
-                          Temporarily Closed - Renew Plan
-                        </p>
-                      )}
                       <h2 className="text-xs sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-1 leading-snug">
                         {stall.stallName}
                       </h2>
                       <p className="text-[10px] sm:text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
-                        {vendorTown.toLowerCase() === stall.marketName.toLowerCase()
-                          ? `${stall.marketName} · ${stall.state}`
-                          : `${vendorTown} · ${stall.marketName} · ${stall.state}`}
-                      </p>
-                      <VendorTrustLine
-                        trustScore={stallTrust.trustScore}
-                        salesCount={stallTrust.salesCount}
-                        rating={stallTrust.rating}
-                        compact
-                      />
-                      <p className="text-[10px] text-[#D4AF37] font-semibold truncate">
-                        {resolvedCats.slice(0, 2).join(' · ')}
+                        {stall.marketName} · {stall.lga}, {stall.state}
                       </p>
 
-                      <div className="pt-0.5 space-y-0.5">
+                      <div className="pt-0.5">
                         {lowest !== null ? (
                           <p className="text-[11px] sm:text-xs font-mono tabular-nums font-bold text-[#D4AF37] truncate">
                             From {formatNaira(lowest)}
-                            {hasVaryingItems && (
-                              <span className="ml-1 font-sans text-[9px] font-semibold text-[#333333] dark:text-[#F5F5F5]/75">
-                                • Exact Price per Size
-                              </span>
-                            )}
                           </p>
                         ) : items.length > 0 ? (
                           <p className="text-[10px] font-semibold text-[#333333] dark:text-[#F5F5F5]/80">
                             Prices updating soon
                           </p>
                         ) : null}
-                        <p className="text-[9px] sm:text-[10px] font-semibold text-[#333333] dark:text-[#F5F5F5]/85 truncate">
-                          {deliveryCfg.pickupAvailable ? 'Pickup: FREE' : 'Delivery only'}
-                          {lowestDeliveryFee !== null
-                            ? ` · Delivery: ${formatNaira(lowestDeliveryFee)}+`
-                            : ''}
-                        </p>
                       </div>
                     </div>
 

@@ -79,7 +79,7 @@ import { MarketImage } from '../components/MarketImage';
 import { PlanExpiryBanner } from '../components/PlanExpiryBanner';
 import { PrintableStatementModal } from '../components/PrintableStatementModal';
 import { StallPictureUploader } from '../components/StallPictureUploader';
-import { EscrowProgressStepper, VendorTrustLine, VerifiedVendorBadge } from '../components/TrustSignals';
+import { EscrowProgressStepper, VendorTrustLine } from '../components/TrustSignals';
 import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
 import { VendorPricingSection } from '../components/VendorPricingSection';
 import { VendorSalesChart } from '../components/VendorSalesChart';
@@ -1748,11 +1748,6 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                   ? `${currentVendor.phone} - ${currentVendor.brandName}`
                   : user?.email || 'Vendor'}
               </span>
-              {vendorPlan && (
-                <span className="ml-2 inline-block rounded bg-[#D4AF37] px-2 py-0.5 text-[10px] font-extrabold text-[#0A0A0A]">
-                  PLAN: {vendorPlan.planName.toUpperCase()} ({vendorPlan.planPrice})
-                </span>
-              )}
             </p>
           </div>
         </div>
@@ -1819,16 +1814,6 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       <div className="rounded-2xl border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
         <div className="space-y-1.5 min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] text-[#0A0A0A] px-2.5 py-0.5 text-xs font-extrabold uppercase">
-              <Sparkles className="h-3.5 w-3.5" />
-              {planStatus.plan.name}
-            </span>
-            {planStatus.isVerifiedPremium && (
-              <span className="inline-flex items-center gap-1 rounded-md bg-[#FFFFFF] text-[#0A0A0A] px-2 py-0.5 text-[11px] font-extrabold">
-                <ShieldCheck className="h-3.5 w-3.5 text-[#D4AF37]" />
-                Verified Premium
-              </span>
-            )}
             <span
               className={`rounded-md px-2 py-0.5 text-[11px] font-extrabold ${
                 planExpired
@@ -1916,9 +1901,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               <h2 className="text-lg sm:text-xl font-extrabold text-[#0F172A] dark:text-[#FFFFFF]">
                 Vendor Wallet &amp; Business Dashboard
               </h2>
-              {myTrustSummary.isVerified ? (
-                <VerifiedVendorBadge />
-              ) : (
+              {!myTrustSummary.isVerified && (
                 <a
                   href="#kyc-verification"
                   className="inline-flex items-center gap-1 rounded-md border border-[#CBD5E1] dark:border-[#333333] px-2 py-0.5 text-[11px] font-bold text-[#475569] dark:text-[#CBD5E1] hover:border-[#16A34A]"
@@ -2880,7 +2863,6 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 </p>
               </div>
             </div>
-            {myTrustSummary.isVerified && <VerifiedVendorBadge compact />}
           </div>
 
           {myTrustSummary.isVerified && (

@@ -1,11 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
-  ArrowDownRight,
   ArrowLeft,
   ArrowRight,
-  ArrowUpRight,
-  BadgeCheck,
   Bell,
   CalendarDays,
   Camera,
@@ -27,11 +24,9 @@ import {
 } from '../lib/igboCalendar';
 import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, isVendorUploadedPhoto, resolveProductImage } from '../lib/trendingMedia';
-import { formatNaira, getEffectiveStallLocationType, getStallLocationBadgeText } from '../lib/utils';
-import { getVendorTrustSummary } from '../lib/trustAndWallet';
+import { formatNaira } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
-import { VerifiedVendorBadge, VendorTrustLine } from '../components/TrustSignals';
-import { MarketCoverVisual, MarketImage, StallProfileAvatar } from '../components/MarketImage';
+import { MarketCoverVisual, MarketImage } from '../components/MarketImage';
 import { LivePriceCarousel } from '../components/LivePriceCarousel';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
@@ -52,8 +47,6 @@ export const MarketDetailPage: React.FC = () => {
     userNotificationPrefs,
     toggleMarketNotifyMe,
     setSelectedCity,
-    orders,
-    vendorKycRecords,
   } = useMarket();
 
   const allMarkets = useMemo(
@@ -143,19 +136,6 @@ export const MarketDetailPage: React.FC = () => {
           si.previousPrice > 0 && bounds.minPrice > 0 && si.previousPrice !== bounds.minPrice
             ? Math.round(((bounds.minPrice - si.previousPrice) / si.previousPrice) * 100)
             : 0;
-        const ownerVendor = stall
-          ? vendors.find((v) => v.id === (stall.vendorId || stall.ownerId))
-          : undefined;
-        const trust = stall
-          ? getVendorTrustSummary({
-              stall,
-              vendor: ownerVendor,
-              kycRecord:
-                vendorKycRecords[stall.vendorId || stall.ownerId] ||
-                vendorKycRecords[stall.ownerId],
-              orders,
-            })
-          : null;
         return {
           key: si.id,
           itemName: si.itemName,
@@ -164,7 +144,8 @@ export const MarketDetailPage: React.FC = () => {
           stallId: si.stallId,
           stallSlug: stall?.slug || si.stallId,
           stallName: stall?.stallName || si.marketName,
-          vendorName: stall?.vendorName || 'Verified Vendor',
+          marketName: market.name,
+          vendorName: stall?.vendorName || 'Vendor',
           photo: resolveProductImage({
             photo: si.photo,
             extraPhotos: si.extraPhotos,
@@ -188,8 +169,6 @@ export const MarketDetailPage: React.FC = () => {
           availableDays: si.availableDays,
           inStock: si.inStock !== false,
           updatedAtMs: si.updatedAtMs,
-          isVerifiedVendor: Boolean(trust?.isVerified),
-          trustLine: trust?.trustLine,
         };
       });
 
@@ -216,6 +195,7 @@ export const MarketDetailPage: React.FC = () => {
           stallId: p.stallId,
           stallSlug: stall?.slug || p.stallId,
           stallName: stall?.stallName || p.marketName,
+          marketName: market.name,
           vendorName: stall?.vendorName || 'Market Report',
           photo: resolveProductImage({
             photo: '',
@@ -237,7 +217,7 @@ export const MarketDetailPage: React.FC = () => {
       });
 
     return [...itemCards, ...extraPriceCards].sort((a, b) => a.minPrice - b.minPrice);
-  }, [market, marketVendors, stallItems, prices, stalls, vendors, vendorPlanDefinitions, resolveCategory, orders, vendorKycRecords]);
+  }, [market, marketVendors, stallItems, prices, stalls, vendors, vendorPlanDefinitions, resolveCategory]);
 
   const siblingCityMarkets = useMemo(() => {
     if (!market) return [];
@@ -389,9 +369,9 @@ export const MarketDetailPage: React.FC = () => {
 
               <p className="text-sm text-[#F5F5F5]/90 flex flex-wrap items-center gap-1.5">
                 <MapPin className="h-4 w-4 text-[#D4AF37] shrink-0" />
-                <span className="font-semibold text-[#FFFFFF]">{market.lga} - {market.location}</span>
+                <span className="font-semibold text-[#FFFFFF]">{market.lga}, {market.state}</span>
                 <span className="text-[#F5F5F5]/60">·</span>
-                <span>{market.state}</span>
+                <span>{market.location}</span>
               </p>
 
               <p className="text-xs text-[#F5F5F5]/75 max-w-2xl">
@@ -612,18 +592,6 @@ export const MarketDetailPage: React.FC = () => {
               const safeCover = stall.pictureHidden
                 ? ''
                 : stall.image?.trim() || firstPhoto || getDefaultCategoryImage(resolvedCats[0]);
-              const safeProfile = stall.pictureHidden ? '' : stall.profileImage;
-              const locBadge = getStallLocationBadgeText(stall);
-              const locType = getEffectiveStallLocationType(stall);
-              const ownerVendor = vendors.find((v) => v.id === (stall.vendorId || stall.ownerId));
-              const stallTrust = getVendorTrustSummary({
-                stall,
-                vendor: ownerVendor,
-                kycRecord:
-                  vendorKycRecords[stall.vendorId || stall.ownerId] ||
-                  vendorKycRecords[stall.ownerId],
-                orders,
-              });
 
               return (
                 <Card
@@ -638,27 +606,6 @@ export const MarketDetailPage: React.FC = () => {
                       fallbackLabel="No Picture Yet"
                       className="w-full h-full"
                     />
-                    {safeProfile && (
-                      <div className="absolute bottom-1.5 left-1.5">
-                        <StallProfileAvatar
-                          src={safeProfile}
-                          alt={`${stall.stallName} profile`}
-                          sizeClass="h-9 w-9"
-                        />
-                      </div>
-                    )}
-                    {stallTrust.isVerified && (
-                      <VerifiedVendorBadge compact label="Verified" className="absolute top-1.5 left-1.5" />
-                    )}
-                    <span
-                      className={`absolute top-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-extrabold uppercase ${
-                        locType === 'in_market'
-                          ? 'bg-[#0A0A0A]/85 text-[#FFFFFF] border border-[#D4AF37]'
-                          : 'bg-[#D4AF37] text-[#0A0A0A]'
-                      }`}
-                    >
-                      {locBadge}
-                    </span>
                   </div>
 
                   <div className="p-3.5 space-y-2">
@@ -667,21 +614,12 @@ export const MarketDetailPage: React.FC = () => {
                         {stall.stallName}
                       </h3>
                       <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80 truncate">
-                        {stall.vendorName} · {city}
-                      </p>
-                      <VendorTrustLine
-                        trustScore={stallTrust.trustScore}
-                        salesCount={stallTrust.salesCount}
-                        rating={stallTrust.rating}
-                        compact
-                      />
-                      <p className="text-[11px] font-semibold text-[#D4AF37] truncate mt-0.5">
-                        {resolvedCats.slice(0, 3).join(' · ')}
+                        {stall.marketName} · {stall.lga}, {stall.state}
                       </p>
                     </div>
 
                     <div className="pt-2 border-t border-[#F5F5F5] dark:border-[#333333] flex items-center justify-between gap-2">
-                      <span className="text-xs font-mono font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      <span className="text-xs font-mono font-bold text-[#D4AF37]">
                         {lowest !== null ? `From ${formatNaira(lowest)}` : `${items.length} item${items.length === 1 ? '' : 's'}`}
                       </span>
                       <Button asChild size="sm" className="h-8 px-3 text-xs font-bold">
@@ -735,7 +673,7 @@ export const MarketDetailPage: React.FC = () => {
                         {other.name}
                       </p>
                       <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]/75 truncate">
-                        {other.location}
+                        {other.lga}, {other.state} · {other.location}
                       </p>
                     </div>
                     <div className="flex items-center justify-between text-[11px] font-bold pt-2 border-t border-[#F5F5F5] dark:border-[#333333]">

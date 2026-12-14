@@ -30,13 +30,17 @@ export const SE_CITY_STATE_MAP: Record<
   SECity,
   { state: SEState; defaultLga: string; lgas: string[] }
 > = {
-  Awka: { state: 'Anambra', defaultLga: 'Awka South', lgas: ['Awka South', 'Njikoka', 'Anocha'] },
+  Awka: { state: 'Anambra', defaultLga: 'Awka South', lgas: ['Awka South', 'Awka North', 'Njikoka', 'Aniocha', 'Dunukofia'] },
   Onitsha: {
     state: 'Anambra',
-    defaultLga: 'Onitsha South',
-    lgas: ['Onitsha North', 'Onitsha South', 'Idemili North'],
+    defaultLga: 'Onitsha North',
+    lgas: ['Onitsha North', 'Onitsha South', 'Ogbaru', 'Idemili North', 'Oyi'],
   },
-  Nnewi: { state: 'Anambra', defaultLga: 'Nnewi North', lgas: ['Nnewi North'] },
+  Nnewi: {
+    state: 'Anambra',
+    defaultLga: 'Nnewi North',
+    lgas: ['Nnewi North', 'Nnewi South', 'Idemili South', 'Ekwusigo', 'Ihiala'],
+  },
   Enugu: {
     state: 'Enugu',
     defaultLga: 'Enugu North',
@@ -45,15 +49,19 @@ export const SE_CITY_STATE_MAP: Record<
   Owerri: {
     state: 'Imo',
     defaultLga: 'Owerri Municipal',
-    lgas: ['Owerri Municipal', 'Owerri North', 'Mbaitoli'],
+    lgas: ['Owerri Municipal', 'Owerri North', 'Owerri West', 'Mbaitoli', 'Ikeduru', 'Ahiazu Mbaise'],
   },
-  Aba: { state: 'Abia', defaultLga: 'Aba North', lgas: ['Aba North', 'Aba South'] },
+  Aba: { state: 'Abia', defaultLga: 'Aba South', lgas: ['Aba North', 'Aba South', 'Osisioma Ngwa'] },
   Umuahia: {
     state: 'Abia',
     defaultLga: 'Umuahia North',
-    lgas: ['Umuahia North', 'Umuahia South'],
+    lgas: ['Umuahia North', 'Umuahia South', 'Ikwuano'],
   },
-  Abakaliki: { state: 'Ebonyi', defaultLga: 'Abakaliki', lgas: ['Abakaliki'] },
+  Abakaliki: {
+    state: 'Ebonyi',
+    defaultLga: 'Abakaliki',
+    lgas: ['Abakaliki', 'Ebonyi', 'Ezza North', 'Ezza South', 'Izzi'],
+  },
 };
 
 export const ITEM_CATEGORIES: ItemCategory[] = [
@@ -74,29 +82,110 @@ export const ITEM_CATEGORIES: ItemCategory[] = [
 
 export const STATE_LGAS: Record<SEState, string[]> = {
   Anambra: [
+    'Aguata',
+    'Anambra East',
+    'Anambra West',
+    'Aniocha',
+    'Awka North',
     'Awka South',
+    'Ayamelum',
+    'Dunukofia',
+    'Ekwusigo',
+    'Idemili North',
+    'Idemili South',
+    'Ihiala',
+    'Njikoka',
+    'Nnewi North',
+    'Nnewi South',
+    'Ogbaru',
     'Onitsha North',
     'Onitsha South',
-    'Nnewi North',
-    'Idemili North',
-    'Aguata',
+    'Orumba North',
     'Orumba South',
-    'Njikoka',
-    'Anocha',
-    'Ihiala',
+    'Oyi',
   ],
   Abia: [
     'Aba North',
     'Aba South',
+    'Arochukwu',
+    'Bende',
+    'Ikwuano',
+    'Isiala Ngwa North',
+    'Isiala Ngwa South',
+    'Isuikwuato',
+    'Obi Ngwa',
+    'Ohafia',
+    'Osisioma Ngwa',
+    'Ugwunagbo',
+    'Ukwa East',
+    'Ukwa West',
     'Umuahia North',
     'Umuahia South',
-    'Isiala Ngwa North',
-    'Ohafia',
-    'Bende',
+    'Umu Nneochi',
   ],
-  Enugu: ['Enugu North', 'Enugu South', 'Enugu East', 'Nsukka', 'Nkanu West', 'Udenu', 'Awgu'],
-  Imo: ['Owerri Municipal', 'Owerri North', 'Mbaitoli', 'Orlu', 'Okigwe', 'Mbaise', 'Oguta'],
-  Ebonyi: ['Abakaliki', 'Ezza North', 'Afikpo North', 'Ohaukwu', 'Ivo', 'Ikwo', 'Ezza South'],
+  Enugu: [
+    'Aninri',
+    'Awgu',
+    'Enugu East',
+    'Enugu North',
+    'Enugu South',
+    'Ezeagu',
+    'Igbo Etiti',
+    'Igbo Eze North',
+    'Igbo Eze South',
+    'Isi Uzo',
+    'Nkanu East',
+    'Nkanu West',
+    'Nsukka',
+    'Oji River',
+    'Udenu',
+    'Udi',
+    'Uzo Uwani',
+  ],
+  Imo: [
+    'Aboh Mbaise',
+    'Ahiazu Mbaise',
+    'Ehime Mbano',
+    'Ezinihitte Mbaise',
+    'Ideato North',
+    'Ideato South',
+    'Ihitte/Uboma',
+    'Ikeduru',
+    'Isiala Mbano',
+    'Isu',
+    'Mbaitoli',
+    'Ngor Okpala',
+    'Njaba',
+    'Nkwerre',
+    'Nwangele',
+    'Obowo',
+    'Oguta',
+    'Ohaji/Egbema',
+    'Okigwe',
+    'Orlu',
+    'Orsu',
+    'Oru East',
+    'Oru West',
+    'Owerri Municipal',
+    'Owerri North',
+    'Owerri West',
+    'Unuimo',
+  ],
+  Ebonyi: [
+    'Abakaliki',
+    'Afikpo North',
+    'Afikpo South',
+    'Ebonyi',
+    'Ezza North',
+    'Ezza South',
+    'Ikwo',
+    'Ishielu',
+    'Ivo',
+    'Izzi',
+    'Ohaozara',
+    'Ohaukwu',
+    'Onicha',
+  ],
 };
 
 export const STALL_PHOTO_PRESETS = [
@@ -155,23 +244,23 @@ export const SEED_MARKETS: Market[] = [
     name: 'Afor Adazi Market',
     city: 'Awka',
     state: 'Anambra',
-    lga: 'Awka South',
+    lga: 'Aniocha',
     marketDay: 'Afor',
     marketDays: ['Afor'],
     isDaily: false,
-    location: 'Adazi / Awka Axis, Anambra',
+    location: 'Adazi-Nnukwu, Aniocha',
     status: 'active',
   },
   {
     id: 'mkt_orie_abagana',
-    name: 'Orie Agbana Market',
+    name: 'Orie Abagana Market',
     city: 'Awka',
     state: 'Anambra',
     lga: 'Njikoka',
     marketDay: 'Orie',
     marketDays: ['Orie'],
     isDaily: false,
-    location: 'Agbana Junction, Awka Corridor',
+    location: 'Abagana Junction, Njikoka',
     status: 'active',
   },
 
@@ -181,7 +270,7 @@ export const SEED_MARKETS: Market[] = [
     name: 'Onitsha Main Market',
     city: 'Onitsha',
     state: 'Anambra',
-    lga: 'Onitsha South',
+    lga: 'Onitsha North',
     marketDay: 'Orie',
     marketDays: ['Eke', 'Orie', 'Afor', 'Nkwo'],
     isDaily: true,
@@ -197,7 +286,7 @@ export const SEED_MARKETS: Market[] = [
     marketDay: 'Eke',
     marketDays: ['Eke', 'Orie', 'Afor', 'Nkwo'],
     isDaily: true,
-    location: 'Ochanja Roundabout, Onitsha',
+    location: 'Ochanja Roundabout, Fegge, Onitsha',
     status: 'active',
   },
   {
@@ -205,11 +294,11 @@ export const SEED_MARKETS: Market[] = [
     name: 'Relief Market',
     city: 'Onitsha',
     state: 'Anambra',
-    lga: 'Onitsha North',
+    lga: 'Ogbaru',
     marketDay: 'Afor',
     marketDays: ['Afor'],
     isDaily: false,
-    location: 'Onitsha-Owerri Rd, Onitsha',
+    location: 'Onitsha-Owerri Rd, Okpoko / Ogbaru',
     status: 'active',
   },
   {
@@ -221,7 +310,7 @@ export const SEED_MARKETS: Market[] = [
     marketDay: 'Nkwo',
     marketDays: ['Nkwo'],
     isDaily: false,
-    location: 'Nkpor Junction, Onitsha',
+    location: 'Nkpor Junction, Idemili North',
     status: 'active',
   },
   {
@@ -233,7 +322,7 @@ export const SEED_MARKETS: Market[] = [
     marketDay: 'Afor',
     marketDays: ['Afor'],
     isDaily: false,
-    location: 'Ogidi / Onitsha Expressway',
+    location: 'Ogidi, Idemili North',
     status: 'active',
   },
 
@@ -284,6 +373,18 @@ export const SEED_MARKETS: Market[] = [
     marketDays: ['Afor'],
     isDaily: false,
     location: 'Nkwo Triangle, Nnewi',
+    status: 'active',
+  },
+  {
+    id: 'mkt_afor_nnobi',
+    name: 'Afor Nnobi Market',
+    city: 'Nnewi',
+    state: 'Anambra',
+    lga: 'Idemili South',
+    marketDay: 'Afor',
+    marketDays: ['Afor'],
+    isDaily: false,
+    location: 'Nnobi, Idemili South',
     status: 'active',
   },
 
@@ -367,7 +468,7 @@ export const SEED_MARKETS: Market[] = [
     name: 'Relief Market Owerri',
     city: 'Owerri',
     state: 'Imo',
-    lga: 'Owerri North',
+    lga: 'Owerri Municipal',
     marketDay: 'Orie',
     marketDays: ['Orie'],
     isDaily: false,
@@ -383,7 +484,7 @@ export const SEED_MARKETS: Market[] = [
     marketDay: 'Nkwo',
     marketDays: ['Nkwo'],
     isDaily: false,
-    location: 'Egbeada / Onitsha Rd, Owerri',
+    location: 'Egbeada / Onitsha Rd, Mbaitoli',
     status: 'active',
   },
   {
@@ -391,11 +492,11 @@ export const SEED_MARKETS: Market[] = [
     name: 'Orie Akabo Market',
     city: 'Owerri',
     state: 'Imo',
-    lga: 'Owerri North',
+    lga: 'Ikeduru',
     marketDay: 'Orie',
     marketDays: ['Orie'],
     isDaily: false,
-    location: 'Okigwe Rd, Akabo, Owerri',
+    location: 'Okigwe Rd, Akabo, Ikeduru',
     status: 'active',
   },
   {
@@ -403,11 +504,11 @@ export const SEED_MARKETS: Market[] = [
     name: 'Afor Oru Market',
     city: 'Owerri',
     state: 'Imo',
-    lga: 'Owerri Municipal',
+    lga: 'Ahiazu Mbaise',
     marketDay: 'Afor',
     marketDays: ['Afor'],
     isDaily: false,
-    location: 'Oru / Owerri Axis, Imo',
+    location: 'Oru, Ahiazu Mbaise',
     status: 'active',
   },
 
@@ -417,11 +518,11 @@ export const SEED_MARKETS: Market[] = [
     name: 'Ariaria International Market',
     city: 'Aba',
     state: 'Abia',
-    lga: 'Aba North',
+    lga: 'Osisioma Ngwa',
     marketDay: 'Eke',
     marketDays: ['Eke', 'Orie', 'Afor', 'Nkwo'],
     isDaily: true,
-    location: 'Faulks Road, Aba',
+    location: 'Faulks Road, Ariaria, Aba',
     status: 'active',
   },
   {
@@ -513,13 +614,25 @@ export const SEED_MARKETS: Market[] = [
   {
     id: 'mkt_ahia_ohuru',
     name: 'Ahia Ohuru Market',
-    city: 'Umuahia',
+    city: 'Aba',
     state: 'Abia',
-    lga: 'Umuahia North',
+    lga: 'Aba South',
     marketDay: 'Nkwo',
     marketDays: ['Nkwo'],
     isDaily: false,
-    location: 'Umuahia Central Axis, Abia',
+    location: 'Ngwa Road / Ahia Ohuru, Aba',
+    status: 'active',
+  },
+  {
+    id: 'mkt_apumiri_umuahia',
+    name: 'Apumiri Market Ubakala',
+    city: 'Umuahia',
+    state: 'Abia',
+    lga: 'Umuahia South',
+    marketDay: 'Nkwo',
+    marketDays: ['Nkwo'],
+    isDaily: false,
+    location: 'Ubakala, Umuahia South',
     status: 'active',
   },
 
@@ -541,11 +654,11 @@ export const SEED_MARKETS: Market[] = [
     name: 'Kpirikpiri Market',
     city: 'Abakaliki',
     state: 'Ebonyi',
-    lga: 'Abakaliki',
+    lga: 'Ebonyi',
     marketDay: 'Orie',
     marketDays: ['Orie'],
     isDaily: false,
-    location: 'Abakaliki Ring Road, Abakaliki',
+    location: 'Kpirikpiri Ring Road, Ebonyi LGA',
     status: 'active',
   },
   {
@@ -553,11 +666,11 @@ export const SEED_MARKETS: Market[] = [
     name: 'Eke Imoha Market',
     city: 'Abakaliki',
     state: 'Ebonyi',
-    lga: 'Abakaliki',
+    lga: 'Ezza North',
     marketDay: 'Eke',
     marketDays: ['Eke'],
     isDaily: false,
-    location: 'Imoha Axis, Abakaliki',
+    location: 'Imoha, Ezza North',
     status: 'active',
   },
   {
@@ -623,6 +736,7 @@ export function resolveMarketCity(input: {
     hay.includes('amaenyi') ||
     hay.includes('amenyi') ||
     hay.includes('adazi') ||
+    hay.includes('aniocha') ||
     hay.includes('agbana') ||
     hay.includes('abagana') ||
     hay.includes('amawbia') ||
@@ -635,13 +749,20 @@ export function resolveMarketCity(input: {
     hay.includes('ochanja') ||
     hay.includes('nkpor') ||
     hay.includes('ogidi') ||
-    hay.includes('idemili') ||
+    hay.includes('ogbaru') ||
+    hay.includes('idemili north') ||
     hay.includes('ose okwodu') ||
     (hay.includes('relief market') && input.state === 'Anambra')
   ) {
     return 'Onitsha';
   }
-  if (hay.includes('nnewi') || hay.includes('agbo') || hay.includes('amaobi')) {
+  if (
+    hay.includes('nnewi') ||
+    hay.includes('agbo') ||
+    hay.includes('amaobi') ||
+    hay.includes('nnobi') ||
+    hay.includes('idemili south')
+  ) {
     return 'Nnewi';
   }
   if (
@@ -660,17 +781,21 @@ export function resolveMarketCity(input: {
     hay.includes('ekeonunwa') ||
     hay.includes('egbeada') ||
     hay.includes('akabo') ||
+    hay.includes('ikeduru') ||
     hay.includes('afor oru') ||
+    hay.includes('ahiazu') ||
     hay.includes('mbaitoli')
   ) {
     return 'Owerri';
   }
   if (
     hay.includes('ariaria') ||
+    hay.includes('osisioma') ||
     hay.includes('ekeoha') ||
     hay.includes('ngwa road') ||
     hay.includes('cemetery') ||
     hay.includes('new market aba') ||
+    hay.includes('ahia ohuru') ||
     /\baba\b/.test(hay)
   ) {
     return 'Aba';
@@ -681,7 +806,8 @@ export function resolveMarketCity(input: {
     hay.includes('isi gate') ||
     hay.includes('ubani') ||
     hay.includes('ibeku') ||
-    hay.includes('ahia ohuru')
+    hay.includes('apumiri') ||
+    hay.includes('ubakala')
   ) {
     return 'Umuahia';
   }
@@ -690,6 +816,7 @@ export function resolveMarketCity(input: {
     hay.includes('abakpa') ||
     hay.includes('kpirikpiri') ||
     hay.includes('imoha') ||
+    hay.includes('ezza') ||
     hay.includes('afikpo')
   ) {
     return 'Abakaliki';
@@ -845,7 +972,7 @@ export const SEED_STALLS: Stall[] = [
     marketId: 'mkt_onitsha_main',
     marketName: 'Onitsha Main Market',
     state: 'Anambra',
-    lga: 'Onitsha South',
+    lga: 'Onitsha North',
     marketDay: 'Orie',
     townOrMarket: 'Onitsha Main Market',
     pickupAvailable: true,
@@ -1067,7 +1194,7 @@ export const SEED_STALLS: Stall[] = [
     marketId: 'mkt_relief_owerri',
     marketName: 'Relief Market Owerri',
     state: 'Imo',
-    lga: 'Owerri North',
+    lga: 'Owerri Municipal',
     marketDay: 'Orie',
     townOrMarket: 'Relief Market Owerri',
     pickupAvailable: true,
@@ -1096,7 +1223,7 @@ export const SEED_STALLS: Stall[] = [
     marketId: 'mkt_ariaria_aba',
     marketName: 'Ariaria International Market',
     state: 'Abia',
-    lga: 'Aba North',
+    lga: 'Osisioma Ngwa',
     marketDay: 'Eke',
     townOrMarket: 'Ariaria Aba',
     pickupAvailable: true,
@@ -1235,7 +1362,7 @@ export const SEED_STALLS: Stall[] = [
     marketId: 'mkt_kpirikpiri_ebonyi',
     marketName: 'Kpirikpiri Market',
     state: 'Ebonyi',
-    lga: 'Abakaliki',
+    lga: 'Ebonyi',
     marketDay: 'Orie',
     townOrMarket: 'Abakaliki Market',
     pickupAvailable: true,

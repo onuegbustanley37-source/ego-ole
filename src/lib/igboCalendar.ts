@@ -9,8 +9,8 @@ export const MARKET_DAY_DESCRIPTIONS: Record<MarketDay, string> = {
   Nkwo: 'Fourth day — timber, hardware, electronics, grains, and weekend restocking.',
 };
 
-// Anchor specified: 12 Dec 2026 = Eke Day in the continuous 4-day cycle (Eke -> Orie -> Afor -> Nkwo -> Eke)
-const ANCHOR_UTC_DAY = Math.floor(Date.UTC(2026, 11, 12) / 86400000);
+// Anchor specified: Monday 14 Dec 2026 = Eke Day in the continuous 4-day cycle (Eke -> Orie -> Afor -> Nkwo -> Eke)
+const ANCHOR_UTC_DAY = Math.floor(Date.UTC(2026, 11, 14) / 86400000);
 
 const MONTH_SHORT_NAMES = [
   'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',

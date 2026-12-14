@@ -3,7 +3,6 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowLeft,
-  BadgeCheck,
   Bell,
   Calendar,
   Camera,
@@ -76,7 +75,6 @@ import {
   BuyerProtectionNotice,
   EscrowProgressStepper,
   VendorTrustLine,
-  VerifiedVendorBadge,
 } from '../components/TrustSignals';
 import { StallMapPreview } from '../components/LocationMapPicker';
 import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
@@ -613,9 +611,6 @@ export const StallDetailPage: React.FC = () => {
                   <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#FFFFFF]">
                     {stall.stallName}
                   </h1>
-                  {(stallTrust?.isVerified || ownerPlanStatus?.isVerifiedPremium) && (
-                    <VerifiedVendorBadge label="Verified Vendor" />
-                  )}
                 </div>
 
                 {stallTrust && (
@@ -635,7 +630,7 @@ export const StallDetailPage: React.FC = () => {
                     role="alert"
                     className="rounded-lg border border-[#D4AF37] bg-[#DC2626]/20 px-3 py-2 text-xs font-extrabold text-[#FFFFFF]"
                   >
-                    Temporarily Closed - Renew Plan
+                    Temporarily Closed
                   </div>
                 )}
 
@@ -1197,11 +1192,6 @@ export const StallDetailPage: React.FC = () => {
                           <span className="font-medium truncate">
                             {displayCat} · {item.unit}
                           </span>
-                          {isCheapestOverall && (
-                            <span className="font-mono font-bold text-[#D4AF37] shrink-0">
-                              CHEAPEST
-                            </span>
-                          )}
                         </div>
 
                         <h3 className="text-xs sm:text-base font-extrabold text-[#0A0A0A] group-hover:text-[#D4AF37] transition-colors line-clamp-1">
@@ -1248,13 +1238,6 @@ export const StallDetailPage: React.FC = () => {
                                 {cardSelectedVariant.label} Locked
                               </span>
                             )}
-                            {priceDisplay.mode === 'single' &&
-                              priceDisplay.hasValidPrice &&
-                              item.previousPrice > priceDisplay.minPrice && (
-                                <span className="font-mono text-[10px] sm:text-xs line-through text-[#333333]/60">
-                                  {formatNaira(item.previousPrice)}
-                                </span>
-                              )}
                           </div>
                           {priceDisplay.variants.length > 0 && (
                             <div
@@ -1780,12 +1763,6 @@ export const StallDetailPage: React.FC = () => {
                     </div>
 
                     <div className="sm:col-span-6 space-y-3.5">
-                      {isDetailCheapest && (
-                        <span className="inline-block rounded-md bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-mono font-extrabold text-[#D4AF37]">
-                          CHEAPEST TODAY
-                        </span>
-                      )}
-
                       <div className="space-y-1.5">
                         <div className="flex items-baseline gap-2.5 flex-wrap">
                           <span className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A]">
