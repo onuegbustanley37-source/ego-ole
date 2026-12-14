@@ -162,7 +162,7 @@ export const AdminCustomPushSystem: React.FC = () => {
       if (res && res.ok) {
         setStatusMessage({
           type: 'success',
-          text: 'Push sent successfully!',
+          text: "Push sent successfully!",
         });
         await loadSystemData();
       } else {
