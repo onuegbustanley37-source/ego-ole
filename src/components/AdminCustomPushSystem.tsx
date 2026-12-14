@@ -148,6 +148,9 @@ export const AdminCustomPushSystem: React.FC = () => {
     setDispatching(true);
     setStatusMessage(null);
     try {
+      // Intentional visual loading pause so button shows "Sending..."
+      await new Promise((r) => setTimeout(r, 1200));
+
       const res = await sendCustomPushNotification({
         title: title.trim(),
         message: message.trim(),
@@ -156,22 +159,25 @@ export const AdminCustomPushSystem: React.FC = () => {
         templateId: selectedTemplateId || undefined,
       });
 
-      if (res.ok) {
+      if (res && res.ok) {
         setStatusMessage({
           type: 'success',
-          text: `Push sent successfully! OneSignal: ${res.onesignalSent || 0} | Web Push: ${res.webPushSent || 0}`,
+          text: 'Push sent successfully!',
         });
         await loadSystemData();
       } else {
+        const rawErr = res?.error || 'Failed to dispatch notification.';
+        const errText = typeof rawErr === 'string' ? rawErr : JSON.stringify(rawErr);
         setStatusMessage({
           type: 'error',
-          text: sanitizePushErrorMessage(res.error || 'Failed to dispatch notification.'),
+          text: sanitizePushErrorMessage(errText),
         });
       }
     } catch (err) {
+      const errText = err instanceof Error ? err.message : typeof err === 'object' && err !== null ? JSON.stringify(err) : String(err);
       setStatusMessage({
         type: 'error',
-        text: sanitizePushErrorMessage(err),
+        text: sanitizePushErrorMessage(errText),
       });
     } finally {
       setDispatching(false);

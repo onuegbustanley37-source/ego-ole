@@ -284,6 +284,20 @@
   "scheduled": [],
   "history": [
     {
+      "id": "push_man_1797250556704_fhnkh",
+      "title": "EGO OLE Has Arrived!",
+      "message": "Test message",
+      "audience": "all",
+      "status": "Sent",
+      "scheduledFor": "2026-12-14T12:15:56.704Z",
+      "createdAt": "2026-12-14T12:15:56.705Z",
+      "sentAt": "2026-12-14T12:15:56.705Z",
+      "openRate": "24.8%",
+      "deliveredCount": 0,
+      "onesignalSent": 0,
+      "webPushSent": 0
+    },
+    {
       "id": "push_man_1797242204954_e3ogk",
       "title": "Test Verification",
       "message": "Hello from EGO OLE test verification",
