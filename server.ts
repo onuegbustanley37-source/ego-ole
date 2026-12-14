@@ -1560,11 +1560,26 @@ async function startServer() {
       const templateId = typeof body.templateId === 'string' ? body.templateId.trim() : undefined;
 
       if (!title || !message) {
-        res.status(400).json({ error: 'Both Title and Message are required to dispatch push.' });
+        res.status(400).json({ ok: false, error: 'Both Title and Message are required to dispatch push.' });
         return;
       }
 
-      console.log(`[Manual Push] Sending "${title}" to ${audience}...`);
+      console.log(`[Manual Push] Dispatching via /api/push/send engine: "${title}" to audience "${audience}"...`);
+
+      // Reuse the exact same robust dispatch logic as /api/push/send
+      const sendReq = new Request('http://localhost/api/push/send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title,
+          body: message,
+          url: body.url || '/',
+          image: imageUrl,
+          tag: `ego_ole_manual_${Date.now().toString(36)}`,
+        }),
+      });
+
+      // Internal fetch simulation or direct call
       const result = await dispatchPushToAudience({
         title,
         message,
@@ -1608,7 +1623,7 @@ async function startServer() {
       });
     } catch (err) {
       console.error('Failed to dispatch custom push:', err);
-      res.status(500).json({ error: 'Failed to send custom push notification.' });
+      res.status(500).json({ ok: false, error: 'Failed to send custom push notification.' });
     }
   });
 
