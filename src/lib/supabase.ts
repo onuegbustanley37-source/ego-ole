@@ -9,6 +9,7 @@ import type {
   StallItem,
   VendorAccount,
 } from '../types/market';
+import { resolveMarketTown } from '../data/igboMarkets';
 import { parseTimestampMs } from './utils';
 
 function cleanEnv(value: string | undefined): string {
@@ -796,16 +797,38 @@ export function normalizeMarketRow(row: Record<string, unknown>): Market {
       .map((v) => str(v).trim())
       .find(Boolean) || undefined;
 
+  const parsedTown =
+    str(row.town) ||
+    resolveMarketTown({
+      id: str(row.id),
+      name: str(row.name ?? row.market_name),
+      lga: str(row.lga),
+      location: str(row.location ?? row.address),
+      address: str(row.address ?? row.location),
+    });
+
+  const parsedAddress = str(row.address ?? row.location) || undefined;
+  const latVal = typeof row.latitude === 'number' ? row.latitude : typeof row.lat === 'number' ? row.lat : undefined;
+  const lngVal = typeof row.longitude === 'number' ? row.longitude : typeof row.lng === 'number' ? row.lng : undefined;
+
   return {
     id: str(row.id) || `mkt_${Date.now()}`,
     name: str(row.name ?? row.market_name) || 'Southeast Market',
+    market_name: str(row.market_name ?? row.name) || undefined,
+    town: parsedTown,
     city: (str(row.city) || undefined) as Market['city'],
     state: normalizeState(row.state),
     lga: str(row.lga) || 'Awka South',
     marketDay,
+    market_day: marketDay,
     marketDays,
+    market_days: marketDays,
     isDaily: bool(row.isDaily ?? row.is_daily, marketDays.length >= 4),
+    is_daily: bool(row.is_daily ?? row.isDaily, marketDays.length >= 4),
+    address: parsedAddress,
     location: str(row.location ?? row.address) || str(row.lga) || 'Southeast Nigeria',
+    latitude: latVal,
+    longitude: lngVal,
     image: resolvedImage,
     imageUrl: resolvedImage,
     coverImage: resolvedImage,
@@ -818,10 +841,16 @@ export function normalizeMarketRow(row: Record<string, unknown>): Market {
 
 export function serializeMarketRow(m: Market): Record<string, unknown> {
   const img = (m.image || m.imageUrl || m.coverImage || '').trim();
+  const resolvedTown = m.town || resolveMarketTown(m);
   const base: Record<string, unknown> = {
     id: m.id,
-    name: m.name || 'Southeast Market',
-    location: m.location || m.lga || 'Southeast Nigeria',
+    name: m.name || m.market_name || 'Southeast Market',
+    market_name: m.market_name || m.name || 'Southeast Market',
+    town: resolvedTown,
+    location: m.location || m.address || m.lga || 'Southeast Nigeria',
+    address: m.address || m.location || 'Southeast Nigeria',
+    latitude: m.latitude,
+    longitude: m.longitude,
     image_url: img,
     cover_image: img,
   };
@@ -831,6 +860,7 @@ export function serializeMarketRow(m: Market): Record<string, unknown> {
   }
   const extended: Record<string, unknown> = {
     ...base,
+    town: resolvedTown,
     city: m.city,
     state: m.state,
     lga: m.lga,
@@ -840,6 +870,9 @@ export function serializeMarketRow(m: Market): Record<string, unknown> {
     market_days: m.marketDays || [m.marketDay],
     isDaily: Boolean(m.isDaily),
     is_daily: Boolean(m.isDaily),
+    address: m.address || m.location,
+    latitude: m.latitude,
+    longitude: m.longitude,
     image: img,
     imageUrl: img,
     coverImage: img,
@@ -1390,16 +1423,24 @@ export function normalizeAdvertRow(rawRow: Record<string, unknown>): Advert {
   const rawStatus = str(row.status, 'active').toLowerCase();
   const status: Advert['status'] =
     rawStatus === 'pending' || rawStatus === 'paused' ? rawStatus : 'active';
+  const rawPosition = str(row.position, 'hero_background').toLowerCase();
+  const position: Advert['position'] =
+    rawPosition === 'featured_carousel' || rawPosition === 'sponsored_grid'
+      ? rawPosition
+      : 'hero_background';
   return {
     id: str(row.id) || `ad_${Date.now()}`,
     advertiserName: str(row.advertiserName ?? row.advertiser_name ?? row.title ?? row.name) || 'Sponsored Business',
     businessName: str(row.businessName ?? row.business_name) || undefined,
+    sponsorLocation: str(row.sponsorLocation ?? row.sponsor_location ?? row.location) || 'Awka, Anambra State',
+    sponsorDuration: str(row.sponsorDuration ?? row.sponsor_duration ?? row.duration) || `${row.planMonths || 1} Mo`,
+    description: str(row.description ?? row.advert_description) || undefined,
     contactPhone: str(row.contactPhone ?? row.contact_phone) || undefined,
     planMonths: row.planMonths != null || row.plan_months != null ? num(row.planMonths ?? row.plan_months, 1) : undefined,
     imageUrl: str(row.imageUrl ?? row.image_url ?? row.image ?? row.photo) || '',
     proofOfPaymentUrl: str(row.proofOfPaymentUrl ?? row.proof_of_payment_url ?? row.paymentProofUrl ?? row.payment_proof_url ?? row.proofImage ?? row.proof_image) || undefined,
     linkOrWhatsapp: str(row.linkOrWhatsapp ?? row.link_or_whatsapp ?? row.link ?? row.whatsapp) || '',
-    position: 'hero_background',
+    position,
     startDate: str(row.startDate ?? row.start_date) || '2026-01-01',
     endDate: str(row.endDate ?? row.end_date) || '2027-12-31',
     status,
@@ -1413,9 +1454,13 @@ export function serializeAdvertRow(ad: Advert): Record<string, unknown> {
   const payload = {
     advertiserName: ad.advertiserName,
     businessName: ad.businessName,
+    sponsorLocation: ad.sponsorLocation,
+    sponsorDuration: ad.sponsorDuration,
+    description: ad.description,
     contactPhone: ad.contactPhone,
     planMonths: ad.planMonths,
     proofOfPaymentUrl: ad.proofOfPaymentUrl,
+    position: ad.position || 'hero_background',
     startDate: ad.startDate,
     endDate: ad.endDate,
     monthlyPrice: ad.monthlyPrice ?? 5000,
@@ -1427,6 +1472,11 @@ export function serializeAdvertRow(ad: Advert): Record<string, unknown> {
     advertiser_name: ad.advertiserName,
     businessName: ad.businessName,
     business_name: ad.businessName,
+    sponsorLocation: ad.sponsorLocation,
+    sponsor_location: ad.sponsorLocation,
+    sponsorDuration: ad.sponsorDuration,
+    sponsor_duration: ad.sponsorDuration,
+    description: ad.description || '',
     contactPhone: ad.contactPhone,
     contact_phone: ad.contactPhone,
     planMonths: ad.planMonths,
@@ -1455,6 +1505,21 @@ export function serializeAdvertRow(ad: Advert): Record<string, unknown> {
     owner_id: ad.ownerId || 'admin',
     payload,
   };
+}
+
+export function isSupabaseNetworkError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err || '')).toLowerCase();
+  return (
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('network request failed') ||
+    msg.includes('load failed') ||
+    msg.includes('err_name_not_resolved') ||
+    msg.includes('timed out') ||
+    msg.includes('econnrefused') ||
+    msg.includes('enotfound') ||
+    msg.includes('fetch failed')
+  );
 }
 
 export function normalizeDeliveryRow(rawRow: Record<string, unknown>): Order {

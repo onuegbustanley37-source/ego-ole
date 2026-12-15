@@ -21,22 +21,43 @@ export const PushPermissionModal: React.FC = () => {
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (!activeActorId || authModalOpen) return;
     if (notificationPermission !== 'default' || userNotificationPrefs.pushOptIn) {
       return;
     }
-    try {
-      if (localStorage.getItem(PUSH_PROMPT_SEEN_KEY) === '1') {
-        return;
+
+    const isStandalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+
+    const handleInstalled = () => {
+      if (Notification.permission === 'default') {
+        setOpen(true);
       }
-    } catch {
-      // ignore
+    };
+    window.addEventListener('ego-ole-app-installed', handleInstalled);
+
+    let timer: number | undefined;
+    const shouldAutoPrompt = Boolean((activeActorId && !authModalOpen) || isStandalone);
+    if (shouldAutoPrompt) {
+      let seen = false;
+      try {
+        seen = localStorage.getItem(PUSH_PROMPT_SEEN_KEY) === '1';
+      } catch {
+        // ignore
+      }
+      if (!seen) {
+        timer = window.setTimeout(() => {
+          setOpen(true);
+        }, 900);
+      }
     }
 
-    const timer = window.setTimeout(() => {
-      setOpen(true);
-    }, 900);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.removeEventListener('ego-ole-app-installed', handleInstalled);
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
   }, [activeActorId, authModalOpen, notificationPermission, userNotificationPrefs.pushOptIn]);
 
   const markPromptSeen = () => {

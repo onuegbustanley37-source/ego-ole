@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Bell, CalendarDays, Camera, Check, Lock, MapPin, Search } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { ONLY_ADMIN_CAN_CHANGE_MSG } from '../lib/picturePermissions';
-import { resolveMarketCity, SE_CITY_FILTERS } from '../data/igboMarkets';
+import { resolveMarketCity, resolveMarketTown, SE_CITY_FILTERS } from '../data/igboMarkets';
 import {
   getLagosTodayParts,
   getMarketScheduleSummary,
@@ -71,8 +71,9 @@ export const MarketsPage: React.FC = () => {
     const q = queryText.trim().toLowerCase();
     const matched = markets.filter((m) => {
       if (m.status !== 'active') return false;
-      const mCity = resolveMarketCity(m);
-      if (selectedCity !== 'All SE' && mCity !== selectedCity) return false;
+      const mTown = m.town || resolveMarketTown(m);
+      const mCity = resolveMarketCity(m) || mTown;
+      if (selectedCity !== 'All SE' && mCity !== selectedCity && mTown !== selectedCity) return false;
       if (selectedState !== 'All' && m.state !== selectedState) return false;
       if (selectedLga !== 'All' && m.lga !== selectedLga) return false;
       if (activeDay !== 'All' && !isMarketOpenOnDay(m, activeDay)) return false;
@@ -80,9 +81,11 @@ export const MarketsPage: React.FC = () => {
       if (
         q &&
         !m.name.toLowerCase().includes(q) &&
+        !mTown.toLowerCase().includes(q) &&
         !mCity.toLowerCase().includes(q) &&
         !m.state.toLowerCase().includes(q) &&
         !m.lga.toLowerCase().includes(q) &&
+        !(m.address || '').toLowerCase().includes(q) &&
         !m.location.toLowerCase().includes(q)
       ) {
         return false;
@@ -333,7 +336,7 @@ export const MarketsPage: React.FC = () => {
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
               {(showAllMarkets ? filteredMarkets : filteredMarkets.slice(0, visibleLimit)).map((mkt) => {
-                const mCity = resolveMarketCity(mkt);
+                const mTown = mkt.town || resolveMarketTown(mkt);
                 const stallCount = stalls.filter((s) => s.marketId === mkt.id && s.status === 'active').length;
                 const livePriceCount = stallItems.filter(
                   (si) => si.marketId === mkt.id && si.status === 'active' && !si.hiddenByAdmin
@@ -356,7 +359,7 @@ export const MarketsPage: React.FC = () => {
                     >
                       <MarketCoverVisual market={mkt} />
                       <span className="absolute bottom-2 right-2 rounded bg-[#0A0A0A]/85 px-2 py-0.5 text-[10px] font-extrabold text-[#FFFFFF] border border-[#D4AF37]/50">
-                        {mCity} · {mkt.state}
+                        {mTown} · {mkt.state}
                       </span>
                     </Link>
 
@@ -398,8 +401,8 @@ export const MarketsPage: React.FC = () => {
                         <p className="text-xs text-[#333333] dark:text-[#F5F5F5] flex items-center gap-1">
                           <MapPin className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
                           <span>
-                            {mkt.lga ? `${mkt.lga}, ${mkt.state}` : mkt.state}
-                            {mkt.location ? ` · ${mkt.location}` : ''}
+                            {mTown}, {mkt.lga} · {mkt.state}
+                            {mkt.address ? ` · ${mkt.address}` : mkt.location ? ` · ${mkt.location}` : ''}
                           </span>
                         </p>
                         <p className="text-[11px] font-semibold text-[#8A6213] dark:text-[#D4AF37]">

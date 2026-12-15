@@ -122,7 +122,7 @@ export const AdminPushSettingsCard: React.FC = () => {
             Subscribed Push Devices
           </p>
           <p className="text-xl font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-0.5 tabular-nums">
-            {serverInfo?.registeredCount ?? 0}
+            {serverInfo?.webPushSubscriberCount ?? serverInfo?.registeredCount ?? 0}
           </p>
         </div>
         <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] bg-[#F8F8F8] dark:bg-[#121212] p-3">

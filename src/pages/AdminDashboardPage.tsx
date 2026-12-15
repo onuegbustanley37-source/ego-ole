@@ -8,6 +8,8 @@ import {
   Calendar,
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Copy,
   CreditCard,
@@ -459,13 +461,19 @@ export const AdminDashboardPage: React.FC = () => {
   );
   const [editingAdvertId, setEditingAdvertId] = useState<string | null>(null);
   const [advertName, setAdvertName] = useState('');
+  const [advertBusinessName, setAdvertBusinessName] = useState('');
+  const [advertLocation, setAdvertLocation] = useState('Awka, Anambra State');
   const [advertImageUrl, setAdvertImageUrl] = useState('');
+  const [advertDescription, setAdvertDescription] = useState('');
+  const [advertPhone, setAdvertPhone] = useState('');
   const [advertLink, setAdvertLink] = useState('');
   const [advertStartDate, setAdvertStartDate] = useState(todayYmd);
   const [advertEndDate, setAdvertEndDate] = useState(defaultEndYmd);
   const [advertDurationMonths, setAdvertDurationMonths] = useState<number>(1);
+  const [advertPriceInput, setAdvertPriceInput] = useState<string>(String(advertMonthlyPrice));
   const [advertPosition, setAdvertPosition] = useState<AdvertPosition>('hero_background');
-  const [advertStatus, setAdvertStatus] = useState<AdvertStatus>('pending');
+  const [advertStatus, setAdvertStatus] = useState<AdvertStatus>('active');
+  const [carouselPreviewIndex, setCarouselPreviewIndex] = useState<number>(0);
   const [advertFilter, setAdvertFilter] = useState<'all' | 'pending' | 'active' | 'paused' | 'expired'>('all');
   const [advertSubTab, setAdvertSubTab] = useState<'manage' | 'settings'>('manage');
   const [advertPriceDraft, setAdvertPriceDraft] = useState<string>(String(advertMonthlyPrice));
@@ -826,13 +834,18 @@ export const AdminDashboardPage: React.FC = () => {
     const freshToday = getLocalYmdDate();
     setEditingAdvertId(null);
     setAdvertName('');
+    setAdvertBusinessName('');
+    setAdvertLocation('Awka, Anambra State');
     setAdvertImageUrl('');
+    setAdvertDescription('');
+    setAdvertPhone('');
     setAdvertLink('');
     setAdvertStartDate(freshToday);
     setAdvertDurationMonths(1);
+    setAdvertPriceInput(String(advertMonthlyPrice));
     setAdvertEndDate(addDaysToYmd(freshToday, ADVERT_DEFAULT_DURATION_DAYS));
     setAdvertPosition('hero_background');
-    setAdvertStatus('pending');
+    setAdvertStatus('active');
     setAdvertUploadStatus(null);
   };
 
@@ -848,6 +861,7 @@ export const AdminDashboardPage: React.FC = () => {
   const handleAdvertDurationChange = (months: number) => {
     const safeMonths = Math.max(1, Math.min(12, months));
     setAdvertDurationMonths(safeMonths);
+    setAdvertPriceInput(String(safeMonths * advertMonthlyPrice));
     if (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(advertStartDate)) {
       setAdvertEndDate(
         addDaysToYmd(advertStartDate, safeMonths * ADVERT_DEFAULT_DURATION_DAYS)
@@ -878,12 +892,19 @@ export const AdminDashboardPage: React.FC = () => {
     e.preventDefault();
     setAdvertError(null);
     setAdvertMsg(null);
-    if (advertName.trim().length < 2) {
-      setAdvertError('Advertiser Name must be at least 2 characters.');
+
+    const cleanBusiness = advertBusinessName.trim();
+    const cleanSponsor = advertName.trim();
+    if (cleanBusiness.length < 2 && cleanSponsor.length < 2) {
+      setAdvertError('Business Name and Sponsor Name must be at least 2 characters.');
+      return;
+    }
+    if (!advertLocation.trim()) {
+      setAdvertError('Please enter the Business Location.');
       return;
     }
     if (!advertImageUrl.trim()) {
-      setAdvertError('Please upload an advert picture first.');
+      setAdvertError('Please upload an advert picture or enter an image URL first.');
       return;
     }
     if (!advertStartDate || !advertEndDate) {
@@ -895,36 +916,64 @@ export const AdminDashboardPage: React.FC = () => {
       return;
     }
 
+    const parsedTotalPrice = Math.round(Number(advertPriceInput));
+    if (!Number.isFinite(parsedTotalPrice) || parsedTotalPrice < 0) {
+      setAdvertError('Please enter a valid Price in Naira.');
+      return;
+    }
+
     const isNewAdvert = !editingAdvertId;
-    const totalFee = advertDurationMonths * advertMonthlyPrice;
+    const effectiveMonthlyRate =
+      advertDurationMonths > 0
+        ? Math.round(parsedTotalPrice / advertDurationMonths)
+        : parsedTotalPrice;
+    const cleanPhone = advertPhone.trim();
+    const cleanLink = advertLink.trim();
+    const linkOrWhatsappValue = cleanLink || cleanPhone;
+    const displayLabel = cleanBusiness || cleanSponsor;
 
     setAdvertBusy(true);
-    setAdvertUploadStatus('Uploading... 75%');
+    setAdvertUploadStatus('Saving advert...');
     try {
       const savedId = await saveAdvert({
         advertId: editingAdvertId || undefined,
-        advertiserName: advertName,
-        imageUrl: advertImageUrl,
-        linkOrWhatsapp: advertLink,
+        advertiserName: cleanSponsor || cleanBusiness,
+        businessName: cleanBusiness || cleanSponsor,
+        sponsorLocation: advertLocation.trim() || 'Awka, Anambra State',
+        sponsorDuration: `${advertDurationMonths} Mo`,
+        description: advertDescription.trim() || undefined,
+        contactPhone: cleanPhone || undefined,
+        planMonths: advertDurationMonths,
+        imageUrl: advertImageUrl.trim(),
+        linkOrWhatsapp: linkOrWhatsappValue,
         position: advertPosition,
         startDate: advertStartDate,
         endDate: advertEndDate,
-        status: isNewAdvert ? 'pending' : advertStatus,
-        monthlyPrice: isNewAdvert ? advertMonthlyPrice : undefined,
-        amountPaid: isNewAdvert ? 0 : undefined,
+        status: advertStatus,
+        monthlyPrice: effectiveMonthlyRate,
+        amountPaid: advertStatus === 'active' ? parsedTotalPrice : 0,
       });
-      if (isNewAdvert) {
+      setAdvertFilter('all');
+      if (advertStatus === 'active') {
+        setCarouselPreviewIndex(0);
+        setPaymentPromptAdvert(null);
+        setAdvertMsg(
+          isNewAdvert
+            ? `Advert saved — "${displayLabel}" is now live in the advert list and carousel preview.`
+            : `Advert saved — "${displayLabel}" updated and live in carousel preview.`
+        );
+      } else if (isNewAdvert && advertStatus === 'pending') {
         setPaymentPromptAdvert({
           id: savedId,
-          advertiserName: advertName.trim(),
-          amount: totalFee,
-          linkOrWhatsapp: advertLink.trim(),
+          advertiserName: displayLabel,
+          amount: parsedTotalPrice,
+          linkOrWhatsapp: linkOrWhatsappValue,
         });
         setAdvertMsg(
-          `Advert saved as Pending for "${advertName.trim()}". Confirm payment below once transfer arrives to turn it Active.`
+          `Advert saved as Pending for "${displayLabel}". Confirm payment below once transfer arrives to turn it Active.`
         );
       } else {
-        setAdvertMsg(`Advert for "${advertName.trim()}" updated.`);
+        setAdvertMsg(`Advert saved — "${displayLabel}" updated.`);
       }
       resetAdvertForm();
     } catch (err) {
@@ -958,14 +1007,21 @@ export const AdminDashboardPage: React.FC = () => {
   };
 
   const startEditAdvert = (ad: Advert) => {
+    const months = Math.max(1, ad.planMonths ?? 1);
+    const totalPrice = (ad.amountPaid && ad.amountPaid > 0 ? ad.amountPaid : (ad.monthlyPrice ?? advertMonthlyPrice) * months);
     setAdvertSubTab('manage');
     setEditingAdvertId(ad.id);
     setAdvertName(ad.advertiserName);
+    setAdvertBusinessName(ad.businessName || ad.advertiserName);
+    setAdvertLocation(ad.sponsorLocation || 'Awka, Anambra State');
     setAdvertImageUrl(ad.imageUrl);
+    setAdvertDescription(ad.description || '');
+    setAdvertPhone(ad.contactPhone || '');
     setAdvertLink(ad.linkOrWhatsapp || '');
     setAdvertStartDate(ad.startDate);
     setAdvertEndDate(ad.endDate);
-    setAdvertDurationMonths(1);
+    setAdvertDurationMonths(months);
+    setAdvertPriceInput(String(totalPrice));
     setAdvertPosition(ad.position);
     setAdvertStatus(ad.status);
     setAdvertUploadStatus(null);
@@ -6803,12 +6859,12 @@ export const AdminDashboardPage: React.FC = () => {
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div className="space-y-1.5">
                       <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                        Advertiser Name *
+                        Business Name *
                       </label>
                       <Input
                         required
-                        value={advertName}
-                        onChange={(e) => setAdvertName(e.target.value)}
+                        value={advertBusinessName}
+                        onChange={(e) => setAdvertBusinessName(e.target.value)}
                         placeholder="e.g. Chidi Rice Mill Awka"
                         maxLength={100}
                       />
@@ -6816,19 +6872,62 @@ export const AdminDashboardPage: React.FC = () => {
 
                     <div className="space-y-1.5">
                       <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                        Advertiser WhatsApp / Link (Optional)
+                        Sponsor Name *
                       </label>
                       <Input
-                        value={advertLink}
-                        onChange={(e) => setAdvertLink(e.target.value)}
-                        placeholder="08012345678 or https://example.com"
-                        maxLength={300}
+                        required
+                        value={advertName}
+                        onChange={(e) => setAdvertName(e.target.value)}
+                        placeholder="e.g. Chief Chidi Okafor"
+                        maxLength={100}
                       />
                     </div>
 
                     <div className="space-y-1.5">
                       <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                        Duration (Price: {formatNaira(advertMonthlyPrice)} / month)
+                        Location *
+                      </label>
+                      <Input
+                        required
+                        value={advertLocation}
+                        onChange={(e) => setAdvertLocation(e.target.value)}
+                        placeholder="e.g. Awka, Anambra State"
+                        maxLength={100}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                        WhatsApp / Phone *
+                      </label>
+                      <Input
+                        type="tel"
+                        value={advertPhone}
+                        onChange={(e) => setAdvertPhone(e.target.value)}
+                        placeholder="e.g. 0803 123 4567"
+                        maxLength={40}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                        Advert Type
+                      </label>
+                      <select
+                        aria-label="Advert Type"
+                        value={advertPosition}
+                        onChange={(e) => setAdvertPosition(e.target.value as AdvertPosition)}
+                        className="w-full h-11 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        <option value="hero_background">Hero Carousel Banner (Home Page)</option>
+                        <option value="featured_carousel">Featured Partner Carousel</option>
+                        <option value="sponsored_grid">Sponsored Display Grid + Carousel</option>
+                      </select>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                        Duration (Rate: {formatNaira(advertMonthlyPrice)} / month)
                       </label>
                       <select
                         aria-label="Advert Duration"
@@ -6839,325 +6938,457 @@ export const AdminDashboardPage: React.FC = () => {
                         <option value={1}>1 Month (30 days) — {formatNaira(advertMonthlyPrice)}</option>
                         <option value={2}>2 Months (60 days) — {formatNaira(advertMonthlyPrice * 2)}</option>
                         <option value={3}>3 Months (90 days) — {formatNaira(advertMonthlyPrice * 3)}</option>
+                        <option value={6}>6 Months (180 days) — {formatNaira(advertMonthlyPrice * 6)}</option>
+                        <option value={12}>12 Months (360 days) — {formatNaira(advertMonthlyPrice * 12)}</option>
                       </select>
                     </div>
 
                     <div className="space-y-1.5">
                       <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                        Position
+                        Price (₦) *
+                      </label>
+                      <Input
+                        required
+                        type="number"
+                        min={0}
+                        max={100000000}
+                        step={100}
+                        value={advertPriceInput}
+                        onChange={(e) => setAdvertPriceInput(e.target.value)}
+                        placeholder={String(advertDurationMonths * advertMonthlyPrice)}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                        Advert Status
                       </label>
                       <select
-                        aria-label="Advert Position"
-                        value={advertPosition}
-                        onChange={(e) => setAdvertPosition(e.target.value as AdvertPosition)}
+                        aria-label="Advert Visibility"
+                        value={advertStatus}
+                        onChange={(e) => setAdvertStatus(e.target.value as AdvertStatus)}
                         className="w-full h-11 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
                       >
-                        <option value="hero_background">Hero Background (Home Page)</option>
+                        <option value="active">Active (Live immediately in carousel)</option>
+                        <option value="pending">Pending (Waiting for payment confirmation)</option>
+                        <option value="paused">Paused (OFF)</option>
                       </select>
                     </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                    Start Date *
-                  </label>
-                  <Input
-                    required
-                    type="date"
-                    value={advertStartDate}
-                    onChange={(e) => handleAdvertStartDateChange(e.target.value)}
-                  />
-                </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                        Start Date *
+                      </label>
+                      <Input
+                        required
+                        type="date"
+                        value={advertStartDate}
+                        onChange={(e) => handleAdvertStartDateChange(e.target.value)}
+                      />
+                    </div>
 
-                <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                    End Date * (Auto-set: Start Date + {advertDurationMonths * 30} days)
-                  </label>
-                  <Input
-                    required
-                    type="date"
-                    value={advertEndDate}
-                    onChange={(e) => setAdvertEndDate(e.target.value)}
-                  />
-                </div>
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                        End Date * (Auto-set: Start Date + {advertDurationMonths * 30} days)
+                      </label>
+                      <Input
+                        required
+                        type="date"
+                        value={advertEndDate}
+                        onChange={(e) => setAdvertEndDate(e.target.value)}
+                      />
+                    </div>
 
-                {editingAdvertId && (
-                  <div className="space-y-1.5 md:col-span-2">
-                    <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                      Advert Status
-                    </label>
-                    <select
-                      aria-label="Advert Visibility"
-                      value={advertStatus}
-                      onChange={(e) => setAdvertStatus(e.target.value as AdvertStatus)}
-                      className="w-full h-11 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
-                    >
-                      <option value="pending">Pending (Waiting for payment confirmation)</option>
-                      <option value="active">Active (Live on Home when within dates)</option>
-                      <option value="paused">Paused (OFF)</option>
-                    </select>
+                    <div className="space-y-1.5 md:col-span-2">
+                      <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                        Website / Action Link (Optional — defaults to WhatsApp if left blank)
+                      </label>
+                      <Input
+                        value={advertLink}
+                        onChange={(e) => setAdvertLink(e.target.value)}
+                        placeholder="https://example.com or 08031234567"
+                        maxLength={300}
+                      />
+                    </div>
+
+                    <div className="space-y-1.5 md:col-span-2">
+                      <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                        Description (Optional)
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={advertDescription}
+                        onChange={(e) => setAdvertDescription(e.target.value)}
+                        placeholder="Short description of products, promo offer, or market location..."
+                        maxLength={500}
+                        className="w-full rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 py-2 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:border-[#D4AF37]"
+                      />
+                    </div>
                   </div>
-                )}
-              </div>
 
-              {/* Advert Banner Picture Upload + Preview */}
-              <div className="space-y-2.5">
-                <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                  Upload Advert Picture * (JPG, PNG, HEIC — auto-compressed for mobile speed)
-                </label>
-                <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
-                  <label className="inline-flex items-center gap-2 h-11 px-4 rounded-xl bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] text-xs sm:text-sm font-extrabold cursor-pointer hover:bg-[#0A0A0A]/90 shrink-0">
-                    <Upload className="h-4 w-4" />
-                    {advertImageUrl ? 'Change Advert Picture' : 'Choose Advert Picture'}
-                    <input
-                      type="file"
-                      accept="image/*,.heic,.heif"
-                      onChange={handleAdvertImageSelect}
-                      className="sr-only"
-                    />
-                  </label>
-                  {advertUploadStatus && (
-                    <span className="text-xs font-semibold text-[#D4AF37]">
-                      {advertUploadStatus}
-                    </span>
+                  {/* Advert Banner Picture Upload + URL + Preview */}
+                  <div className="space-y-2.5">
+                    <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      Advert Image * (Upload JPG, PNG, HEIC or paste image URL)
+                    </label>
+                    <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
+                      <label className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] text-xs sm:text-sm font-extrabold cursor-pointer hover:bg-[#0A0A0A]/90 shrink-0">
+                        <Upload className="h-4 w-4" />
+                        {advertImageUrl ? 'Change Advert Picture' : 'Choose Advert Picture'}
+                        <input
+                          type="file"
+                          accept="image/*,.heic,.heif"
+                          onChange={handleAdvertImageSelect}
+                          className="sr-only"
+                        />
+                      </label>
+                      <Input
+                        value={advertImageUrl.startsWith('data:') ? '' : advertImageUrl}
+                        onChange={(e) => setAdvertImageUrl(e.target.value)}
+                        placeholder="Or paste image URL (https://...)"
+                        className="flex-1"
+                      />
+                    </div>
+                    {advertUploadStatus && (
+                      <span className="text-xs font-semibold text-[#D4AF37] block">
+                        {advertUploadStatus}
+                      </span>
+                    )}
+
+                    {advertImageUrl && (
+                      <div className="w-full max-w-md overflow-hidden rounded-[20px] border border-[#D4AF37] bg-[#0A0A0A] shadow flex flex-col">
+                        <div className="w-full bg-[#0A0A0A] border-b border-[#333333] px-3.5 py-2 flex items-center justify-between gap-2 text-[11px] font-bold text-[#FFFFFF]">
+                          <div className="flex items-center gap-1.5 min-w-0 truncate">
+                            <span className="uppercase tracking-wider font-extrabold text-[#D4AF37] shrink-0">
+                              SPONSORED
+                            </span>
+                            <span className="text-[#FFFFFF]/70 shrink-0">•</span>
+                            <span className="truncate text-[#FFFFFF]">
+                              {advertBusinessName || advertName || 'Advertiser Preview'}
+                            </span>
+                            <span className="text-[#FFFFFF]/70 shrink-0">•</span>
+                            <span className="truncate text-[#FFFFFF]/90 font-medium">
+                              {advertLocation || 'Awka, Anambra State'}
+                            </span>
+                          </div>
+                          <span className="shrink-0 text-[10px] font-mono text-[#FFFFFF]/75">
+                            {advertDurationMonths} Mo
+                          </span>
+                        </div>
+                        <div className="w-full bg-[#0A0A0A]" style={{ aspectRatio: '4 / 3' }}>
+                          <img
+                            src={advertImageUrl}
+                            alt={advertBusinessName || advertName || 'Advert banner preview'}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-1 flex flex-wrap gap-3">
+                    <Button type="submit" disabled={advertBusy} className="h-11 px-6 font-extrabold">
+                      <Megaphone className="h-4 w-4" />
+                      {advertBusy
+                        ? 'Saving...'
+                        : editingAdvertId
+                          ? 'Save Advert Changes'
+                          : `Save / Add Advert (${formatNaira(Number(advertPriceInput) || advertDurationMonths * advertMonthlyPrice)})`}
+                    </Button>
+                    {editingAdvertId && (
+                      <Button type="button" variant="outline" onClick={resetAdvertForm}>
+                        Cancel
+                      </Button>
+                    )}
+                  </div>
+                </form>
+              </Card>
+
+              {/* Live Carousel Preview (Updates Immediately After Save) */}
+              <Card className="p-4 sm:p-6 space-y-3 border border-[#D4AF37]/60">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                      <Eye className="h-4 w-4 text-[#D4AF37]" />
+                      Live Homepage Carousel Preview ({activeAdvertList.length} Active)
+                    </h3>
+                    <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                      Newly saved active adverts appear here and on Home immediately without refreshing.
+                    </p>
+                  </div>
+                  {activeAdvertList.length > 1 && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="Previous carousel slide"
+                        onClick={() =>
+                          setCarouselPreviewIndex((idx) =>
+                            (idx - 1 + activeAdvertList.length) % activeAdvertList.length
+                          )
+                        }
+                        className="h-8 w-8 rounded-lg border border-[#333333]/30 flex items-center justify-center hover:border-[#D4AF37] cursor-pointer"
+                      >
+                        <ChevronLeft className="h-4 w-4" />
+                      </button>
+                      <span className="text-xs font-mono font-bold px-1.5">
+                        {(carouselPreviewIndex % activeAdvertList.length) + 1}/{activeAdvertList.length}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Next carousel slide"
+                        onClick={() =>
+                          setCarouselPreviewIndex((idx) => (idx + 1) % activeAdvertList.length)
+                        }
+                        className="h-8 w-8 rounded-lg border border-[#333333]/30 flex items-center justify-center hover:border-[#D4AF37] cursor-pointer"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </button>
+                    </div>
                   )}
                 </div>
 
-                {advertImageUrl && (
-                  <div
-                    className="relative w-full max-w-md rounded-[20px] overflow-hidden border border-[#D4AF37] bg-[#111111] flex flex-col shadow"
-                    style={{ aspectRatio: '4 / 3' }}
-                  >
-                    <div className="absolute inset-0 overflow-hidden pointer-events-none">
-                      <img
-                        src={advertImageUrl}
-                        alt=""
-                        className="w-full h-full object-cover filter blur-[24px] scale-125 opacity-60"
-                      />
-                    </div>
-                    <div className="relative flex-1 min-h-0 w-full flex items-center justify-center p-2 z-10">
-                      <img
-                        src={advertImageUrl}
-                        alt={advertName || 'Advert banner preview'}
-                        className="max-w-full max-h-full object-contain rounded-xl shadow"
-                      />
-                    </div>
-                    <div className="relative z-20 shrink-0 bg-[#0A0A0A]/95 px-3.5 py-2.5 flex items-center justify-between gap-2 border-t border-[#333333]">
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <span className="inline-block rounded bg-[#0A0A0A] border border-[#D4AF37] px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
-                          Sponsored
-                        </span>
-                        <p className="text-xs font-bold text-[#FFFFFF] truncate">
-                          {advertName || 'Advertiser Preview'}
-                        </p>
-                      </div>
-                      <span className="shrink-0 inline-flex items-center rounded-lg bg-[#D4AF37] px-2.5 py-1.5 text-[10px] font-extrabold text-[#0A0A0A]">
-                        I&apos;m Interested
-                      </span>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="pt-1 flex flex-wrap gap-3">
-                <Button type="submit" disabled={advertBusy} className="h-11 px-6 font-extrabold">
-                  <Megaphone className="h-4 w-4" />
-                  {advertBusy
-                    ? 'Saving...'
-                    : editingAdvertId
-                      ? 'Save Advert Changes'
-                      : `Add Advert (${formatNaira(advertDurationMonths * advertMonthlyPrice)})`}
-                </Button>
-                {editingAdvertId && (
-                  <Button type="button" variant="outline" onClick={resetAdvertForm}>
-                    Cancel
-                  </Button>
-                )}
-              </div>
-            </form>
-          </Card>
-
-          {/* Advert Summary Counts & Filter Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {(
-                [
-                  { id: 'all', label: `All (${adverts.length})` },
-                  { id: 'pending', label: `Pending (${pendingAdvertList.length})` },
-                  { id: 'active', label: `Active (${activeAdvertList.length})` },
-                  { id: 'paused', label: `Paused (${pausedAdvertList.length})` },
-                  { id: 'expired', label: `Expired (${expiredAdvertList.length})` },
-                ] as const
-              ).map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setAdvertFilter(opt.id)}
-                  className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
-                    advertFilter === opt.id
-                      ? 'bg-[#D4AF37] text-[#0A0A0A]'
-                      : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <span className="text-xs font-mono text-[#333333] dark:text-[#F5F5F5]">
-              Today: {todayYmd}
-            </span>
-          </div>
-
-          {/* Pending Payment, Active & Paused Adverts List */}
-          {(advertFilter === 'all' ||
-            advertFilter === 'pending' ||
-            advertFilter === 'active' ||
-            advertFilter === 'paused') && (
-            <Card className="p-4 sm:p-6 space-y-4">
-              <div>
-                <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  {advertFilter === 'pending'
-                    ? `Pending Payment Adverts (${pendingAdvertList.length})`
-                    : advertFilter === 'paused'
-                      ? `Paused Adverts (${pausedAdvertList.length})`
-                      : advertFilter === 'active'
-                        ? `Active Adverts (${activeAdvertList.length})`
-                        : `Adverts Queue & Live (${pendingAdvertList.length + activeAdvertList.length + pausedAdvertList.length})`}
-                </h3>
-                <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                  New adverts stay Pending until you confirm payment. Only Active adverts within Start Date – End Date show on Home.
-                </p>
-              </div>
-
-              {(() => {
-                const list =
-                  advertFilter === 'pending'
-                    ? pendingAdvertList
-                    : advertFilter === 'active'
-                      ? activeAdvertList
-                      : advertFilter === 'paused'
-                        ? pausedAdvertList
-                        : [...pendingAdvertList, ...activeAdvertList, ...pausedAdvertList];
-
-                if (list.length === 0) {
-                  return (
-                    <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-4">
-                      No adverts in this section. When zero adverts are active, Home automatically uses the default EGO OLE background.
-                    </p>
-                  );
-                }
-
-                return (
-                  <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
-                    {list.map((ad) => {
-                      const computed = getAdvertComputedStatus(ad, todayYmd);
-                      const daysRemaining = getAdvertDaysRemaining(ad, todayYmd);
-                      const monthlyFee = ad.monthlyPrice ?? DEFAULT_ADVERT_MONTHLY_PRICE;
-                      const termMonths = Math.max(
-                        1,
-                        Math.round(diffYmdDays(ad.startDate, ad.endDate) / ADVERT_DEFAULT_DURATION_DAYS)
-                      );
-                      const dueAmount = monthlyFee * termMonths;
-                      const amountPaid =
-                        typeof ad.amountPaid === 'number'
-                          ? ad.amountPaid
-                          : ad.status === 'pending'
-                            ? 0
-                            : monthlyFee;
-                      const resolvedHref = formatAdvertHref(ad.linkOrWhatsapp);
-                      return (
-                        <div
-                          key={ad.id}
-                          className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
-                        >
-                          <div className="flex items-start gap-3.5 min-w-0">
-                            <div className="h-20 w-28 sm:w-32 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] border border-[#333333]/25">
-                              <MarketImage
-                                src={ad.imageUrl}
-                                alt={ad.advertiserName}
-                                className="w-full h-full"
-                                fallbackLabel="No Image"
-                              />
+                {activeAdvertList.length === 0 ? (
+                  <p className="text-xs text-[#333333] dark:text-[#F5F5F5] py-3">
+                    No active adverts right now. Save an advert with status &ldquo;Active&rdquo; above to see it live in the carousel preview.
+                  </p>
+                ) : (
+                  (() => {
+                    const currentPreviewAd =
+                      activeAdvertList[carouselPreviewIndex % activeAdvertList.length];
+                    const previewSponsor =
+                      currentPreviewAd.businessName || currentPreviewAd.advertiserName;
+                    const previewLoc =
+                      currentPreviewAd.sponsorLocation || 'Awka, Anambra State';
+                    const previewDur =
+                      currentPreviewAd.sponsorDuration ||
+                      `${currentPreviewAd.planMonths || 1} Mo`;
+                    return (
+                      <div className="space-y-2">
+                        <div className="w-full max-w-2xl overflow-hidden rounded-[20px] border border-[#D4AF37] bg-[#0A0A0A] shadow-md">
+                          <div className="w-full bg-[#0A0A0A] border-b border-[#333333] px-4 py-2 flex items-center justify-between gap-2 text-xs font-bold text-[#FFFFFF]">
+                            <div className="flex items-center gap-1.5 min-w-0 truncate">
+                              <span className="uppercase tracking-wider font-extrabold text-[#D4AF37] shrink-0">
+                                SPONSORED
+                              </span>
+                              <span className="text-[#FFFFFF]/70 shrink-0">•</span>
+                              <span className="truncate text-[#FFFFFF]">{previewSponsor}</span>
+                              <span className="text-[#FFFFFF]/70 shrink-0">•</span>
+                              <span className="truncate text-[#FFFFFF]/90 font-medium">
+                                {previewLoc}
+                              </span>
                             </div>
-                            {ad.proofOfPaymentUrl && (
-                              <button
-                                type="button"
-                                onClick={() => setPreviewAdvert(ad)}
-                                className="h-20 w-16 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] border-2 border-[#16A34A] relative cursor-pointer group"
-                                title="View Proof of Payment"
-                              >
-                                <img
-                                  src={ad.proofOfPaymentUrl}
-                                  alt={`Proof for ${ad.advertiserName}`}
-                                  className="w-full h-full object-cover group-hover:opacity-80 transition-opacity"
-                                />
-                                <span className="absolute inset-x-0 bottom-0 bg-[#16A34A] text-[#FFFFFF] text-[8px] font-extrabold text-center py-0.5 uppercase">
-                                  Proof
-                                </span>
-                              </button>
-                            )}
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <p className="text-sm sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
-                                  {ad.advertiserName}
-                                </p>
-                                {ad.businessName && ad.businessName !== ad.advertiserName && (
-                                  <span className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]/80">
-                                    ({ad.businessName})
-                                  </span>
-                                )}
-                                <span
-                                  className={`rounded px-2 py-0.5 text-[10px] font-extrabold uppercase ${
-                                    computed === 'Active'
-                                      ? 'bg-[#D4AF37] text-[#0A0A0A]'
-                                      : computed === 'Pending'
-                                        ? 'bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37]'
-                                        : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#333333]'
-                                  }`}
-                                >
-                                  {computed === 'Pending' ? 'Pending Review' : computed}
-                                </span>
-                                {ad.proofOfPaymentUrl && (
-                                  <span className="rounded px-2 py-0.5 text-[10px] font-extrabold uppercase bg-[#16A34A]/15 text-[#16A34A] border border-[#16A34A]/40">
-                                    Proof Attached
-                                  </span>
-                                )}
-                                <span className="rounded px-2 py-0.5 text-[10px] font-mono font-bold bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF]">
-                                  Amount Paid: {formatNaira(amountPaid)}
-                                  {computed === 'Pending' ? ` (${formatNaira(dueAmount)} due)` : ''}
-                                </span>
-                              </div>
-                              <p className="text-xs font-mono text-[#333333] dark:text-[#F5F5F5] flex flex-wrap items-center gap-x-2 gap-y-1">
-                                <span className="inline-flex items-center gap-1">
-                                  <Calendar className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
-                                  Start: {ad.startDate}
-                                </span>
-                                <span>·</span>
-                                <span>End: {ad.endDate}</span>
-                                <span>·</span>
-                                <span className="font-bold text-[#0A0A0A] dark:text-[#D4AF37]">
-                                  {daysRemaining} {daysRemaining === 1 ? 'day' : 'days'} remaining
-                                </span>
-                              </p>
-                              <div className="flex flex-wrap items-center gap-3">
-                                {ad.contactPhone && (
-                                  <span className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]">
-                                    WhatsApp: {ad.contactPhone}
-                                  </span>
-                                )}
-                                {resolvedHref && (
-                                  <a
-                                    href={resolvedHref}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#D4AF37] hover:underline truncate max-w-full"
-                                  >
-                                    <ExternalLink className="h-3 w-3 shrink-0" />
-                                    {ad.linkOrWhatsapp}
-                                  </a>
-                                )}
-                              </div>
-                            </div>
+                            <span className="shrink-0 text-[10px] font-mono text-[#FFFFFF]/75">
+                              {previewDur}
+                            </span>
                           </div>
+                          <div className="w-full bg-[#0A0A0A] h-56 sm:h-64 overflow-hidden">
+                            <img
+                              src={currentPreviewAd.imageUrl}
+                              alt={previewSponsor}
+                              className="w-full h-full object-contain"
+                            />
+                          </div>
+                        </div>
+                        {currentPreviewAd.description && (
+                          <p className="text-xs text-[#333333] dark:text-[#F5F5F5] max-w-2xl">
+                            {currentPreviewAd.description}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()
+                )}
+              </Card>
+
+              {/* Advert Summary Counts & Filter Tabs */}
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  {(
+                    [
+                      { id: 'all', label: `All (${adverts.length})` },
+                      { id: 'pending', label: `Pending (${pendingAdvertList.length})` },
+                      { id: 'active', label: `Active (${activeAdvertList.length})` },
+                      { id: 'paused', label: `Paused (${pausedAdvertList.length})` },
+                      { id: 'expired', label: `Expired (${expiredAdvertList.length})` },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setAdvertFilter(opt.id)}
+                      className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
+                        advertFilter === opt.id
+                          ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                          : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-xs font-mono text-[#333333] dark:text-[#F5F5F5]">
+                  Today: {todayYmd}
+                </span>
+              </div>
+
+              {/* Pending Payment, Active & Paused Adverts List */}
+              {(advertFilter === 'all' ||
+                advertFilter === 'pending' ||
+                advertFilter === 'active' ||
+                advertFilter === 'paused') && (
+                <Card className="p-4 sm:p-6 space-y-4">
+                  <div>
+                    <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      {advertFilter === 'pending'
+                        ? `Pending Payment Adverts (${pendingAdvertList.length})`
+                        : advertFilter === 'paused'
+                          ? `Paused Adverts (${pausedAdvertList.length})`
+                          : advertFilter === 'active'
+                            ? `Active Adverts (${activeAdvertList.length})`
+                            : `Adverts Queue & Live (${pendingAdvertList.length + activeAdvertList.length + pausedAdvertList.length})`}
+                    </h3>
+                    <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                      Active adverts within Start Date – End Date display live on Home and in Carousel Preview.
+                    </p>
+                  </div>
+
+                  {(() => {
+                    const list =
+                      advertFilter === 'pending'
+                        ? pendingAdvertList
+                        : advertFilter === 'active'
+                          ? activeAdvertList
+                          : advertFilter === 'paused'
+                            ? pausedAdvertList
+                            : [...pendingAdvertList, ...activeAdvertList, ...pausedAdvertList];
+
+                    if (list.length === 0) {
+                      return (
+                        <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-4">
+                          No adverts in this section. When zero adverts are active, Home automatically uses the default EGO OLE background.
+                        </p>
+                      );
+                    }
+
+                    return (
+                      <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
+                        {list.map((ad) => {
+                          const computed = getAdvertComputedStatus(ad, todayYmd);
+                          const daysRemaining = getAdvertDaysRemaining(ad, todayYmd);
+                          const monthlyFee = ad.monthlyPrice ?? DEFAULT_ADVERT_MONTHLY_PRICE;
+                          const termMonths = Math.max(
+                            1,
+                            ad.planMonths ?? Math.round(diffYmdDays(ad.startDate, ad.endDate) / ADVERT_DEFAULT_DURATION_DAYS)
+                          );
+                          const dueAmount = monthlyFee * termMonths;
+                          const amountPaid =
+                            typeof ad.amountPaid === 'number'
+                              ? ad.amountPaid
+                              : ad.status === 'pending'
+                                ? 0
+                                : dueAmount;
+                          const resolvedHref = formatAdvertHref(ad.linkOrWhatsapp);
+                          return (
+                            <div
+                              key={ad.id}
+                              className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
+                            >
+                              <div className="flex items-start gap-3.5 min-w-0">
+                                <div className="h-20 w-28 sm:w-32 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] border border-[#333333]/25">
+                                  <MarketImage
+                                    src={ad.imageUrl}
+                                    alt={ad.businessName || ad.advertiserName}
+                                    className="w-full h-full"
+                                    fallbackLabel="No Image"
+                                  />
+                                </div>
+                                {ad.proofOfPaymentUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setPreviewAdvert(ad)}
+                                    className="h-20 w-16 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] border-2 border-[#16A34A] relative cursor-pointer group"
+                                    title="View Proof of Payment"
+                                  >
+                                    <img
+                                      src={ad.proofOfPaymentUrl}
+                                      alt={`Proof for ${ad.advertiserName}`}
+                                      className="w-full h-full object-cover group-hover:opacity-80 transition-opacity"
+                                    />
+                                    <span className="absolute inset-x-0 bottom-0 bg-[#16A34A] text-[#FFFFFF] text-[8px] font-extrabold text-center py-0.5 uppercase">
+                                      Proof
+                                    </span>
+                                  </button>
+                                )}
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="text-sm sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                                      {ad.businessName || ad.advertiserName}
+                                    </p>
+                                    {ad.businessName && ad.advertiserName && ad.businessName !== ad.advertiserName && (
+                                      <span className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]/80">
+                                        (Sponsor: {ad.advertiserName})
+                                      </span>
+                                    )}
+                                    <span
+                                      className={`rounded px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                                        computed === 'Active'
+                                          ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                                          : computed === 'Pending'
+                                            ? 'bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37]'
+                                            : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#333333]'
+                                      }`}
+                                    >
+                                      {computed === 'Pending' ? 'Pending Review' : computed}
+                                    </span>
+                                    {ad.proofOfPaymentUrl && (
+                                      <span className="rounded px-2 py-0.5 text-[10px] font-extrabold uppercase bg-[#16A34A]/15 text-[#16A34A] border border-[#16A34A]/40">
+                                        Proof Attached
+                                      </span>
+                                    )}
+                                    <span className="rounded px-2 py-0.5 text-[10px] font-mono font-bold bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                      Price: {formatNaira(amountPaid > 0 ? amountPaid : dueAmount)} · {ad.sponsorDuration || `${termMonths} Mo`}
+                                    </span>
+                                  </div>
+                                  {ad.description && (
+                                    <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/90 line-clamp-2">
+                                      {ad.description}
+                                    </p>
+                                  )}
+                                  <p className="text-xs font-mono text-[#333333] dark:text-[#F5F5F5] flex flex-wrap items-center gap-x-2 gap-y-1">
+                                    <span className="inline-flex items-center gap-1">
+                                      <MapPin className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+                                      {ad.sponsorLocation || 'Awka, Anambra State'}
+                                    </span>
+                                    <span>·</span>
+                                    <span className="inline-flex items-center gap-1">
+                                      <Calendar className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+                                      {ad.startDate} to {ad.endDate}
+                                    </span>
+                                    <span>·</span>
+                                    <span className="font-bold text-[#0A0A0A] dark:text-[#D4AF37]">
+                                      {daysRemaining} {daysRemaining === 1 ? 'day' : 'days'} remaining
+                                    </span>
+                                  </p>
+                                  <div className="flex flex-wrap items-center gap-3">
+                                    {ad.contactPhone && (
+                                      <span className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]">
+                                        WhatsApp: {ad.contactPhone}
+                                      </span>
+                                    )}
+                                    {resolvedHref && (
+                                      <a
+                                        href={resolvedHref}
+                                        target="_blank"
+                                        rel="noreferrer"
+                                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#D4AF37] hover:underline truncate max-w-full"
+                                      >
+                                        <ExternalLink className="h-3 w-3 shrink-0" />
+                                        {ad.linkOrWhatsapp}
+                                      </a>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
 
                           <div className="flex flex-wrap items-center gap-2 shrink-0">
                             <button

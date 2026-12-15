@@ -9,6 +9,8 @@ export interface PublicPushConfig {
   fcmVapidKey: string;
   hasOneSignalRestApiKey: boolean;
   registeredCount: number;
+  webPushSubscriberCount?: number;
+  vapidReady?: boolean;
 }
 
 export interface SubscribePushResult {
@@ -16,6 +18,9 @@ export interface SubscribePushResult {
   token: string;
   provider: 'webpush' | 'fcm' | 'onesignal';
   subscriptionJson?: string;
+  subscriptionSaved?: boolean;
+  registeredCount?: number;
+  webPushSubscriberCount?: number;
 }
 
 declare global {
@@ -54,6 +59,22 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   return outputArray;
 }
 
+function uint8ArrayToBase64Url(bytes: Uint8Array): string {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+async function waitForServiceWorkerReady(timeoutMs = 5000): Promise<ServiceWorkerRegistration | null> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return null;
+  return await Promise.race([
+    navigator.serviceWorker.ready.catch(() => null),
+    new Promise<null>((resolve) => window.setTimeout(() => resolve(null), timeoutMs)),
+  ]);
+}
+
 export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistration | null> {
   if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
     return null;
@@ -66,23 +87,27 @@ export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistrati
     const scriptUrl = import.meta.env.PROD ? '/sw.js' : '/sw-push.js';
     try {
       const existing = await navigator.serviceWorker.getRegistration('/');
-      if (existing?.active) {
-        const activeUrl = existing.active.scriptURL || '';
+      if (existing) {
+        const sw = existing.active || existing.waiting || existing.installing;
+        const activeUrl = sw?.scriptURL || '';
         if (
           activeUrl.endsWith('/sw.js') ||
           activeUrl.includes('dev-sw.js') ||
           activeUrl.endsWith('/sw-push.js')
         ) {
-          return existing;
+          if (existing.active) return existing;
+          const readyReg = await waitForServiceWorkerReady(4000);
+          return readyReg || existing;
         }
       }
       const reg = await navigator.serviceWorker.register(scriptUrl, { scope: '/' });
-      await navigator.serviceWorker.ready.catch(() => reg);
-      return reg;
+      const readyReg = await waitForServiceWorkerReady(5000);
+      return readyReg || reg;
     } catch {
       try {
         const reg = await navigator.serviceWorker.register('/sw-push.js', { scope: '/' });
-        return reg;
+        const readyReg = await waitForServiceWorkerReady(4000);
+        return readyReg || reg;
       } catch {
         return null;
       }
@@ -216,42 +241,48 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
   }
 }
 
-export async function subscribeToWebPushAndSave(params: {
+async function obtainAndRegisterBrowserPushSubscription(params: {
   subscriberId: string;
   ownerId: string;
   role: 'buyer' | 'vendor' | 'admin';
   vendorId?: string;
+  state?: string;
   overrideOneSignalAppId?: string;
   overrideFcmVapidKey?: string;
 }): Promise<SubscribePushResult> {
-  if (typeof window === 'undefined' || !('Notification' in window)) {
-    return { granted: false, token: '', provider: 'webpush' };
-  }
-
-  let permission = Notification.permission;
-  if (permission !== 'granted') {
-    permission = await Notification.requestPermission();
-  }
-  if (permission !== 'granted') {
-    return { granted: false, token: '', provider: 'webpush' };
-  }
-
   const [reg, publicCfg] = await Promise.all([
     ensurePushServiceWorker(),
-    fetchPublicPushConfig(),
+    fetchPublicPushConfig(true),
   ]);
 
+  const effectiveVapidKey = (
+    publicCfg?.vapidPublicKey ||
+    params.overrideFcmVapidKey ||
+    ''
+  ).trim();
+
   let subscription: PushSubscription | null = null;
-  if (reg?.pushManager && publicCfg?.vapidPublicKey) {
+  if (reg?.pushManager && effectiveVapidKey) {
     try {
       subscription = await reg.pushManager.getSubscription();
+      if (subscription) {
+        const existingAppKeyBuf = subscription.options?.applicationServerKey;
+        if (existingAppKeyBuf) {
+          const existingB64 = uint8ArrayToBase64Url(new Uint8Array(existingAppKeyBuf));
+          if (existingB64 !== effectiveVapidKey) {
+            await subscription.unsubscribe().catch(() => false);
+            subscription = null;
+          }
+        }
+      }
       if (!subscription) {
         subscription = await reg.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicCfg.vapidPublicKey),
+          applicationServerKey: urlBase64ToUint8Array(effectiveVapidKey),
         });
       }
-    } catch {
+    } catch (err) {
+      console.warn('[Push Subscribe Warning]', err);
       subscription = null;
     }
   }
@@ -275,39 +306,57 @@ export async function subscribeToWebPushAndSave(params: {
   const primaryToken =
     oneSignalToken || subscriptionObj?.endpoint || `web_${params.subscriberId}`;
 
-  // Register on server push dispatch registry
-  try {
-    await fetch('/api/push/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        subscriberId: params.subscriberId,
-        ownerId: params.ownerId,
-        provider: subscriptionObj ? 'webpush' : provider,
-        token: subscriptionObj?.endpoint || primaryToken,
-        subscription: subscriptionObj,
-        role: params.role,
-        vendorId: params.vendorId,
-        enabled: true,
-      }),
-    });
-    if (oneSignalToken) {
-      await fetch('/api/push/register', {
+  let subscriptionSaved = false;
+  let registeredCount: number | undefined;
+  let webPushSubscriberCount: number | undefined;
+
+  if (subscriptionObj || oneSignalToken) {
+    try {
+      const regResp = await fetch('/api/push/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           subscriberId: params.subscriberId,
           ownerId: params.ownerId,
-          provider: 'onesignal',
-          token: oneSignalToken,
+          provider: subscriptionObj ? 'webpush' : provider,
+          token: subscriptionObj?.endpoint || primaryToken,
+          subscription: subscriptionObj,
           role: params.role,
           vendorId: params.vendorId,
+          state: params.state,
           enabled: true,
         }),
       });
+      if (regResp.ok) {
+        const regData = await safeParsePushJson<{
+          ok?: boolean;
+          hasWebPushSubscription?: boolean;
+          registeredCount?: number;
+          webPushSubscriberCount?: number;
+        }>(regResp, {});
+        subscriptionSaved = Boolean(regData.ok && (regData.hasWebPushSubscription || oneSignalToken));
+        registeredCount = regData.registeredCount;
+        webPushSubscriberCount = regData.webPushSubscriberCount;
+      }
+      if (oneSignalToken) {
+        await fetch('/api/push/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            subscriberId: params.subscriberId,
+            ownerId: params.ownerId,
+            provider: 'onesignal',
+            token: oneSignalToken,
+            role: params.role,
+            vendorId: params.vendorId,
+            state: params.state,
+            enabled: true,
+          }),
+        });
+      }
+    } catch {
+      // Non-blocking
     }
-  } catch {
-    // Non-blocking
   }
 
   return {
@@ -315,7 +364,75 @@ export async function subscribeToWebPushAndSave(params: {
     token: primaryToken,
     provider,
     subscriptionJson,
+    subscriptionSaved,
+    registeredCount,
+    webPushSubscriberCount,
   };
+}
+
+export async function subscribeToWebPushAndSave(params: {
+  subscriberId: string;
+  ownerId: string;
+  role: 'buyer' | 'vendor' | 'admin';
+  vendorId?: string;
+  state?: string;
+  overrideOneSignalAppId?: string;
+  overrideFcmVapidKey?: string;
+}): Promise<SubscribePushResult> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return { granted: false, token: '', provider: 'webpush', subscriptionSaved: false };
+  }
+
+  let permission = Notification.permission;
+  if (permission !== 'granted') {
+    permission = await Notification.requestPermission();
+  }
+  if (permission !== 'granted') {
+    return { granted: false, token: '', provider: 'webpush', subscriptionSaved: false };
+  }
+
+  return obtainAndRegisterBrowserPushSubscription(params);
+}
+
+export async function syncExistingPushSubscriptionToServer(params: {
+  subscriberId: string;
+  ownerId: string;
+  role: 'buyer' | 'vendor' | 'admin';
+  vendorId?: string;
+  state?: string;
+  overrideOneSignalAppId?: string;
+  overrideFcmVapidKey?: string;
+}): Promise<SubscribePushResult | null> {
+  if (typeof window === 'undefined' || !('Notification' in window)) return null;
+  if (Notification.permission !== 'granted') return null;
+  return obtainAndRegisterBrowserPushSubscription(params);
+}
+
+export async function getThisDevicePushStatus(): Promise<{
+  supported: boolean;
+  permission: NotificationPermission | 'unsupported';
+  hasSubscription: boolean;
+  endpoint?: string;
+}> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return { supported: false, permission: 'unsupported', hasSubscription: false };
+  }
+  const permission = Notification.permission;
+  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return { supported: false, permission, hasSubscription: false };
+  }
+  try {
+    const reg = await ensurePushServiceWorker();
+    const sub = reg?.pushManager ? await reg.pushManager.getSubscription() : null;
+    return {
+      supported: true,
+      permission,
+      hasSubscription: Boolean(sub?.endpoint),
+      endpoint: sub?.endpoint,
+    };
+  } catch {
+    return { supported: true, permission, hasSubscription: false };
+  }
 }
 
 export async function togglePushSubscriptionEnabled(params: {
@@ -462,6 +579,9 @@ export async function fetchPushSystemData(): Promise<{
     pushProvider: string;
     onesignalAppId: string;
     hasOneSignalRestApiKey: boolean;
+    registeredCount?: number;
+    webPushSubscriberCount?: number;
+    vapidReady?: boolean;
   };
 } | null> {
   try {
@@ -481,7 +601,18 @@ export async function sendCustomPushNotification(params: {
   audience: string;
   imageUrl?: string;
   templateId?: string;
-}): Promise<{ ok: boolean; record?: any; error?: string; onesignalSent?: number; webPushSent?: number }> {
+  url?: string;
+}): Promise<{
+  ok: boolean;
+  record?: any;
+  error?: string;
+  onesignalSent?: number;
+  webPushSent?: number;
+  webPushFailed?: number;
+  deliveredCount?: number;
+  eligibleSubscribers?: number;
+  targetUrl?: string;
+}> {
   try {
     const resp = await fetch('/api/push/custom-send', {
       method: 'POST',
@@ -513,6 +644,7 @@ export async function schedulePushNotification(params: {
   scheduledFor: string;
   imageUrl?: string;
   templateId?: string;
+  url?: string;
 }): Promise<{ ok: boolean; record?: any; error?: string }> {
   try {
     const resp = await fetch('/api/push/schedule', {

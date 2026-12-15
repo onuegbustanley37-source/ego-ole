@@ -52,6 +52,7 @@ export function usePWAInstall() {
       setIsInstalled(true);
       setDeferredPrompt(null);
       window.__egoOleDeferredPrompt = null;
+      window.dispatchEvent(new CustomEvent('ego-ole-app-installed'));
     };
 
     mediaQuery.addEventListener?.('change', handleDisplayModeChange);
@@ -75,6 +76,7 @@ export function usePWAInstall() {
         setIsInstalled(true);
         setDeferredPrompt(null);
         window.__egoOleDeferredPrompt = null;
+        window.dispatchEvent(new CustomEvent('ego-ole-app-installed'));
         return 'installed';
       }
       return 'dismissed';

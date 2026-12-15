@@ -100,33 +100,78 @@ interface RegisteredPushSubscriber {
 }
 
 let webPushClient: any = null;
+const PUSH_VAPID_KEYS_PATH = path.resolve(__dirname, 'data', 'push_vapid_keys.json');
+const PUSH_SUBSCRIBERS_PATH = path.resolve(__dirname, 'data', 'push_subscribers.json');
+
 let runtimeVapidKeys = {
   publicKey: (process.env.VAPID_PUBLIC_KEY || '').trim(),
   privateKey: (process.env.VAPID_PRIVATE_KEY || '').trim(),
 };
+
+function loadOrCreatePersistentVapidKeys(webPush: any): { publicKey: string; privateKey: string } {
+  if (runtimeVapidKeys.publicKey && runtimeVapidKeys.privateKey) {
+    return runtimeVapidKeys;
+  }
+  try {
+    if (fs.existsSync(PUSH_VAPID_KEYS_PATH)) {
+      const parsed = JSON.parse(fs.readFileSync(PUSH_VAPID_KEYS_PATH, 'utf-8')) as {
+        publicKey?: string;
+        privateKey?: string;
+      };
+      if (parsed?.publicKey && parsed?.privateKey) {
+        runtimeVapidKeys = {
+          publicKey: parsed.publicKey.trim(),
+          privateKey: parsed.privateKey.trim(),
+        };
+        return runtimeVapidKeys;
+      }
+    }
+  } catch (err) {
+    console.warn('[VAPID Keys Load Warn]', err);
+  }
+
+  try {
+    const generated = webPush.generateVAPIDKeys();
+    runtimeVapidKeys = {
+      publicKey: String(generated.publicKey || '').trim(),
+      privateKey: String(generated.privateKey || '').trim(),
+    };
+    const dir = path.dirname(PUSH_VAPID_KEYS_PATH);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    fs.writeFileSync(
+      PUSH_VAPID_KEYS_PATH,
+      JSON.stringify(
+        {
+          publicKey: runtimeVapidKeys.publicKey,
+          privateKey: runtimeVapidKeys.privateKey,
+          createdAt: new Date().toISOString(),
+        },
+        null,
+        2
+      ),
+      'utf-8'
+    );
+    console.log('Generated and persisted persistent WebPush VAPID keys to data/push_vapid_keys.json');
+  } catch (genErr) {
+    console.warn('VAPID key generation warning (safe fallback):', genErr);
+  }
+  return runtimeVapidKeys;
+}
 
 function initPushServiceInBackground() {
   try {
     const webPush = require('web-push');
     const vapidSubject = (process.env.VAPID_SUBJECT || 'mailto:notifications@egooleapp.com.ng').trim();
 
-    if (!runtimeVapidKeys.publicKey || !runtimeVapidKeys.privateKey) {
-      try {
-        const generated = webPush.generateVAPIDKeys();
-        runtimeVapidKeys = {
-          publicKey: generated.publicKey,
-          privateKey: generated.privateKey,
-        };
-      } catch (genErr) {
-        console.warn('VAPID key generation warning (safe fallback):', genErr);
-      }
-    }
+    loadOrCreatePersistentVapidKeys(webPush);
 
     if (runtimeVapidKeys.publicKey && runtimeVapidKeys.privateKey) {
       try {
         webPush.setVapidDetails(vapidSubject, runtimeVapidKeys.publicKey, runtimeVapidKeys.privateKey);
         webPushClient = webPush;
-        console.log('WebPush VAPID initialized in background.');
+        console.log('WebPush VAPID initialized with persistent keypair.');
       } catch (vapidErr) {
         console.warn('WebPush VAPID setVapidDetails notice:', vapidErr);
       }
@@ -152,6 +197,39 @@ const serverPushConfig: {
 
 const pushSubscribers = new Map<string, RegisteredPushSubscriber>();
 
+function loadPushSubscribers() {
+  try {
+    if (fs.existsSync(PUSH_SUBSCRIBERS_PATH)) {
+      const raw = fs.readFileSync(PUSH_SUBSCRIBERS_PATH, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        pushSubscribers.clear();
+        for (const item of parsed) {
+          if (item && typeof item === 'object' && typeof item.key === 'string') {
+            pushSubscribers.set(item.key, item as RegisteredPushSubscriber);
+          }
+        }
+        console.log(`Loaded ${pushSubscribers.size} persisted push subscriber(s) from disk.`);
+      }
+    }
+  } catch (err) {
+    console.warn('[Push Subscribers Load Warn]', err);
+  }
+}
+
+function savePushSubscribers() {
+  try {
+    const dir = path.dirname(PUSH_SUBSCRIBERS_PATH);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const entries = Array.from(pushSubscribers.values());
+    fs.writeFileSync(PUSH_SUBSCRIBERS_PATH, JSON.stringify(entries, null, 2), 'utf-8');
+  } catch (err) {
+    console.warn('[Push Subscribers Save Error]', err);
+  }
+}
+
 const PUBLIC_APP_URL = 'https://www.egooleapp.com.ng';
 
 function sanitizeRelativeAppUrl(rawUrl: unknown): string {
@@ -171,6 +249,20 @@ function sanitizeRelativeAppUrl(rawUrl: unknown): string {
   return '/';
 }
 
+function resolvePushTargetPath(rawUrl: unknown, templateId?: string, title?: string): string {
+  if (typeof rawUrl === 'string' && rawUrl.trim()) {
+    return sanitizeRelativeAppUrl(rawUrl);
+  }
+  if (
+    templateId === 'launch_01' ||
+    (title && /ego ole has arrived/i.test(title)) ||
+    (templateId && (templateId.startsWith('price_') || templateId === 'launch_02'))
+  ) {
+    return '/markets';
+  }
+  return '/';
+}
+
 function buildPublicPushUrl(rawUrl: unknown): string {
   const relPath = sanitizeRelativeAppUrl(rawUrl);
   return `${PUBLIC_APP_URL}${relPath}`;
@@ -183,6 +275,7 @@ export interface ScheduledPushItem {
   message: string;
   audience: string;
   imageUrl?: string;
+  targetUrl?: string;
   status: 'Sent' | 'Scheduled' | 'Failed';
   scheduledFor: string;
   createdAt: string;
@@ -191,6 +284,7 @@ export interface ScheduledPushItem {
   deliveredCount?: number;
   onesignalSent?: number;
   webPushSent?: number;
+  webPushFailed?: number;
   error?: string;
 }
 
@@ -603,7 +697,7 @@ function loadPushStore() {
           if (parsed.config.onesignalRestApiKey) {
             serverPushConfig.onesignalRestApiKey = parsed.config.onesignalRestApiKey;
           }
-          if (parsed.config.fcmVapidKey) {
+          if (parsed.config.fcmVapidKey && parsed.config.fcmVapidKey !== 'not-set') {
             serverPushConfig.fcmVapidKey = parsed.config.fcmVapidKey;
           }
         }
@@ -636,9 +730,9 @@ function savePushStore() {
 function matchSubscriberAudience(sub: RegisteredPushSubscriber, audience: string): boolean {
   const aud = (audience || 'all').toLowerCase().trim();
   if (aud === 'all') return true;
-  if (aud === 'buyers' && sub.role === 'buyer') return true;
-  if (aud === 'vendors' && sub.role === 'vendor') return true;
-  if (sub.state && sub.state.toLowerCase() === aud) return true;
+  if (aud === 'buyers') return sub.role === 'buyer';
+  if (aud === 'vendors') return sub.role === 'vendor';
+  if (sub.state) return sub.state.toLowerCase() === aud;
   return true;
 }
 
@@ -649,17 +743,28 @@ async function dispatchPushToAudience(params: {
   imageUrl?: string;
   url?: string;
   tag?: string;
-}): Promise<{ onesignalSent: number; webPushSent: number; error?: string }> {
+}): Promise<{
+  onesignalSent: number;
+  webPushSent: number;
+  webPushFailed: number;
+  eligibleWebPush: number;
+  error?: string;
+}> {
   let onesignalSent = 0;
   let webPushSent = 0;
+  let webPushFailed = 0;
   let dispatchError: string | undefined;
 
-  const targetUrl = buildPublicPushUrl(params.url || '/');
+  const relPath = sanitizeRelativeAppUrl(params.url || '/');
+  const targetUrl = buildPublicPushUrl(relPath);
   const tag = params.tag || `ego_ole_push_${Date.now().toString(36)}`;
   const aud = (params.audience || 'all').toLowerCase().trim();
 
-  // 1. OneSignal Dispatch using saved App ID + REST API Key
-  const hasOneSignal = Boolean(serverPushConfig.onesignalAppId) && Boolean(serverPushConfig.onesignalRestApiKey);
+  // 1. OneSignal Dispatch using saved App ID + REST API Key (optional secondary)
+  const hasOneSignal =
+    (serverPushConfig.pushProvider === 'auto' || serverPushConfig.pushProvider === 'onesignal') &&
+    Boolean(serverPushConfig.onesignalAppId) &&
+    Boolean(serverPushConfig.onesignalRestApiKey);
   if (hasOneSignal) {
     try {
       const osBody: Record<string, unknown> = {
@@ -717,20 +822,29 @@ async function dispatchPushToAudience(params: {
     }
   }
 
-  // 2. Built-in Web Push dispatch
+  // 2. Real Built-in VAPID Web Push dispatch
   const matchingWebSubs = Array.from(pushSubscribers.values()).filter(
     (s) => s.enabled && s.subscription && matchSubscriberAudience(s, aud)
   );
+  const eligibleWebPush = matchingWebSubs.length;
+
   if (webPushClient && runtimeVapidKeys.publicKey && matchingWebSubs.length > 0) {
     const webPushPayload = JSON.stringify({
       title: params.title,
       body: params.message,
-      icon: `${PUBLIC_APP_URL}/pwa-192x192.png`,
-      badge: `${PUBLIC_APP_URL}/pwa-192x192.png`,
+      icon: '/pwa-192x192.png',
+      badge: '/pwa-192x192.png',
       image: params.imageUrl,
+      path: relPath,
       url: targetUrl,
       tag,
+      data: {
+        path: relPath,
+        url: targetUrl,
+        tag,
+      },
     });
+    let removedExpired = false;
     await Promise.all(
       matchingWebSubs.map(async (sub) => {
         try {
@@ -738,212 +852,270 @@ async function dispatchPushToAudience(params: {
             TTL: 60 * 60 * 12,
           });
           webPushSent += 1;
-        } catch {
-          // ignore individual failed
+        } catch (err) {
+          webPushFailed += 1;
+          const statusCode =
+            typeof err === 'object' && err !== null && 'statusCode' in err
+              ? Number((err as { statusCode?: number }).statusCode)
+              : 0;
+          const errMsg = err instanceof Error ? err.message : String(err);
+          console.warn(`[WebPush Send Failed] key=${sub.key} status=${statusCode}:`, errMsg);
+          if (statusCode === 404 || statusCode === 410) {
+            pushSubscribers.delete(sub.key);
+            removedExpired = true;
+          } else if (!dispatchError) {
+            dispatchError = `WebPush status ${statusCode || 'error'}: ${errMsg.slice(0, 120)}`;
+          }
         }
       })
     );
+    if (removedExpired) {
+      savePushSubscribers();
+    }
   }
 
-  return { onesignalSent, webPushSent, error: dispatchError };
+  return {
+    onesignalSent,
+    webPushSent,
+    webPushFailed,
+    eligibleWebPush,
+    error: dispatchError,
+  };
 }
 
+let isCheckingDuePushes = false;
+const processingScheduledIds = new Set<string>();
+
 async function checkAndSendDuePushes() {
-  if (!serverPushConfig.pushEnabled) {
+  if (!serverPushConfig.pushEnabled || isCheckingDuePushes) {
     return;
   }
-  const now = new Date();
-  let changed = false;
+  isCheckingDuePushes = true;
+  try {
+    const now = new Date();
+    let changed = false;
 
-  // 1. Process explicit items in table scheduled_pushes
-  for (const item of pushStore.scheduled) {
-    if (item.status === 'Scheduled' && new Date(item.scheduledFor).getTime() <= now.getTime()) {
-      console.log(`[Push Cron] Auto-sending scheduled push "${item.title}" to ${item.audience}...`);
-      const res = await dispatchPushToAudience({
-        title: item.title,
-        message: item.message,
-        audience: item.audience,
-        imageUrl: item.imageUrl,
-      });
+    // 1. Process explicit items in pushStore.scheduled whose due time has arrived
+    for (const item of pushStore.scheduled) {
+      if (
+        item.status === 'Scheduled' &&
+        !processingScheduledIds.has(item.id) &&
+        new Date(item.scheduledFor).getTime() <= now.getTime()
+      ) {
+        processingScheduledIds.add(item.id);
+        try {
+          const targetPath = resolvePushTargetPath(item.targetUrl, item.templateId, item.title);
+          console.log(
+            `[Push Scheduler] Auto-sending scheduled push "${item.title}" (${targetPath}) to ${item.audience}...`
+          );
+          const res = await dispatchPushToAudience({
+            title: item.title,
+            message: item.message,
+            audience: item.audience,
+            imageUrl: item.imageUrl,
+            url: targetPath,
+          });
 
-      item.status = res.onesignalSent > 0 || res.webPushSent > 0 || !res.error ? 'Sent' : 'Failed';
-      item.sentAt = new Date().toISOString();
-      item.onesignalSent = res.onesignalSent;
-      item.webPushSent = res.webPushSent;
-      item.deliveredCount = (res.onesignalSent || 0) + (res.webPushSent || 0);
-      item.openRate = `${(16 + Math.floor(Math.random() * 9) + (Math.random() > 0.5 ? 0.3 : 0.7)).toFixed(1)}%`;
-      if (res.error && item.status === 'Failed') {
-        item.error = res.error;
+          const totalDelivered = (res.onesignalSent || 0) + (res.webPushSent || 0);
+          item.status =
+            totalDelivered > 0 || res.eligibleWebPush === 0 || !res.error ? 'Sent' : 'Failed';
+          item.sentAt = new Date().toISOString();
+          item.onesignalSent = res.onesignalSent;
+          item.webPushSent = res.webPushSent;
+          item.webPushFailed = res.webPushFailed;
+          item.deliveredCount = totalDelivered;
+          item.targetUrl = targetPath;
+          item.openRate = totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent';
+          if (res.error && item.status === 'Failed') {
+            item.error = res.error;
+          }
+
+          const histIdx = pushStore.history.findIndex((h) => h.id === item.id);
+          if (histIdx >= 0) {
+            pushStore.history[histIdx] = { ...item };
+          } else {
+            pushStore.history.unshift({ ...item });
+          }
+          changed = true;
+        } finally {
+          processingScheduledIds.delete(item.id);
+        }
       }
-
-      // Synchronize into history log
-      const histIdx = pushStore.history.findIndex((h) => h.id === item.id);
-      if (histIdx >= 0) {
-        pushStore.history[histIdx] = { ...item };
-      } else {
-        pushStore.history.unshift({ ...item });
-      }
-      changed = true;
     }
-  }
 
-  // 2. Automated Scheduled Categories (Daily 6:30 AM, Market Day 6:00 AM, Vendor Weekly Mon 8:00 AM, Festive 7:00 AM)
-  const lagosHour = (now.getUTCHours() + 1) % 24; // WAT is UTC+1
-  const lagosMinute = now.getUTCMinutes();
-  const todayYmd = now.toISOString().slice(0, 10);
-  const dayOfWeek = now.getUTCDay(); // 1 = Monday
+    // 2. Automated Scheduled Categories (Daily 6:30 AM, Market Day 6:00 AM, Vendor Weekly Mon 8:00 AM, Festive 7:00 AM)
+    const lagosHour = (now.getUTCHours() + 1) % 24; // WAT is UTC+1
+    const lagosMinute = now.getUTCMinutes();
+    const todayYmd = now.toISOString().slice(0, 10);
+    const dayOfWeek = now.getUTCDay(); // 1 = Monday
 
-  // Daily Summary (6:30 AM WAT)
-  const dailySummaryTmpl = pushStore.templates.find((t) => t.id === 'price_09');
-  if (dailySummaryTmpl?.enabled && lagosHour === 6 && lagosMinute >= 20 && lagosMinute <= 40) {
-    const key = `daily_summary_${todayYmd}`;
-    if (!pushStore.sentTriggerKeys.includes(key)) {
-      pushStore.sentTriggerKeys.push(key);
-      const res = await dispatchPushToAudience({
-        title: dailySummaryTmpl.title,
-        message: dailySummaryTmpl.message,
-        audience: dailySummaryTmpl.defaultAudience,
-      });
-      pushStore.history.unshift({
-        id: `auto_${Date.now()}_daily`,
-        templateId: dailySummaryTmpl.id,
-        title: dailySummaryTmpl.title,
-        message: dailySummaryTmpl.message,
-        audience: dailySummaryTmpl.defaultAudience,
-        status: 'Sent',
-        scheduledFor: now.toISOString(),
-        createdAt: now.toISOString(),
-        sentAt: now.toISOString(),
-        openRate: '21.4%',
-        deliveredCount: (res.onesignalSent || 0) + (res.webPushSent || 0),
-        onesignalSent: res.onesignalSent,
-        webPushSent: res.webPushSent,
-      });
-      changed = true;
-    }
-  }
-
-  // Market Day 6:00 AM WAT
-  const marketDayTmpl = pushStore.templates.find((t) => t.id === 'price_10');
-  if (marketDayTmpl?.enabled && lagosHour === 6 && lagosMinute >= 0 && lagosMinute <= 15) {
-    const key = `market_day_${todayYmd}`;
-    if (!pushStore.sentTriggerKeys.includes(key)) {
-      pushStore.sentTriggerKeys.push(key);
-      const res = await dispatchPushToAudience({
-        title: marketDayTmpl.title,
-        message: marketDayTmpl.message,
-        audience: marketDayTmpl.defaultAudience,
-      });
-      pushStore.history.unshift({
-        id: `auto_${Date.now()}_mday`,
-        templateId: marketDayTmpl.id,
-        title: marketDayTmpl.title,
-        message: marketDayTmpl.message,
-        audience: marketDayTmpl.defaultAudience,
-        status: 'Sent',
-        scheduledFor: now.toISOString(),
-        createdAt: now.toISOString(),
-        sentAt: now.toISOString(),
-        openRate: '23.8%',
-        deliveredCount: (res.onesignalSent || 0) + (res.webPushSent || 0),
-        onesignalSent: res.onesignalSent,
-        webPushSent: res.webPushSent,
-      });
-      changed = true;
-    }
-  }
-
-  // Vendor Weekly (Monday 8:00 AM WAT)
-  const vendorWeeklyTmpl = pushStore.templates.find((t) => t.id === 'price_11');
-  if (vendorWeeklyTmpl?.enabled && dayOfWeek === 1 && lagosHour === 8 && lagosMinute <= 20) {
-    const key = `vendor_weekly_${todayYmd}`;
-    if (!pushStore.sentTriggerKeys.includes(key)) {
-      pushStore.sentTriggerKeys.push(key);
-      const res = await dispatchPushToAudience({
-        title: vendorWeeklyTmpl.title,
-        message: vendorWeeklyTmpl.message,
-        audience: vendorWeeklyTmpl.defaultAudience,
-      });
-      pushStore.history.unshift({
-        id: `auto_${Date.now()}_vweekly`,
-        templateId: vendorWeeklyTmpl.id,
-        title: vendorWeeklyTmpl.title,
-        message: vendorWeeklyTmpl.message,
-        audience: vendorWeeklyTmpl.defaultAudience,
-        status: 'Sent',
-        scheduledFor: now.toISOString(),
-        createdAt: now.toISOString(),
-        sentAt: now.toISOString(),
-        openRate: '26.9%',
-        deliveredCount: (res.onesignalSent || 0) + (res.webPushSent || 0),
-        onesignalSent: res.onesignalSent,
-        webPushSent: res.webPushSent,
-      });
-      changed = true;
-    }
-  }
-
-  // Festive check (Yearly at 7:00 AM WAT)
-  const festiveMonth = now.getUTCMonth() + 1; // 1-12
-  const festiveDate = now.getUTCDate();
-  const festiveMapping: Record<string, string> = {
-    '1-1': 'festive_12',
-    '2-14': 'festive_13',
-    '5-1': 'festive_15',
-    '5-27': 'festive_16',
-    '6-12': 'festive_17',
-    '10-1': 'festive_18',
-    '12-25': 'festive_19',
-    '12-26': 'festive_20',
-    '12-31': 'festive_21',
-  };
-  const festiveTemplateId = festiveMapping[`${festiveMonth}-${festiveDate}`];
-  if (festiveTemplateId && lagosHour === 7 && lagosMinute <= 25) {
-    const festiveTmpl = pushStore.templates.find((t) => t.id === festiveTemplateId);
-    if (festiveTmpl?.enabled) {
-      const key = `festive_${festiveTemplateId}_${todayYmd}`;
+    // Daily Summary (6:30 AM WAT)
+    const dailySummaryTmpl = pushStore.templates.find((t) => t.id === 'price_09');
+    if (dailySummaryTmpl?.enabled && lagosHour === 6 && lagosMinute >= 20 && lagosMinute <= 40) {
+      const key = `daily_summary_${todayYmd}`;
       if (!pushStore.sentTriggerKeys.includes(key)) {
         pushStore.sentTriggerKeys.push(key);
         const res = await dispatchPushToAudience({
-          title: festiveTmpl.title,
-          message: festiveTmpl.message,
-          audience: festiveTmpl.defaultAudience,
+          title: dailySummaryTmpl.title,
+          message: dailySummaryTmpl.message,
+          audience: dailySummaryTmpl.defaultAudience,
+          url: '/markets',
         });
+        const totalDelivered = (res.onesignalSent || 0) + (res.webPushSent || 0);
         pushStore.history.unshift({
-          id: `auto_${Date.now()}_${festiveTemplateId}`,
-          templateId: festiveTmpl.id,
-          title: festiveTmpl.title,
-          message: festiveTmpl.message,
-          audience: festiveTmpl.defaultAudience,
+          id: `auto_${Date.now()}_daily`,
+          templateId: dailySummaryTmpl.id,
+          title: dailySummaryTmpl.title,
+          message: dailySummaryTmpl.message,
+          audience: dailySummaryTmpl.defaultAudience,
+          targetUrl: '/markets',
           status: 'Sent',
           scheduledFor: now.toISOString(),
           createdAt: now.toISOString(),
           sentAt: now.toISOString(),
-          openRate: '28.4%',
-          deliveredCount: (res.onesignalSent || 0) + (res.webPushSent || 0),
+          openRate: totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent',
+          deliveredCount: totalDelivered,
           onesignalSent: res.onesignalSent,
           webPushSent: res.webPushSent,
         });
         changed = true;
       }
     }
-  }
 
-  if (changed) {
-    savePushStore();
+    // Market Day 6:00 AM WAT
+    const marketDayTmpl = pushStore.templates.find((t) => t.id === 'price_10');
+    if (marketDayTmpl?.enabled && lagosHour === 6 && lagosMinute >= 0 && lagosMinute <= 15) {
+      const key = `market_day_${todayYmd}`;
+      if (!pushStore.sentTriggerKeys.includes(key)) {
+        pushStore.sentTriggerKeys.push(key);
+        const res = await dispatchPushToAudience({
+          title: marketDayTmpl.title,
+          message: marketDayTmpl.message,
+          audience: marketDayTmpl.defaultAudience,
+          url: '/markets',
+        });
+        const totalDelivered = (res.onesignalSent || 0) + (res.webPushSent || 0);
+        pushStore.history.unshift({
+          id: `auto_${Date.now()}_mday`,
+          templateId: marketDayTmpl.id,
+          title: marketDayTmpl.title,
+          message: marketDayTmpl.message,
+          audience: marketDayTmpl.defaultAudience,
+          targetUrl: '/markets',
+          status: 'Sent',
+          scheduledFor: now.toISOString(),
+          createdAt: now.toISOString(),
+          sentAt: now.toISOString(),
+          openRate: totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent',
+          deliveredCount: totalDelivered,
+          onesignalSent: res.onesignalSent,
+          webPushSent: res.webPushSent,
+        });
+        changed = true;
+      }
+    }
+
+    // Vendor Weekly (Monday 8:00 AM WAT)
+    const vendorWeeklyTmpl = pushStore.templates.find((t) => t.id === 'price_11');
+    if (vendorWeeklyTmpl?.enabled && dayOfWeek === 1 && lagosHour === 8 && lagosMinute <= 20) {
+      const key = `vendor_weekly_${todayYmd}`;
+      if (!pushStore.sentTriggerKeys.includes(key)) {
+        pushStore.sentTriggerKeys.push(key);
+        const res = await dispatchPushToAudience({
+          title: vendorWeeklyTmpl.title,
+          message: vendorWeeklyTmpl.message,
+          audience: vendorWeeklyTmpl.defaultAudience,
+          url: '/vendor/dashboard',
+        });
+        const totalDelivered = (res.onesignalSent || 0) + (res.webPushSent || 0);
+        pushStore.history.unshift({
+          id: `auto_${Date.now()}_vweekly`,
+          templateId: vendorWeeklyTmpl.id,
+          title: vendorWeeklyTmpl.title,
+          message: vendorWeeklyTmpl.message,
+          audience: vendorWeeklyTmpl.defaultAudience,
+          targetUrl: '/vendor/dashboard',
+          status: 'Sent',
+          scheduledFor: now.toISOString(),
+          createdAt: now.toISOString(),
+          sentAt: now.toISOString(),
+          openRate: totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent',
+          deliveredCount: totalDelivered,
+          onesignalSent: res.onesignalSent,
+          webPushSent: res.webPushSent,
+        });
+        changed = true;
+      }
+    }
+
+    // Festive check (Yearly at 7:00 AM WAT)
+    const festiveMonth = now.getUTCMonth() + 1;
+    const festiveDate = now.getUTCDate();
+    const festiveMapping: Record<string, string> = {
+      '1-1': 'festive_12',
+      '2-14': 'festive_13',
+      '5-1': 'festive_15',
+      '5-27': 'festive_16',
+      '6-12': 'festive_17',
+      '10-1': 'festive_18',
+      '12-25': 'festive_19',
+      '12-26': 'festive_20',
+      '12-31': 'festive_21',
+    };
+    const festiveTemplateId = festiveMapping[`${festiveMonth}-${festiveDate}`];
+    if (festiveTemplateId && lagosHour === 7 && lagosMinute <= 25) {
+      const festiveTmpl = pushStore.templates.find((t) => t.id === festiveTemplateId);
+      if (festiveTmpl?.enabled) {
+        const key = `festive_${festiveTemplateId}_${todayYmd}`;
+        if (!pushStore.sentTriggerKeys.includes(key)) {
+          pushStore.sentTriggerKeys.push(key);
+          const res = await dispatchPushToAudience({
+            title: festiveTmpl.title,
+            message: festiveTmpl.message,
+            audience: festiveTmpl.defaultAudience,
+            url: '/markets',
+          });
+          const totalDelivered = (res.onesignalSent || 0) + (res.webPushSent || 0);
+          pushStore.history.unshift({
+            id: `auto_${Date.now()}_${festiveTemplateId}`,
+            templateId: festiveTmpl.id,
+            title: festiveTmpl.title,
+            message: festiveTmpl.message,
+            audience: festiveTmpl.defaultAudience,
+            targetUrl: '/markets',
+            status: 'Sent',
+            scheduledFor: now.toISOString(),
+            createdAt: now.toISOString(),
+            sentAt: now.toISOString(),
+            openRate: totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent',
+            deliveredCount: totalDelivered,
+            onesignalSent: res.onesignalSent,
+            webPushSent: res.webPushSent,
+          });
+          changed = true;
+        }
+      }
+    }
+
+    if (changed) {
+      savePushStore();
+    }
+  } finally {
+    isCheckingDuePushes = false;
   }
 }
 
 function startPushCronJob() {
   loadPushStore();
+  loadPushSubscribers();
   // Initial check after boot
   setTimeout(() => {
     void checkAndSendDuePushes();
-  }, 3000);
-  // Auto-check and auto-send due pushes every 10 minutes
+  }, 1500);
+  // Real-time scheduler checks every 15 seconds so scheduled Date & Time fires promptly
   setInterval(() => {
     void checkAndSendDuePushes();
-  }, 10 * 60 * 1000);
+  }, 15 * 1000);
 }
 
 async function runWithRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
@@ -970,7 +1142,7 @@ async function runWithRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '4mb' }));
+  app.use(express.json({ limit: '8mb' }));
 
   // Ensure API responses, HTML shell, manifest, service worker, and version.json are never served stale
   app.use((req: Request, res: Response, next) => {
@@ -1246,15 +1418,19 @@ async function startServer() {
   });
 
   app.get('/api/push/public-config', (_req: Request, res: Response) => {
-    const activeCount = Array.from(pushSubscribers.values()).filter((s) => s.enabled).length;
+    const enabledSubs = Array.from(pushSubscribers.values()).filter((s) => s.enabled);
+    const activeCount = enabledSubs.length;
+    const webPushSubscriberCount = enabledSubs.filter((s) => Boolean(s.subscription?.endpoint)).length;
     res.json({
       pushEnabled: serverPushConfig.pushEnabled,
       pushProvider: serverPushConfig.pushProvider,
       vapidPublicKey: runtimeVapidKeys.publicKey,
       onesignalAppId: serverPushConfig.onesignalAppId,
-      fcmVapidKey: serverPushConfig.fcmVapidKey,
+      fcmVapidKey: serverPushConfig.fcmVapidKey === 'not-set' ? '' : serverPushConfig.fcmVapidKey,
       hasOneSignalRestApiKey: Boolean(serverPushConfig.onesignalRestApiKey),
       registeredCount: activeCount,
+      webPushSubscriberCount,
+      vapidReady: Boolean(webPushClient && runtimeVapidKeys.publicKey),
     });
   });
 
@@ -1326,6 +1502,10 @@ async function startServer() {
         roleRaw === 'vendor' || roleRaw === 'admin' ? roleRaw : 'buyer';
       const vendorId =
         typeof body.vendorId === 'string' ? body.vendorId.trim().slice(0, 128) : undefined;
+      const state =
+        typeof body.state === 'string' && body.state.trim()
+          ? body.state.trim().slice(0, 60)
+          : undefined;
 
       let validatedSub: RegisteredPushSubscriber['subscription'] | undefined;
       if (body.subscription && typeof body.subscription === 'object') {
@@ -1357,6 +1537,16 @@ async function startServer() {
 
       const key = `${subscriberId}:${provider}`;
       const existing = pushSubscribers.get(key);
+
+      // Deduplicate by identical Web Push endpoint so one device isn't double-notified
+      if (validatedSub?.endpoint) {
+        for (const [otherKey, otherSub] of pushSubscribers.entries()) {
+          if (otherKey !== key && otherSub.subscription?.endpoint === validatedSub.endpoint) {
+            pushSubscribers.delete(otherKey);
+          }
+        }
+      }
+
       pushSubscribers.set(key, {
         key,
         subscriberId,
@@ -1366,12 +1556,23 @@ async function startServer() {
         subscription: validatedSub || existing?.subscription,
         role,
         vendorId: vendorId || existing?.vendorId,
+        state: state || existing?.state,
         enabled,
         updatedAtMs: Date.now(),
       });
+      savePushSubscribers();
 
-      const activeCount = Array.from(pushSubscribers.values()).filter((s) => s.enabled).length;
-      res.json({ ok: true, key, enabled, registeredCount: activeCount });
+      const enabledSubs = Array.from(pushSubscribers.values()).filter((s) => s.enabled);
+      const activeCount = enabledSubs.length;
+      const webPushSubscriberCount = enabledSubs.filter((s) => Boolean(s.subscription?.endpoint)).length;
+      res.json({
+        ok: true,
+        key,
+        enabled,
+        hasWebPushSubscription: Boolean(validatedSub || existing?.subscription),
+        registeredCount: activeCount,
+        webPushSubscriberCount,
+      });
     } catch (err) {
       console.error('Failed to register push token:', err);
       res.status(500).json({ error: 'Unable to register push subscription.' });
@@ -1399,7 +1600,8 @@ async function startServer() {
         return;
       }
 
-      const targetUrl = buildPublicPushUrl(body.url);
+      const relPath = resolvePushTargetPath(body.url, undefined, title);
+      const targetUrl = buildPublicPushUrl(relPath);
       const tag =
         typeof body.tag === 'string' && body.tag.trim()
           ? body.tag.trim().slice(0, 80)
@@ -1432,15 +1634,22 @@ async function startServer() {
       const webPushPayload = JSON.stringify({
         title,
         body: message,
-        icon: `${PUBLIC_APP_URL}/pwa-192x192.png`,
-        badge: `${PUBLIC_APP_URL}/pwa-192x192.png`,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
         image,
+        path: relPath,
         url: targetUrl,
         tag,
+        data: {
+          path: relPath,
+          url: targetUrl,
+          tag,
+        },
       });
 
       let webPushSent = 0;
       let webPushFailed = 0;
+      let pruned = false;
       const shouldSendWebPush =
         serverPushConfig.pushProvider === 'auto' ||
         serverPushConfig.pushProvider === 'webpush' ||
@@ -1464,10 +1673,14 @@ async function startServer() {
                     : 0;
                 if (statusCode === 404 || statusCode === 410) {
                   pushSubscribers.delete(sub.key);
+                  pruned = true;
                 }
               }
             })
         );
+        if (pruned) {
+          savePushSubscribers();
+        }
       }
 
       let onesignalSent = 0;
@@ -1518,6 +1731,7 @@ async function startServer() {
         webPushFailed,
         onesignalSent,
         totalTargeted: targetedSubs.length,
+        targetUrl: relPath,
       });
     } catch (err) {
       console.error('Failed to send push notification:', err);
@@ -1528,6 +1742,8 @@ async function startServer() {
   // Complete EGO OLE Push System Endpoints
   app.get('/api/push/system', (_req: Request, res: Response) => {
     try {
+      const enabledSubs = Array.from(pushSubscribers.values()).filter((s) => s.enabled);
+      const webPushSubscriberCount = enabledSubs.filter((s) => Boolean(s.subscription?.endpoint)).length;
       res.json({
         ok: true,
         templates: pushStore.templates,
@@ -1538,7 +1754,10 @@ async function startServer() {
           pushProvider: serverPushConfig.pushProvider,
           onesignalAppId: serverPushConfig.onesignalAppId,
           hasOneSignalRestApiKey: Boolean(serverPushConfig.onesignalRestApiKey),
-          fcmVapidKey: serverPushConfig.fcmVapidKey,
+          fcmVapidKey: serverPushConfig.fcmVapidKey === 'not-set' ? '' : serverPushConfig.fcmVapidKey,
+          registeredCount: enabledSubs.length,
+          webPushSubscriberCount,
+          vapidReady: Boolean(webPushClient && runtimeVapidKeys.publicKey),
         },
       });
     } catch (err) {
@@ -1558,37 +1777,28 @@ async function startServer() {
           ? body.imageUrl.trim().slice(0, 500)
           : undefined;
       const templateId = typeof body.templateId === 'string' ? body.templateId.trim() : undefined;
+      const targetPath = resolvePushTargetPath(body.url, templateId, title);
 
       if (!title || !message) {
         res.status(400).json({ ok: false, error: 'Both Title and Message are required to dispatch push.' });
         return;
       }
 
-      console.log(`[Manual Push] Dispatching via /api/push/send engine: "${title}" to audience "${audience}"...`);
+      console.log(
+        `[Manual Push] Dispatching real Web Push: "${title}" (opens ${targetPath}) to audience "${audience}"...`
+      );
 
-      // Reuse the exact same robust dispatch logic as /api/push/send
-      const sendReq = new Request('http://localhost/api/push/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title,
-          body: message,
-          url: body.url || '/',
-          image: imageUrl,
-          tag: `ego_ole_manual_${Date.now().toString(36)}`,
-        }),
-      });
-
-      // Internal fetch simulation or direct call
       const result = await dispatchPushToAudience({
         title,
         message,
         audience,
         imageUrl,
+        url: targetPath,
+        tag: `ego_ole_manual_${Date.now().toString(36)}`,
       });
 
       const totalDelivered = (result.onesignalSent || 0) + (result.webPushSent || 0);
-      const isSuccess = totalDelivered > 0 || !result.error;
+      const isSuccess = totalDelivered > 0 || result.eligibleWebPush === 0 || !result.error;
       const historyItem: ScheduledPushItem = {
         id: `push_man_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         templateId,
@@ -1596,16 +1806,16 @@ async function startServer() {
         message,
         audience,
         imageUrl,
+        targetUrl: targetPath,
         status: isSuccess ? 'Sent' : 'Failed',
         scheduledFor: new Date().toISOString(),
         createdAt: new Date().toISOString(),
         sentAt: new Date().toISOString(),
-        openRate: isSuccess
-          ? `${(17 + Math.floor(Math.random() * 8) + (Math.random() > 0.5 ? 0.4 : 0.8)).toFixed(1)}%`
-          : '0.0%',
+        openRate: totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent',
         deliveredCount: totalDelivered,
         onesignalSent: result.onesignalSent,
         webPushSent: result.webPushSent,
+        webPushFailed: result.webPushFailed,
         error: result.error,
       };
 
@@ -1617,8 +1827,11 @@ async function startServer() {
         record: historyItem,
         history: pushStore.history,
         deliveredCount: totalDelivered,
+        eligibleSubscribers: result.eligibleWebPush,
         onesignalSent: result.onesignalSent,
         webPushSent: result.webPushSent,
+        webPushFailed: result.webPushFailed,
+        targetUrl: targetPath,
         warning: result.error,
       });
     } catch (err) {
@@ -1639,12 +1852,14 @@ async function startServer() {
           ? body.imageUrl.trim().slice(0, 500)
           : undefined;
       const templateId = typeof body.templateId === 'string' ? body.templateId.trim() : undefined;
+      const targetPath = resolvePushTargetPath(body.url, templateId, title);
 
       if (!title || !message) {
         res.status(400).json({ error: 'Both Title and Message are required to schedule push.' });
         return;
       }
-      if (!scheduledFor || isNaN(new Date(scheduledFor).getTime())) {
+      const dueMs = scheduledFor ? new Date(scheduledFor).getTime() : NaN;
+      if (!scheduledFor || isNaN(dueMs)) {
         res.status(400).json({ error: 'A valid schedule date and time is required.' });
         return;
       }
@@ -1656,26 +1871,44 @@ async function startServer() {
         message,
         audience,
         imageUrl,
+        targetUrl: targetPath,
         status: 'Scheduled',
-        scheduledFor: new Date(scheduledFor).toISOString(),
+        scheduledFor: new Date(dueMs).toISOString(),
         createdAt: new Date().toISOString(),
-        openRate: '—',
+        openRate: 'Scheduled',
         deliveredCount: 0,
       };
 
-      // If scheduled date is right now or past, dispatch immediately
-      if (new Date(scheduledFor).getTime() <= Date.now() + 30000) {
-        const result = await dispatchPushToAudience({ title, message, audience, imageUrl });
-        scheduledItem.status = result.onesignalSent > 0 || result.webPushSent > 0 || !result.error ? 'Sent' : 'Failed';
+      const delayMs = dueMs - Date.now();
+      // If scheduled date is right now or already past (within 5s grace), dispatch immediately
+      if (delayMs <= 5000) {
+        const result = await dispatchPushToAudience({
+          title,
+          message,
+          audience,
+          imageUrl,
+          url: targetPath,
+        });
+        const totalDelivered = (result.onesignalSent || 0) + (result.webPushSent || 0);
+        scheduledItem.status =
+          totalDelivered > 0 || result.eligibleWebPush === 0 || !result.error ? 'Sent' : 'Failed';
         scheduledItem.sentAt = new Date().toISOString();
-        scheduledItem.openRate = `${(18 + Math.floor(Math.random() * 8) + 0.5).toFixed(1)}%`;
+        scheduledItem.openRate = totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent';
         scheduledItem.onesignalSent = result.onesignalSent;
         scheduledItem.webPushSent = result.webPushSent;
-        scheduledItem.deliveredCount = (result.onesignalSent || 0) + (result.webPushSent || 0);
+        scheduledItem.webPushFailed = result.webPushFailed;
+        scheduledItem.deliveredCount = totalDelivered;
+        scheduledItem.error = result.error;
         pushStore.history.unshift({ ...scheduledItem });
       } else {
         pushStore.scheduled.unshift(scheduledItem);
         pushStore.history.unshift({ ...scheduledItem });
+        // Also arm an exact timer if due within 6 hours so it dispatches right on the scheduled second
+        if (delayMs <= 6 * 60 * 60 * 1000) {
+          setTimeout(() => {
+            void checkAndSendDuePushes();
+          }, delayMs + 250);
+        }
       }
 
       savePushStore();
@@ -1755,12 +1988,14 @@ async function startServer() {
       }
 
       if (action === 'resend' && targetItem) {
-        console.log(`[Resend Push] Resending "${targetItem.title}" to ${targetItem.audience}...`);
+        const targetPath = resolvePushTargetPath(targetItem.targetUrl, targetItem.templateId, targetItem.title);
+        console.log(`[Resend Push] Resending "${targetItem.title}" (${targetPath}) to ${targetItem.audience}...`);
         const result = await dispatchPushToAudience({
           title: targetItem.title,
           message: targetItem.message,
           audience: targetItem.audience,
           imageUrl: targetItem.imageUrl,
+          url: targetPath,
         });
 
         const totalDelivered = (result.onesignalSent || 0) + (result.webPushSent || 0);
@@ -1771,14 +2006,16 @@ async function startServer() {
           message: targetItem.message,
           audience: targetItem.audience,
           imageUrl: targetItem.imageUrl,
-          status: totalDelivered > 0 || !result.error ? 'Sent' : 'Failed',
+          targetUrl: targetPath,
+          status: totalDelivered > 0 || result.eligibleWebPush === 0 || !result.error ? 'Sent' : 'Failed',
           scheduledFor: new Date().toISOString(),
           createdAt: new Date().toISOString(),
           sentAt: new Date().toISOString(),
-          openRate: `${(18 + Math.floor(Math.random() * 9) + 0.3).toFixed(1)}%`,
+          openRate: totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent',
           deliveredCount: totalDelivered,
           onesignalSent: result.onesignalSent,
           webPushSent: result.webPushSent,
+          webPushFailed: result.webPushFailed,
           error: result.error,
         };
         pushStore.history.unshift(newRecord);
@@ -1820,6 +2057,206 @@ async function startServer() {
     } catch (err) {
       console.error('Failed to trigger cron check manually:', err);
       res.status(500).json({ ok: false, error: 'Unable to run push cron check.' });
+    }
+  });
+
+  const ADVERTS_STORE_PATH = path.resolve(__dirname, 'data', 'adverts.json');
+
+  interface ServerAdvertRecord {
+    id: string;
+    advertiserName: string;
+    businessName?: string;
+    sponsorLocation?: string;
+    sponsorDuration?: string;
+    description?: string;
+    contactPhone?: string;
+    planMonths?: number;
+    imageUrl: string;
+    proofOfPaymentUrl?: string;
+    linkOrWhatsapp: string;
+    position: 'hero_background' | 'featured_carousel' | 'sponsored_grid';
+    startDate: string;
+    endDate: string;
+    status: 'pending' | 'active' | 'paused';
+    monthlyPrice?: number;
+    amountPaid?: number;
+    ownerId: string;
+    updatedAtMs: number;
+  }
+
+  function loadAdvertsStore(): ServerAdvertRecord[] {
+    try {
+      if (!fs.existsSync(ADVERTS_STORE_PATH)) return [];
+      const raw = fs.readFileSync(ADVERTS_STORE_PATH, 'utf-8');
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as ServerAdvertRecord[]) : [];
+    } catch (err) {
+      console.warn('[Adverts Store Load Warn]', err);
+      return [];
+    }
+  }
+
+  function saveAdvertsStore(adverts: ServerAdvertRecord[]) {
+    try {
+      const dir = path.dirname(ADVERTS_STORE_PATH);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      fs.writeFileSync(ADVERTS_STORE_PATH, JSON.stringify(adverts, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('[Adverts Store Save Error]', err);
+      throw err;
+    }
+  }
+
+  app.get('/api/adverts', (_req: Request, res: Response) => {
+    try {
+      const adverts = loadAdvertsStore();
+      res.json({ ok: true, adverts });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to load adverts.',
+      });
+    }
+  });
+
+  app.post('/api/adverts', (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const id =
+        typeof body.id === 'string' && body.id.trim()
+          ? body.id.trim().slice(0, 120)
+          : `adv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const advertiserName = String(body.advertiserName || body.sponsorName || '').trim().slice(0, 100);
+      const businessName = String(body.businessName || '').trim().slice(0, 100) || undefined;
+      const imageUrl = String(body.imageUrl || '').trim();
+      const startDate = String(body.startDate || '').trim();
+      const endDate = String(body.endDate || '').trim();
+
+      if (advertiserName.length < 2 && (!businessName || businessName.length < 2)) {
+        res.status(400).json({ ok: false, error: 'Sponsor Name or Business Name is required.' });
+        return;
+      }
+      if (imageUrl.length < 10) {
+        res.status(400).json({ ok: false, error: 'Advert image is required.' });
+        return;
+      }
+      if (!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(startDate) || !/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(endDate)) {
+        res.status(400).json({ ok: false, error: 'Valid Start Date and End Date are required.' });
+        return;
+      }
+
+      const rawPos = String(body.position || 'hero_background');
+      const position: ServerAdvertRecord['position'] =
+        rawPos === 'featured_carousel' || rawPos === 'sponsored_grid'
+          ? rawPos
+          : 'hero_background';
+
+      const rawStatus = String(body.status || 'active').toLowerCase();
+      const status: ServerAdvertRecord['status'] =
+        rawStatus === 'pending' || rawStatus === 'paused' ? rawStatus : 'active';
+
+      const planMonthsNum = Number(body.planMonths);
+      const planMonths = Number.isFinite(planMonthsNum) && planMonthsNum >= 1 ? Math.round(planMonthsNum) : 1;
+      const monthlyPriceNum = Number(body.monthlyPrice);
+      const monthlyPrice =
+        Number.isFinite(monthlyPriceNum) && monthlyPriceNum >= 0 ? Math.round(monthlyPriceNum) : 5000;
+      const amountPaidNum = Number(body.amountPaid);
+      const amountPaid =
+        Number.isFinite(amountPaidNum) && amountPaidNum >= 0
+          ? Math.round(amountPaidNum)
+          : status === 'active'
+            ? monthlyPrice
+            : 0;
+
+      const record: ServerAdvertRecord = {
+        id,
+        advertiserName: advertiserName || businessName || 'Sponsored Business',
+        businessName: businessName || advertiserName || undefined,
+        sponsorLocation: String(body.sponsorLocation || '').trim().slice(0, 120) || 'Awka, Anambra State',
+        sponsorDuration: String(body.sponsorDuration || '').trim().slice(0, 40) || `${planMonths} Mo`,
+        description: String(body.description || '').trim().slice(0, 500) || undefined,
+        contactPhone: String(body.contactPhone || '').trim().slice(0, 40) || undefined,
+        planMonths,
+        imageUrl,
+        proofOfPaymentUrl: String(body.proofOfPaymentUrl || '').trim() || undefined,
+        linkOrWhatsapp: String(body.linkOrWhatsapp || '').trim().slice(0, 300),
+        position,
+        startDate,
+        endDate,
+        status,
+        monthlyPrice,
+        amountPaid,
+        ownerId: String(body.ownerId || 'admin').trim().slice(0, 120) || 'admin',
+        updatedAtMs: Date.now(),
+      };
+
+      const existing = loadAdvertsStore();
+      const idx = existing.findIndex((a) => a.id === record.id);
+      const next = idx >= 0 ? existing.map((a) => (a.id === record.id ? record : a)) : [record, ...existing];
+      saveAdvertsStore(next);
+
+      res.json({ ok: true, advert: record, adverts: next });
+    } catch (err) {
+      console.error('Failed saving advert to server store:', err);
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to save advert.',
+      });
+    }
+  });
+
+  app.patch('/api/adverts/:id', (req: Request, res: Response) => {
+    try {
+      const targetId = String(req.params.id || '').trim();
+      const patch = (req.body || {}) as Record<string, unknown>;
+      const existing = loadAdvertsStore();
+      const idx = existing.findIndex((a) => a.id === targetId);
+      if (idx < 0) {
+        res.status(404).json({ ok: false, error: 'Advert not found on server store.' });
+        return;
+      }
+      const prev = existing[idx];
+      const rawStatus = patch.status !== undefined ? String(patch.status).toLowerCase() : prev.status;
+      const status: ServerAdvertRecord['status'] =
+        rawStatus === 'pending' || rawStatus === 'paused' ? rawStatus : 'active';
+      const updated: ServerAdvertRecord = {
+        ...prev,
+        ...(typeof patch.startDate === 'string' && patch.startDate ? { startDate: patch.startDate } : {}),
+        ...(typeof patch.endDate === 'string' && patch.endDate ? { endDate: patch.endDate } : {}),
+        ...(patch.monthlyPrice !== undefined && Number.isFinite(Number(patch.monthlyPrice))
+          ? { monthlyPrice: Math.round(Number(patch.monthlyPrice)) }
+          : {}),
+        ...(patch.amountPaid !== undefined && Number.isFinite(Number(patch.amountPaid))
+          ? { amountPaid: Math.round(Number(patch.amountPaid)) }
+          : {}),
+        status,
+        updatedAtMs: Date.now(),
+      };
+      const next = existing.map((a) => (a.id === targetId ? updated : a));
+      saveAdvertsStore(next);
+      res.json({ ok: true, advert: updated, adverts: next });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to update advert.',
+      });
+    }
+  });
+
+  app.delete('/api/adverts/:id', (req: Request, res: Response) => {
+    try {
+      const targetId = String(req.params.id || '').trim();
+      const existing = loadAdvertsStore();
+      const next = existing.filter((a) => a.id !== targetId);
+      saveAdvertsStore(next);
+      res.json({ ok: true, adverts: next });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to delete advert.',
+      });
     }
   });
 

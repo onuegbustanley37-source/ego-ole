@@ -20,6 +20,7 @@ import { useMarket } from '../context/MarketContext';
 import { ONLY_ADMIN_CAN_CHANGE_MSG } from '../lib/picturePermissions';
 import {
   resolveMarketCity,
+  resolveMarketTown,
   SE_CITY_FILTERS,
   SE_STATES,
   STATE_LGAS,
@@ -74,9 +75,13 @@ export const AdminMarketsManager: React.FC = () => {
 
   // Draft fields for the market currently being edited
   const [draftName, setDraftName] = useState('');
+  const [draftTown, setDraftTown] = useState('');
   const [draftState, setDraftState] = useState<SEState>('Anambra');
   const [draftLga, setDraftLga] = useState(STATE_LGAS['Anambra'][0]);
   const [draftLocation, setDraftLocation] = useState('');
+  const [draftAddress, setDraftAddress] = useState('');
+  const [draftLat, setDraftLat] = useState('');
+  const [draftLng, setDraftLng] = useState('');
   const [draftIsDaily, setDraftIsDaily] = useState(false);
   const [draftDays, setDraftDays] = useState<MarketDay[]>(['Eke']);
   const [draftImage, setDraftImage] = useState('');
@@ -99,7 +104,7 @@ export const AdminMarketsManager: React.FC = () => {
   const filteredMarkets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = markets.filter((m) => {
-      const city = resolveMarketCity(m);
+      const city = resolveMarketCity(m) || '';
       if (cityFilter !== 'All SE' && city !== cityFilter) return false;
       if (!q) return true;
       return (
@@ -129,9 +134,13 @@ export const AdminMarketsManager: React.FC = () => {
     const existingImg = (m.image || m.imageUrl || m.coverImage || '').trim();
     setEditingMarketId(m.id);
     setDraftName(m.name);
+    setDraftTown(m.town || resolveMarketTown(m));
     setDraftState(m.state);
     setDraftLga(m.lga);
     setDraftLocation(m.location);
+    setDraftAddress(m.address || m.location);
+    setDraftLat(m.latitude !== undefined ? String(m.latitude) : '');
+    setDraftLng(m.longitude !== undefined ? String(m.longitude) : '');
     setDraftIsDaily(effective.isDaily);
     setDraftDays(effective.days);
     setDraftImage(existingImg);
@@ -375,11 +384,17 @@ export const AdminMarketsManager: React.FC = () => {
     setErrMsg(null);
     setMsg(null);
     try {
+      const parsedLat = draftLat.trim() ? parseFloat(draftLat.trim()) : undefined;
+      const parsedLng = draftLng.trim() ? parseFloat(draftLng.trim()) : undefined;
       const saved = await updateAdminMarket(m.id, {
         name: draftName,
+        town: draftTown.trim() || resolveMarketTown(m),
         state: draftState,
         lga: draftLga,
-        location: draftLocation,
+        location: draftLocation.trim() || draftAddress.trim(),
+        address: draftAddress.trim() || draftLocation.trim(),
+        latitude: Number.isFinite(parsedLat) ? parsedLat : undefined,
+        longitude: Number.isFinite(parsedLng) ? parsedLng : undefined,
         isDaily: draftIsDaily,
         marketDays: draftIsDaily ? [...MARKET_DAYS] : draftDays,
         image: finalImage,
@@ -574,7 +589,7 @@ export const AdminMarketsManager: React.FC = () => {
                       <p className="text-xs text-[#333333] dark:text-[#F5F5F5] flex items-center gap-1 flex-wrap">
                         <MapPin className="h-3 w-3 text-[#D4AF37] shrink-0" />
                         <span>
-                          {city} · {m.lga}, {m.state} — {m.location}
+                          {m.town || resolveMarketTown(m)}, {m.lga}, {m.state} — {m.address || m.location}
                         </span>
                       </p>
                       <p className="text-[11px] font-semibold text-[#666666] dark:text-neutral-400">
@@ -894,7 +909,7 @@ export const AdminMarketsManager: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* 3. Name, State, LGA, Location */}
+                    {/* 3. Name, Town, State, LGA, Address, Coordinates */}
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                       <div className="space-y-1">
                         <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -903,7 +918,20 @@ export const AdminMarketsManager: React.FC = () => {
                         <Input
                           value={draftName}
                           onChange={(e) => setDraftName(e.target.value)}
+                          placeholder="e.g. Eke Awka Market"
                           className="h-9 text-xs"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Town (Compulsory)
+                        </label>
+                        <Input
+                          value={draftTown}
+                          onChange={(e) => setDraftTown(e.target.value)}
+                          placeholder="e.g. Awka, Adazi-Nnukwu, Nibo"
+                          className="h-9 text-xs font-semibold"
                         />
                       </div>
 
@@ -947,14 +975,46 @@ export const AdminMarketsManager: React.FC = () => {
                         </select>
                       </div>
 
-                      <div className="space-y-1">
+                      <div className="space-y-1 sm:col-span-2">
                         <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                          Town / Street Address
+                          Street Address / Landmark
                         </label>
                         <Input
-                          value={draftLocation}
-                          onChange={(e) => setDraftLocation(e.target.value)}
+                          value={draftAddress}
+                          onChange={(e) => {
+                            setDraftAddress(e.target.value);
+                            setDraftLocation(e.target.value);
+                          }}
+                          placeholder="e.g. Zik Avenue, Awka"
                           className="h-9 text-xs"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Latitude (optional)
+                        </label>
+                        <Input
+                          type="number"
+                          step="any"
+                          value={draftLat}
+                          onChange={(e) => setDraftLat(e.target.value)}
+                          placeholder="e.g. 6.2105"
+                          className="h-9 text-xs font-mono"
+                        />
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Longitude (optional)
+                        </label>
+                        <Input
+                          type="number"
+                          step="any"
+                          value={draftLng}
+                          onChange={(e) => setDraftLng(e.target.value)}
+                          placeholder="e.g. 7.0719"
+                          className="h-9 text-xs font-mono"
                         />
                       </div>
                     </div>

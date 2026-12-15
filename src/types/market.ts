@@ -29,13 +29,21 @@ export interface CategoryRecord {
 export interface Market {
   id: string;
   name: string;
-  city?: SECity;
-  state: SEState;
+  market_name?: string;
+  town: string;
   lga: string;
+  state: SEState;
   marketDay: MarketDay;
+  market_day?: MarketDay;
   marketDays?: MarketDay[];
+  market_days?: MarketDay[];
   isDaily?: boolean;
+  is_daily?: boolean;
+  address?: string;
   location: string;
+  latitude?: number;
+  longitude?: number;
+  city?: SECity;
   image?: string;
   imageUrl?: string;
   coverImage?: string;
@@ -505,7 +513,7 @@ export interface CartItem {
   quantity: number;
 }
 
-export type AdvertPosition = 'hero_background';
+export type AdvertPosition = 'hero_background' | 'featured_carousel' | 'sponsored_grid';
 export type AdvertStatus = 'pending' | 'active' | 'paused';
 export type AdvertComputedStatus = 'Pending' | 'Active' | 'Paused' | 'Expired';
 
@@ -521,6 +529,9 @@ export interface Advert {
   id: string;
   advertiserName: string;
   businessName?: string;
+  sponsorLocation?: string;
+  sponsorDuration?: string;
+  description?: string;
   contactPhone?: string;
   planMonths?: number;
   imageUrl: string;

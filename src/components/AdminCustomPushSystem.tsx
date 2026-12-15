@@ -29,6 +29,7 @@ import {
 } from '../data/pushTemplates';
 import {
   fetchPushSystemData,
+  getThisDevicePushStatus,
   historyPushActionApi,
   sanitizePushErrorMessage,
   schedulePushNotification,
@@ -36,11 +37,20 @@ import {
   triggerPushCronCheckApi,
   updatePushTemplateApi,
 } from '../lib/pushNotifications';
+import { useMarket } from '../context/MarketContext';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { Input } from './ui/input';
 
+const PUSH_TARGET_PAGE_OPTIONS = [
+  { value: '/markets', label: 'Markets Page (/markets)' },
+  { value: '/prices', label: 'Market Prices (/prices)' },
+  { value: '/stalls', label: 'Verified Stalls (/stalls)' },
+  { value: '/', label: 'Home Page (/)' },
+];
+
 export const AdminCustomPushSystem: React.FC = () => {
+  const { enablePushNotifications } = useMarket();
   const [templates, setTemplates] = useState<PushNotificationTemplate[]>(PRELOADED_PUSH_TEMPLATES);
   const [scheduled, setScheduled] = useState<ScheduledPushRecord[]>([]);
   const [history, setHistory] = useState<ScheduledPushRecord[]>([]);
@@ -49,20 +59,33 @@ export const AdminCustomPushSystem: React.FC = () => {
     pushProvider: string;
     onesignalAppId: string;
     hasOneSignalRestApiKey: boolean;
+    registeredCount?: number;
+    webPushSubscriberCount?: number;
+    vapidReady?: boolean;
   }>({
     pushEnabled: true,
     pushProvider: 'auto',
     onesignalAppId: '',
     hasOneSignalRestApiKey: false,
+    registeredCount: 0,
+    webPushSubscriberCount: 0,
+    vapidReady: true,
   });
+  const [deviceSubStatus, setDeviceSubStatus] = useState<{
+    supported: boolean;
+    permission: NotificationPermission | 'unsupported';
+    hasSubscription: boolean;
+  }>({ supported: true, permission: 'default', hasSubscription: false });
+  const [subscribingDevice, setSubscribingDevice] = useState<boolean>(false);
 
   // Manual Sender Form State
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('launch_01');
   const [title, setTitle] = useState<string>('EGO OLE Has Arrived! 📱');
   const [message, setMessage] = useState<string>(
     'The South East Market Don Enter Your Phone! Real prices, compare before you buy, sell 24/7. Download EGO OLE FREE now: www.egooleapp.com.ng — Know Before You Buy!'
   );
   const [audience, setAudience] = useState<PushAudience>('all');
+  const [targetUrl, setTargetUrl] = useState<string>('/markets');
   const [imageUrl, setImageUrl] = useState<string>('');
   const [scheduleForLater, setScheduleForLater] = useState<boolean>(false);
   const [scheduleDateTime, setScheduleDateTime] = useState<string>(() => {
@@ -91,7 +114,17 @@ export const AdminCustomPushSystem: React.FC = () => {
   const loadSystemData = async () => {
     setLoading(true);
     try {
-      const data = await fetchPushSystemData();
+      const [data, devStatus] = await Promise.all([
+        fetchPushSystemData(),
+        getThisDevicePushStatus(),
+      ]);
+      if (devStatus) {
+        setDeviceSubStatus({
+          supported: devStatus.supported,
+          permission: devStatus.permission,
+          hasSubscription: devStatus.hasSubscription,
+        });
+      }
       if (data) {
         if (Array.isArray(data.templates) && data.templates.length > 0) {
           setTemplates(data.templates);
@@ -117,6 +150,28 @@ export const AdminCustomPushSystem: React.FC = () => {
     void loadSystemData();
   }, []);
 
+  const handleSubscribeThisDevice = async () => {
+    setSubscribingDevice(true);
+    setStatusMessage(null);
+    try {
+      const ok = await enablePushNotifications();
+      await loadSystemData();
+      if (ok) {
+        setStatusMessage({
+          type: 'success',
+          text: 'This device is now subscribed to real Web Push alerts!',
+        });
+      } else {
+        setStatusMessage({
+          type: 'error',
+          text: 'Notification permission was denied or unsupported in this browser context.',
+        });
+      }
+    } finally {
+      setSubscribingDevice(false);
+    }
+  };
+
   // Handle template selection in dropdown
   const handleTemplateSelect = (tmplId: string) => {
     setSelectedTemplateId(tmplId);
@@ -124,6 +179,7 @@ export const AdminCustomPushSystem: React.FC = () => {
       setTitle('');
       setMessage('');
       setImageUrl('');
+      setTargetUrl('/markets');
       return;
     }
     const found = templates.find((t) => t.id === tmplId);
@@ -131,6 +187,13 @@ export const AdminCustomPushSystem: React.FC = () => {
       setTitle(found.title);
       setMessage(found.message);
       setAudience(found.defaultAudience);
+      setTargetUrl(
+        found.id === 'price_11'
+          ? '/vendor/dashboard'
+          : found.id === 'launch_01' || found.category === 'price_market' || found.id === 'launch_02'
+          ? '/markets'
+          : '/markets'
+      );
       if (found.imageUrl) {
         setImageUrl(found.imageUrl);
       }
@@ -148,21 +211,23 @@ export const AdminCustomPushSystem: React.FC = () => {
     setDispatching(true);
     setStatusMessage(null);
     try {
-      // Intentional visual loading pause so button shows "Sending..."
-      await new Promise((r) => setTimeout(r, 1200));
-
       const res = await sendCustomPushNotification({
         title: title.trim(),
         message: message.trim(),
         audience,
         imageUrl: imageUrl.trim() || undefined,
         templateId: selectedTemplateId || undefined,
+        url: targetUrl,
       });
 
       if (res && res.ok) {
+        const sentCount = Number(res.deliveredCount ?? (res.webPushSent || 0) + (res.onesignalSent || 0));
         setStatusMessage({
           type: 'success',
-          text: "Push sent successfully!",
+          text:
+            sentCount > 0
+              ? `Push sent successfully! Delivered to ${sentCount} subscribed device${sentCount === 1 ? '' : 's'} (taps open ${res.targetUrl || targetUrl}).`
+              : `Push sent successfully! (0 subscribed devices registered yet — tap "Subscribe This Device" or allow notifications on your phone first).`,
         });
         await loadSystemData();
       } else {
@@ -206,12 +271,16 @@ export const AdminCustomPushSystem: React.FC = () => {
         scheduledFor: new Date(scheduleDateTime).toISOString(),
         imageUrl: imageUrl.trim() || undefined,
         templateId: selectedTemplateId || undefined,
+        url: targetUrl,
       });
 
       if (res.ok) {
+        const alreadySent = res.record?.status === 'Sent';
         setStatusMessage({
           type: 'success',
-          text: `Push successfully scheduled for ${new Date(scheduleDateTime).toLocaleString()}!`,
+          text: alreadySent
+            ? `Scheduled time was immediate — dispatched now!`
+            : `Push scheduled for ${new Date(scheduleDateTime).toLocaleString()} (taps open ${targetUrl}). Server will send automatically at that time!`,
         });
         setScheduleForLater(false);
         await loadSystemData();
@@ -316,6 +385,7 @@ export const AdminCustomPushSystem: React.FC = () => {
     setTitle(tmpl.title);
     setMessage(tmpl.message);
     setAudience(tmpl.defaultAudience);
+    setTargetUrl(tmpl.id === 'price_11' ? '/vendor/dashboard' : '/markets');
     if (tmpl.imageUrl) setImageUrl(tmpl.imageUrl);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     setStatusMessage({
@@ -404,19 +474,36 @@ export const AdminCustomPushSystem: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-extrabold ${
-                serverConfig.hasOneSignalRestApiKey
+                (serverConfig.webPushSubscriberCount || 0) > 0
                   ? 'bg-[#15803D]/10 text-[#15803D] dark:text-[#25D366] border border-[#25D366]/40'
                   : 'bg-[#D4AF37]/15 text-[#8A6213] dark:text-[#D4AF37]'
               }`}
             >
               <span className="h-2 w-2 rounded-full bg-current animate-pulse" />
               <span>
-                {serverConfig.hasOneSignalRestApiKey ? 'OneSignal REST API: Connected' : 'OneSignal REST API: Ready'}
+                Web Push Subscribers: {serverConfig.webPushSubscriberCount ?? serverConfig.registeredCount ?? 0}
               </span>
             </span>
+
+            {deviceSubStatus.supported && !deviceSubStatus.hasSubscription ? (
+              <button
+                type="button"
+                disabled={subscribingDevice}
+                onClick={() => void handleSubscribeThisDevice()}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-extrabold bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#C29B27] cursor-pointer"
+              >
+                <Bell className="h-3 w-3" />
+                <span>{subscribingDevice ? 'Subscribing...' : 'Subscribe This Device'}</span>
+              </button>
+            ) : deviceSubStatus.hasSubscription ? (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-extrabold bg-[#25D366]/15 text-[#15803D] dark:text-[#25D366]">
+                <Check className="h-3 w-3" />
+                <span>This Device Subscribed</span>
+              </span>
+            ) : null}
           </div>
         </div>
 
@@ -509,8 +596,8 @@ export const AdminCustomPushSystem: React.FC = () => {
               />
             </div>
 
-            {/* Target Audience Dropdown */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {/* Target Audience + Tap Target Page + Optional Image URL */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
                 <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
                   <Users className="h-3.5 w-3.5 text-[#D4AF37]" />
@@ -523,6 +610,24 @@ export const AdminCustomPushSystem: React.FC = () => {
                 >
                   {PUSH_AUDIENCE_OPTIONS.map((opt) => (
                     <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
+                  <ExternalLink className="h-3.5 w-3.5 text-[#D4AF37]" />
+                  <span>Page Opened On Tap</span>
+                </label>
+                <select
+                  value={targetUrl}
+                  onChange={(e) => setTargetUrl(e.target.value)}
+                  className="w-full h-10 px-3 rounded-lg border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#121212] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#D4AF37]"
+                >
+                  {PUSH_TARGET_PAGE_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
                       {opt.label}
                     </option>
                   ))}
@@ -550,7 +655,7 @@ export const AdminCustomPushSystem: React.FC = () => {
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-extrabold text-[#8A6213] dark:text-[#D4AF37] flex items-center gap-1.5">
                     <Calendar className="h-4 w-4" />
-                    <span>Select Dispatch Date &amp; Time (WAT)</span>
+                    <span>Select Dispatch Date &amp; Time</span>
                   </label>
                   <button
                     type="button"
@@ -567,7 +672,7 @@ export const AdminCustomPushSystem: React.FC = () => {
                   className="text-xs font-bold"
                 />
                 <p className="text-[10px] text-[#666666] dark:text-[#AAAAAA]">
-                  The 10-minute automated cron job will check this queue and dispatch automatically when due via OneSignal.
+                  Real-time scheduler checks every 15 seconds (and arms an exact timer) to dispatch real Web Push alerts at the selected Date &amp; Time.
                 </p>
               </div>
             )}
@@ -686,13 +791,13 @@ export const AdminCustomPushSystem: React.FC = () => {
 
                   {/* Action footer */}
                   <div className="pt-1 flex items-center justify-between text-[9px] text-[#888888] border-t border-[#2D2D2D]">
-                    <span>Swipe to open market</span>
+                    <span>Tap opens {targetUrl}</span>
                     <span className="text-[#D4AF37] font-bold">www.egooleapp.com.ng</span>
                   </div>
                 </div>
 
                 <div className="text-center pt-6 pb-2 text-[10px] text-[#666666]">
-                  <span>Lock screen push alert simulation</span>
+                  <span>Live lock screen preview (sends real Web Push)</span>
                 </div>
               </div>
             </div>
@@ -711,13 +816,13 @@ export const AdminCustomPushSystem: React.FC = () => {
           <div>
             <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#25D366]/15 text-[#15803D] dark:text-[#25D366] mb-1">
               <Clock className="h-3 w-3" />
-              <span>Automated 10-Min Cron Engine</span>
+              <span>Real-Time Push Scheduler (15s Check)</span>
             </div>
             <h2 className="text-xl font-black text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
               Automated Push System (All 21 Preloaded Messages)
             </h2>
             <p className="text-xs text-[#555555] dark:text-[#CCCCCC] mt-0.5">
-              Auto-checks every 10 minutes and dispatches due market, welcome, price-drop, and festive alerts via OneSignal. No admin action needed once enabled.
+              Auto-checks every 15 seconds and dispatches scheduled alerts, market-day alerts, and festive messages to all subscribed phones via Web Push (+ OneSignal if configured).
             </p>
           </div>
 

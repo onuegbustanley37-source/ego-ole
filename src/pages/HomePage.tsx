@@ -12,7 +12,7 @@ import {
   Store,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
-import { resolveMarketCity, SE_CITY_FILTERS, SE_STATES } from '../data/igboMarkets';
+import { resolveMarketCity, resolveMarketTown, SE_CITY_FILTERS, SE_STATES } from '../data/igboMarkets';
 import {
   formatInDaysLabel,
   getCountdownToNextMarketDay,
@@ -224,17 +224,10 @@ export const HomePage: React.FC = () => {
 
   const todayYmd = getLocalYmdDate(now);
   const activeHeroAdverts = useMemo(
-    () =>
-      adverts.filter(
-        (ad) =>
-          ad.position === 'hero_background' && isAdvertCurrentlyActive(ad, todayYmd)
-      ),
+    () => adverts.filter((ad) => isAdvertCurrentlyActive(ad, todayYmd)),
     [adverts, todayYmd]
   );
-  const hasActiveAdverts = activeHeroAdverts.length > 0;
-  const featuredAdvertLabel = hasActiveAdverts
-    ? `Sponsored: ${activeHeroAdverts[0].advertiserName}`
-    : 'Promote your business on EGO OLE';
+
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 1000);
@@ -623,6 +616,9 @@ export const HomePage: React.FC = () => {
     const sponsoredEntries = activeHeroAdverts.map((ad, idx) => ({
       key: `grid-sponsored-${ad.id}-${idx}`,
       isSponsored: true,
+      sponsorName: ad.businessName || ad.advertiserName,
+      sponsorLocation: ad.sponsorLocation || 'Awka, Anambra State',
+      sponsorDuration: ad.sponsorDuration || `${ad.planMonths || 1} Mo`,
       externalHref: formatAdvertHref(ad.linkOrWhatsapp),
       itemName: ad.advertiserName,
       category: 'Sponsored',
@@ -899,18 +895,34 @@ export const HomePage: React.FC = () => {
     const buildAdvertSlide = (
       ad: typeof activeHeroAdverts[number],
       slotIndex: number
-    ) => ({
-      id: `sponsored-ad-${ad.id}-slot-${slotIndex}`,
-      isSponsored: true as const,
-      kicker: 'SPONSORED',
-      headline: ad.advertiserName,
-      detail: 'Featured partner across South East markets.',
-      cta: "I'm Interested",
-      to: '/advertise',
-      externalHref: formatAdvertHref(ad.linkOrWhatsapp),
-      imageUrl: ad.imageUrl,
-      imageAlt: ad.advertiserName,
-    });
+    ) => {
+      const sName = ad.businessName || ad.advertiserName;
+      const sLocation = ad.sponsorLocation || 'Awka, Anambra State';
+      const sDuration = ad.sponsorDuration || `${ad.planMonths || 1} Mo`;
+      const sLink = formatAdvertHref(ad.linkOrWhatsapp);
+      return {
+        id: `sponsored-ad-${ad.id}-slot-${slotIndex}`,
+        isSponsored: true as const,
+        sponsor_name: sName,
+        sponsor_location: sLocation,
+        sponsor_duration: sDuration,
+        sponsor_image: ad.imageUrl,
+        sponsor_link: sLink,
+        sponsorName: sName,
+        sponsorLocation: sLocation,
+        sponsorDuration: sDuration,
+        kicker: 'SPONSORED',
+        headline: sName,
+        detail: ad.description?.trim() || 'Featured partner across South East markets.',
+        cta: "I'm Interested",
+        to: '/advertise',
+        externalHref: sLink,
+        imageUrl: ad.imageUrl,
+        imageAlt: sName,
+      };
+    };
+
+    const hasActiveAdverts = activeHeroAdverts.length > 0;
 
     // Only Admin-approved active adverts appear on hero digital display
     const combinedSlides: Array<
@@ -920,7 +932,7 @@ export const HomePage: React.FC = () => {
 
     marketSlides.forEach((slide, idx) => {
       combinedSlides.push(slide);
-      if (hasActiveAdverts && (idx + 1) % 2 === 0) {
+      if (hasActiveAdverts && idx % 2 === 0) {
         const ad = activeHeroAdverts[adCursor % activeHeroAdverts.length];
         adCursor += 1;
         combinedSlides.push(buildAdvertSlide(ad, adCursor));
@@ -946,7 +958,6 @@ export const HomePage: React.FC = () => {
     newVendorsThisWeek,
     cityVisibleStalls.length,
     topVendors,
-    hasActiveAdverts,
     activeHeroAdverts,
   ]);
 
@@ -1129,13 +1140,7 @@ export const HomePage: React.FC = () => {
           <OfflinePricesBadge className="mt-1.5" />
 
           {/* Row 6: Buttons with fade-in and gentle pulse on Browse Markets */}
-          <div className="w-full mt-2 pt-2 border-t border-[#262626] flex flex-col sm:flex-row items-center justify-between gap-2 text-xs animate-ego-footer">
-            <div className="flex items-center gap-2 min-w-0">
-              <span className="text-[#A3A3A3] truncate text-[11px] font-medium">
-                {featuredAdvertLabel}
-              </span>
-            </div>
-
+          <div className="w-full mt-2 pt-2 border-t border-[#262626] flex items-center justify-end gap-2 text-xs animate-ego-footer">
             <div className="flex items-center gap-2 shrink-0">
               <Link
                 to="/advertise"
@@ -1153,7 +1158,7 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* Part 2: TRENDING HEADER & APPROVED SPONSORED DIGITAL DISPLAY (Fade In / Out Dissolve - NO Hard Slide) */}
-      <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-3">
+      <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2.5">
         {/* Top Progress Bar */}
         <div className="w-full bg-[#333333]/30 dark:bg-[#333333] h-1 rounded-full overflow-hidden">
           <div
@@ -1164,36 +1169,64 @@ export const HomePage: React.FC = () => {
           />
         </div>
 
-        <div
-          data-testid="hero-banner-card"
-          className="ego-banner-card relative w-full min-h-[260px] sm:min-h-[340px] md:min-h-[400px] mb-5 rounded-[24px] overflow-hidden border border-[#0A0A0A]/20 dark:border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] shadow-lg"
-          onMouseEnter={handleBannerInteractionStart}
-          onMouseLeave={handleBannerInteractionEnd}
-          onTouchStart={handleTouchStart}
-          onTouchEnd={handleTouchEnd}
-        >
-          <div className="relative h-full min-h-[260px] sm:min-h-[340px] md:min-h-[400px] w-full overflow-hidden">
-            {bannerSlides.map((slide, index) => {
-              const isActive = index === activeSlide;
-              const extHref = (slide as any).externalHref;
-
-              const slideInner = slide.isSponsored ? (
-                /* Approved Sponsored Advert Digital Display: clean full advert image + small corner Sponsored badge only (no text/price overlap) */
-                <div className="relative h-full w-full overflow-hidden bg-[#0A0A0A]">
-                  <span
-                    data-testid="carousel-sponsored-badge"
-                    className="absolute top-3 left-3 z-20 inline-flex items-center rounded-md bg-[#0A0A0A]/85 border border-[#D4AF37] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-[#D4AF37] shadow-md"
-                  >
-                    Sponsored
-                  </span>
-                  <img
-                    src={slide.imageUrl}
-                    alt={slide.imageAlt}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-contain"
-                  />
+        {(() => {
+          const activeBannerSlide = bannerSlides[activeSlide] as any;
+          const isSponsoredActive = Boolean(activeBannerSlide && activeBannerSlide.isSponsored);
+          return (
+            <div className="mb-5">
+              {/* Separate Sponsored Bar OUTSIDE the image, directly ABOVE the carousel image (Hidden completely for non-sponsored slides) */}
+              {isSponsoredActive && (
+                <div
+                  data-testid="external-sponsored-bar"
+                  className="w-full rounded-t-[20px] bg-[#0A0A0A] border border-b-0 border-[#333333] px-4 py-2 flex items-center justify-between gap-2 text-[11px] sm:text-xs font-bold text-[#FFFFFF]"
+                >
+                  <div className="flex items-center gap-1.5 min-w-0 truncate text-[#FFFFFF]">
+                    <span className="uppercase tracking-wider font-extrabold text-[#D4AF37] shrink-0">
+                      SPONSORED
+                    </span>
+                    <span className="text-[#FFFFFF]/70 shrink-0">•</span>
+                    <span className="truncate text-[#FFFFFF]">
+                      {activeBannerSlide.sponsor_name || activeBannerSlide.sponsorName || activeBannerSlide.headline}
+                    </span>
+                    <span className="text-[#FFFFFF]/70 shrink-0">•</span>
+                    <span className="truncate text-[#FFFFFF]/90 font-medium">
+                      {activeBannerSlide.sponsor_location || activeBannerSlide.sponsorLocation || 'Awka, Anambra State'}
+                    </span>
+                  </div>
+                  {(activeBannerSlide.sponsor_duration || activeBannerSlide.sponsorDuration) && (
+                    <span className="shrink-0 text-[10px] font-mono text-[#FFFFFF]/75">
+                      {activeBannerSlide.sponsor_duration || activeBannerSlide.sponsorDuration}
+                    </span>
+                  )}
                 </div>
-              ) : (
+              )}
+
+              <div
+                data-testid="hero-banner-card"
+                className={`ego-banner-card relative w-full min-h-[260px] sm:min-h-[340px] md:min-h-[400px] overflow-hidden border border-[#0A0A0A]/20 dark:border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] shadow-lg ${
+                  isSponsoredActive ? 'rounded-b-[24px] rounded-t-none' : 'rounded-[24px]'
+                }`}
+                onMouseEnter={handleBannerInteractionStart}
+                onMouseLeave={handleBannerInteractionEnd}
+                onTouchStart={handleTouchStart}
+                onTouchEnd={handleTouchEnd}
+              >
+                <div className="relative h-full min-h-[260px] sm:min-h-[340px] md:min-h-[400px] w-full overflow-hidden">
+                  {bannerSlides.map((slide, index) => {
+                    const isActive = index === activeSlide;
+                    const extHref = (slide as any).externalHref;
+
+                    const slideInner = slide.isSponsored ? (
+                      /* Approved Sponsored Advert Digital Display: 100% clean full-width advert image, ZERO overlays on any corner */
+                      <div className="relative h-full w-full overflow-hidden bg-[#0A0A0A]">
+                        <img
+                          src={slide.imageUrl}
+                          alt={slide.imageAlt}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-contain"
+                        />
+                      </div>
+                    ) : (
                 /* Standard Market Trending Slide with readable bottom-left overlay */
                 <div className="relative flex items-end h-full w-full">
                   <img
@@ -1299,7 +1332,10 @@ export const HomePage: React.FC = () => {
               <ChevronRight className="h-4 w-4" />
             </button>
           </div>
-        </div>
+          </div>
+            </div>
+          );
+        })()}
 
         {/* Centered Pagination Dots Below Advert / Hero Banner Image */}
         <div
@@ -1617,7 +1653,7 @@ export const HomePage: React.FC = () => {
 
           {(() => {
             const sched = getMarketScheduleSummary(featuredTodayMarket, now);
-            const mCity = resolveMarketCity(featuredTodayMarket);
+            const mTown = featuredTodayMarket.town || resolveMarketTown(featuredTodayMarket);
             const isNotifying = userNotificationPrefs.notifyMarketIds.includes(
               featuredTodayMarket.id
             );
@@ -1647,7 +1683,7 @@ export const HomePage: React.FC = () => {
                           ● SELLING TODAY
                         </span>
                         <span className="text-[10px] sm:text-xs font-bold text-[#15803D] dark:text-[#4ADE80]">
-                          {sched.isDaily ? 'EVERYDAY' : sched.todayDay.toUpperCase()} • {mCity} •{' '}
+                          {sched.isDaily ? 'EVERYDAY' : sched.todayDay.toUpperCase()} • {mTown} •{' '}
                           {featuredTodayMarket.state}
                         </span>
                       </div>
@@ -1678,7 +1714,7 @@ export const HomePage: React.FC = () => {
                     <p className="text-xs sm:text-sm text-[#666666] dark:text-neutral-400 flex items-center gap-1.5 min-w-0">
                       <MapPin className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
                       <span className="truncate">
-                        {featuredTodayMarket.lga}, {featuredTodayMarket.state} · {featuredTodayMarket.location}
+                        {mTown}, {featuredTodayMarket.lga} · {featuredTodayMarket.state}{featuredTodayMarket.address ? ` · ${featuredTodayMarket.address}` : ''}
                       </span>
                     </p>
                   </div>
@@ -1871,17 +1907,27 @@ export const HomePage: React.FC = () => {
               <div className="grid grid-cols-4 gap-2.5 sm:gap-4 min-w-[680px] md:min-w-0">
                 {(showAllPriceDrops ? carouselPriceDeals : carouselPriceDeals.slice(0, 12)).map((prod, index) => {
                   if (prod.isSponsored) {
+                    const adSponsorName = (prod as any).sponsorName || prod.itemName;
+                    const adSponsorLocation = (prod as any).sponsorLocation || 'Awka, Anambra State';
                     const adInner = (
-                      <Card className="w-full h-full min-h-[250px] sm:min-h-[290px] md:min-h-[320px] overflow-hidden border-2 border-[#D4AF37]/60 hover:border-[#D4AF37] bg-[#0A0A0A] transition-colors shadow-md relative">
-                        <span className="absolute top-2 left-2 z-20 inline-flex items-center rounded bg-[#0A0A0A]/85 border border-[#D4AF37] px-2 py-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-[#D4AF37] shadow">
-                          Sponsored
-                        </span>
-                        <img
-                          src={prod.photo || ''}
-                          alt={prod.itemName}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-contain bg-[#0A0A0A]"
-                        />
+                      <Card className="w-full h-full min-h-[250px] sm:min-h-[290px] md:min-h-[320px] overflow-hidden border-2 border-[#D4AF37]/60 hover:border-[#D4AF37] bg-[#0A0A0A] transition-colors shadow-md flex flex-col">
+                        <div className="w-full bg-[#0A0A0A] border-b border-[#333333] px-2.5 py-1.5 flex items-center gap-1 text-[10px] font-bold text-[#FFFFFF] shrink-0">
+                          <span className="uppercase tracking-wider font-extrabold text-[#D4AF37] shrink-0">
+                            SPONSORED
+                          </span>
+                          <span className="text-[#FFFFFF]/70 shrink-0">•</span>
+                          <span className="truncate text-[#FFFFFF]">{adSponsorName}</span>
+                          <span className="text-[#FFFFFF]/70 shrink-0">•</span>
+                          <span className="truncate text-[#FFFFFF]/85 font-medium">{adSponsorLocation}</span>
+                        </div>
+                        <div className="flex-1 min-h-0 w-full bg-[#0A0A0A] overflow-hidden">
+                          <img
+                            src={prod.photo || ''}
+                            alt={adSponsorName}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-contain bg-[#0A0A0A]"
+                          />
+                        </div>
                       </Card>
                     );
 

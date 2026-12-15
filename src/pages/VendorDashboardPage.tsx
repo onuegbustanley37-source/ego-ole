@@ -614,7 +614,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
     const matchedMarket = paramMarketId ? markets.find((m) => m.id === paramMarketId) : undefined;
     const nextCity: SECity = matchedMarket
-      ? resolveMarketCity(matchedMarket)
+      ? (resolveMarketCity(matchedMarket) || 'Awka')
       : SE_CITIES.includes(paramCity as SECity)
         ? (paramCity as SECity)
         : 'Awka';
@@ -651,7 +651,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         setStallName(myStall.stallName);
         setVendorName(myStall.vendorName);
         setPhone(myStall.phone);
-        setSelectedVendorCity(resolveMarketCity(myStall));
+        setSelectedVendorCity(resolveMarketCity(myStall) || 'Awka');
         setMarketId(serverSelectValue);
         const stallState: SEState = myStall.state || initialVendorState;
         setCustomState(stallState);
@@ -2276,7 +2276,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         setIsHomeBased(false);
                         const chosen = [...markets, ...pendingMarkets].find((m) => m.id === val);
                         if (chosen) {
-                          setSelectedVendorCity(resolveMarketCity(chosen));
+                          setSelectedVendorCity(resolveMarketCity(chosen) || 'Awka');
                           setCustomState(chosen.state);
                           setCustomLga(chosen.lga);
                         }

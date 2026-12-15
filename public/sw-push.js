@@ -1,4 +1,39 @@
 /* EGO OLE? Service Worker Push Notification Handler */
+
+function urlBase64ToUint8ArraySw(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = self.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; i++) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
+function resolveNotificationTargetUrl(data) {
+  const rawPath = data && typeof data.path === 'string' ? data.path.trim() : '';
+  const rawUrl = data && typeof data.url === 'string' ? data.url.trim() : '';
+
+  if (rawPath && rawPath.startsWith('/') && !rawPath.startsWith('//')) {
+    return new URL(rawPath, self.location.origin).href;
+  }
+
+  if (rawUrl) {
+    try {
+      const parsed = new URL(rawUrl, self.location.origin);
+      if (parsed.origin === self.location.origin || parsed.hostname.endsWith('egooleapp.com.ng')) {
+        return new URL(`${parsed.pathname}${parsed.search}${parsed.hash}`, self.location.origin).href;
+      }
+      return parsed.href;
+    } catch (_err) {
+      // fallback below
+    }
+  }
+
+  return new URL('/markets', self.location.origin).href;
+}
+
 self.addEventListener('push', function (event) {
   let payload = {};
   if (event.data) {
@@ -45,12 +80,18 @@ self.addEventListener('push', function (event) {
     notificationObj.image ||
     undefined;
 
+  const targetPath =
+    payload.path ||
+    dataObj.path ||
+    undefined;
+
   const targetUrl =
     payload.url ||
     dataObj.url ||
     customObj.u ||
     notificationObj.click_action ||
-    '/';
+    targetPath ||
+    '/markets';
 
   const tag =
     payload.tag ||
@@ -65,6 +106,7 @@ self.addEventListener('push', function (event) {
     renotify: true,
     vibrate: [200, 100, 200],
     data: {
+      path: targetPath,
       url: targetUrl,
       notificationId: payload.notificationId || dataObj.notificationId || '',
     },
@@ -79,8 +121,8 @@ self.addEventListener('push', function (event) {
 
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
-  const rawUrl =
-    (event.notification && event.notification.data && event.notification.data.url) || '/';
+  const data = (event.notification && event.notification.data) || {};
+  const targetHref = resolveNotificationTargetUrl(data);
 
   event.waitUntil(
     self.clients
@@ -88,22 +130,23 @@ self.addEventListener('notificationclick', function (event) {
       .then(function (clientList) {
         for (let i = 0; i < clientList.length; i++) {
           const client = clientList[i];
-          if ('focus' in client) {
-            try {
-              const target = new URL(rawUrl, self.location.origin).href;
-              if ('navigate' in client && client.url !== target) {
-                return client.navigate(target).then(function (c) {
-                  return c ? c.focus() : client.focus();
+          const sameOrigin = client.url && client.url.startsWith(self.location.origin);
+          if (sameOrigin && 'focus' in client) {
+            if ('navigate' in client && client.url !== targetHref) {
+              return client
+                .navigate(targetHref)
+                .then(function (navigatedClient) {
+                  return navigatedClient ? navigatedClient.focus() : client.focus();
+                })
+                .catch(function () {
+                  return client.focus();
                 });
-              }
-            } catch (_e) {
-              // ignore URL parse error
             }
             return client.focus();
           }
         }
         if (self.clients.openWindow) {
-          return self.clients.openWindow(rawUrl);
+          return self.clients.openWindow(targetHref);
         }
         return undefined;
       })
@@ -112,22 +155,49 @@ self.addEventListener('notificationclick', function (event) {
 
 self.addEventListener('pushsubscriptionchange', function (event) {
   event.waitUntil(
-    self.registration.pushManager
-      .getSubscription()
-      .then(function (existing) {
-        if (!existing) return null;
-        return fetch('/api/push/register', {
+    (async function () {
+      try {
+        let sub = await self.registration.pushManager.getSubscription();
+        if (!sub) {
+          let applicationServerKey =
+            event.oldSubscription &&
+            event.oldSubscription.options &&
+            event.oldSubscription.options.applicationServerKey;
+
+          if (!applicationServerKey) {
+            const cfgResp = await fetch('/api/push/public-config', {
+              headers: { Accept: 'application/json' },
+            });
+            if (cfgResp.ok) {
+              const cfg = await cfgResp.json();
+              if (cfg && cfg.vapidPublicKey) {
+                applicationServerKey = urlBase64ToUint8ArraySw(cfg.vapidPublicKey);
+              }
+            }
+          }
+
+          if (applicationServerKey) {
+            sub = await self.registration.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: applicationServerKey,
+            });
+          }
+        }
+
+        if (!sub) return null;
+        return await fetch('/api/push/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             provider: 'webpush',
-            token: existing.endpoint,
-            subscription: existing.toJSON(),
+            token: sub.endpoint,
+            subscription: sub.toJSON(),
             enabled: true,
           }),
-        }).catch(function () {
-          return null;
         });
-      })
+      } catch (_err) {
+        return null;
+      }
+    })()
   );
 });

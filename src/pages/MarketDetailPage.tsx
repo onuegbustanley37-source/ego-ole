@@ -16,7 +16,8 @@ import {
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { ONLY_ADMIN_CAN_CHANGE_MSG } from '../lib/picturePermissions';
-import { resolveMarketCity } from '../data/igboMarkets';
+import { SECityFilter } from '../types/market';
+import { resolveMarketCity, resolveMarketTown, SE_CITIES } from '../data/igboMarkets';
 import {
   getLagosTodayParts,
   getMarketScheduleSummary,
@@ -72,7 +73,10 @@ export const MarketDetailPage: React.FC = () => {
     setCoverLockMsg(null);
   }, [id]);
 
-  const city = market ? resolveMarketCity(market) : 'All SE';
+  const pageTown = market ? (market.town || resolveMarketTown(market)) : '';
+  const pageLga = market?.lga || '';
+  const pageState = market?.state || 'Anambra';
+  const city = market ? (resolveMarketCity(market) || pageTown) : 'All SE';
   const lagosToday = getLagosTodayParts(now);
   const scheduleSummary = useMemo(
     () => (market ? getMarketScheduleSummary(market, now) : null),
@@ -219,12 +223,46 @@ export const MarketDetailPage: React.FC = () => {
     return [...itemCards, ...extraPriceCards].sort((a, b) => a.minPrice - b.minPrice);
   }, [market, marketVendors, stallItems, prices, stalls, vendors, vendorPlanDefinitions, resolveCategory]);
 
-  const siblingCityMarkets = useMemo(() => {
-    if (!market) return [];
+  // Rule 1 & Rule 5: "More Markets in [Town]" must ONLY show markets where town = pageTown.
+  // Validation: if market.town != page.town, it cannot appear under "More Markets in [page.town]".
+  const sameTownMarkets = useMemo(() => {
+    if (!market || !pageTown) return [];
     return markets
-      .filter((m) => m.status === 'active' && m.id !== market.id && resolveMarketCity(m) === city)
+      .filter((m) => {
+        if (m.status !== 'active' || m.id === market.id) return false;
+        const otherTown = m.town || resolveMarketTown(m);
+        return otherTown.trim().toLowerCase() === pageTown.trim().toLowerCase();
+      })
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [market, markets, city]);
+  }, [market, markets, pageTown]);
+
+  // Rule 2: If a town has only 1-2 markets, do NOT pull markets from other towns to fill it.
+  // Show "More Markets in [LGA] LGA" with the correct town + LGA clearly shown under each market name.
+  const sameLgaMarkets = useMemo(() => {
+    if (!market || !pageLga) return [];
+    return markets
+      .filter((m) => {
+        if (m.status !== 'active' || m.id === market.id) return false;
+        const otherTown = m.town || resolveMarketTown(m);
+        if (otherTown.trim().toLowerCase() === pageTown.trim().toLowerCase()) return false;
+        return m.lga.trim().toLowerCase() === pageLga.trim().toLowerCase();
+      })
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [market, markets, pageTown, pageLga]);
+
+  // Rule 2 alternative: "More Markets in [State] State"
+  const nearbyStateMarkets = useMemo(() => {
+    if (!market) return [];
+    if (sameTownMarkets.length > 2) return [];
+    const excludeIds = new Set([
+      market.id,
+      ...sameTownMarkets.map((m) => m.id),
+      ...sameLgaMarkets.map((m) => m.id),
+    ]);
+    return markets
+      .filter((m) => m.status === 'active' && !excludeIds.has(m.id) && m.state === pageState)
+      .slice(0, 4);
+  }, [market, markets, sameTownMarkets, sameLgaMarkets, pageState]);
 
   if (!market) {
     return (
@@ -256,7 +294,7 @@ export const MarketDetailPage: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
           <Link
             to="/markets"
-            onClick={() => setSelectedCity(city)}
+            onClick={() => setSelectedCity(city === 'All SE' || SE_CITIES.includes(city as any) ? (city as SECityFilter) : 'All SE')}
             className="inline-flex items-center gap-1.5 text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D4AF37]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -359,7 +397,7 @@ export const MarketDetailPage: React.FC = () => {
                   </>
                 )}
                 <span className="rounded-md border border-[#333333] bg-[#141414] px-2.5 py-1 text-xs font-bold text-[#F5F5F5]">
-                  {city} · {market.state} State
+                  {pageTown}, {market.lga} · {market.state} State
                 </span>
               </div>
 
@@ -369,9 +407,9 @@ export const MarketDetailPage: React.FC = () => {
 
               <p className="text-sm text-[#F5F5F5]/90 flex flex-wrap items-center gap-1.5">
                 <MapPin className="h-4 w-4 text-[#D4AF37] shrink-0" />
-                <span className="font-semibold text-[#FFFFFF]">{market.lga}, {market.state}</span>
+                <span className="font-semibold text-[#FFFFFF]">{pageTown}, {market.lga} · {market.state}</span>
                 <span className="text-[#F5F5F5]/60">·</span>
-                <span>{market.location}</span>
+                <span>{market.address || market.location}</span>
               </p>
 
               <p className="text-xs text-[#F5F5F5]/75 max-w-2xl">
@@ -634,14 +672,20 @@ export const MarketDetailPage: React.FC = () => {
         )}
       </section>
 
-      {/* Other Markets in Same City */}
-      {siblingCityMarkets.length > 0 && (
+      {/* Rule 1 & Rule 5: More Markets in [Town] - strictly ONLY markets where town = pageTown */}
+      {sameTownMarkets.length > 0 && (
         <section className="space-y-3 pt-2 border-t border-[#F5F5F5] dark:border-[#333333]">
-          <h2 className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-            More Markets in {city}
-          </h2>
+          <div className="flex items-center justify-between">
+            <h2 className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+              More Markets in {pageTown}
+            </h2>
+            <span className="text-xs font-semibold text-[#8A6213] dark:text-[#D4AF37]">
+              {sameTownMarkets.length} {sameTownMarkets.length === 1 ? 'market' : 'markets'} in {pageTown}
+            </span>
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {siblingCityMarkets.map((other) => {
+            {sameTownMarkets.map((other) => {
+              const otherTown = other.town || resolveMarketTown(other);
               const otherCount = stallItems.filter(
                 (si) => si.marketId === other.id && si.status === 'active' && !si.hiddenByAdmin
               ).length;
@@ -667,13 +711,144 @@ export const MarketDetailPage: React.FC = () => {
                             {otherSched.daysSummaryLabel.toUpperCase()} • NEXT: {otherSched.nextDateFormatted}
                           </span>
                         )}
-                        <span className="text-[#333333] dark:text-[#F5F5F5]/75">{city}</span>
+                        <span className="font-semibold text-[#333333] dark:text-[#F5F5F5]/75">{otherTown}</span>
                       </div>
                       <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1">
                         {other.name}
                       </p>
-                      <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]/75 truncate">
-                        {other.lga}, {other.state} · {other.location}
+                      <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]/75 truncate flex items-center gap-1 mt-0.5">
+                        <MapPin className="h-3 w-3 inline text-[#D4AF37] shrink-0" />
+                        <span>{otherTown}, {other.lga} · {other.state}</span>
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-bold pt-2 border-t border-[#F5F5F5] dark:border-[#333333]">
+                      <span className="text-[#333333] dark:text-[#F5F5F5]/80">
+                        {otherCount > 0 ? `${otherCount} live price${otherCount === 1 ? '' : 's'}` : 'Price Coming Soon'}
+                      </span>
+                      <span className="text-[#D4AF37] inline-flex items-center gap-0.5">
+                        See Market <ArrowRight className="h-3 w-3" />
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Rule 2: If a town has only 1-2 markets, show More Markets in [LGA] LGA */}
+      {sameLgaMarkets.length > 0 && sameTownMarkets.length <= 2 && (
+        <section className="space-y-3 pt-2 border-t border-[#F5F5F5] dark:border-[#333333]">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+              More Markets in {pageLga} LGA
+            </h2>
+            <span className="text-xs text-[#666666] dark:text-neutral-400">
+              Nearby {pageTown}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {sameLgaMarkets.map((other) => {
+              const otherTown = other.town || resolveMarketTown(other);
+              const otherCount = stallItems.filter(
+                (si) => si.marketId === other.id && si.status === 'active' && !si.hiddenByAdmin
+              ).length;
+              const otherSched = getMarketScheduleSummary(other);
+              return (
+                <Link
+                  key={other.id}
+                  to={`/market/${other.id}`}
+                  className="rounded-xl border border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] overflow-hidden hover:border-[#D4AF37] transition-colors flex flex-col justify-between"
+                >
+                  <div className="h-28 w-full overflow-hidden">
+                    <MarketCoverVisual market={other} compact />
+                  </div>
+                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
+                    <div>
+                      <div className="flex items-center justify-between text-[10px]">
+                        {otherSched.isDaily ? (
+                          <span className="font-extrabold text-[#16A34A] dark:text-emerald-400">
+                            EVERYDAY
+                          </span>
+                        ) : (
+                          <span className="font-mono font-bold text-[#D4AF37]">
+                            {otherSched.daysSummaryLabel.toUpperCase()} • NEXT: {otherSched.nextDateFormatted}
+                          </span>
+                        )}
+                        <span className="font-semibold text-[#333333] dark:text-[#F5F5F5]/75">{otherTown}</span>
+                      </div>
+                      <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1">
+                        {other.name}
+                      </p>
+                      <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]/75 truncate flex items-center gap-1 mt-0.5">
+                        <MapPin className="h-3 w-3 inline text-[#D4AF37] shrink-0" />
+                        <span>{otherTown}, {other.lga} · {other.state}</span>
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between text-[11px] font-bold pt-2 border-t border-[#F5F5F5] dark:border-[#333333]">
+                      <span className="text-[#333333] dark:text-[#F5F5F5]/80">
+                        {otherCount > 0 ? `${otherCount} live price${otherCount === 1 ? '' : 's'}` : 'Price Coming Soon'}
+                      </span>
+                      <span className="text-[#D4AF37] inline-flex items-center gap-0.5">
+                        See Market <ArrowRight className="h-3 w-3" />
+                      </span>
+                    </div>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Rule 2: If a town has only 1-2 markets and no same-LGA markets, show More Markets in [State] State */}
+      {nearbyStateMarkets.length > 0 && sameTownMarkets.length <= 2 && sameLgaMarkets.length === 0 && (
+        <section className="space-y-3 pt-2 border-t border-[#F5F5F5] dark:border-[#333333]">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+              More Markets in {pageState} State
+            </h2>
+            <span className="text-xs text-[#666666] dark:text-neutral-400">
+              Markets across {pageState}
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {nearbyStateMarkets.map((other) => {
+              const otherTown = other.town || resolveMarketTown(other);
+              const otherCount = stallItems.filter(
+                (si) => si.marketId === other.id && si.status === 'active' && !si.hiddenByAdmin
+              ).length;
+              const otherSched = getMarketScheduleSummary(other);
+              return (
+                <Link
+                  key={other.id}
+                  to={`/market/${other.id}`}
+                  className="rounded-xl border border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] overflow-hidden hover:border-[#D4AF37] transition-colors flex flex-col justify-between"
+                >
+                  <div className="h-28 w-full overflow-hidden">
+                    <MarketCoverVisual market={other} compact />
+                  </div>
+                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-2">
+                    <div>
+                      <div className="flex items-center justify-between text-[10px]">
+                        {otherSched.isDaily ? (
+                          <span className="font-extrabold text-[#16A34A] dark:text-emerald-400">
+                            EVERYDAY
+                          </span>
+                        ) : (
+                          <span className="font-mono font-bold text-[#D4AF37]">
+                            {otherSched.daysSummaryLabel.toUpperCase()} • NEXT: {otherSched.nextDateFormatted}
+                          </span>
+                        )}
+                        <span className="font-semibold text-[#333333] dark:text-[#F5F5F5]/75">{otherTown}</span>
+                      </div>
+                      <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1">
+                        {other.name}
+                      </p>
+                      <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]/75 truncate flex items-center gap-1 mt-0.5">
+                        <MapPin className="h-3 w-3 inline text-[#D4AF37] shrink-0" />
+                        <span>{otherTown}, {other.lga} · {other.state}</span>
                       </p>
                     </div>
                     <div className="flex items-center justify-between text-[11px] font-bold pt-2 border-t border-[#F5F5F5] dark:border-[#333333]">

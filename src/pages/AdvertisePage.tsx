@@ -46,6 +46,7 @@ export const AdvertisePage: React.FC = () => {
 
   const [advertiserName, setAdvertiserName] = useState('');
   const [businessName, setBusinessName] = useState('');
+  const [businessLocation, setBusinessLocation] = useState('Awka, Anambra State');
   const [phone, setPhone] = useState('');
   const [selectedPlanMonths, setSelectedPlanMonths] = useState<number>(1);
   const [bannerImageUrl, setBannerImageUrl] = useState('');
@@ -149,8 +150,10 @@ export const AdvertisePage: React.FC = () => {
         : `234${cleanDigits.replace(/^0+/, '').slice(-10)}`;
 
       const refId = await saveAdvert({
-        advertiserName: `${businessName.trim() || advertiserName.trim()} (${selectedPlanMonths} Mo)`,
+        advertiserName: businessName.trim() || advertiserName.trim(),
         businessName: businessName.trim(),
+        sponsorLocation: businessLocation.trim() || 'Awka, Anambra State',
+        sponsorDuration: `${selectedPlanMonths} Mo`,
         contactPhone: phone.trim(),
         planMonths: selectedPlanMonths,
         imageUrl: bannerImageUrl.trim(),
@@ -353,6 +356,17 @@ export const AdvertisePage: React.FC = () => {
                   </div>
 
                   <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold block">Business Location (Town &amp; State) *</label>
+                    <input
+                      required
+                      value={businessLocation}
+                      onChange={(e) => setBusinessLocation(e.target.value)}
+                      placeholder="e.g. Awka, Anambra State"
+                      className="h-11 w-full rounded-xl border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#1A1A1A] px-3 text-sm font-medium focus:outline-none focus:border-[#D4AF37]"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
                     <label className="text-xs font-extrabold block">WhatsApp Phone Number *</label>
                     <input
                       required
@@ -373,7 +387,7 @@ export const AdvertisePage: React.FC = () => {
                     3. Upload Banner Image / Flier *
                   </h2>
                   <p className="text-xs text-[#666666] dark:text-[#AAAAAA]">
-                    Pick your advert flier or business photo from your phone gallery. Admin reviews before it shows on Home.
+                    Upload your full-bleed flier design — no need to leave space for SPONSORED. We place the Sponsored label outside above your image so nothing is covered.
                   </p>
                 </div>
 
@@ -415,12 +429,22 @@ export const AdvertisePage: React.FC = () => {
 
                 {bannerImageUrl && (
                   <div className="w-full rounded-xl overflow-hidden border-2 border-[#D4AF37] bg-[#0A0A0A]">
-                    <div className="flex items-center justify-between px-3 py-1.5 border-b border-[#262626]">
-                      <span className="rounded bg-[#D4AF37] text-[#0A0A0A] px-2 py-0.5 text-[10px] font-black uppercase">
-                        Sponsored
-                      </span>
-                      <span className="text-[11px] font-semibold text-[#CCCCCC] truncate">
-                        Flier Preview
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-2 bg-[#0A0A0A] border-b border-[#262626] text-[11px] font-bold text-[#FFFFFF]">
+                      <div className="flex items-center gap-1.5 min-w-0 truncate">
+                        <span className="uppercase tracking-wider font-extrabold text-[#D4AF37] shrink-0">
+                          SPONSORED
+                        </span>
+                        <span className="text-[#FFFFFF]/70 shrink-0">•</span>
+                        <span className="truncate text-[#FFFFFF]">
+                          {businessName.trim() || advertiserName.trim() || 'Your Business'}
+                        </span>
+                        <span className="text-[#FFFFFF]/70 shrink-0">•</span>
+                        <span className="truncate text-[#FFFFFF]/90 font-medium">
+                          {businessLocation.trim() || 'Awka, Anambra State'}
+                        </span>
+                      </div>
+                      <span className="shrink-0 text-[10px] font-mono text-[#FFFFFF]/75">
+                        {selectedPlanMonths} Mo
                       </span>
                     </div>
                     <img
