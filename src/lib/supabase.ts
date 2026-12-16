@@ -266,7 +266,7 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
   orders: ['id', 'stall_id', 'buyer_id', 'buyer_phone', 'vendor_phone', 'total_amount', 'status', 'payload'],
   riders: ['id', 'name', 'phone', 'market_id', 'state', 'status'],
   deliveries: ['id', 'stall_id', 'buyer_id', 'buyer_phone', 'vendor_phone', 'total_amount', 'status', 'payload'],
-  adverts: ['id', 'title', 'image_url', 'link', 'status'],
+  adverts: ['id', 'title', 'image_url', 'link', 'status', 'payload'],
   admins: ['id', 'full_name', 'phone', 'role', 'market'],
 };
 
@@ -1422,21 +1422,33 @@ export function normalizeAdvertRow(rawRow: Record<string, unknown>): Advert {
   const row: Record<string, unknown> = { ...embedded, ...rawRow };
   const rawStatus = str(row.status, 'active').toLowerCase();
   const status: Advert['status'] =
-    rawStatus === 'pending' || rawStatus === 'paused' ? rawStatus : 'active';
+    rawStatus === 'pending' || rawStatus === 'paused' || rawStatus === 'rejected'
+      ? rawStatus
+      : 'active';
   const rawPosition = str(row.position, 'hero_background').toLowerCase();
   const position: Advert['position'] =
     rawPosition === 'featured_carousel' || rawPosition === 'sponsored_grid'
       ? rawPosition
       : 'hero_background';
+  const planMonthsVal =
+    row.planMonths != null || row.plan_months != null
+      ? num(row.planMonths ?? row.plan_months, 1)
+      : undefined;
+  const resolvedMonthlyPrice =
+    row.monthlyPrice != null || row.monthly_price != null
+      ? num(row.monthlyPrice ?? row.monthly_price, 5000)
+      : 5000;
+  const fallbackTotal = resolvedMonthlyPrice * Math.max(1, planMonthsVal ?? 1);
   return {
     id: str(row.id) || `ad_${Date.now()}`,
     advertiserName: str(row.advertiserName ?? row.advertiser_name ?? row.title ?? row.name) || 'Sponsored Business',
+    applicantName: str(row.applicantName ?? row.applicant_name ?? row.fullName ?? row.full_name) || undefined,
     businessName: str(row.businessName ?? row.business_name) || undefined,
     sponsorLocation: str(row.sponsorLocation ?? row.sponsor_location ?? row.location) || 'Awka, Anambra State',
-    sponsorDuration: str(row.sponsorDuration ?? row.sponsor_duration ?? row.duration) || `${row.planMonths || 1} Mo`,
+    sponsorDuration: str(row.sponsorDuration ?? row.sponsor_duration ?? row.duration) || `${planMonthsVal || 1} Mo`,
     description: str(row.description ?? row.advert_description) || undefined,
     contactPhone: str(row.contactPhone ?? row.contact_phone) || undefined,
-    planMonths: row.planMonths != null || row.plan_months != null ? num(row.planMonths ?? row.plan_months, 1) : undefined,
+    planMonths: planMonthsVal,
     imageUrl: str(row.imageUrl ?? row.image_url ?? row.image ?? row.photo) || '',
     proofOfPaymentUrl: str(row.proofOfPaymentUrl ?? row.proof_of_payment_url ?? row.paymentProofUrl ?? row.payment_proof_url ?? row.proofImage ?? row.proof_image) || undefined,
     linkOrWhatsapp: str(row.linkOrWhatsapp ?? row.link_or_whatsapp ?? row.link ?? row.whatsapp) || '',
@@ -1444,15 +1456,34 @@ export function normalizeAdvertRow(rawRow: Record<string, unknown>): Advert {
     startDate: str(row.startDate ?? row.start_date) || '2026-01-01',
     endDate: str(row.endDate ?? row.end_date) || '2027-12-31',
     status,
-    monthlyPrice: row.monthlyPrice != null || row.monthly_price != null ? num(row.monthlyPrice ?? row.monthly_price, 5000) : 5000,
-    amountPaid: row.amountPaid != null || row.amount_paid != null ? num(row.amountPaid ?? row.amount_paid, 5000) : 5000,
+    monthlyPrice: resolvedMonthlyPrice,
+    amountPaid:
+      row.amountPaid != null || row.amount_paid != null
+        ? num(row.amountPaid ?? row.amount_paid, fallbackTotal)
+        : fallbackTotal,
     ownerId: str(row.ownerId ?? row.owner_id) || 'admin',
+    submittedAtMs:
+      row.submittedAtMs != null || row.submitted_at_ms != null
+        ? num(row.submittedAtMs ?? row.submitted_at_ms, 0) || undefined
+        : undefined,
+    updatedAtMs:
+      row.updatedAtMs != null || row.updated_at_ms != null
+        ? num(row.updatedAtMs ?? row.updated_at_ms, 0) || undefined
+        : undefined,
+    reviewedBy: str(row.reviewedBy ?? row.reviewed_by) || undefined,
+    reviewedAtMs:
+      row.reviewedAtMs != null || row.reviewed_at_ms != null
+        ? num(row.reviewedAtMs ?? row.reviewed_at_ms, 0) || undefined
+        : undefined,
+    rejectionReason:
+      str(row.rejectionReason ?? row.rejection_reason ?? row.rejectReason) || undefined,
   };
 }
 
 export function serializeAdvertRow(ad: Advert): Record<string, unknown> {
   const payload = {
     advertiserName: ad.advertiserName,
+    applicantName: ad.applicantName,
     businessName: ad.businessName,
     sponsorLocation: ad.sponsorLocation,
     sponsorDuration: ad.sponsorDuration,
@@ -1465,11 +1496,18 @@ export function serializeAdvertRow(ad: Advert): Record<string, unknown> {
     endDate: ad.endDate,
     monthlyPrice: ad.monthlyPrice ?? 5000,
     amountPaid: ad.amountPaid ?? ad.monthlyPrice ?? 5000,
+    submittedAtMs: ad.submittedAtMs,
+    updatedAtMs: ad.updatedAtMs,
+    reviewedBy: ad.reviewedBy,
+    reviewedAtMs: ad.reviewedAtMs,
+    rejectionReason: ad.rejectionReason || '',
   };
   return {
     id: ad.id,
     advertiserName: ad.advertiserName,
     advertiser_name: ad.advertiserName,
+    applicantName: ad.applicantName,
+    applicant_name: ad.applicantName,
     businessName: ad.businessName,
     business_name: ad.businessName,
     sponsorLocation: ad.sponsorLocation,
@@ -1481,7 +1519,7 @@ export function serializeAdvertRow(ad: Advert): Record<string, unknown> {
     contact_phone: ad.contactPhone,
     planMonths: ad.planMonths,
     plan_months: ad.planMonths,
-    title: ad.advertiserName,
+    title: ad.businessName || ad.advertiserName,
     imageUrl: ad.imageUrl,
     image_url: ad.imageUrl,
     proofOfPaymentUrl: ad.proofOfPaymentUrl,
@@ -1503,6 +1541,16 @@ export function serializeAdvertRow(ad: Advert): Record<string, unknown> {
     amount_paid: ad.amountPaid ?? ad.monthlyPrice ?? 5000,
     ownerId: ad.ownerId || 'admin',
     owner_id: ad.ownerId || 'admin',
+    submittedAtMs: ad.submittedAtMs,
+    submitted_at_ms: ad.submittedAtMs,
+    updatedAtMs: ad.updatedAtMs,
+    updated_at_ms: ad.updatedAtMs,
+    reviewedBy: ad.reviewedBy,
+    reviewed_by: ad.reviewedBy,
+    reviewedAtMs: ad.reviewedAtMs,
+    reviewed_at_ms: ad.reviewedAtMs,
+    rejectionReason: ad.rejectionReason || '',
+    rejection_reason: ad.rejectionReason || '',
     payload,
   };
 }

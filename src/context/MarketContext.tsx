@@ -91,6 +91,7 @@ import {
   SUPER_ADMIN_EMAIL,
 } from '../lib/utils';
 import { getEffectivePriceBounds, normalizeVariants } from '../lib/pricingUtils';
+import { fetchAppInstallsApi, recordAppInstallApi } from '../lib/appInstalls';
 import {
   AdminCredentialSession,
   AdminEmailInfo,
@@ -102,6 +103,8 @@ import {
   AdvertPosition,
   AdvertStatus,
   AnalyticsEvent,
+  AppInstallRecord,
+  AppInstallStats,
   AppNotification,
   AppNotificationType,
   BankPartnerInquiry,
@@ -525,6 +528,15 @@ interface MarketContextValue {
   updateMarketDayPicture: (day: MarketDay, imageUrl: string) => Promise<string>;
   analyticsEvents: AnalyticsEvent[];
   recordAnalyticsEvent: (event: Omit<AnalyticsEvent, 'id' | 'timestamp'>) => void;
+  appInstalls: AppInstallRecord[];
+  appInstallStats: AppInstallStats;
+  recordAppInstall: (meta?: {
+    device?: string;
+    platform?: string;
+    location?: string;
+    source?: 'pwa_prompt' | 'install_button' | 'appinstalled' | 'ios_guide' | 'manual';
+  }) => Promise<{ ok: boolean; install?: AppInstallRecord }>;
+  refreshAppInstalls: () => Promise<void>;
   planPricingOverrides: Partial<PlanPricingOverrides> | null;
   vendorPlanDefinitions: VendorPlanDefinition[];
   saveVendorPlanDefinition: (plan: VendorPlanDefinition) => Promise<VendorPlanDefinition[]>;
@@ -726,6 +738,7 @@ interface MarketContextValue {
   saveAdvert: (payload: {
     advertId?: string;
     advertiserName: string;
+    applicantName?: string;
     businessName?: string;
     sponsorLocation?: string;
     sponsorDuration?: string;
@@ -741,8 +754,10 @@ interface MarketContextValue {
     status?: AdvertStatus;
     monthlyPrice?: number;
     amountPaid?: number;
+    submittedAtMs?: number;
   }) => Promise<string>;
   confirmAdvertPayment: (advertId: string) => Promise<number>;
+  rejectAdvert: (advertId: string, reason?: string) => Promise<void>;
   renewAdvertOneMonth: (advertId: string) => Promise<number>;
   toggleAdvertStatus: (advertId: string, status: AdvertStatus) => Promise<void>;
   deleteAdvert: (advertId: string) => Promise<void>;
@@ -816,6 +831,16 @@ const LOCAL_TRENDING_HERO_KEY = 'ego_ole_trending_hero_v1';
 const LOCAL_MARKET_DAY_PICTURES_KEY = 'ego_ole_market_day_pictures_v1';
 const LOCAL_VENDOR_PAYOUT_BANKS_KEY = 'ego_ole_vendor_payout_banks_v1';
 const LOCAL_ANALYTICS_KEY = 'ego_ole_analytics_events_v2';
+const LOCAL_APP_INSTALLS_KEY = 'ego_ole_app_installs_v1';
+const LOCAL_APP_INSTALL_STATS_KEY = 'ego_ole_app_install_stats_v1';
+const DEFAULT_APP_INSTALL_STATS: AppInstallStats = {
+  today: 0,
+  yesterday: 0,
+  thisWeek: 0,
+  thisMonth: 0,
+  allTime: 0,
+  dailyBreakdown: [],
+};
 const LOCAL_VENDOR_KYC_KEY = 'ego_ole_vendor_kyc_v1';
 const LOCAL_PARTNER_INQUIRIES_KEY = 'ego_ole_bank_partner_inquiries_v1';
 const LOCAL_VENDOR_LOANS_KEY = 'ego_ole_vendor_loan_applications_v1';
@@ -851,17 +876,22 @@ function isMissingTableError(err: unknown): boolean {
   );
 }
 
-async function fetchServerAdverts(): Promise<Advert[]> {
+async function fetchServerAdverts(): Promise<{ ok: boolean; adverts: Advert[] }> {
   try {
     const res = await fetch('/api/adverts', { cache: 'no-store' });
-    if (!res.ok) return [];
+    if (!res.ok) return { ok: false, adverts: [] };
     const data = (await res.json()) as { ok?: boolean; adverts?: unknown[] };
-    if (!data || !Array.isArray(data.adverts)) return [];
-    return data.adverts.map((row) =>
-      normalizeAdvertRow((row || {}) as Record<string, unknown>)
-    );
+    if (!data || data.ok === false || !Array.isArray(data.adverts)) {
+      return { ok: false, adverts: [] };
+    }
+    return {
+      ok: true,
+      adverts: data.adverts.map((row) =>
+        normalizeAdvertRow((row || {}) as Record<string, unknown>)
+      ),
+    };
   } catch {
-    return [];
+    return { ok: false, adverts: [] };
   }
 }
 
@@ -902,25 +932,52 @@ async function saveServerAdvert(
   }
 }
 
-async function patchServerAdvert(id: string, patch: Record<string, unknown>): Promise<void> {
+async function patchServerAdvert(
+  id: string,
+  patch: Record<string, unknown>
+): Promise<{ ok: boolean; status: number; advert?: Advert; error?: string }> {
   try {
-    await fetch(`/api/adverts/${encodeURIComponent(id)}`, {
+    const res = await fetch(`/api/adverts/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     });
-  } catch {
-    // ignore if server endpoint unavailable
+    const text = await res.text();
+    let parsed: { ok?: boolean; advert?: Record<string, unknown>; error?: string } = {};
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      // non-JSON response
+    }
+    if (!res.ok || parsed.ok === false) {
+      return {
+        ok: false,
+        status: res.status,
+        error: parsed.error || `Server advert update failed (HTTP ${res.status}).`,
+      };
+    }
+    return {
+      ok: true,
+      status: res.status,
+      advert: parsed.advert ? normalizeAdvertRow(parsed.advert) : undefined,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      error: err instanceof Error ? err.message : 'Unable to reach /api/adverts.',
+    };
   }
 }
 
-async function deleteServerAdvert(id: string): Promise<void> {
+async function deleteServerAdvert(id: string): Promise<{ ok: boolean; status: number }> {
   try {
-    await fetch(`/api/adverts/${encodeURIComponent(id)}`, {
+    const res = await fetch(`/api/adverts/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
+    return { ok: res.ok, status: res.status };
   } catch {
-    // ignore if server endpoint unavailable
+    return { ok: false, status: 0 };
   }
 }
 
@@ -1280,6 +1337,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const list = readLocalJson<AnalyticsEvent[]>(LOCAL_ANALYTICS_KEY, []);
     return Array.isArray(list) && list.length > 0 ? list : DEFAULT_SEED_ANALYTICS;
   });
+  const [appInstalls, setAppInstalls] = useState<AppInstallRecord[]>(() =>
+    readLocalJson<AppInstallRecord[]>(LOCAL_APP_INSTALLS_KEY, [])
+  );
+  const [appInstallStats, setAppInstallStats] = useState<AppInstallStats>(() =>
+    readLocalJson<AppInstallStats>(LOCAL_APP_INSTALL_STATS_KEY, DEFAULT_APP_INSTALL_STATS)
+  );
   const [vendorPlanDefinitions, setVendorPlanDefinitions] = useState<VendorPlanDefinition[]>(() => {
     try {
       const raw = localStorage.getItem(LOCAL_VENDOR_PLANS_CONFIG_KEY);
@@ -1451,6 +1514,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => writeLocalJson(LOCAL_TRENDING_HERO_KEY, trendingHero), [trendingHero]);
   useEffect(() => writeLocalJson(LOCAL_MARKET_DAY_PICTURES_KEY, marketDayPictures), [marketDayPictures]);
   useEffect(() => writeLocalJson(LOCAL_ANALYTICS_KEY, analyticsEvents.slice(0, 500)), [analyticsEvents]);
+  useEffect(() => writeLocalJson(LOCAL_APP_INSTALLS_KEY, appInstalls.slice(0, 500)), [appInstalls]);
+  useEffect(() => writeLocalJson(LOCAL_APP_INSTALL_STATS_KEY, appInstallStats), [appInstallStats]);
   useEffect(() => writeLocalJson(LOCAL_NOTIFICATIONS_KEY, localNotifications), [localNotifications]);
   useEffect(() => writeLocalJson(LOCAL_VENDOR_KYC_KEY, vendorKycRecords), [vendorKycRecords]);
   useEffect(() => writeLocalJson(LOCAL_PARTNER_INQUIRIES_KEY, bankPartnerInquiries), [bankPartnerInquiries]);
@@ -1860,7 +1925,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     await flushPendingOfflineQueue();
 
-    const [marketsRes, vendorsRes, stallsRes, productsRes, deliveriesRes, ordersRes, advertsRes, adminsRes, serverAdverts] =
+    const [marketsRes, vendorsRes, stallsRes, productsRes, deliveriesRes, ordersRes, advertsRes, adminsRes, serverAdvertsRes] =
       await Promise.all([
         fetchTableRows('markets'),
         fetchTableRows('vendors'),
@@ -2083,62 +2148,56 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       writeLocalJson(LOCAL_FS_ORDERS_KEY, nextOrders);
     }
 
-    // Adverts (Merge Supabase + Express /api/adverts + cached metadata cleanly; never auto-seed fake adverts)
+    // Adverts (Backend-authoritative merge: Express /api/adverts + Supabase adverts; no stale local overrides)
     {
-      const cachedAdverts = readLocalJson<Advert[]>(LOCAL_ADVERTS_KEY, []);
-      const cachedMap = new Map<string, Advert>(cachedAdverts.map((a) => [a.id, a]));
-      const mergedMap = new Map<string, Advert>();
+      const supabaseAdvertsOk = !advertsRes.missingTable && !advertsRes.error;
+      const serverAdvertsOk = serverAdvertsRes.ok;
 
-      for (const cached of cachedAdverts) {
-        mergedMap.set(cached.id, cached);
-      }
+      if (serverAdvertsOk || supabaseAdvertsOk) {
+        const mergedMap = new Map<string, Advert>();
 
-      for (const srvAd of serverAdverts) {
-        const prev = cachedMap.get(srvAd.id);
-        mergedMap.set(srvAd.id, {
-          ...prev,
-          ...srvAd,
-          businessName: srvAd.businessName || prev?.businessName,
-          description: srvAd.description || prev?.description,
-          contactPhone: srvAd.contactPhone || prev?.contactPhone,
-          imageUrl: srvAd.imageUrl || prev?.imageUrl || '',
-          proofOfPaymentUrl: srvAd.proofOfPaymentUrl || prev?.proofOfPaymentUrl,
-        });
-      }
-
-      if (!advertsRes.missingTable && !advertsRes.error) {
-        for (const row of advertsRes.rows) {
-          const norm = normalizeAdvertRow(row);
-          const prev = mergedMap.get(norm.id) || cachedMap.get(norm.id);
-          mergedMap.set(
-            norm.id,
-            prev
-              ? {
-                  ...prev,
-                  ...norm,
-                  businessName: norm.businessName || prev.businessName,
-                  description: norm.description || prev.description,
-                  contactPhone: norm.contactPhone || prev.contactPhone,
-                  planMonths: norm.planMonths ?? prev.planMonths,
-                  imageUrl: norm.imageUrl || prev.imageUrl,
-                  proofOfPaymentUrl: norm.proofOfPaymentUrl || prev.proofOfPaymentUrl,
-                  startDate: row.startDate || row.start_date ? norm.startDate : prev.startDate,
-                  endDate: row.endDate || row.end_date ? norm.endDate : prev.endDate,
-                  monthlyPrice:
-                    row.monthlyPrice != null || row.monthly_price != null
-                      ? norm.monthlyPrice
-                      : prev.monthlyPrice,
-                  amountPaid:
-                    row.amountPaid != null || row.amount_paid != null
-                      ? norm.amountPaid
-                      : prev.amountPaid,
-                }
-              : norm
-          );
+        if (serverAdvertsOk) {
+          for (const srvAd of serverAdvertsRes.adverts) {
+            mergedMap.set(srvAd.id, srvAd);
+          }
         }
-      }
 
-      if (mergedMap.size > 0 || (!advertsRes.missingTable && !advertsRes.error)) {
+        if (supabaseAdvertsOk) {
+          for (const row of advertsRes.rows) {
+            const norm = normalizeAdvertRow(row);
+            const srv = mergedMap.get(norm.id);
+            if (!srv) {
+              mergedMap.set(norm.id, norm);
+              continue;
+            }
+            const normTime = norm.updatedAtMs || norm.submittedAtMs || 0;
+            const srvTime = srv.updatedAtMs || srv.submittedAtMs || 0;
+            const useSrv = srvTime >= normTime;
+            const primary = useSrv ? srv : norm;
+            const secondary = useSrv ? norm : srv;
+            mergedMap.set(norm.id, {
+              ...secondary,
+              ...primary,
+              applicantName: primary.applicantName || secondary.applicantName,
+              businessName: primary.businessName || secondary.businessName,
+              description: primary.description || secondary.description,
+              contactPhone: primary.contactPhone || secondary.contactPhone,
+              planMonths: primary.planMonths ?? secondary.planMonths,
+              imageUrl: primary.imageUrl || secondary.imageUrl || '',
+              proofOfPaymentUrl: primary.proofOfPaymentUrl || secondary.proofOfPaymentUrl,
+              status: primary.status,
+              rejectionReason:
+                primary.status === 'rejected'
+                  ? primary.rejectionReason || secondary.rejectionReason
+                  : undefined,
+              reviewedBy: primary.reviewedBy || secondary.reviewedBy,
+              reviewedAtMs: primary.reviewedAtMs || secondary.reviewedAtMs,
+              submittedAtMs: primary.submittedAtMs || secondary.submittedAtMs,
+              updatedAtMs: Math.max(normTime, srvTime) || undefined,
+            });
+          }
+        }
+
         const mergedList = Array.from(mergedMap.values());
         setFsAdverts(mergedList);
         writeLocalJson(LOCAL_ADVERTS_KEY, mergedList);
@@ -2228,11 +2287,41 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }, 20000);
 
+    // Real-time SSE adverts stream so Admin & Phone Admins see submitted/approved/rejected adverts immediately
+    let advertStream: EventSource | null = null;
+    try {
+      if (typeof window !== 'undefined' && 'EventSource' in window) {
+        advertStream = new EventSource('/api/adverts/stream');
+        advertStream.addEventListener('adverts_updated', (ev) => {
+          try {
+            const payload = JSON.parse((ev as MessageEvent).data) as {
+              action?: string;
+              adverts?: unknown[];
+            };
+            if (Array.isArray(payload.adverts)) {
+              const incoming = payload.adverts.map((row) =>
+                normalizeAdvertRow((row || {}) as Record<string, unknown>)
+              );
+              setFsAdverts(incoming);
+              writeLocalJson(LOCAL_ADVERTS_KEY, incoming);
+            }
+          } catch {
+            // ignore malformed SSE event
+          }
+        });
+      }
+    } catch {
+      // ignore if EventSource unavailable
+    }
+
     return () => {
       if (realtimeDebounceTimer !== undefined) {
         window.clearTimeout(realtimeDebounceTimer);
       }
       window.clearInterval(pollIntervalId);
+      if (advertStream) {
+        advertStream.close();
+      }
       void supabase.removeChannel(channel);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityRefresh);
@@ -2243,6 +2332,25 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     };
   }, [authReady, refreshAllSupabaseTables]);
+
+  // Fast background sync (6s) for Adverts when an Admin (Owner or Phone Admin) is signed in
+  useEffect(() => {
+    if (!authReady || !isAdmin) return;
+    const syncAdvertsOnly = async () => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      const srvRes = await fetchServerAdverts();
+      if (srvRes.ok) {
+        setFsAdverts(srvRes.adverts);
+        writeLocalJson(LOCAL_ADVERTS_KEY, srvRes.adverts);
+      }
+    };
+    void syncAdvertsOnly();
+    const id = window.setInterval(() => {
+      void syncAdvertsOnly();
+    }, 6000);
+    return () => window.clearInterval(id);
+  }, [authReady, isAdmin]);
 
   // Periodic vendor expiry check tick
   useEffect(() => {
@@ -2425,6 +2533,60 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setAnalyticsEvents((prev) => [newEv, ...prev].slice(0, 500));
   }, []);
 
+  // App Installs Tracking
+  const refreshAppInstalls = useCallback(async () => {
+    const res = await fetchAppInstallsApi();
+    if (res && res.ok) {
+      if (Array.isArray(res.installs)) {
+        setAppInstalls(res.installs);
+      }
+      if (res.stats) {
+        setAppInstallStats(res.stats);
+      }
+    }
+  }, []);
+
+  const recordAppInstall = useCallback(
+    async (meta?: {
+      device?: string;
+      platform?: string;
+      location?: string;
+      source?: 'pwa_prompt' | 'install_button' | 'appinstalled' | 'ios_guide' | 'manual';
+    }) => {
+      const res = await recordAppInstallApi(meta || {});
+      if (res && res.ok && res.install) {
+        setAppInstalls((prev) => {
+          if (prev.some((x) => x.id === res.install!.id)) return prev;
+          return [res.install!, ...prev];
+        });
+        if (res.stats) {
+          setAppInstallStats(res.stats);
+        }
+        recordAnalyticsEvent({
+          type: 'app_install',
+          title: `EGO OLE App Installed (${res.install.platform})`,
+          targetName: res.install.device,
+          marketName: res.install.location,
+          status: res.install.source,
+        });
+        return { ok: true, install: res.install };
+      }
+      return { ok: false };
+    },
+    [recordAnalyticsEvent]
+  );
+
+  useEffect(() => {
+    void refreshAppInstalls();
+    const handleInstalled = () => {
+      void refreshAppInstalls();
+    };
+    window.addEventListener('ego-ole-app-installed', handleInstalled);
+    return () => {
+      window.removeEventListener('ego-ole-app-installed', handleInstalled);
+    };
+  }, [refreshAppInstalls]);
+
   // Orders combined
   const orders = useMemo(() => {
     const map = new Map<string, Order>();
@@ -2435,10 +2597,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     );
   }, [localOrders, fsOrders]);
 
-  // Adverts sorted
+  // Adverts sorted newest submitted / updated first so today & yesterday applications show clearly
   const adverts = useMemo(
     () =>
       [...fsAdverts].sort((a, b) => {
+        const aTime = Math.max(a.submittedAtMs || 0, a.updatedAtMs || 0);
+        const bTime = Math.max(b.submittedAtMs || 0, b.updatedAtMs || 0);
+        if (bTime !== aTime) return bTime - aTime;
         const dateCmp = b.startDate.localeCompare(a.startDate);
         if (dateCmp !== 0) return dateCmp;
         return b.id.localeCompare(a.id);
@@ -6466,6 +6631,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     async (payload: {
       advertId?: string;
       advertiserName: string;
+      applicantName?: string;
       businessName?: string;
       sponsorLocation?: string;
       sponsorDuration?: string;
@@ -6481,12 +6647,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       status?: AdvertStatus;
       monthlyPrice?: number;
       amountPaid?: number;
+      submittedAtMs?: number;
     }): Promise<string> => {
       const isPublicPendingSubmission = !payload.advertId && payload.status === 'pending';
       if (!isAdmin && !isPublicPendingSubmission) {
         throw new Error('Admin access required to manage adverts.');
       }
       const cleanName = (payload.advertiserName || '').trim().slice(0, 100);
+      const cleanApplicantName = (payload.applicantName || payload.advertiserName || '').trim().slice(0, 100);
       const cleanBusinessName = (payload.businessName || '').trim().slice(0, 100);
       if (cleanName.length < 2 && cleanBusinessName.length < 2) {
         throw new Error('Sponsor Name or Business Name must be at least 2 characters.');
@@ -6521,12 +6689,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         typeof payload.monthlyPrice === 'number' && payload.monthlyPrice >= 0
           ? Math.round(payload.monthlyPrice)
           : existing?.monthlyPrice ?? advertMonthlyPrice;
+      const resolvedPlanMonths = payload.planMonths ?? existing?.planMonths ?? 1;
       const resolvedAmountPaid =
         typeof payload.amountPaid === 'number' && payload.amountPaid >= 0
           ? Math.round(payload.amountPaid)
-          : existing?.amountPaid ?? (resolvedStatus === 'active' ? monthlyPrice : 0);
+          : existing?.amountPaid ?? monthlyPrice * Math.max(1, resolvedPlanMonths);
 
-      const resolvedPlanMonths = payload.planMonths ?? existing?.planMonths ?? 1;
       const resolvedDuration =
         payload.sponsorDuration?.trim() ||
         existing?.sponsorDuration ||
@@ -6561,9 +6729,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? payload.description.trim().slice(0, 500) || undefined
           : existing?.description;
 
+      const nowMs = Date.now();
       const nextRecord: Advert = {
         id: advertId,
         advertiserName: cleanName || cleanBusinessName,
+        applicantName: cleanApplicantName || existing?.applicantName || cleanName,
         businessName: cleanBusinessName || existing?.businessName || cleanName,
         sponsorLocation: resolvedLocation,
         sponsorDuration: resolvedDuration,
@@ -6580,6 +6750,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         monthlyPrice,
         amountPaid: resolvedAmountPaid,
         ownerId: existing?.ownerId || activeActorId || 'public_advertiser',
+        submittedAtMs: payload.submittedAtMs ?? existing?.submittedAtMs ?? nowMs,
+        updatedAtMs: nowMs,
       };
 
       const [serverRes, supabaseErr] = await Promise.all([
@@ -6589,29 +6761,28 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           .catch((err) => err),
       ]);
 
-      if (supabaseErr) {
-        const isRecoverableSupabaseErr =
-          isMissingTableError(supabaseErr) || isSupabaseNetworkError(supabaseErr);
-        if (!serverRes.ok) {
-          if (serverRes.status >= 400 && serverRes.status !== 404) {
-            throw new Error(serverRes.error || 'Failed to save advert to server.');
-          }
-          if (!isRecoverableSupabaseErr) {
-            throw supabaseErr instanceof Error
-              ? supabaseErr
-              : new Error(String(supabaseErr || 'Failed to save advert.'));
-          }
-        }
+      if (!serverRes.ok && supabaseErr) {
+        throw new Error(
+          serverRes.error ||
+            (supabaseErr instanceof Error
+              ? supabaseErr.message
+              : 'Unable to save advert to backend database.')
+        );
+      }
+      if (!serverRes.ok) {
+        console.warn('[Adverts] Express /api/adverts unavailable; synced via Supabase:', serverRes.error);
+      } else if (supabaseErr) {
         console.warn(
-          '[Adverts] Supabase save failed; persisted via /api/adverts & local store:',
+          '[Adverts] Supabase optional sync skipped; persisted via /api/adverts:',
           supabaseErr instanceof Error ? supabaseErr.message : supabaseErr
         );
       }
 
+      const persistedRecord = serverRes.advert || nextRecord;
       setFsAdverts((prev) => {
         const next = prev.some((a) => a.id === advertId)
-          ? prev.map((a) => (a.id === advertId ? nextRecord : a))
-          : [nextRecord, ...prev];
+          ? prev.map((a) => (a.id === advertId ? persistedRecord : a))
+          : [persistedRecord, ...prev];
         writeLocalJson(LOCAL_ADVERTS_KEY, next);
         return next;
       });
@@ -6638,15 +6809,43 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nextEndDate = needsFreshDates
         ? addDaysToYmd(todayYmd, months * ADVERT_DEFAULT_DURATION_DAYS)
         : target.endDate;
+      const nowMs = Date.now();
+      const reviewer =
+        activeAdminAccount?.displayName ||
+        activeAdminAccount?.email ||
+        currentVendor?.brandName ||
+        user?.email ||
+        'Admin';
 
-      await patchServerAdvert(advertId, {
+      let serverSynced = false;
+      const patchRes = await patchServerAdvert(advertId, {
         status: 'active',
         monthlyPrice,
         amountPaid: nextAmountPaid,
         startDate: nextStartDate,
         endDate: nextEndDate,
+        reviewedBy: reviewer,
+        reviewedAtMs: nowMs,
+        rejectionReason: '',
       });
+      serverSynced = patchRes.ok;
+      if (!serverSynced && target) {
+        const saveRes = await saveServerAdvert({
+          ...target,
+          status: 'active',
+          monthlyPrice,
+          amountPaid: nextAmountPaid,
+          startDate: nextStartDate,
+          endDate: nextEndDate,
+          reviewedBy: reviewer,
+          reviewedAtMs: nowMs,
+          rejectionReason: undefined,
+          updatedAtMs: nowMs,
+        });
+        serverSynced = saveRes.ok;
+      }
 
+      let supabaseErr: unknown = null;
       try {
         await updateResilient('adverts', advertId, {
           status: 'active',
@@ -6658,9 +6857,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           start_date: nextStartDate,
           endDate: nextEndDate,
           end_date: nextEndDate,
+          reviewedBy: reviewer,
+          reviewedAtMs: nowMs,
+          rejectionReason: '',
+          rejection_reason: '',
+          updatedAtMs: nowMs,
         });
       } catch (err) {
-        if (!isMissingTableError(err) && !isSupabaseNetworkError(err)) throw err;
+        supabaseErr = err;
+      }
+
+      if (!serverSynced && supabaseErr) {
+        throw new Error(
+          patchRes.error ||
+            (supabaseErr instanceof Error ? supabaseErr.message : 'Unable to sync advert approval to backend.')
+        );
       }
 
       setFsAdverts((prev) => {
@@ -6673,6 +6884,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 amountPaid: nextAmountPaid,
                 startDate: nextStartDate,
                 endDate: nextEndDate,
+                reviewedBy: reviewer,
+                reviewedAtMs: nowMs,
+                rejectionReason: undefined,
+                updatedAtMs: nowMs,
               }
             : a
         );
@@ -6681,7 +6896,82 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       return nextAmountPaid;
     },
-    [isAdmin, fsAdverts, advertMonthlyPrice]
+    [isAdmin, fsAdverts, advertMonthlyPrice, activeAdminAccount, currentVendor, user]
+  );
+
+  const rejectAdvert = useCallback(
+    async (advertId: string, reason?: string): Promise<void> => {
+      if (!isAdmin) throw new Error('Admin access required.');
+      const target = fsAdverts.find((a) => a.id === advertId);
+      const nowMs = Date.now();
+      const reviewer =
+        activeAdminAccount?.displayName ||
+        activeAdminAccount?.email ||
+        currentVendor?.brandName ||
+        user?.email ||
+        'Admin';
+      const cleanReason =
+        (reason || '').trim().slice(0, 300) || 'Rejected by Admin after review';
+
+      let serverSynced = false;
+      const patchRes = await patchServerAdvert(advertId, {
+        status: 'rejected',
+        rejectionReason: cleanReason,
+        reviewedBy: reviewer,
+        reviewedAtMs: nowMs,
+      });
+      serverSynced = patchRes.ok;
+      if (!serverSynced && target) {
+        const saveRes = await saveServerAdvert({
+          ...target,
+          status: 'rejected',
+          rejectionReason: cleanReason,
+          reviewedBy: reviewer,
+          reviewedAtMs: nowMs,
+          updatedAtMs: nowMs,
+        });
+        serverSynced = saveRes.ok;
+      }
+
+      let supabaseErr: unknown = null;
+      try {
+        await updateResilient('adverts', advertId, {
+          status: 'rejected',
+          rejectionReason: cleanReason,
+          rejection_reason: cleanReason,
+          reviewedBy: reviewer,
+          reviewedAtMs: nowMs,
+          updatedAtMs: nowMs,
+        });
+      } catch (err) {
+        supabaseErr = err;
+      }
+
+      if (!serverSynced && supabaseErr) {
+        throw new Error(
+          patchRes.error ||
+            (supabaseErr instanceof Error ? supabaseErr.message : 'Unable to sync advert rejection to backend.')
+        );
+      }
+
+      setFsAdverts((prev) => {
+        const next = prev.map((a) =>
+          a.id === advertId
+            ? {
+                ...a,
+                status: 'rejected' as const,
+                rejectionReason: cleanReason,
+                reviewedBy: reviewer,
+                reviewedAtMs: nowMs,
+                updatedAtMs: nowMs,
+              }
+            : a
+        );
+        writeLocalJson(LOCAL_ADVERTS_KEY, next);
+        return next;
+      });
+    },
+    [isAdmin, fsAdverts, activeAdminAccount, currentVendor, user]
   );
 
   const renewAdvertOneMonth = useCallback(
@@ -6697,15 +6987,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         : addDaysToYmd(target.endDate, ADVERT_DEFAULT_DURATION_DAYS);
       const currentRate = advertMonthlyPrice;
       const nextAmountPaid = (target.amountPaid ?? 0) + currentRate;
+      const nowMs = Date.now();
 
-      await patchServerAdvert(advertId, {
+      const patchRes = await patchServerAdvert(advertId, {
         status: 'active',
         startDate: nextStartDate,
         endDate: nextEndDate,
         monthlyPrice: currentRate,
         amountPaid: nextAmountPaid,
+        rejectionReason: '',
       });
 
+      let supabaseErr: unknown = null;
       try {
         await updateResilient('adverts', advertId, {
           status: 'active',
@@ -6717,9 +7010,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           monthly_price: currentRate,
           amountPaid: nextAmountPaid,
           amount_paid: nextAmountPaid,
+          rejectionReason: '',
+          rejection_reason: '',
+          updatedAtMs: nowMs,
         });
       } catch (err) {
-        if (!isMissingTableError(err) && !isSupabaseNetworkError(err)) throw err;
+        supabaseErr = err;
+      }
+
+      if (!patchRes.ok && supabaseErr) {
+        throw new Error(patchRes.error || 'Unable to renew advert in backend.');
       }
 
       setFsAdverts((prev) => {
@@ -6732,6 +7032,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
                 endDate: nextEndDate,
                 monthlyPrice: currentRate,
                 amountPaid: nextAmountPaid,
+                rejectionReason: undefined,
+                updatedAtMs: nowMs,
               }
             : a
         );
@@ -6746,14 +7048,35 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const toggleAdvertStatus = useCallback(
     async (advertId: string, status: AdvertStatus) => {
       if (!isAdmin) throw new Error('Admin access required.');
-      await patchServerAdvert(advertId, { status });
+      const nowMs = Date.now();
+      const patchRes = await patchServerAdvert(advertId, {
+        status,
+        ...(status === 'active' ? { rejectionReason: '' } : {}),
+      });
+      let supabaseErr: unknown = null;
       try {
-        await updateResilient('adverts', advertId, { status });
+        await updateResilient('adverts', advertId, {
+          status,
+          ...(status === 'active' ? { rejectionReason: '', rejection_reason: '' } : {}),
+          updatedAtMs: nowMs,
+        });
       } catch (err) {
-        if (!isMissingTableError(err) && !isSupabaseNetworkError(err)) throw err;
+        supabaseErr = err;
+      }
+      if (!patchRes.ok && supabaseErr) {
+        throw new Error(patchRes.error || 'Unable to update advert status in backend.');
       }
       setFsAdverts((prev) => {
-        const next = prev.map((a) => (a.id === advertId ? { ...a, status } : a));
+        const next = prev.map((a) =>
+          a.id === advertId
+            ? {
+                ...a,
+                status,
+                ...(status === 'active' ? { rejectionReason: undefined } : {}),
+                updatedAtMs: nowMs,
+              }
+            : a
+        );
         writeLocalJson(LOCAL_ADVERTS_KEY, next);
         return next;
       });
@@ -6764,11 +7087,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const deleteAdvert = useCallback(
     async (advertId: string) => {
       if (!isAdmin) throw new Error('Admin access required.');
-      await deleteServerAdvert(advertId);
+      const delRes = await deleteServerAdvert(advertId);
+      let supabaseErr: unknown = null;
       try {
         await deleteResilient('adverts', advertId);
       } catch (err) {
-        if (!isMissingTableError(err) && !isSupabaseNetworkError(err)) throw err;
+        supabaseErr = err;
+      }
+      if (!delRes.ok && supabaseErr) {
+        throw new Error('Unable to delete advert from backend.');
       }
       setFsAdverts((prev) => {
         const next = prev.filter((a) => a.id !== advertId);
@@ -6938,6 +7265,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       updateMarketDayPicture,
       analyticsEvents,
       recordAnalyticsEvent,
+      appInstalls,
+      appInstallStats,
+      recordAppInstall,
+      refreshAppInstalls,
       planPricingOverrides: null,
       vendorPlanDefinitions,
       saveVendorPlanDefinition,
@@ -7004,6 +7335,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       updateAdvertMonthlyPrice,
       saveAdvert,
       confirmAdvertPayment,
+      rejectAdvert,
       renewAdvertOneMonth,
       toggleAdvertStatus,
       deleteAdvert,
@@ -7132,6 +7464,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       updateMarketDayPicture,
       analyticsEvents,
       recordAnalyticsEvent,
+      appInstalls,
+      appInstallStats,
+      recordAppInstall,
+      refreshAppInstalls,
       vendorPlanDefinitions,
       saveVendorPlanDefinition,
       deleteVendorPlanDefinition,
@@ -7195,6 +7531,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       updateAdvertMonthlyPrice,
       saveAdvert,
       confirmAdvertPayment,
+      rejectAdvert,
       renewAdvertOneMonth,
       toggleAdvertStatus,
       deleteAdvert,

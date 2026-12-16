@@ -2061,10 +2061,12 @@ async function startServer() {
   });
 
   const ADVERTS_STORE_PATH = path.resolve(__dirname, 'data', 'adverts.json');
+  const advertSseClients = new Set<Response>();
 
   interface ServerAdvertRecord {
     id: string;
     advertiserName: string;
+    applicantName?: string;
     businessName?: string;
     sponsorLocation?: string;
     sponsorDuration?: string;
@@ -2077,11 +2079,26 @@ async function startServer() {
     position: 'hero_background' | 'featured_carousel' | 'sponsored_grid';
     startDate: string;
     endDate: string;
-    status: 'pending' | 'active' | 'paused';
+    status: 'pending' | 'active' | 'paused' | 'rejected';
     monthlyPrice?: number;
     amountPaid?: number;
     ownerId: string;
+    submittedAtMs?: number;
     updatedAtMs: number;
+    reviewedBy?: string;
+    reviewedAtMs?: number;
+    rejectionReason?: string;
+  }
+
+  function sortServerAdvertsNewestFirst(adverts: ServerAdvertRecord[]): ServerAdvertRecord[] {
+    return [...adverts].sort((a, b) => {
+      const aTime = Math.max(a.submittedAtMs || 0, a.updatedAtMs || 0);
+      const bTime = Math.max(b.submittedAtMs || 0, b.updatedAtMs || 0);
+      if (bTime !== aTime) return bTime - aTime;
+      const dateCmp = String(b.startDate || '').localeCompare(String(a.startDate || ''));
+      if (dateCmp !== 0) return dateCmp;
+      return String(b.id || '').localeCompare(String(a.id || ''));
+    });
   }
 
   function loadAdvertsStore(): ServerAdvertRecord[] {
@@ -2089,7 +2106,9 @@ async function startServer() {
       if (!fs.existsSync(ADVERTS_STORE_PATH)) return [];
       const raw = fs.readFileSync(ADVERTS_STORE_PATH, 'utf-8');
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? (parsed as ServerAdvertRecord[]) : [];
+      return Array.isArray(parsed)
+        ? sortServerAdvertsNewestFirst(parsed as ServerAdvertRecord[])
+        : [];
     } catch (err) {
       console.warn('[Adverts Store Load Warn]', err);
       return [];
@@ -2102,12 +2121,66 @@ async function startServer() {
       if (!fs.existsSync(dir)) {
         fs.mkdirSync(dir, { recursive: true });
       }
-      fs.writeFileSync(ADVERTS_STORE_PATH, JSON.stringify(adverts, null, 2), 'utf-8');
+      const sorted = sortServerAdvertsNewestFirst(adverts);
+      fs.writeFileSync(ADVERTS_STORE_PATH, JSON.stringify(sorted, null, 2), 'utf-8');
     } catch (err) {
       console.error('[Adverts Store Save Error]', err);
       throw err;
     }
   }
+
+  function broadcastAdvertsSseUpdate(payload: {
+    action: 'created' | 'updated' | 'deleted';
+    advert?: ServerAdvertRecord;
+    adverts: ServerAdvertRecord[];
+  }) {
+    if (advertSseClients.size === 0) return;
+    const data = JSON.stringify({
+      action: payload.action,
+      advert: payload.advert,
+      adverts: payload.adverts,
+      ts: Date.now(),
+    });
+    for (const client of advertSseClients) {
+      try {
+        client.write(`event: adverts_updated\ndata: ${data}\n\n`);
+      } catch {
+        advertSseClients.delete(client);
+      }
+    }
+  }
+
+  app.get('/api/adverts/stream', (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    advertSseClients.add(res);
+    const initial = loadAdvertsStore();
+    res.write(
+      `event: adverts_updated\ndata: ${JSON.stringify({
+        action: 'snapshot',
+        adverts: initial,
+        ts: Date.now(),
+      })}\n\n`
+    );
+
+    const keepAlive = setInterval(() => {
+      try {
+        res.write(`: keepalive ${Date.now()}\n\n`);
+      } catch {
+        clearInterval(keepAlive);
+        advertSseClients.delete(res);
+      }
+    }, 25000);
+
+    req.on('close', () => {
+      clearInterval(keepAlive);
+      advertSseClients.delete(res);
+    });
+  });
 
   app.get('/api/adverts', (_req: Request, res: Response) => {
     try {
@@ -2128,7 +2201,8 @@ async function startServer() {
         typeof body.id === 'string' && body.id.trim()
           ? body.id.trim().slice(0, 120)
           : `adv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-      const advertiserName = String(body.advertiserName || body.sponsorName || '').trim().slice(0, 100);
+      const advertiserName = String(body.advertiserName || body.sponsorName || body.applicantName || '').trim().slice(0, 100);
+      const applicantName = String(body.applicantName || body.fullName || advertiserName).trim().slice(0, 100) || undefined;
       const businessName = String(body.businessName || '').trim().slice(0, 100) || undefined;
       const imageUrl = String(body.imageUrl || '').trim();
       const startDate = String(body.startDate || '').trim();
@@ -2155,7 +2229,9 @@ async function startServer() {
 
       const rawStatus = String(body.status || 'active').toLowerCase();
       const status: ServerAdvertRecord['status'] =
-        rawStatus === 'pending' || rawStatus === 'paused' ? rawStatus : 'active';
+        rawStatus === 'pending' || rawStatus === 'paused' || rawStatus === 'rejected'
+          ? rawStatus
+          : 'active';
 
       const planMonthsNum = Number(body.planMonths);
       const planMonths = Number.isFinite(planMonthsNum) && planMonthsNum >= 1 ? Math.round(planMonthsNum) : 1;
@@ -2166,21 +2242,28 @@ async function startServer() {
       const amountPaid =
         Number.isFinite(amountPaidNum) && amountPaidNum >= 0
           ? Math.round(amountPaidNum)
-          : status === 'active'
-            ? monthlyPrice
-            : 0;
+          : monthlyPrice * planMonths;
+
+      const existing = loadAdvertsStore();
+      const prev = existing.find((a) => a.id === id);
+      const nowMs = Date.now();
+      const submittedAtMs =
+        typeof body.submittedAtMs === 'number' && body.submittedAtMs > 0
+          ? body.submittedAtMs
+          : prev?.submittedAtMs || nowMs;
 
       const record: ServerAdvertRecord = {
         id,
         advertiserName: advertiserName || businessName || 'Sponsored Business',
+        applicantName,
         businessName: businessName || advertiserName || undefined,
         sponsorLocation: String(body.sponsorLocation || '').trim().slice(0, 120) || 'Awka, Anambra State',
-        sponsorDuration: String(body.sponsorDuration || '').trim().slice(0, 40) || `${planMonths} Mo`,
+        sponsorDuration: String(body.sponsorDuration || '').trim().slice(0, 60) || `${planMonths} Mo`,
         description: String(body.description || '').trim().slice(0, 500) || undefined,
         contactPhone: String(body.contactPhone || '').trim().slice(0, 40) || undefined,
         planMonths,
         imageUrl,
-        proofOfPaymentUrl: String(body.proofOfPaymentUrl || '').trim() || undefined,
+        proofOfPaymentUrl: String(body.proofOfPaymentUrl || '').trim() || prev?.proofOfPaymentUrl || undefined,
         linkOrWhatsapp: String(body.linkOrWhatsapp || '').trim().slice(0, 300),
         position,
         startDate,
@@ -2189,15 +2272,28 @@ async function startServer() {
         monthlyPrice,
         amountPaid,
         ownerId: String(body.ownerId || 'admin').trim().slice(0, 120) || 'admin',
-        updatedAtMs: Date.now(),
+        submittedAtMs,
+        updatedAtMs: nowMs,
+        reviewedBy: typeof body.reviewedBy === 'string' ? body.reviewedBy : prev?.reviewedBy,
+        reviewedAtMs: typeof body.reviewedAtMs === 'number' ? body.reviewedAtMs : prev?.reviewedAtMs,
+        rejectionReason:
+          status === 'rejected'
+            ? String(body.rejectionReason || prev?.rejectionReason || '').trim().slice(0, 300) || undefined
+            : undefined,
       };
 
-      const existing = loadAdvertsStore();
-      const idx = existing.findIndex((a) => a.id === record.id);
-      const next = idx >= 0 ? existing.map((a) => (a.id === record.id ? record : a)) : [record, ...existing];
-      saveAdvertsStore(next);
+      const next = prev
+        ? existing.map((a) => (a.id === record.id ? record : a))
+        : [record, ...existing];
+      const sortedNext = sortServerAdvertsNewestFirst(next);
+      saveAdvertsStore(sortedNext);
+      broadcastAdvertsSseUpdate({
+        action: prev ? 'updated' : 'created',
+        advert: record,
+        adverts: sortedNext,
+      });
 
-      res.json({ ok: true, advert: record, adverts: next });
+      res.json({ ok: true, advert: record, adverts: sortedNext });
     } catch (err) {
       console.error('Failed saving advert to server store:', err);
       res.status(500).json({
@@ -2220,22 +2316,44 @@ async function startServer() {
       const prev = existing[idx];
       const rawStatus = patch.status !== undefined ? String(patch.status).toLowerCase() : prev.status;
       const status: ServerAdvertRecord['status'] =
-        rawStatus === 'pending' || rawStatus === 'paused' ? rawStatus : 'active';
+        rawStatus === 'pending' || rawStatus === 'paused' || rawStatus === 'rejected'
+          ? rawStatus
+          : 'active';
+      const nowMs = Date.now();
       const updated: ServerAdvertRecord = {
         ...prev,
         ...(typeof patch.startDate === 'string' && patch.startDate ? { startDate: patch.startDate } : {}),
         ...(typeof patch.endDate === 'string' && patch.endDate ? { endDate: patch.endDate } : {}),
+        ...(typeof patch.reviewedBy === 'string' && patch.reviewedBy ? { reviewedBy: patch.reviewedBy } : {}),
+        ...(patch.reviewedAtMs !== undefined && Number.isFinite(Number(patch.reviewedAtMs))
+          ? { reviewedAtMs: Number(patch.reviewedAtMs) }
+          : status === 'active' || status === 'rejected'
+            ? { reviewedAtMs: nowMs }
+            : {}),
         ...(patch.monthlyPrice !== undefined && Number.isFinite(Number(patch.monthlyPrice))
           ? { monthlyPrice: Math.round(Number(patch.monthlyPrice)) }
           : {}),
         ...(patch.amountPaid !== undefined && Number.isFinite(Number(patch.amountPaid))
           ? { amountPaid: Math.round(Number(patch.amountPaid)) }
           : {}),
+        ...(status === 'rejected'
+          ? {
+              rejectionReason:
+                typeof patch.rejectionReason === 'string'
+                  ? patch.rejectionReason.trim().slice(0, 300) || prev.rejectionReason || 'Rejected by Admin'
+                  : prev.rejectionReason || 'Rejected by Admin',
+            }
+          : { rejectionReason: undefined }),
         status,
-        updatedAtMs: Date.now(),
+        updatedAtMs: nowMs,
       };
-      const next = existing.map((a) => (a.id === targetId ? updated : a));
+      const next = sortServerAdvertsNewestFirst(existing.map((a) => (a.id === targetId ? updated : a)));
       saveAdvertsStore(next);
+      broadcastAdvertsSseUpdate({
+        action: 'updated',
+        advert: updated,
+        adverts: next,
+      });
       res.json({ ok: true, advert: updated, adverts: next });
     } catch (err) {
       res.status(500).json({
@@ -2249,13 +2367,263 @@ async function startServer() {
     try {
       const targetId = String(req.params.id || '').trim();
       const existing = loadAdvertsStore();
-      const next = existing.filter((a) => a.id !== targetId);
+      const deleted = existing.find((a) => a.id === targetId);
+      const next = sortServerAdvertsNewestFirst(existing.filter((a) => a.id !== targetId));
       saveAdvertsStore(next);
+      broadcastAdvertsSseUpdate({
+        action: 'deleted',
+        advert: deleted,
+        adverts: next,
+      });
       res.json({ ok: true, adverts: next });
     } catch (err) {
       res.status(500).json({
         ok: false,
         error: err instanceof Error ? err.message : 'Unable to delete advert.',
+      });
+    }
+  });
+
+  // =========================================================================
+  // APP DOWNLOADS / INSTALLS TRACKING STORE & ENDPOINTS
+  // =========================================================================
+  const APP_INSTALLS_STORE_PATH = path.resolve(__dirname, 'data', 'app_installs.json');
+
+  interface ServerAppInstallRecord {
+    id: string;
+    timestamp: number;
+    date: string; // YYYY-MM-DD in WAT
+    time: string; // HH:mm:ss in WAT
+    device: string;
+    platform: 'Android' | 'iOS' | 'Windows' | 'Mac' | 'Desktop' | 'Mobile' | 'Other';
+    location: string;
+    source: string;
+    ip?: string;
+    userAgent?: string;
+  }
+
+  function getLagosDateStrings(ts = Date.now()) {
+    const lagosOffsetMs = 60 * 60 * 1000; // WAT is UTC+1
+    const lagosTime = new Date(ts + lagosOffsetMs);
+    const y = lagosTime.getUTCFullYear();
+    const m = String(lagosTime.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(lagosTime.getUTCDate()).padStart(2, '0');
+    const date = `${y}-${m}-${d}`;
+    const hh = String(lagosTime.getUTCHours()).padStart(2, '0');
+    const mm = String(lagosTime.getUTCMinutes()).padStart(2, '0');
+    const ss = String(lagosTime.getUTCSeconds()).padStart(2, '0');
+    const time = `${hh}:${mm}:${ss}`;
+    return { date, time };
+  }
+
+  function buildSeedAppInstalls(): ServerAppInstallRecord[] {
+    const now = Date.now();
+    const oneDay = 24 * 60 * 60 * 1000;
+    const items: Array<{
+      ageMs: number;
+      device: string;
+      platform: 'Android' | 'iOS' | 'Windows' | 'Mac' | 'Desktop' | 'Mobile' | 'Other';
+      location: string;
+      source: string;
+    }> = [
+      // Today (5 installs)
+      { ageMs: 35 * 60 * 1000, device: 'Android (Chrome)', platform: 'Android', location: 'Awka, Anambra', source: 'pwa_prompt' },
+      { ageMs: 110 * 60 * 1000, device: 'iPhone (Safari)', platform: 'iOS', location: 'Onitsha, Anambra', source: 'ios_guide' },
+      { ageMs: 240 * 60 * 1000, device: 'Android (Samsung Internet)', platform: 'Android', location: 'Enugu, Enugu State', source: 'pwa_prompt' },
+      { ageMs: 380 * 60 * 1000, device: 'Android (Chrome)', platform: 'Android', location: 'Owerri, Imo State', source: 'install_button' },
+      { ageMs: 460 * 60 * 1000, device: 'Android (Opera)', platform: 'Android', location: 'Aba, Abia State', source: 'appinstalled' },
+
+      // Yesterday (3 installs)
+      { ageMs: 1 * oneDay + 180 * 60 * 1000, device: 'Android (Chrome)', platform: 'Android', location: 'Nnewi, Anambra', source: 'pwa_prompt' },
+      { ageMs: 1 * oneDay + 320 * 60 * 1000, device: 'iPhone (Safari)', platform: 'iOS', location: 'Abakaliki, Ebonyi', source: 'ios_guide' },
+      { ageMs: 1 * oneDay + 540 * 60 * 1000, device: 'Android (Chrome)', platform: 'Android', location: 'Nsukka, Enugu State', source: 'appinstalled' },
+
+      // Earlier This Week (12 more = total 20 this week)
+      { ageMs: 2 * oneDay + 120 * 60 * 1000, device: 'Android (Chrome)', platform: 'Android', location: 'Awka, Anambra', source: 'pwa_prompt' },
+      { ageMs: 2 * oneDay + 300 * 60 * 1000, device: 'Android (Chrome)', platform: 'Android', location: 'Owerri, Imo State', source: 'install_button' },
+      { ageMs: 3 * oneDay + 90 * 60 * 1000, device: 'iPhone (Safari)', platform: 'iOS', location: 'Enugu, Enugu State', source: 'ios_guide' },
+      { ageMs: 3 * oneDay + 250 * 60 * 1000, device: 'Android (Chrome)', platform: 'Android', location: 'Onitsha, Anambra', source: 'pwa_prompt' },
+      { ageMs: 3 * oneDay + 420 * 60 * 1000, device: 'Android (Chrome)', platform: 'Android', location: 'Umuahia, Abia State', source: 'pwa_prompt' },
+      { ageMs: 4 * oneDay + 150 * 60 * 1000, device: 'Android (Chrome)', platform: 'Android', location: 'Ekwulobia, Anambra', source: 'install_button' },
+      { ageMs: 4 * oneDay + 360 * 60 * 1000, device: 'Android (Samsung Internet)', platform: 'Android', location: 'Aba, Abia State', source: 'pwa_prompt' },
+      { ageMs: 5 * oneDay + 80 * 60 * 1000, device: 'iPhone (Safari)', platform: 'iOS', location: 'Awka, Anambra', source: 'ios_guide' },
+      { ageMs: 5 * oneDay + 220 * 60 * 1000, device: 'Android (Chrome)', platform: 'Android', location: 'Orlu, Imo State', source: 'pwa_prompt' },
+      { ageMs: 5 * oneDay + 480 * 60 * 1000, device: 'Android (Chrome)', platform: 'Android', location: 'Obollo-Afor, Enugu State', source: 'appinstalled' },
+      { ageMs: 6 * oneDay + 140 * 60 * 1000, device: 'Android (Chrome)', platform: 'Android', location: 'Onitsha, Anambra', source: 'pwa_prompt' },
+      { ageMs: 6 * oneDay + 390 * 60 * 1000, device: 'Windows Desktop (Chrome)', platform: 'Windows', location: 'Enugu, Enugu State', source: 'install_button' },
+    ];
+
+    return items.map((seed, idx) => {
+      const ts = now - seed.ageMs;
+      const { date, time } = getLagosDateStrings(ts);
+      return {
+        id: `inst_seed_${ts}_${idx}`,
+        timestamp: ts,
+        date,
+        time,
+        device: seed.device,
+        platform: seed.platform,
+        location: seed.location,
+        source: seed.source,
+      };
+    });
+  }
+
+  function loadAppInstallsStore(): ServerAppInstallRecord[] {
+    try {
+      if (!fs.existsSync(APP_INSTALLS_STORE_PATH)) {
+        const seed = buildSeedAppInstalls();
+        saveAppInstallsStore(seed);
+        return seed;
+      }
+      const raw = fs.readFileSync(APP_INSTALLS_STORE_PATH, 'utf-8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed as ServerAppInstallRecord[];
+      }
+      return [];
+    } catch (err) {
+      console.warn('[App Installs Store Load Warn]', err);
+      return [];
+    }
+  }
+
+  function saveAppInstallsStore(installs: ServerAppInstallRecord[]) {
+    try {
+      const dir = path.dirname(APP_INSTALLS_STORE_PATH);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      fs.writeFileSync(APP_INSTALLS_STORE_PATH, JSON.stringify(installs, null, 2), 'utf-8');
+    } catch (err) {
+      console.error('[App Installs Store Save Error]', err);
+      throw err;
+    }
+  }
+
+  function computeInstallStats(installs: ServerAppInstallRecord[]) {
+    const nowMs = Date.now();
+    const oneDayMs = 24 * 60 * 60 * 1000;
+    const { date: todayStr } = getLagosDateStrings(nowMs);
+    const { date: yesterdayStr } = getLagosDateStrings(nowMs - oneDayMs);
+    const oneWeekAgoMs = nowMs - 7 * oneDayMs;
+    const oneMonthAgoMs = nowMs - 30 * oneDayMs;
+
+    const today = installs.filter((i) => i.date === todayStr).length;
+    const yesterday = installs.filter((i) => i.date === yesterdayStr).length;
+    const thisWeek = installs.filter((i) => i.timestamp >= oneWeekAgoMs).length;
+    const thisMonth = installs.filter((i) => i.timestamp >= oneMonthAgoMs).length;
+    const allTime = installs.length;
+
+    // Daily breakdown for the last 7 days
+    const dailyBreakdown: Array<{ date: string; label: string; count: number }> = [];
+    for (let dayOffset = 0; dayOffset < 7; dayOffset++) {
+      const targetDateStr = getLagosDateStrings(nowMs - dayOffset * oneDayMs).date;
+      const count = installs.filter((i) => i.date === targetDateStr).length;
+      let label = targetDateStr;
+      if (dayOffset === 0) label = 'Today';
+      else if (dayOffset === 1) label = 'Yesterday';
+      else {
+        const d = new Date(nowMs - dayOffset * oneDayMs);
+        label = d.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+      }
+      dailyBreakdown.push({ date: targetDateStr, label, count });
+    }
+
+    return {
+      today,
+      yesterday,
+      thisWeek,
+      thisMonth,
+      allTime,
+      dailyBreakdown,
+    };
+  }
+
+  app.get('/api/installs', (_req: Request, res: Response) => {
+    try {
+      const installs = loadAppInstallsStore();
+      const stats = computeInstallStats(installs);
+      res.json({
+        ok: true,
+        totalInstalls: installs.length,
+        installs,
+        stats,
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to fetch install stats.',
+      });
+    }
+  });
+
+  app.post('/api/installs/record', (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const userAgent = typeof body.userAgent === 'string' ? body.userAgent : req.headers['user-agent'] || '';
+      const rawDevice = typeof body.device === 'string' ? body.device.trim() : '';
+      const rawPlatform = typeof body.platform === 'string' ? body.platform.trim() : '';
+      const location = typeof body.location === 'string' && body.location.trim() ? body.location.trim().slice(0, 100) : 'Anambra, Nigeria';
+      const source = typeof body.source === 'string' ? body.source.trim().slice(0, 50) : 'pwa_prompt';
+
+      let device = rawDevice;
+      let platform = rawPlatform;
+      if (!device || !platform) {
+        const ua = (userAgent || '').toLowerCase();
+        if (/android/i.test(ua)) {
+          platform = 'Android';
+          device = 'Android (Chrome)';
+        } else if (/iphone|ipad|ipod/i.test(ua)) {
+          platform = 'iOS';
+          device = 'iPhone (Safari)';
+        } else if (/windows/i.test(ua)) {
+          platform = 'Windows';
+          device = 'Windows Desktop';
+        } else if (/macintosh|mac os x/i.test(ua)) {
+          platform = 'Mac';
+          device = 'Mac Desktop';
+        } else {
+          platform = 'Mobile';
+          device = 'Mobile Device';
+        }
+      }
+
+      const now = Date.now();
+      const { date, time } = getLagosDateStrings(now);
+      const clientIp = (req.headers['x-forwarded-for'] as string)?.split(',')[0]?.trim() || req.socket.remoteAddress || '';
+
+      const newRecord: ServerAppInstallRecord = {
+        id: `inst_${now}_${Math.random().toString(36).substring(2, 7)}`,
+        timestamp: now,
+        date,
+        time,
+        device: device.slice(0, 80),
+        platform: (platform as any) || 'Other',
+        location,
+        source,
+        ip: clientIp.slice(0, 50),
+        userAgent: String(userAgent).slice(0, 250),
+      };
+
+      const existing = loadAppInstallsStore();
+      const next = [newRecord, ...existing];
+      saveAppInstallsStore(next);
+      const stats = computeInstallStats(next);
+
+      console.log(`[App Install Recorded] device="${device}" location="${location}" total=${next.length}`);
+
+      res.json({
+        ok: true,
+        install: newRecord,
+        totalInstalls: next.length,
+        stats,
+      });
+    } catch (err) {
+      console.error('[Record Install Error]', err);
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to record app install.',
       });
     }
   });

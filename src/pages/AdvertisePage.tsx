@@ -19,30 +19,14 @@ import {
 } from '../lib/imageUpload';
 import { uploadStallImageToStorage } from '../lib/supabase';
 
-const PLAN_OPTIONS = [
-  {
-    months: 1,
-    title: '1 Month Plan',
-    subtitle: 'Standard Hero Digital Display (30 Days)',
-    accent: 'gold' as const,
-  },
-  {
-    months: 2,
-    title: '2 Months Plan',
-    subtitle: 'Priority Rotating Hero Digital Display (60 Days)',
-    badge: 'Best Value',
-    accent: 'green' as const,
-  },
-  {
-    months: 3,
-    title: '3 Months Plan',
-    subtitle: 'Featured Partner Hero Digital Display (90 Days)',
-    accent: 'gold' as const,
-  },
-];
+import {
+  DEFAULT_ADVERT_MONTHLY_PRICE,
+  EGO_OLE_ADVERT_PLANS,
+} from '../types/market';
+import { addDaysToYmd, getLocalYmdDate } from '../lib/utils';
 
 export const AdvertisePage: React.FC = () => {
-  const { saveAdvert, advertMonthlyPrice, paymentSettings } = useMarket();
+  const { saveAdvert, paymentSettings } = useMarket();
 
   const [advertiserName, setAdvertiserName] = useState('');
   const [businessName, setBusinessName] = useState('');
@@ -59,7 +43,12 @@ export const AdvertisePage: React.FC = () => {
   const [successRef, setSuccessRef] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const calculatedAmount = advertMonthlyPrice * selectedPlanMonths;
+  const selectedPlan =
+    EGO_OLE_ADVERT_PLANS.find((p) => p.months === selectedPlanMonths) ||
+    EGO_OLE_ADVERT_PLANS[0];
+  const calculatedAmount = selectedPlan.price;
+  const startDateYmd = getLocalYmdDate();
+  const autoEndDateYmd = addDaysToYmd(startDateYmd, selectedPlan.days);
 
   const uploadOrCompressAdvertImage = async (
     file: File,
@@ -139,10 +128,8 @@ export const AdvertisePage: React.FC = () => {
     setSubmitting(true);
     setError(null);
     try {
-      const today = new Date().toISOString().split('T')[0];
-      const endDate = new Date(Date.now() + selectedPlanMonths * 30 * 24 * 3600 * 1000)
-        .toISOString()
-        .split('T')[0];
+      const today = getLocalYmdDate();
+      const endDate = addDaysToYmd(today, selectedPlan.days);
 
       const cleanDigits = phone.replace(/\D/g, '');
       const waTarget = cleanDigits.startsWith('234')
@@ -150,12 +137,13 @@ export const AdvertisePage: React.FC = () => {
         : `234${cleanDigits.replace(/^0+/, '').slice(-10)}`;
 
       const refId = await saveAdvert({
-        advertiserName: businessName.trim() || advertiserName.trim(),
+        advertiserName: advertiserName.trim() || businessName.trim(),
+        applicantName: advertiserName.trim(),
         businessName: businessName.trim(),
         sponsorLocation: businessLocation.trim() || 'Awka, Anambra State',
-        sponsorDuration: `${selectedPlanMonths} Mo`,
+        sponsorDuration: selectedPlan.durationLabel,
         contactPhone: phone.trim(),
-        planMonths: selectedPlanMonths,
+        planMonths: selectedPlan.months,
         imageUrl: bannerImageUrl.trim(),
         proofOfPaymentUrl: proofImageUrl.trim(),
         linkOrWhatsapp: `https://wa.me/${waTarget}?text=Hello%20${encodeURIComponent(businessName.trim() || advertiserName.trim())}`,
@@ -163,8 +151,9 @@ export const AdvertisePage: React.FC = () => {
         startDate: today,
         endDate,
         status: 'pending',
-        monthlyPrice: advertMonthlyPrice,
+        monthlyPrice: DEFAULT_ADVERT_MONTHLY_PRICE,
         amountPaid: calculatedAmount,
+        submittedAtMs: Date.now(),
       });
 
       setSuccessRef(refId);
@@ -266,9 +255,9 @@ export const AdvertisePage: React.FC = () => {
                 </div>
 
                 <div className="flex flex-col gap-3.5 w-full">
-                  {PLAN_OPTIONS.map((plan) => {
+                  {EGO_OLE_ADVERT_PLANS.map((plan) => {
                     const isSelected = selectedPlanMonths === plan.months;
-                    const price = advertMonthlyPrice * plan.months;
+                    const price = plan.price;
                     const isGreen = plan.accent === 'green';
 
                     return (
@@ -543,11 +532,13 @@ export const AdvertisePage: React.FC = () => {
               <div className="rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-4 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 border border-[#D4AF37]/50">
                 <div>
                   <p className="text-xs text-[#9CA3AF]">
-                    Total Selected Plan ({selectedPlanMonths}{' '}
-                    {selectedPlanMonths === 1 ? 'Month' : 'Months'}):
+                    Total Selected Plan ({selectedPlan.durationLabel}):
                   </p>
                   <p className="text-xl font-black text-[#D4AF37]">
                     ₦{calculatedAmount.toLocaleString()}
+                  </p>
+                  <p className="text-[11px] font-mono text-[#CCCCCC] mt-0.5">
+                    Duration: {startDateYmd} → {autoEndDateYmd} ({selectedPlan.days} days)
                   </p>
                 </div>
                 <button

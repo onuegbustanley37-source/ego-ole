@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { isInstallAlreadyTrackedRecently, recordAppInstallApi } from '../lib/appInstalls';
 
 export interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -52,6 +53,9 @@ export function usePWAInstall() {
       setIsInstalled(true);
       setDeferredPrompt(null);
       window.__egoOleDeferredPrompt = null;
+      if (!isInstallAlreadyTrackedRecently()) {
+        void recordAppInstallApi({ source: 'appinstalled' });
+      }
       window.dispatchEvent(new CustomEvent('ego-ole-app-installed'));
     };
 
@@ -76,6 +80,9 @@ export function usePWAInstall() {
         setIsInstalled(true);
         setDeferredPrompt(null);
         window.__egoOleDeferredPrompt = null;
+        if (!isInstallAlreadyTrackedRecently()) {
+          void recordAppInstallApi({ source: 'pwa_prompt' });
+        }
         window.dispatchEvent(new CustomEvent('ego-ole-app-installed'));
         return 'installed';
       }

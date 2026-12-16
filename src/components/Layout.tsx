@@ -59,6 +59,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     currentBuyer,
     activeAdminAccount,
     isAdmin,
+    adverts,
     adminViewMode,
     setAdminViewMode,
     openBuyerSignIn,
@@ -66,6 +67,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     signOutUser,
     refreshLiveData,
   } = useMarket();
+
+  const pendingAdvertCount = isAdmin
+    ? adverts.filter((ad) => ad.status === 'pending').length
+    : 0;
 
   const location = useLocation();
   const navigate = useNavigate();
@@ -302,6 +307,20 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
             {currentVendor ? (
               <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                {isAdmin && (
+                  <Link
+                    to="/ego-ole-owner-2026?tab=adverts&subtab=pending"
+                    className="relative inline-flex items-center gap-1 h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-[10px] sm:text-xs font-extrabold whitespace-nowrap transition-colors"
+                  >
+                    <Shield className="h-3.5 w-3.5 shrink-0" />
+                    <span>Admin</span>
+                    {pendingAdvertCount > 0 && (
+                      <span className="rounded-full bg-[#DC2626] text-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-black leading-none">
+                        {pendingAdvertCount}
+                      </span>
+                    )}
+                  </Link>
+                )}
                 <Link
                   to="/vendor/dashboard"
                   title={`${currentVendor.brandName} (${currentVendor.phone})`}
@@ -329,12 +348,17 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             ) : isAdmin || activeAdminAccount ? (
               <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
                 <Link
-                  to="/ego-ole-owner-2026"
+                  to={pendingAdvertCount > 0 ? '/ego-ole-owner-2026?tab=adverts&subtab=pending' : '/ego-ole-owner-2026'}
                   className="inline-flex items-center gap-1 h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-[10px] sm:text-xs font-extrabold whitespace-nowrap transition-colors"
                 >
                   <Shield className="h-3.5 w-3.5 shrink-0" />
                   <span className="hidden sm:inline">Admin Dashboard</span>
                   <span className="sm:hidden">Owner</span>
+                  {pendingAdvertCount > 0 && (
+                    <span className="rounded-full bg-[#DC2626] text-[#FFFFFF] px-1.5 py-0.5 text-[10px] font-black leading-none">
+                      {pendingAdvertCount}
+                    </span>
+                  )}
                 </Link>
                 <Button
                   size="sm"

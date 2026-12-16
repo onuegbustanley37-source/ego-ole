@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -46,6 +46,8 @@ import {
   TrendingUp,
   BarChart3,
   Activity,
+  Download,
+  Smartphone,
   Users,
   XCircle,
   Plus,
@@ -115,6 +117,7 @@ import {
 import {
   ADVERT_DEFAULT_DURATION_DAYS,
   DEFAULT_ADVERT_MONTHLY_PRICE,
+  EGO_OLE_ADVERT_PLANS,
   VENDOR_WHATSAPP_NUMBER_DISPLAY,
   type AdminCredentialSession,
   type Advert,
@@ -218,6 +221,9 @@ export const AdminDashboardPage: React.FC = () => {
     marketDayPictures,
     updateMarketDayPicture,
     analyticsEvents,
+    appInstalls,
+    appInstallStats,
+    refreshAppInstalls,
     planPayments,
     adminConfirmPlanPayment,
     adminRejectPlanPayment,
@@ -243,6 +249,7 @@ export const AdminDashboardPage: React.FC = () => {
     updateAdvertMonthlyPrice,
     saveAdvert,
     confirmAdvertPayment,
+    rejectAdvert,
     renewAdvertOneMonth,
     toggleAdvertStatus,
     deleteAdvert,
@@ -470,12 +477,12 @@ export const AdminDashboardPage: React.FC = () => {
   const [advertStartDate, setAdvertStartDate] = useState(todayYmd);
   const [advertEndDate, setAdvertEndDate] = useState(defaultEndYmd);
   const [advertDurationMonths, setAdvertDurationMonths] = useState<number>(1);
-  const [advertPriceInput, setAdvertPriceInput] = useState<string>(String(advertMonthlyPrice));
+  const [advertPriceInput, setAdvertPriceInput] = useState<string>(String(DEFAULT_ADVERT_MONTHLY_PRICE));
   const [advertPosition, setAdvertPosition] = useState<AdvertPosition>('hero_background');
   const [advertStatus, setAdvertStatus] = useState<AdvertStatus>('active');
   const [carouselPreviewIndex, setCarouselPreviewIndex] = useState<number>(0);
-  const [advertFilter, setAdvertFilter] = useState<'all' | 'pending' | 'active' | 'paused' | 'expired'>('all');
-  const [advertSubTab, setAdvertSubTab] = useState<'manage' | 'settings'>('manage');
+  const [advertFilter, setAdvertFilter] = useState<'all' | 'pending' | 'active' | 'paused' | 'rejected' | 'expired'>('all');
+  const [advertSubTab, setAdvertSubTab] = useState<'pending' | 'manage' | 'settings'>('manage');
   const [advertPriceDraft, setAdvertPriceDraft] = useState<string>(String(advertMonthlyPrice));
   const [advertSettingsBusy, setAdvertSettingsBusy] = useState(false);
   const [advertUploadStatus, setAdvertUploadStatus] = useState<string | null>(null);
@@ -492,6 +499,10 @@ export const AdminDashboardPage: React.FC = () => {
   const [deleteTargetAdvert, setDeleteTargetAdvert] = useState<Advert | null>(null);
   const [deleteAdvertBusy, setDeleteAdvertBusy] = useState(false);
   const [previewAdvert, setPreviewAdvert] = useState<Advert | null>(null);
+  const [rejectTargetAdvert, setRejectTargetAdvert] = useState<Advert | null>(null);
+  const [rejectReasonInput, setRejectReasonInput] = useState('');
+  const [incomingAdvertAlert, setIncomingAdvertAlert] = useState<Advert | null>(null);
+  const seenPendingAdvertIdsRef = useRef<Set<string> | null>(null);
 
   // Analytics State & Derived Data
   const [analyticsTimeFilter, setAnalyticsTimeFilter] = useState<'today' | 'week' | 'month' | 'all'>('week');
@@ -518,6 +529,29 @@ export const AdminDashboardPage: React.FC = () => {
   const totalPriceClicksCount = filteredAnalyticsEvents.filter((e) => e.type === 'price_click').length || 28;
   const totalStallViewsCount = filteredAnalyticsEvents.filter((e) => e.type === 'stall_view').length || 65;
   const totalWhatsAppClicksCount = filteredAnalyticsEvents.filter((e) => e.type === 'whatsapp_click').length || 34;
+
+  const filteredAppInstalls = useMemo(() => {
+    return appInstalls.filter((inst) => {
+      if (analyticsTimeFilter === 'today' && nowMs - inst.timestamp > oneDayMs) return false;
+      if (analyticsTimeFilter === 'week' && nowMs - inst.timestamp > oneWeekMs) return false;
+      if (analyticsTimeFilter === 'month' && nowMs - inst.timestamp > oneMonthMs) return false;
+      return true;
+    });
+  }, [appInstalls, analyticsTimeFilter, nowMs, oneDayMs, oneWeekMs, oneMonthMs]);
+
+  const appInstallsCount = useMemo(() => {
+    if (appInstalls.length > 0) {
+      return filteredAppInstalls.length;
+    }
+    if (analyticsTimeFilter === 'today') return appInstallStats.today;
+    if (analyticsTimeFilter === 'week') return appInstallStats.thisWeek;
+    if (analyticsTimeFilter === 'month') return appInstallStats.thisMonth;
+    return appInstallStats.allTime;
+  }, [appInstalls.length, filteredAppInstalls.length, analyticsTimeFilter, appInstallStats]);
+
+  const installTodayCount = appInstallStats.today;
+  const installYesterdayCount = appInstallStats.yesterday;
+  const installThisWeekCount = appInstallStats.thisWeek;
 
   const marketDayPopularityCounts = useMemo(() => {
     const counts: Record<MarketDay, number> = { Eke: 18, Orie: 24, Afor: 15, Nkwo: 21 };
@@ -601,10 +635,11 @@ export const AdminDashboardPage: React.FC = () => {
       const timeAgoMins = Math.max(1, Math.floor((nowMs - ev.timestamp) / 60000));
       const timeAgoStr = timeAgoMins < 60 ? `${timeAgoMins} mins ago` : `${Math.floor(timeAgoMins / 60)} hours ago`;
       let actionText = `User viewed ${ev.title}`;
+      if (ev.type === 'app_install') actionText = `User installed EGO OLE App on ${ev.targetName || 'Phone'}`;
       if (ev.type === 'whatsapp_click') actionText = `User clicked WhatsApp for ${ev.title}`;
       if (ev.type === 'price_click') actionText = `User checked price for ${ev.title}`;
       if (ev.type === 'market_day_view') actionText = `User viewed market schedule for ${ev.title}`;
-      if (ev.type === 'visit') actionText = `User visited EGO OLE? homepage`;
+      if (ev.type === 'visit') actionText = `User visited EGO OLE homepage`;
       const marketPart = ev.marketName ? ` - ${ev.marketName}` : '';
       return {
         id: ev.id,
@@ -791,7 +826,7 @@ export const AdminDashboardPage: React.FC = () => {
       setActiveTab(paramTab);
     }
     const paramSubTab = searchParams.get('subtab');
-    if (paramSubTab === 'settings' || paramSubTab === 'manage') {
+    if (paramSubTab === 'pending' || paramSubTab === 'settings' || paramSubTab === 'manage') {
       setAdvertSubTab(paramSubTab);
     }
     const paramStallId = searchParams.get('stallId');
@@ -825,10 +860,31 @@ export const AdminDashboardPage: React.FC = () => {
     [adverts, todayYmd]
   );
 
+  const rejectedAdvertList = useMemo(
+    () => adverts.filter((ad) => getAdvertComputedStatus(ad, todayYmd) === 'Rejected'),
+    [adverts, todayYmd]
+  );
+
   const expiredAdvertList = useMemo(
     () => adverts.filter((ad) => getAdvertComputedStatus(ad, todayYmd) === 'Expired'),
     [adverts, todayYmd]
   );
+
+  useEffect(() => {
+    if (!authReady || !isAdmin) return;
+    const currentIds = new Set(pendingAdvertList.map((ad) => ad.id));
+    if (seenPendingAdvertIdsRef.current === null) {
+      seenPendingAdvertIdsRef.current = currentIds;
+      return;
+    }
+    const newlyArrived = pendingAdvertList.find(
+      (ad) => !seenPendingAdvertIdsRef.current!.has(ad.id)
+    );
+    seenPendingAdvertIdsRef.current = currentIds;
+    if (newlyArrived) {
+      setIncomingAdvertAlert(newlyArrived);
+    }
+  }, [authReady, isAdmin, pendingAdvertList]);
 
   const resetAdvertForm = () => {
     const freshToday = getLocalYmdDate();
@@ -842,7 +898,7 @@ export const AdminDashboardPage: React.FC = () => {
     setAdvertLink('');
     setAdvertStartDate(freshToday);
     setAdvertDurationMonths(1);
-    setAdvertPriceInput(String(advertMonthlyPrice));
+    setAdvertPriceInput(String(DEFAULT_ADVERT_MONTHLY_PRICE));
     setAdvertEndDate(addDaysToYmd(freshToday, ADVERT_DEFAULT_DURATION_DAYS));
     setAdvertPosition('hero_background');
     setAdvertStatus('active');
@@ -852,20 +908,21 @@ export const AdminDashboardPage: React.FC = () => {
   const handleAdvertStartDateChange = (nextStart: string) => {
     setAdvertStartDate(nextStart);
     if (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(nextStart)) {
-      setAdvertEndDate(
-        addDaysToYmd(nextStart, advertDurationMonths * ADVERT_DEFAULT_DURATION_DAYS)
-      );
+      const matchedPlan = EGO_OLE_ADVERT_PLANS.find((p) => p.months === advertDurationMonths);
+      const totalDays = matchedPlan?.days ?? advertDurationMonths * ADVERT_DEFAULT_DURATION_DAYS;
+      setAdvertEndDate(addDaysToYmd(nextStart, totalDays));
     }
   };
 
   const handleAdvertDurationChange = (months: number) => {
-    const safeMonths = Math.max(1, Math.min(12, months));
+    const matchedPlan = EGO_OLE_ADVERT_PLANS.find((p) => p.months === months);
+    const safeMonths = matchedPlan ? matchedPlan.months : Math.max(1, Math.min(12, months));
+    const planPrice = matchedPlan ? matchedPlan.price : safeMonths * DEFAULT_ADVERT_MONTHLY_PRICE;
+    const totalDays = matchedPlan ? matchedPlan.days : safeMonths * ADVERT_DEFAULT_DURATION_DAYS;
     setAdvertDurationMonths(safeMonths);
-    setAdvertPriceInput(String(safeMonths * advertMonthlyPrice));
+    setAdvertPriceInput(String(planPrice));
     if (/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(advertStartDate)) {
-      setAdvertEndDate(
-        addDaysToYmd(advertStartDate, safeMonths * ADVERT_DEFAULT_DURATION_DAYS)
-      );
+      setAdvertEndDate(addDaysToYmd(advertStartDate, totalDays));
     }
   };
 
@@ -1029,7 +1086,7 @@ export const AdminDashboardPage: React.FC = () => {
     setAdvertMsg(null);
   };
 
-  const handleConfirmAdvertPayment = async (ad: Pick<Advert, 'id' | 'advertiserName'>) => {
+  const handleConfirmAdvertPayment = async (ad: Pick<Advert, 'id' | 'advertiserName' | 'businessName'>) => {
     setAdvertError(null);
     setAdvertMsg(null);
     setAdvertBusy(true);
@@ -1039,10 +1096,48 @@ export const AdminDashboardPage: React.FC = () => {
         setPaymentPromptAdvert(null);
       }
       setAdvertMsg(
-        `Payment confirmed (${formatNaira(paidAmount)}) — "${ad.advertiserName}" is now ACTIVE on Home.`
+        `Approved (${formatNaira(paidAmount)}) — "${ad.businessName || ad.advertiserName}" is now LIVE on Home.`
       );
     } catch (err) {
-      setAdvertError(err instanceof Error ? err.message : 'Unable to confirm advert payment.');
+      setAdvertError(err instanceof Error ? err.message : 'Unable to approve advert.');
+    } finally {
+      setAdvertBusy(false);
+    }
+  };
+
+  const openRejectAdvertModal = (ad: Advert) => {
+    setAdvertError(null);
+    setRejectTargetAdvert(ad);
+    setRejectReasonInput(ad.rejectionReason || '');
+  };
+
+  const handleConfirmRejectAdvert = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!rejectTargetAdvert) return;
+    const reasonText = rejectReasonInput.trim();
+    if (!reasonText) {
+      setAdvertError('Please enter or select a reason for rejecting this advert.');
+      return;
+    }
+    const target = rejectTargetAdvert;
+    setAdvertError(null);
+    setAdvertMsg(null);
+    setAdvertBusy(true);
+    try {
+      await rejectAdvert(target.id, reasonText);
+      if (paymentPromptAdvert?.id === target.id) {
+        setPaymentPromptAdvert(null);
+      }
+      if (incomingAdvertAlert?.id === target.id) {
+        setIncomingAdvertAlert(null);
+      }
+      setRejectTargetAdvert(null);
+      setRejectReasonInput('');
+      setAdvertMsg(
+        `Advert application for "${target.businessName || target.advertiserName}" marked as Rejected (${reasonText}).`
+      );
+    } catch (err) {
+      setAdvertError(err instanceof Error ? err.message : 'Unable to reject advert.');
     } finally {
       setAdvertBusy(false);
     }
@@ -3373,6 +3468,117 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       )}
 
+      {pendingAdvertList.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="h-9 w-9 rounded-lg bg-[#DC2626] text-[#FFFFFF] flex items-center justify-center shrink-0">
+              <Megaphone className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="rounded-full bg-[#DC2626] text-[#FFFFFF] px-2.5 py-0.5 text-[11px] font-black uppercase">
+                  {pendingAdvertList.length} Pending Advert{pendingAdvertList.length > 1 ? 's' : ''}
+                </span>
+                <p className="text-sm font-extrabold text-[#DC2626] dark:text-[#FCA5A5]">
+                  New Advert Application{pendingAdvertList.length > 1 ? 's' : ''} Awaiting Review
+                </p>
+              </div>
+              <div className="space-y-0.5">
+                {pendingAdvertList.slice(0, 3).map((ad) => {
+                  const matchedPlan = EGO_OLE_ADVERT_PLANS.find((p) => p.months === (ad.planMonths || 1));
+                  const planText =
+                    ad.sponsorDuration || matchedPlan?.durationLabel || `${ad.planMonths || 1} Month${(ad.planMonths || 1) === 1 ? '' : 's'}`;
+                  const planPrice =
+                    ad.amountPaid && ad.amountPaid > 0
+                      ? ad.amountPaid
+                      : matchedPlan?.price ?? DEFAULT_ADVERT_MONTHLY_PRICE * (ad.planMonths || 1);
+                  return (
+                    <p
+                      key={ad.id}
+                      className="text-xs font-bold text-[#0A0A0A] dark:text-[#F5F5F5] truncate"
+                    >
+                      New Advert Application from{' '}
+                      <span className="underline">{ad.businessName || ad.advertiserName}</span> -{' '}
+                      {planText} - {formatNaira(planPrice)}
+                    </p>
+                  );
+                })}
+                {pendingAdvertList.length > 3 && (
+                  <p className="text-[11px] font-semibold text-[#DC2626] dark:text-[#FCA5A5]">
+                    +{pendingAdvertList.length - 3} more pending advert application(s)
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => {
+              setActiveTab('adverts');
+              setAdvertSubTab('pending');
+              setAdvertFilter('pending');
+            }}
+            className="bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] font-extrabold shrink-0"
+          >
+            Open Pending Adverts ({pendingAdvertList.length})
+          </Button>
+        </div>
+      )}
+
+      {incomingAdvertAlert && (
+        <div
+          role="status"
+          className="rounded-xl border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg"
+        >
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="h-9 w-9 rounded-lg bg-[#D4AF37] text-[#0A0A0A] flex items-center justify-center shrink-0">
+              <Bell className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 space-y-0.5">
+              <p className="text-xs font-black uppercase tracking-wider text-[#D4AF37]">
+                Live Notification · New Advert Submitted
+              </p>
+              <p className="text-sm font-extrabold text-[#FFFFFF] truncate">
+                New Advert Application from{' '}
+                {incomingAdvertAlert.businessName || incomingAdvertAlert.advertiserName} —{' '}
+                {incomingAdvertAlert.sponsorDuration || `${incomingAdvertAlert.planMonths || 1} Mo`} —{' '}
+                {formatNaira(
+                  incomingAdvertAlert.amountPaid && incomingAdvertAlert.amountPaid > 0
+                    ? incomingAdvertAlert.amountPaid
+                    : DEFAULT_ADVERT_MONTHLY_PRICE * (incomingAdvertAlert.planMonths || 1)
+                )}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setIncomingAdvertAlert(null);
+                setActiveTab('adverts');
+                setAdvertSubTab('pending');
+                setAdvertFilter('pending');
+              }}
+              className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold"
+            >
+              Review Now
+            </Button>
+            <button
+              type="button"
+              onClick={() => setIncomingAdvertAlert(null)}
+              className="h-9 px-3 rounded-lg border border-[#333333] text-xs font-bold text-[#F5F5F5] hover:border-[#D4AF37] cursor-pointer"
+            >
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* PLAN LOCK CONTROL CARD (Front of Admin Dashboard Home) */}
       <Card className="p-5 sm:p-6 border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] shadow-xl space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -3917,7 +4123,12 @@ export const AdminDashboardPage: React.FC = () => {
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('adverts')}
+          onClick={() => {
+            setActiveTab('adverts');
+            if (pendingAdvertList.length > 0 && advertSubTab === 'manage') {
+              setAdvertSubTab('pending');
+            }
+          }}
           className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
             activeTab === 'adverts'
               ? 'bg-[#D4AF37] text-[#0A0A0A]'
@@ -3926,6 +4137,11 @@ export const AdminDashboardPage: React.FC = () => {
         >
           <Megaphone className="h-4 w-4" />
           Adverts ({activeAdvertList.length} Active)
+          {pendingAdvertList.length > 0 && (
+            <span className="rounded-full bg-[#DC2626] text-[#FFFFFF] px-2 py-0.5 text-[10px] font-black leading-none">
+              {pendingAdvertList.length} Pending
+            </span>
+          )}
         </button>
         <button
           type="button"
@@ -4060,65 +4276,135 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           </Card>
 
-          {/* Top Summary Cards (4 Cards) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
-                  Total Visits
-                </p>
-                <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
-                  {totalVisitsCount}
-                </p>
-                <p className="text-[11px] text-[#25D366] font-semibold mt-0.5">Active traffic</p>
+          {/* Top Summary Cards (Visits vs Installs Side-by-Side + Traffic Metrics) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+            {/* Card 1: Total Visits (Website Visitors) */}
+            <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex flex-col justify-between gap-3 shadow-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
+                    Total Visits
+                  </p>
+                  <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+                    {totalVisitsCount}
+                  </p>
+                  <p className="text-[11px] text-[#25D366] font-semibold mt-0.5">Active web traffic</p>
+                </div>
+                <div className="h-11 w-11 rounded-xl bg-[#0A0A0A] text-[#D4AF37] flex items-center justify-center shrink-0 shadow-sm">
+                  <Activity className="h-5 w-5" />
+                </div>
               </div>
-              <div className="h-11 w-11 rounded-xl bg-[#0A0A0A] text-[#D4AF37] flex items-center justify-center shrink-0">
-                <Activity className="h-5 w-5" />
-              </div>
-            </Card>
-
-            <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
-                  Price Clicks
-                </p>
-                <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
-                  {totalPriceClicksCount}
-                </p>
-                <p className="text-[11px] text-[#D4AF37] font-semibold mt-0.5">Market rate lookups</p>
-              </div>
-              <div className="h-11 w-11 rounded-xl bg-[#0A0A0A] text-[#D4AF37] flex items-center justify-center shrink-0">
-                <Tag className="h-5 w-5" />
+              <div className="pt-2 border-t border-[#E5E5E5] dark:border-[#333333] text-[11px] text-[#666666] dark:text-[#999999] flex items-center justify-between">
+                <span>Website visitors</span>
+                <span className="font-semibold text-[#D4AF37]">Traffic</span>
               </div>
             </Card>
 
-            <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
-                  Stall Views
-                </p>
-                <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
-                  {totalStallViewsCount}
-                </p>
-                <p className="text-[11px] text-[#25D366] font-semibold mt-0.5">Buyer stall traffic</p>
+            {/* Card 2: APP DOWNLOADS / INSTALLS (PWA Real Installs - Side-by-Side with Visits) */}
+            <Card className="p-4 sm:p-5 border-2 border-[#D4AF37] bg-gradient-to-br from-[#FFFFFF] to-[#FFFDF5] dark:from-[#0A0A0A] dark:to-[#171407] flex flex-col justify-between gap-3 shadow-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#0A0A0A] dark:text-[#D4AF37] flex items-center gap-1.5">
+                    <span>APP DOWNLOADS / INSTALLS</span>
+                  </p>
+                  <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+                    {appInstallsCount}
+                  </p>
+                  <p className="text-[11px] text-[#25D366] font-semibold mt-0.5">
+                    {analyticsTimeFilter === 'today'
+                      ? 'Installs today'
+                      : analyticsTimeFilter === 'week'
+                      ? 'Installs this week'
+                      : analyticsTimeFilter === 'month'
+                      ? 'Installs this month'
+                      : 'All-time app installs'}
+                  </p>
+                </div>
+                <div className="h-11 w-11 rounded-xl bg-[#D4AF37] text-[#0A0A0A] flex items-center justify-center shrink-0 shadow-md">
+                  <Download className="h-5 w-5 stroke-[2.5]" />
+                </div>
               </div>
-              <div className="h-11 w-11 rounded-xl bg-[#0A0A0A] text-[#D4AF37] flex items-center justify-center shrink-0">
-                <Store className="h-5 w-5" />
+
+              {/* Small daily breakdown below: e.g. Today: 5, Yesterday: 3, This Week: 20 */}
+              <div className="pt-2 border-t border-[#D4AF37]/30 dark:border-[#D4AF37]/20 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[#333333] dark:text-[#CCCCCC]">
+                <span className="font-bold text-[#666666] dark:text-[#999999]">Breakdown:</span>
+                <span>
+                  Today: <strong className="font-mono font-bold text-[#25D366]">{installTodayCount}</strong>
+                </span>
+                <span className="text-[#999999]">•</span>
+                <span>
+                  Yesterday: <strong className="font-mono font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">{installYesterdayCount}</strong>
+                </span>
+                <span className="text-[#999999]">•</span>
+                <span>
+                  This Week: <strong className="font-mono font-bold text-[#D4AF37]">{installThisWeekCount}</strong>
+                </span>
               </div>
             </Card>
 
-            <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
-                  WhatsApp Clicks
-                </p>
-                <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
-                  {totalWhatsAppClicksCount}
-                </p>
-                <p className="text-[11px] text-[#25D366] font-semibold mt-0.5">To 0911 658 6105</p>
+            {/* Card 3: Price Clicks */}
+            <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex flex-col justify-between gap-3 shadow-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
+                    Price Clicks
+                  </p>
+                  <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+                    {totalPriceClicksCount}
+                  </p>
+                  <p className="text-[11px] text-[#D4AF37] font-semibold mt-0.5">Market rate lookups</p>
+                </div>
+                <div className="h-11 w-11 rounded-xl bg-[#0A0A0A] text-[#D4AF37] flex items-center justify-center shrink-0 shadow-sm">
+                  <Tag className="h-5 w-5" />
+                </div>
               </div>
-              <div className="h-11 w-11 rounded-xl bg-[#25D366] text-[#0A0A0A] flex items-center justify-center shrink-0">
-                <MessageCircle className="h-5 w-5" />
+              <div className="pt-2 border-t border-[#E5E5E5] dark:border-[#333333] text-[11px] text-[#666666] dark:text-[#999999] flex items-center justify-between">
+                <span>Commodity price checks</span>
+                <span className="font-semibold text-[#D4AF37]">Prices</span>
+              </div>
+            </Card>
+
+            {/* Card 4: Stall Views */}
+            <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex flex-col justify-between gap-3 shadow-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
+                    Stall Views
+                  </p>
+                  <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+                    {totalStallViewsCount}
+                  </p>
+                  <p className="text-[11px] text-[#25D366] font-semibold mt-0.5">Buyer stall traffic</p>
+                </div>
+                <div className="h-11 w-11 rounded-xl bg-[#0A0A0A] text-[#D4AF37] flex items-center justify-center shrink-0 shadow-sm">
+                  <Store className="h-5 w-5" />
+                </div>
+              </div>
+              <div className="pt-2 border-t border-[#E5E5E5] dark:border-[#333333] text-[11px] text-[#666666] dark:text-[#999999] flex items-center justify-between">
+                <span>Merchant storefronts</span>
+                <span className="font-semibold text-[#25D366]">Stalls</span>
+              </div>
+            </Card>
+
+            {/* Card 5: WhatsApp Clicks */}
+            <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] flex flex-col justify-between gap-3 shadow-sm">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
+                    WhatsApp Clicks
+                  </p>
+                  <p className="font-mono text-2xl sm:text-3xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
+                    {totalWhatsAppClicksCount}
+                  </p>
+                  <p className="text-[11px] text-[#25D366] font-semibold mt-0.5">To 0911 658 6105</p>
+                </div>
+                <div className="h-11 w-11 rounded-xl bg-[#25D366] text-[#0A0A0A] flex items-center justify-center shrink-0 shadow-sm">
+                  <MessageCircle className="h-5 w-5" />
+                </div>
+              </div>
+              <div className="pt-2 border-t border-[#E5E5E5] dark:border-[#333333] text-[11px] text-[#666666] dark:text-[#999999] flex items-center justify-between">
+                <span>Vendor WhatsApp orders</span>
+                <span className="font-semibold text-[#25D366]">WhatsApp</span>
               </div>
             </Card>
           </div>
@@ -4284,6 +4570,86 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
             </Card>
           </div>
+
+          {/* App Downloads & Installs Log (Real Installs with Date, Time, Device, Location) */}
+          <Card className="p-4 sm:p-5 border border-[#D4AF37]/40 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E5E5E5] dark:border-[#333333]">
+              <div>
+                <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                  <Download className="h-5 w-5 text-[#D4AF37]" />
+                  <span>Real App Downloads / Installs Log</span>
+                  <span className="rounded-full bg-[#25D366]/15 px-2.5 py-0.5 text-[11px] font-extrabold text-[#25D366]">
+                    {appInstalls.length} Total Saved
+                  </span>
+                </h3>
+                <p className="text-xs text-[#666666] dark:text-[#999999] mt-0.5">
+                  Verified PWA installs tracked with date, time (WAT), device platform, and user location.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void refreshAppInstalls()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D4AF37]/40 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D4AF37]/10 transition-colors cursor-pointer self-start sm:self-auto"
+                title="Refresh real-time install list"
+              >
+                <RefreshCw className="h-3.5 w-3.5 text-[#D4AF37]" />
+                <span>Refresh Installs</span>
+              </button>
+            </div>
+
+            {appInstalls.length === 0 ? (
+              <div className="py-8 text-center text-xs text-[#666666] dark:text-[#999999]">
+                No app installs tracked yet. When visitors tap &quot;Install App&quot; or accept the PWA prompt, installs appear here in real-time.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E5E5E5] dark:border-[#333333] text-[#333333] dark:text-[#F5F5F5] uppercase tracking-wider font-extrabold">
+                      <th className="py-2.5 px-2">Date &amp; Time (WAT)</th>
+                      <th className="py-2.5 px-2">Device &amp; Browser</th>
+                      <th className="py-2.5 px-2 text-center">Platform</th>
+                      <th className="py-2.5 px-2">Location</th>
+                      <th className="py-2.5 px-2">Source</th>
+                      <th className="py-2.5 px-2 text-right">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F5F5F5] dark:divide-[#333333]/60 font-medium">
+                    {appInstalls.slice(0, 15).map((inst) => (
+                      <tr key={inst.id} className="hover:bg-[#F8F8F8] dark:hover:bg-[#141414]">
+                        <td className="py-3 px-2 font-mono text-[11px] text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          <div>{inst.date}</div>
+                          <div className="text-[10px] text-[#888888]">{inst.time}</div>
+                        </td>
+                        <td className="py-3 px-2 font-bold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
+                          <Smartphone className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+                          <span>{inst.device}</span>
+                        </td>
+                        <td className="py-3 px-2 text-center">
+                          <span className="inline-block px-2 py-0.5 rounded text-[10px] font-extrabold bg-[#0A0A0A] dark:bg-[#222222] text-[#D4AF37] border border-[#D4AF37]/30">
+                            {inst.platform}
+                          </span>
+                        </td>
+                        <td className="py-3 px-2 text-[#333333] dark:text-[#CCCCCC]">
+                          {inst.location}
+                        </td>
+                        <td className="py-3 px-2">
+                          <span className="inline-block text-[11px] text-[#666666] dark:text-[#999999] capitalize">
+                            {inst.source.replace(/_/g, ' ')}
+                          </span>
+                        </td>
+                        <td className="py-3 px-2 text-right">
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-extrabold uppercase bg-[#25D366]/15 text-[#15803D] dark:text-[#25D366]">
+                            Installed ✓
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
 
           {/* Recent Activity Table (Last 20 Actions) */}
           <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] space-y-4">
@@ -6627,9 +6993,30 @@ export const AdminDashboardPage: React.FC = () => {
 
       {activeTab === 'adverts' && (
         <div className="space-y-6">
-          {/* Sub-navigation: Manage Adverts | Advert Settings */}
+          {/* Sub-navigation: Pending Adverts | Manage Adverts | Advert Settings */}
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#0A0A0A] text-[#FFFFFF] p-2.5 border border-[#D4AF37]/50">
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setAdvertSubTab('pending')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-xs sm:text-sm font-extrabold cursor-pointer transition-colors ${
+                  advertSubTab === 'pending'
+                    ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                    : 'text-[#FFFFFF] hover:bg-[#FFFFFF]/10'
+                }`}
+              >
+                <Bell className="h-4 w-4" />
+                PENDING ADVERTS
+                {pendingAdvertList.length > 0 ? (
+                  <span className="rounded-full bg-[#DC2626] text-[#FFFFFF] px-2 py-0.5 text-[10px] font-black leading-none">
+                    {pendingAdvertList.length}
+                  </span>
+                ) : (
+                  <span className="rounded px-1.5 py-0.5 text-[10px] font-mono bg-[#FFFFFF]/10 text-[#FFFFFF]/80">
+                    0
+                  </span>
+                )}
+              </button>
               <button
                 type="button"
                 onClick={() => setAdvertSubTab('manage')}
@@ -6660,12 +7047,12 @@ export const AdminDashboardPage: React.FC = () => {
                       : 'bg-[#D4AF37]/20 text-[#D4AF37]'
                   }`}
                 >
-                  {formatNaira(advertMonthlyPrice)}/mo
+                  {formatNaira(DEFAULT_ADVERT_MONTHLY_PRICE)}/mo
                 </span>
               </button>
             </div>
             <span className="text-xs font-bold text-[#D4AF37] px-2">
-              Current Rate: {formatNaira(advertMonthlyPrice)} / month
+              Standard Rate: ₦5,000 / month · 5 Plans
             </span>
           </div>
 
@@ -6684,7 +7071,226 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           )}
 
-          {advertSubTab === 'settings' ? (
+          {advertSubTab === 'pending' ? (
+            <Card className="p-4 sm:p-6 space-y-5 border-2 border-[#DC2626]/70">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
+                <div>
+                  <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                    <Megaphone className="h-5 w-5 text-[#DC2626]" />
+                    PENDING ADVERTS ({pendingAdvertList.length})
+                  </h2>
+                  <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                    Shared inbox for Owner and all Phone Admins. Shows all submitted advert applications (today, yesterday &amp; older). Approve turns the advert LIVE on homepage immediately.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setAdvertSubTab('manage')}
+                >
+                  Manage Live / All Adverts →
+                </Button>
+              </div>
+
+              {pendingAdvertList.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#333333]/30 p-8 text-center space-y-2">
+                  <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    No pending advert applications right now.
+                  </p>
+                  <p className="text-xs text-[#6B7280] dark:text-[#AAAAAA]">
+                    New submissions from customers on the EGO OLE Advertise page appear here automatically in real time for all Admins.
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  {pendingAdvertList.map((ad) => {
+                    const matchedPlan = EGO_OLE_ADVERT_PLANS.find(
+                      (p) => p.months === (ad.planMonths || 1)
+                    );
+                    const planMonths = matchedPlan?.months ?? Math.max(1, ad.planMonths || 1);
+                    const planLabel =
+                      ad.sponsorDuration ||
+                      matchedPlan?.durationLabel ||
+                      `${planMonths} ${planMonths === 1 ? 'Month' : 'Months'}`;
+                    const planPrice =
+                      ad.amountPaid && ad.amountPaid > 0
+                        ? ad.amountPaid
+                        : matchedPlan?.price ?? DEFAULT_ADVERT_MONTHLY_PRICE * planMonths;
+                    const submittedLabel = ad.submittedAtMs
+                      ? formatSnapshotTimestamp(ad.submittedAtMs)
+                      : ad.startDate;
+                    const waDigits = (ad.contactPhone || '').replace(/\D/g, '');
+                    const waHref = waDigits
+                      ? `https://wa.me/${waDigits.startsWith('234') ? waDigits : `234${waDigits.replace(/^0+/, '').slice(-10)}`}`
+                      : formatAdvertHref(ad.linkOrWhatsapp);
+
+                    return (
+                      <div
+                        key={ad.id}
+                        className="rounded-xl border-2 border-[#D4AF37] bg-[#F9FAFB] dark:bg-[#111111] p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                      >
+                        <div className="flex flex-col sm:flex-row items-start gap-4 min-w-0">
+                          <div className="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setPreviewAdvert(ad)}
+                              className="h-24 w-32 rounded-lg overflow-hidden bg-[#0A0A0A] border border-[#D4AF37] cursor-pointer relative group"
+                              title="Click to inspect Banner Flier"
+                            >
+                              <MarketImage
+                                src={ad.imageUrl}
+                                alt={ad.businessName || ad.advertiserName}
+                                className="w-full h-full object-contain"
+                                fallbackLabel="No Flier"
+                              />
+                              <span className="absolute inset-x-0 bottom-0 bg-[#0A0A0A]/85 text-[#D4AF37] text-[9px] font-extrabold text-center py-0.5 uppercase">
+                                Banner
+                              </span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => setPreviewAdvert(ad)}
+                              className="h-24 w-20 rounded-lg overflow-hidden bg-[#0A0A0A] border-2 border-[#16A34A] cursor-pointer relative group flex items-center justify-center"
+                              title="Click to inspect Payment Proof"
+                            >
+                              {ad.proofOfPaymentUrl ? (
+                                <img
+                                  src={ad.proofOfPaymentUrl}
+                                  alt={`Payment proof for ${ad.businessName || ad.advertiserName}`}
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <span className="text-[10px] font-bold text-[#9CA3AF] px-1 text-center">
+                                  No Receipt
+                                </span>
+                              )}
+                              <span className="absolute inset-x-0 bottom-0 bg-[#16A34A] text-[#FFFFFF] text-[9px] font-extrabold text-center py-0.5 uppercase">
+                                Proof
+                              </span>
+                            </button>
+                          </div>
+
+                          <div className="min-w-0 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="rounded-md bg-[#DC2626] text-[#FFFFFF] px-2 py-0.5 text-[10px] font-black uppercase">
+                                PENDING
+                              </span>
+                              <p className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                {ad.businessName || ad.advertiserName}
+                              </p>
+                              <span className="rounded-md bg-[#D4AF37] text-[#0A0A0A] px-2 py-0.5 text-[11px] font-extrabold font-mono">
+                                {planLabel} · {formatNaira(planPrice)}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-[#333333] dark:text-[#E5E7EB]">
+                              <p>
+                                <span className="font-bold">Full Name:</span>{' '}
+                                {ad.applicantName || ad.advertiserName}
+                              </p>
+                              <p>
+                                <span className="font-bold">Location:</span>{' '}
+                                {ad.sponsorLocation || 'Awka, Anambra State'}
+                              </p>
+                              <p className="flex items-center gap-1.5">
+                                <span className="font-bold">WhatsApp:</span>{' '}
+                                {ad.contactPhone || 'Not provided'}
+                                {waHref && (
+                                  <a
+                                    href={waHref}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="text-[#16A34A] font-extrabold underline"
+                                  >
+                                    Chat
+                                  </a>
+                                )}
+                              </p>
+                              <p className="font-mono">
+                                <span className="font-bold font-sans">Date:</span> {submittedLabel}
+                              </p>
+                              <p className="font-mono sm:col-span-2">
+                                <span className="font-bold font-sans">Schedule:</span> {ad.startDate} →{' '}
+                                {ad.endDate} ({diffYmdDays(ad.startDate, ad.endDate)} days)
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => setPreviewAdvert(ad)}
+                            className="inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] text-xs font-extrabold cursor-pointer"
+                          >
+                            <Eye className="h-4 w-4" />
+                            Review Flier &amp; Proof
+                          </button>
+                          <Button
+                            type="button"
+                            disabled={advertBusy}
+                            onClick={() => handleConfirmAdvertPayment(ad)}
+                            className="h-10 px-4 bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold"
+                          >
+                            <Check className="h-4 w-4" />
+                            Approve
+                          </Button>
+                          <button
+                            type="button"
+                            disabled={advertBusy}
+                            onClick={() => openRejectAdvertModal(ad)}
+                            className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                          >
+                            <XCircle className="h-4 w-4" />
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {rejectedAdvertList.length > 0 && (
+                <div className="pt-4 border-t border-[#E5E7EB] dark:border-[#333333] space-y-2">
+                  <p className="text-xs font-extrabold uppercase tracking-wider text-[#6B7280] dark:text-[#AAAAAA]">
+                    Rejected Applications ({rejectedAdvertList.length})
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {rejectedAdvertList.map((ad) => (
+                      <div
+                        key={ad.id}
+                        className="rounded-lg border border-[#DC2626]/30 bg-[#DC2626]/5 px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate">
+                            <span className="font-extrabold">{ad.businessName || ad.advertiserName}</span>
+                            <span className="text-[#6B7280] dark:text-[#AAAAAA] ml-2">
+                              {ad.sponsorDuration || `${ad.planMonths || 1} Mo`} · {ad.startDate}
+                            </span>
+                          </p>
+                          {ad.rejectionReason && (
+                            <p className="text-[11px] font-semibold text-[#DC2626] dark:text-[#FCA5A5] truncate mt-0.5">
+                              Reason: {ad.rejectionReason}
+                            </p>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setPreviewAdvert(ad)}
+                          className="text-xs font-bold text-[#D4AF37] hover:underline shrink-0 cursor-pointer"
+                        >
+                          View
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </Card>
+          ) : advertSubTab === 'settings' ? (
             <Card className="p-4 sm:p-6 space-y-5 border-2 border-[#D4AF37]">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
                 <div>
@@ -6927,7 +7533,7 @@ export const AdminDashboardPage: React.FC = () => {
 
                     <div className="space-y-1.5">
                       <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                        Duration (Rate: {formatNaira(advertMonthlyPrice)} / month)
+                        Duration (Standard Rate: {formatNaira(DEFAULT_ADVERT_MONTHLY_PRICE)} / month)
                       </label>
                       <select
                         aria-label="Advert Duration"
@@ -6935,11 +7541,11 @@ export const AdminDashboardPage: React.FC = () => {
                         onChange={(e) => handleAdvertDurationChange(Number(e.target.value))}
                         className="w-full h-11 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
                       >
-                        <option value={1}>1 Month (30 days) — {formatNaira(advertMonthlyPrice)}</option>
-                        <option value={2}>2 Months (60 days) — {formatNaira(advertMonthlyPrice * 2)}</option>
-                        <option value={3}>3 Months (90 days) — {formatNaira(advertMonthlyPrice * 3)}</option>
-                        <option value={6}>6 Months (180 days) — {formatNaira(advertMonthlyPrice * 6)}</option>
-                        <option value={12}>12 Months (360 days) — {formatNaira(advertMonthlyPrice * 12)}</option>
+                        {EGO_OLE_ADVERT_PLANS.map((plan) => (
+                          <option key={plan.months} value={plan.months}>
+                            {plan.title} ({plan.days} days) — {formatNaira(plan.price)}
+                          </option>
+                        ))}
                       </select>
                     </div>
 
@@ -7209,6 +7815,7 @@ export const AdminDashboardPage: React.FC = () => {
                       { id: 'pending', label: `Pending (${pendingAdvertList.length})` },
                       { id: 'active', label: `Active (${activeAdvertList.length})` },
                       { id: 'paused', label: `Paused (${pausedAdvertList.length})` },
+                      { id: 'rejected', label: `Rejected (${rejectedAdvertList.length})` },
                       { id: 'expired', label: `Expired (${expiredAdvertList.length})` },
                     ] as const
                   ).map((opt) => (
@@ -7219,7 +7826,9 @@ export const AdminDashboardPage: React.FC = () => {
                       className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
                         advertFilter === opt.id
                           ? 'bg-[#D4AF37] text-[#0A0A0A]'
-                          : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                          : opt.id === 'pending' && pendingAdvertList.length > 0
+                            ? 'bg-[#DC2626] text-[#FFFFFF]'
+                            : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
                       }`}
                     >
                       {opt.label}
@@ -7231,11 +7840,12 @@ export const AdminDashboardPage: React.FC = () => {
                 </span>
               </div>
 
-              {/* Pending Payment, Active & Paused Adverts List */}
+              {/* Pending Payment, Active, Paused & Rejected Adverts List */}
               {(advertFilter === 'all' ||
                 advertFilter === 'pending' ||
                 advertFilter === 'active' ||
-                advertFilter === 'paused') && (
+                advertFilter === 'paused' ||
+                advertFilter === 'rejected') && (
                 <Card className="p-4 sm:p-6 space-y-4">
                   <div>
                     <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -7243,9 +7853,11 @@ export const AdminDashboardPage: React.FC = () => {
                         ? `Pending Payment Adverts (${pendingAdvertList.length})`
                         : advertFilter === 'paused'
                           ? `Paused Adverts (${pausedAdvertList.length})`
-                          : advertFilter === 'active'
-                            ? `Active Adverts (${activeAdvertList.length})`
-                            : `Adverts Queue & Live (${pendingAdvertList.length + activeAdvertList.length + pausedAdvertList.length})`}
+                          : advertFilter === 'rejected'
+                            ? `Rejected Adverts (${rejectedAdvertList.length})`
+                            : advertFilter === 'active'
+                              ? `Active Adverts (${activeAdvertList.length})`
+                              : `Adverts Queue & Live (${pendingAdvertList.length + activeAdvertList.length + pausedAdvertList.length + rejectedAdvertList.length})`}
                     </h3>
                     <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
                       Active adverts within Start Date – End Date display live on Home and in Carousel Preview.
@@ -7260,7 +7872,9 @@ export const AdminDashboardPage: React.FC = () => {
                           ? activeAdvertList
                           : advertFilter === 'paused'
                             ? pausedAdvertList
-                            : [...pendingAdvertList, ...activeAdvertList, ...pausedAdvertList];
+                            : advertFilter === 'rejected'
+                              ? rejectedAdvertList
+                              : [...pendingAdvertList, ...activeAdvertList, ...pausedAdvertList, ...rejectedAdvertList];
 
                     if (list.length === 0) {
                       return (
@@ -7334,8 +7948,10 @@ export const AdminDashboardPage: React.FC = () => {
                                         computed === 'Active'
                                           ? 'bg-[#D4AF37] text-[#0A0A0A]'
                                           : computed === 'Pending'
-                                            ? 'bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37]'
-                                            : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#333333]'
+                                            ? 'bg-[#DC2626] text-[#FFFFFF]'
+                                            : computed === 'Rejected'
+                                              ? 'bg-[#DC2626]/20 text-[#DC2626] border border-[#DC2626]/40'
+                                              : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#333333]'
                                       }`}
                                     >
                                       {computed === 'Pending' ? 'Pending Review' : computed}
@@ -7369,6 +7985,11 @@ export const AdminDashboardPage: React.FC = () => {
                                       {daysRemaining} {daysRemaining === 1 ? 'day' : 'days'} remaining
                                     </span>
                                   </p>
+                                  {computed === 'Rejected' && ad.rejectionReason && (
+                                    <p className="text-xs font-semibold text-[#DC2626] dark:text-[#FCA5A5]">
+                                      Rejection Reason: {ad.rejectionReason}
+                                    </p>
+                                  )}
                                   <div className="flex flex-wrap items-center gap-3">
                                     {ad.contactPhone && (
                                       <span className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]">
@@ -7400,14 +8021,37 @@ export const AdminDashboardPage: React.FC = () => {
                               Review Flier &amp; Proof
                             </button>
                             {computed === 'Pending' ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={advertBusy}
+                                  onClick={() => handleConfirmAdvertPayment(ad)}
+                                  className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold"
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                  Approve
+                                </Button>
+                                <button
+                                  type="button"
+                                  disabled={advertBusy}
+                                  onClick={() => openRejectAdvertModal(ad)}
+                                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg bg-[#DC2626] hover:bg-[#B91C1C] text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                                >
+                                  <XCircle className="h-3.5 w-3.5" />
+                                  Reject
+                                </button>
+                              </>
+                            ) : computed === 'Rejected' ? (
                               <Button
                                 type="button"
                                 size="sm"
                                 disabled={advertBusy}
                                 onClick={() => handleConfirmAdvertPayment(ad)}
+                                className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold"
                               >
                                 <Check className="h-3.5 w-3.5" />
-                                Confirm Payment &amp; Turn Active
+                                Approve Now
                               </Button>
                             ) : (
                               <button
@@ -9271,21 +9915,47 @@ export const AdminDashboardPage: React.FC = () => {
                 </div>
               </div>
 
+              {previewAdvert.status === 'rejected' && previewAdvert.rejectionReason && (
+                <div className="rounded-lg border border-[#DC2626]/40 bg-[#DC2626]/10 px-3.5 py-2.5 text-xs">
+                  <span className="font-extrabold text-[#DC2626] dark:text-[#FCA5A5]">
+                    Rejection Reason:
+                  </span>{' '}
+                  <span className="font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    {previewAdvert.rejectionReason}
+                  </span>
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#F5F5F5] dark:border-[#333333]">
                 {previewAdvert.status === 'pending' && (
-                  <Button
-                    type="button"
-                    disabled={advertBusy}
-                    onClick={async () => {
-                      const target = previewAdvert;
-                      setPreviewAdvert(null);
-                      await handleConfirmAdvertPayment(target);
-                    }}
-                    className="bg-[#16A34A] hover:bg-[#16A34A]/90 text-[#FFFFFF] font-extrabold"
-                  >
-                    <Check className="h-4 w-4" />
-                    Approve &amp; Publish to Hero
-                  </Button>
+                  <>
+                    <Button
+                      type="button"
+                      disabled={advertBusy}
+                      onClick={async () => {
+                        const target = previewAdvert;
+                        setPreviewAdvert(null);
+                        await handleConfirmAdvertPayment(target);
+                      }}
+                      className="bg-[#16A34A] hover:bg-[#16A34A]/90 text-[#FFFFFF] font-extrabold"
+                    >
+                      <Check className="h-4 w-4" />
+                      Approve &amp; Publish to Hero
+                    </Button>
+                    <button
+                      type="button"
+                      disabled={advertBusy}
+                      onClick={() => {
+                        const target = previewAdvert;
+                        setPreviewAdvert(null);
+                        openRejectAdvertModal(target);
+                      }}
+                      className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-[#DC2626] text-[#FFFFFF] text-xs font-extrabold cursor-pointer"
+                    >
+                      <XCircle className="h-4 w-4" />
+                      Reject
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -9295,14 +9965,110 @@ export const AdminDashboardPage: React.FC = () => {
                     setPreviewAdvert(null);
                     setDeleteTargetAdvert(target);
                   }}
-                  className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg bg-[#DC2626] text-[#FFFFFF] text-xs font-extrabold cursor-pointer"
+                  className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg border border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626] hover:text-[#FFFFFF] text-xs font-extrabold cursor-pointer transition-colors"
                 >
                   <Trash2 className="h-4 w-4" />
-                  Delete / Reject
+                  Delete
                 </button>
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Reject Advert With Reason Dialog */}
+      <Dialog
+        open={Boolean(rejectTargetAdvert)}
+        onOpenChange={(open) => {
+          if (!open && !advertBusy) {
+            setRejectTargetAdvert(null);
+            setRejectReasonInput('');
+          }
+        }}
+      >
+        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#DC2626] max-w-lg">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#DC2626]">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-[#FFFFFF] text-base font-extrabold">
+                <XCircle className="h-5 w-5 text-[#DC2626]" />
+                Reject Advert Application
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#F5F5F5]/80">
+                {rejectTargetAdvert
+                  ? `${rejectTargetAdvert.businessName || rejectTargetAdvert.advertiserName} (${rejectTargetAdvert.sponsorDuration || `${rejectTargetAdvert.planMonths || 1} Mo`})`
+                  : ''}
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+          <form onSubmit={handleConfirmRejectAdvert} className="p-5 space-y-4">
+            <div className="space-y-2">
+              <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Select a quick reason or type custom reason *
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'Payment proof not received / unverified',
+                  'Amount paid does not match selected plan',
+                  'Banner image is blurry or unreadable',
+                  'Invalid WhatsApp number or business details',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setRejectReasonInput(preset)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                      rejectReasonInput === preset
+                        ? 'bg-[#DC2626] text-[#FFFFFF] border-[#DC2626]'
+                        : 'bg-[#F5F5F5] dark:bg-[#161616] text-[#0A0A0A] dark:text-[#F5F5F5] border-[#333333]/25 hover:border-[#DC2626]'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="reject-advert-reason"
+                className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block"
+              >
+                Rejection Reason *
+              </label>
+              <textarea
+                id="reject-advert-reason"
+                rows={3}
+                required
+                maxLength={300}
+                value={rejectReasonInput}
+                onChange={(e) => setRejectReasonInput(e.target.value)}
+                placeholder="Explain why this advert application is being rejected..."
+                className="w-full rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#111111] px-3 py-2 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:border-[#DC2626]"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#F5F5F5] dark:border-[#333333]">
+              <button
+                type="button"
+                disabled={advertBusy}
+                onClick={() => {
+                  setRejectTargetAdvert(null);
+                  setRejectReasonInput('');
+                }}
+                className="h-10 px-4 rounded-lg border border-[#333333]/30 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <Button
+                type="submit"
+                disabled={advertBusy}
+                className="h-10 px-5 bg-[#DC2626] hover:bg-[#B91C1C] text-[#FFFFFF] font-extrabold"
+              >
+                <XCircle className="h-4 w-4" />
+                {advertBusy ? 'Saving...' : 'Confirm Reject'}
+              </Button>
+            </div>
+          </form>
         </DialogContent>
       </Dialog>
 

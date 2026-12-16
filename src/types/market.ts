@@ -514,8 +514,8 @@ export interface CartItem {
 }
 
 export type AdvertPosition = 'hero_background' | 'featured_carousel' | 'sponsored_grid';
-export type AdvertStatus = 'pending' | 'active' | 'paused';
-export type AdvertComputedStatus = 'Pending' | 'Active' | 'Paused' | 'Expired';
+export type AdvertStatus = 'pending' | 'active' | 'paused' | 'rejected';
+export type AdvertComputedStatus = 'Pending' | 'Active' | 'Paused' | 'Expired' | 'Rejected';
 
 export const DEFAULT_ADVERT_MONTHLY_PRICE = 5000;
 export const ADVERT_DEFAULT_DURATION_DAYS = 30;
@@ -525,9 +525,72 @@ export const ADVERT_PAYMENT_DETAILS = {
   accountName: 'Ego Ole',
 } as const;
 
+export interface AdvertPlanOption {
+  months: number;
+  days: number;
+  title: string;
+  durationLabel: string;
+  price: number;
+  subtitle: string;
+  badge?: string;
+  accent: 'gold' | 'green';
+}
+
+export const EGO_OLE_ADVERT_PLANS: readonly AdvertPlanOption[] = [
+  {
+    months: 1,
+    days: 30,
+    title: '1 Month Plan',
+    durationLabel: '1 Month (30 days)',
+    price: 5000,
+    subtitle: 'Standard Hero Digital Display (30 Days)',
+    accent: 'gold',
+  },
+  {
+    months: 2,
+    days: 60,
+    title: '2 Months Plan',
+    durationLabel: '2 Months (60 days)',
+    price: 10000,
+    subtitle: 'Priority Rotating Hero Digital Display (60 Days)',
+    badge: 'Best Value',
+    accent: 'green',
+  },
+  {
+    months: 3,
+    days: 90,
+    title: '3 Months Plan',
+    durationLabel: '3 Months (90 days)',
+    price: 15000,
+    subtitle: 'Featured Partner Hero Digital Display (90 Days)',
+    accent: 'gold',
+  },
+  {
+    months: 6,
+    days: 180,
+    title: '6 Months Plan',
+    durationLabel: '6 Months (180 days)',
+    price: 30000,
+    subtitle: 'Half-Year Featured Hero Partner Display (180 Days)',
+    badge: 'Popular',
+    accent: 'green',
+  },
+  {
+    months: 12,
+    days: 360,
+    title: '12 Months Plan',
+    durationLabel: '12 Months (360 days)',
+    price: 60000,
+    subtitle: 'Full-Year Flagship Hero Digital Display (360 Days)',
+    badge: 'Annual VIP',
+    accent: 'gold',
+  },
+] as const;
+
 export interface Advert {
   id: string;
   advertiserName: string;
+  applicantName?: string;
   businessName?: string;
   sponsorLocation?: string;
   sponsorDuration?: string;
@@ -544,6 +607,11 @@ export interface Advert {
   monthlyPrice?: number;
   amountPaid?: number;
   ownerId: string;
+  submittedAtMs?: number;
+  updatedAtMs?: number;
+  reviewedBy?: string;
+  reviewedAtMs?: number;
+  rejectionReason?: string;
 }
 
 export type VendorRequestStatus = 'pending' | 'approved' | 'rejected';
@@ -565,7 +633,13 @@ export const VENDOR_WHATSAPP_NUMBER_DISPLAY = '0911 658 6105';
 export const VENDOR_WHATSAPP_ONBOARDING_URL =
   'https://wa.me/2349116586105?text=Hello%20EGO%20OLE%2C%20I%20want%20to%20become%20a%20vendor';
 
-export type AnalyticsEventType = 'visit' | 'price_click' | 'stall_view' | 'whatsapp_click' | 'market_day_view';
+export type AnalyticsEventType =
+  | 'visit'
+  | 'price_click'
+  | 'stall_view'
+  | 'whatsapp_click'
+  | 'market_day_view'
+  | 'app_install';
 
 export interface AnalyticsEvent {
   id: string;
@@ -578,6 +652,28 @@ export interface AnalyticsEvent {
   ownerName?: string;
   status?: string;
   timestamp: number; // ms
+}
+
+export interface AppInstallRecord {
+  id: string;
+  timestamp: number; // ms
+  date: string; // YYYY-MM-DD (WAT)
+  time: string; // HH:mm:ss (WAT)
+  device: string; // e.g. "Android (Chrome)", "iPhone (Safari)"
+  platform: 'Android' | 'iOS' | 'Windows' | 'Mac' | 'Desktop' | 'Mobile' | 'Other';
+  location: string; // e.g. "Awka, Anambra", "Enugu, Nigeria"
+  source: 'pwa_prompt' | 'install_button' | 'appinstalled' | 'ios_guide' | 'manual';
+  ip?: string;
+  userAgent?: string;
+}
+
+export interface AppInstallStats {
+  today: number;
+  yesterday: number;
+  thisWeek: number;
+  thisMonth: number;
+  allTime: number;
+  dailyBreakdown: Array<{ date: string; label: string; count: number }>;
 }
 
 export type AppNotificationType =

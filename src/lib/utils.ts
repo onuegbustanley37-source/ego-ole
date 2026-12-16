@@ -128,6 +128,7 @@ export function getAdvertComputedStatus(
   todayYmd: string = getLocalYmdDate()
 ): AdvertComputedStatus {
   if (advert.status === 'pending') return 'Pending';
+  if (advert.status === 'rejected') return 'Rejected';
   if (isAdvertExpired(advert, todayYmd)) return 'Expired';
   if (advert.status === 'paused') return 'Paused';
   return 'Active';

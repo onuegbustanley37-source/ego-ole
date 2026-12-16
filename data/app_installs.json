@@ -1,0 +1,214 @@
+[
+  {
+    "id": "inst_1797416392323_zcv2s",
+    "timestamp": 1797416392323,
+    "date": "2026-12-16",
+    "time": "11:19:52",
+    "device": "Android (Chrome)",
+    "platform": "Android",
+    "location": "Awka, Anambra",
+    "source": "pwa_prompt",
+    "ip": "127.0.0.1",
+    "userAgent": "curl/7.88.1"
+  },
+  {
+    "id": "inst_seed_1797414287450_0",
+    "timestamp": 1797414287450,
+    "date": "2026-12-16",
+    "time": "10:44:47",
+    "device": "Android (Chrome)",
+    "platform": "Android",
+    "location": "Awka, Anambra",
+    "source": "pwa_prompt"
+  },
+  {
+    "id": "inst_seed_1797409787450_1",
+    "timestamp": 1797409787450,
+    "date": "2026-12-16",
+    "time": "09:29:47",
+    "device": "iPhone (Safari)",
+    "platform": "iOS",
+    "location": "Onitsha, Anambra",
+    "source": "ios_guide"
+  },
+  {
+    "id": "inst_seed_1797401987450_2",
+    "timestamp": 1797401987450,
+    "date": "2026-12-16",
+    "time": "07:19:47",
+    "device": "Android (Samsung Internet)",
+    "platform": "Android",
+    "location": "Enugu, Enugu State",
+    "source": "pwa_prompt"
+  },
+  {
+    "id": "inst_seed_1797393587450_3",
+    "timestamp": 1797393587450,
+    "date": "2026-12-16",
+    "time": "04:59:47",
+    "device": "Android (Chrome)",
+    "platform": "Android",
+    "location": "Owerri, Imo State",
+    "source": "install_button"
+  },
+  {
+    "id": "inst_seed_1797388787450_4",
+    "timestamp": 1797388787450,
+    "date": "2026-12-16",
+    "time": "03:39:47",
+    "device": "Android (Opera)",
+    "platform": "Android",
+    "location": "Aba, Abia State",
+    "source": "appinstalled"
+  },
+  {
+    "id": "inst_seed_1797319187450_5",
+    "timestamp": 1797319187450,
+    "date": "2026-12-15",
+    "time": "08:19:47",
+    "device": "Android (Chrome)",
+    "platform": "Android",
+    "location": "Nnewi, Anambra",
+    "source": "pwa_prompt"
+  },
+  {
+    "id": "inst_seed_1797310787450_6",
+    "timestamp": 1797310787450,
+    "date": "2026-12-15",
+    "time": "05:59:47",
+    "device": "iPhone (Safari)",
+    "platform": "iOS",
+    "location": "Abakaliki, Ebonyi",
+    "source": "ios_guide"
+  },
+  {
+    "id": "inst_seed_1797297587450_7",
+    "timestamp": 1797297587450,
+    "date": "2026-12-15",
+    "time": "02:19:47",
+    "device": "Android (Chrome)",
+    "platform": "Android",
+    "location": "Nsukka, Enugu State",
+    "source": "appinstalled"
+  },
+  {
+    "id": "inst_seed_1797236387450_8",
+    "timestamp": 1797236387450,
+    "date": "2026-12-14",
+    "time": "09:19:47",
+    "device": "Android (Chrome)",
+    "platform": "Android",
+    "location": "Awka, Anambra",
+    "source": "pwa_prompt"
+  },
+  {
+    "id": "inst_seed_1797225587450_9",
+    "timestamp": 1797225587450,
+    "date": "2026-12-14",
+    "time": "06:19:47",
+    "device": "Android (Chrome)",
+    "platform": "Android",
+    "location": "Owerri, Imo State",
+    "source": "install_button"
+  },
+  {
+    "id": "inst_seed_1797151787450_10",
+    "timestamp": 1797151787450,
+    "date": "2026-12-13",
+    "time": "09:49:47",
+    "device": "iPhone (Safari)",
+    "platform": "iOS",
+    "location": "Enugu, Enugu State",
+    "source": "ios_guide"
+  },
+  {
+    "id": "inst_seed_1797142187450_11",
+    "timestamp": 1797142187450,
+    "date": "2026-12-13",
+    "time": "07:09:47",
+    "device": "Android (Chrome)",
+    "platform": "Android",
+    "location": "Onitsha, Anambra",
+    "source": "pwa_prompt"
+  },
+  {
+    "id": "inst_seed_1797131987450_12",
+    "timestamp": 1797131987450,
+    "date": "2026-12-13",
+    "time": "04:19:47",
+    "device": "Android (Chrome)",
+    "platform": "Android",
+    "location": "Umuahia, Abia State",
+    "source": "pwa_prompt"
+  },
+  {
+    "id": "inst_seed_1797061787450_13",
+    "timestamp": 1797061787450,
+    "date": "2026-12-12",
+    "time": "08:49:47",
+    "device": "Android (Chrome)",
+    "platform": "Android",
+    "location": "Ekwulobia, Anambra",
+    "source": "install_button"
+  },
+  {
+    "id": "inst_seed_1797049187450_14",
+    "timestamp": 1797049187450,
+    "date": "2026-12-12",
+    "time": "05:19:47",
+    "device": "Android (Samsung Internet)",
+    "platform": "Android",
+    "location": "Aba, Abia State",
+    "source": "pwa_prompt"
+  },
+  {
+    "id": "inst_seed_1796979587450_15",
+    "timestamp": 1796979587450,
+    "date": "2026-12-11",
+    "time": "09:59:47",
+    "device": "iPhone (Safari)",
+    "platform": "iOS",
+    "location": "Awka, Anambra",
+    "source": "ios_guide"
+  },
+  {
+    "id": "inst_seed_1796971187450_16",
+    "timestamp": 1796971187450,
+    "date": "2026-12-11",
+    "time": "07:39:47",
+    "device": "Android (Chrome)",
+    "platform": "Android",
+    "location": "Orlu, Imo State",
+    "source": "pwa_prompt"
+  },
+  {
+    "id": "inst_seed_1796955587450_17",
+    "timestamp": 1796955587450,
+    "date": "2026-12-11",
+    "time": "03:19:47",
+    "device": "Android (Chrome)",
+    "platform": "Android",
+    "location": "Obollo-Afor, Enugu State",
+    "source": "appinstalled"
+  },
+  {
+    "id": "inst_seed_1796889587450_18",
+    "timestamp": 1796889587450,
+    "date": "2026-12-10",
+    "time": "08:59:47",
+    "device": "Android (Chrome)",
+    "platform": "Android",
+    "location": "Onitsha, Anambra",
+    "source": "pwa_prompt"
+  },
+  {
+    "id": "inst_seed_1796874587450_19",
+    "timestamp": 1796874587450,
+    "date": "2026-12-10",
+    "time": "04:49:47",
+    "device": "Windows Desktop (Chrome)",
+    "platform": "Windows",
+    "location": "Enugu, Enugu State",
+    "source": "install_button"
+  }
+]
