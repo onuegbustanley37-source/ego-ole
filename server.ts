@@ -764,7 +764,8 @@ async function dispatchPushToAudience(params: {
   const hasOneSignal =
     (serverPushConfig.pushProvider === 'auto' || serverPushConfig.pushProvider === 'onesignal') &&
     Boolean(serverPushConfig.onesignalAppId) &&
-    Boolean(serverPushConfig.onesignalRestApiKey);
+    Boolean(serverPushConfig.onesignalRestApiKey) &&
+    !serverPushConfig.onesignalRestApiKey.startsWith('not-set');
   if (hasOneSignal) {
     try {
       const osBody: Record<string, unknown> = {
@@ -804,7 +805,7 @@ async function dispatchPushToAudience(params: {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Key ${serverPushConfig.onesignalRestApiKey}`,
+          Authorization: `Bearer ${serverPushConfig.onesignalRestApiKey}`,
         },
         body: JSON.stringify(osBody),
       });
@@ -1687,7 +1688,8 @@ async function startServer() {
       const shouldSendOneSignal =
         (serverPushConfig.pushProvider === 'auto' || serverPushConfig.pushProvider === 'onesignal') &&
         Boolean(serverPushConfig.onesignalAppId) &&
-        Boolean(serverPushConfig.onesignalRestApiKey);
+        Boolean(serverPushConfig.onesignalRestApiKey) &&
+        !serverPushConfig.onesignalRestApiKey.startsWith('not-set');
 
       if (shouldSendOneSignal) {
         const osPlayerIds = targetedSubs
@@ -1712,7 +1714,7 @@ async function startServer() {
               method: 'POST',
               headers: {
                 'Content-Type': 'application/json',
-                Authorization: `Key ${serverPushConfig.onesignalRestApiKey}`,
+                Authorization: `Bearer ${serverPushConfig.onesignalRestApiKey}`,
               },
               body: JSON.stringify(osBody),
             });
