@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "key": "sub_test_device_1:onesignal",
+    "subscriberId": "sub_test_device_1",
+    "ownerId": "owner_1",
+    "provider": "onesignal",
+    "token": "os_player_token_test_123",
+    "role": "admin",
+    "enabled": true,
+    "updatedAtMs": 1797448743676
+  }
+]

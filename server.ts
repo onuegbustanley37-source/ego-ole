@@ -190,7 +190,7 @@ const serverPushConfig: {
 } = {
   pushEnabled: true,
   pushProvider: 'auto',
-  onesignalAppId: (process.env.VITE_ONESIGNAL_APP_ID || '').trim(),
+  onesignalAppId: (process.env.VITE_ONESIGNAL_APP_ID || '').trim() || '999470f4-2962-496c-b7d6-7bf3ccd5b6fc',
   onesignalRestApiKey: (process.env.ONESIGNAL_REST_API_KEY || '').trim(),
   fcmVapidKey: (process.env.VITE_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY || '').trim(),
 };
