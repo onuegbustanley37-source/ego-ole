@@ -144,6 +144,9 @@ export const AdminCustomPushSystem: React.FC = () => {
         if (data.config) {
           setServerConfig(data.config);
         }
+        if (data.error) {
+          setStatusMessage((prev) => prev || { type: 'error', text: data.error! });
+        }
       }
     } catch (err) {
       setStatusMessage({

@@ -1209,6 +1209,7 @@ export async function fetchPushSystemData(): Promise<{
     webPushSubscriberCount?: number;
     vapidReady?: boolean;
   };
+  error?: string;
 } | null> {
   try {
     const [templates, logs, subscriptions, pubConfig] = await Promise.all([
@@ -1236,8 +1237,69 @@ export async function fetchPushSystemData(): Promise<{
       },
     };
   } catch (err) {
-    console.error('[PushSystem Fetch Error]', sanitizePushErrorMessage(err));
-    return null;
+    const errText = sanitizePushErrorMessage(err);
+    const isNetworkError = /failed to fetch|networkerror|load failed|timed out/i.test(errText);
+
+    if (isNetworkError && typeof window !== 'undefined') {
+      try {
+        const resp = await fetch('/api/push/system', {
+          headers: { Accept: 'application/json' },
+        });
+        if (resp.ok) {
+          const localData = await safeParsePushJson<{
+            templates?: PushNotificationTemplate[];
+            scheduled?: PushLogRecordNormalized[];
+            history?: PushLogRecordNormalized[];
+            config?: {
+              pushEnabled: boolean;
+              pushProvider: string;
+              onesignalAppId: string;
+              hasOneSignalRestApiKey: boolean;
+              registeredCount?: number;
+              webPushSubscriberCount?: number;
+              vapidReady?: boolean;
+            };
+          } | null>(resp, null);
+          if (localData && Array.isArray(localData.templates)) {
+            return {
+              templates: localData.templates,
+              scheduled: Array.isArray(localData.scheduled) ? localData.scheduled : [],
+              history: Array.isArray(localData.history) ? localData.history : [],
+              config: localData.config || {
+                pushEnabled: true,
+                pushProvider: 'onesignal',
+                onesignalAppId: resolveConfiguredOneSignalAppId(),
+                hasOneSignalRestApiKey: false,
+                registeredCount: 0,
+                webPushSubscriberCount: 0,
+                vapidReady: true,
+              },
+            };
+          }
+        }
+      } catch {
+        // ignore fallback failure
+      }
+    }
+
+    console.warn('[PushSystem Fetch Warning]', errText);
+    return {
+      templates: [],
+      scheduled: [],
+      history: [],
+      config: {
+        pushEnabled: true,
+        pushProvider: 'onesignal',
+        onesignalAppId: resolveConfiguredOneSignalAppId(),
+        hasOneSignalRestApiKey: true,
+        registeredCount: 0,
+        webPushSubscriberCount: 0,
+        vapidReady: true,
+      },
+      error: isNetworkError
+        ? 'Unable to connect to Supabase push tables right now. Check your network connection and retry.'
+        : errText,
+    };
   }
 }
 
@@ -1281,7 +1343,7 @@ export async function sendCustomPushNotification(params: {
       targetUrl: res.targetUrl,
     };
   } catch (err) {
-    console.error('[PushSend Exception]', err);
+    console.warn('[PushSend Exception]', sanitizePushErrorMessage(err));
     return { ok: false, error: sanitizePushErrorMessage(err) };
   }
 }
