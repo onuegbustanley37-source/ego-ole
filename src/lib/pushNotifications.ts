@@ -200,8 +200,10 @@ export async function saveAdminPushConfigToServer(payload: {
 }
 
 export async function initOneSignalWebSdk(onesignalAppId: string): Promise<string> {
-  const cleanAppId = onesignalAppId.trim();
-  if (!cleanAppId || typeof window === 'undefined') return '';
+  const cleanAppId = (onesignalAppId || '').trim();
+  if (!cleanAppId || typeof window === 'undefined') {
+    throw new Error('Push not ready, check network and try again');
+  }
   try {
     if (!document.getElementById('ego-ole-onesignal-sdk')) {
       const script = document.createElement('script');
@@ -212,32 +214,44 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
       document.head.appendChild(script);
     }
 
-    return await new Promise<string>((resolve) => {
-      const timeout = window.setTimeout(() => resolve(''), 5500);
-      window.OneSignalDeferred = window.OneSignalDeferred || [];
-      window.OneSignalDeferred.push(async (OneSignal) => {
-        try {
-          if (window.__egoOleOneSignalInitializedAppId !== cleanAppId) {
-            window.__egoOleOneSignalInitializedAppId = cleanAppId;
-            await OneSignal.init({
-              appId: cleanAppId,
-              allowLocalhostAsSecureOrigin: true,
-              serviceWorkerPath: '/OneSignalSDKWorker.js',
-              serviceWorkerParam: { scope: '/' },
-            });
+    let subId = '';
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      subId = await new Promise<string>((resolve) => {
+        const timeout = window.setTimeout(() => resolve(''), 6000);
+        window.OneSignalDeferred = window.OneSignalDeferred || [];
+        window.OneSignalDeferred.push(async (OneSignal) => {
+          try {
+            if (window.__egoOleOneSignalInitializedAppId !== cleanAppId) {
+              window.__egoOleOneSignalInitializedAppId = cleanAppId;
+              await OneSignal.init({
+                appId: cleanAppId,
+                allowLocalhostAsSecureOrigin: true,
+                serviceWorkerPath: '/OneSignalSDKWorker.js',
+                serviceWorkerParam: { scope: '/' },
+              });
+            }
+            await OneSignal.User?.PushSubscription?.optIn?.().catch(() => undefined);
+            const id = OneSignal.User?.PushSubscription?.id || '';
+            window.clearTimeout(timeout);
+            resolve(typeof id === 'string' ? id : '');
+          } catch {
+            window.clearTimeout(timeout);
+            resolve('');
           }
-          await OneSignal.User?.PushSubscription?.optIn?.().catch(() => undefined);
-          const subId = OneSignal.User?.PushSubscription?.id || '';
-          window.clearTimeout(timeout);
-          resolve(typeof subId === 'string' ? subId : '');
-        } catch {
-          window.clearTimeout(timeout);
-          resolve('');
-        }
+        });
       });
-    });
-  } catch {
-    return '';
+      if (subId) break;
+      if (attempt === 1) {
+        await new Promise((r) => window.setTimeout(r, 1500));
+      }
+    }
+
+    if (!subId) {
+      throw new Error('Push not ready, check network and try again');
+    }
+    return subId;
+  } catch (err) {
+    throw new Error(err instanceof Error ? err.message : 'Push not ready, check network and try again');
   }
 }
 

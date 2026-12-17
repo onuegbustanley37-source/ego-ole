@@ -6524,14 +6524,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setTrendingHero(saved);
       writeLocalJson(LOCAL_TRENDING_HERO_KEY, saved);
 
-      try {
-        await upsertResilient('site_settings', {
-          key: 'trending_hero',
-          value: JSON.stringify(saved),
-          updated_at: new Date().toISOString(),
-        });
-      } catch (err) {
-        console.warn('[TrendingHero] Supabase site_settings sync warning:', err);
+      const siteSettingErr = await upsertResilient('site_settings', {
+        key: 'trending_hero',
+        value: JSON.stringify(saved),
+        updated_at: new Date().toISOString(),
+      })
+        .then(() => null)
+        .catch((err) => err);
+
+      if (siteSettingErr) {
+        throw new Error(
+          siteSettingErr instanceof Error ? siteSettingErr.message : 'Failed to save Trending Hero to Supabase database.'
+        );
       }
 
       return saved;
@@ -6716,10 +6720,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const endDate = (payload.endDate || '').trim();
       const dateRegex = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
       if (!dateRegex.test(startDate) || !dateRegex.test(endDate)) {
-        throw new Error('Please enter valid Start Date and End Date.');
+        throw new Error('Please enter valid Start Date and End Date (YYYY-MM-DD format required).');
       }
       if (startDate > endDate) {
         throw new Error('End Date must be on or after Start Date.');
+      }
+      const startYear = parseInt(startDate.slice(0, 4), 10);
+      const endYear = parseInt(endDate.slice(0, 4), 10);
+      if (startYear < 2024 || startYear > 2035 || endYear < 2024 || endYear > 2035) {
+        throw new Error('Advert date must be between years 2024 and 2035.');
       }
 
       const advertId =
@@ -6797,21 +6806,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updatedAtMs: nowMs,
       };
 
-      const [serverRes, supabaseErr] = await Promise.all([
-        saveServerAdvert(nextRecord).catch((err) => ({ ok: false, status: 0, error: err instanceof Error ? err.message : 'Server error' })),
-        upsertResilient('adverts', serializeAdvertRow(nextRecord))
-          .then(() => null as unknown)
-          .catch((err) => err),
-      ]);
+      const supabaseErr = await upsertResilient('adverts', serializeAdvertRow(nextRecord))
+        .then(() => null)
+        .catch((err) => err);
 
-      if (!serverRes.ok) {
-        console.warn('[Adverts] Express /api/adverts save warning:', serverRes.error);
-      }
       if (supabaseErr) {
-        console.warn('[Adverts] Supabase save warning:', supabaseErr instanceof Error ? supabaseErr.message : supabaseErr);
+        throw new Error(
+          supabaseErr instanceof Error ? supabaseErr.message : 'Failed to save advert to Supabase database. Please check your connection.'
+        );
       }
 
-      const persistedRecord = ('advert' in serverRes && serverRes.advert) ? serverRes.advert : nextRecord;
+      void saveServerAdvert(nextRecord).catch(() => {});
+
+      const persistedRecord = nextRecord;
       setFsAdverts((prev) => {
         const next = prev.some((a) => a.id === advertId)
           ? prev.map((a) => (a.id === advertId ? persistedRecord : a))
