@@ -6755,30 +6755,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
 
       const [serverRes, supabaseErr] = await Promise.all([
-        saveServerAdvert(nextRecord),
+        saveServerAdvert(nextRecord).catch((err) => ({ ok: false, status: 0, error: err instanceof Error ? err.message : 'Server error' })),
         upsertResilient('adverts', serializeAdvertRow(nextRecord))
           .then(() => null as unknown)
           .catch((err) => err),
       ]);
 
-      if (!serverRes.ok && supabaseErr) {
-        throw new Error(
-          serverRes.error ||
-            (supabaseErr instanceof Error
-              ? supabaseErr.message
-              : 'Unable to save advert to backend database.')
-        );
-      }
       if (!serverRes.ok) {
-        console.warn('[Adverts] Express /api/adverts unavailable; synced via Supabase:', serverRes.error);
-      } else if (supabaseErr) {
-        console.warn(
-          '[Adverts] Supabase optional sync skipped; persisted via /api/adverts:',
-          supabaseErr instanceof Error ? supabaseErr.message : supabaseErr
-        );
+        console.warn('[Adverts] Express /api/adverts save warning:', serverRes.error);
+      }
+      if (supabaseErr) {
+        console.warn('[Adverts] Supabase save warning:', supabaseErr instanceof Error ? supabaseErr.message : supabaseErr);
       }
 
-      const persistedRecord = serverRes.advert || nextRecord;
+      const persistedRecord = ('advert' in serverRes && serverRes.advert) ? serverRes.advert : nextRecord;
       setFsAdverts((prev) => {
         const next = prev.some((a) => a.id === advertId)
           ? prev.map((a) => (a.id === advertId ? persistedRecord : a))
