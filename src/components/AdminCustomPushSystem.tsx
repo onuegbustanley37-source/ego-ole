@@ -20,7 +20,6 @@ import {
   Wifi,
 } from 'lucide-react';
 import {
-  PRELOADED_PUSH_TEMPLATES,
   PUSH_AUDIENCE_OPTIONS,
   PushAudience,
   PushCategoryKey,
@@ -51,7 +50,7 @@ const PUSH_TARGET_PAGE_OPTIONS = [
 
 export const AdminCustomPushSystem: React.FC = () => {
   const { enablePushNotifications } = useMarket();
-  const [templates, setTemplates] = useState<PushNotificationTemplate[]>(PRELOADED_PUSH_TEMPLATES);
+  const [templates, setTemplates] = useState<PushNotificationTemplate[]>([]);
   const [scheduled, setScheduled] = useState<ScheduledPushRecord[]>([]);
   const [history, setHistory] = useState<ScheduledPushRecord[]>([]);
   const [serverConfig, setServerConfig] = useState<{
@@ -64,7 +63,7 @@ export const AdminCustomPushSystem: React.FC = () => {
     vapidReady?: boolean;
   }>({
     pushEnabled: true,
-    pushProvider: 'auto',
+    pushProvider: 'onesignal',
     onesignalAppId: '',
     hasOneSignalRestApiKey: false,
     registeredCount: 0,
@@ -79,11 +78,9 @@ export const AdminCustomPushSystem: React.FC = () => {
   const [subscribingDevice, setSubscribingDevice] = useState<boolean>(false);
 
   // Manual Sender Form State
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('launch_01');
-  const [title, setTitle] = useState<string>('EGO OLE Has Arrived! 📱');
-  const [message, setMessage] = useState<string>(
-    'The South East Market Don Enter Your Phone! Real prices, compare before you buy, sell 24/7. Download EGO OLE FREE now: www.egooleapp.com.ng — Know Before You Buy!'
-  );
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
+  const [title, setTitle] = useState<string>('');
+  const [message, setMessage] = useState<string>('');
   const [audience, setAudience] = useState<PushAudience>('all');
   const [targetUrl, setTargetUrl] = useState<string>('/markets');
   const [imageUrl, setImageUrl] = useState<string>('');
@@ -110,7 +107,7 @@ export const AdminCustomPushSystem: React.FC = () => {
   const [editAudience, setEditAudience] = useState<PushAudience>('all');
   const [updatingTemplate, setUpdatingTemplate] = useState<boolean>(false);
 
-  // Load push system state from server
+  // Load push system state from Supabase
   const loadSystemData = async () => {
     setLoading(true);
     try {
@@ -126,8 +123,17 @@ export const AdminCustomPushSystem: React.FC = () => {
         });
       }
       if (data) {
-        if (Array.isArray(data.templates) && data.templates.length > 0) {
+        if (Array.isArray(data.templates)) {
           setTemplates(data.templates);
+          if (data.templates.length > 0 && !selectedTemplateId && !title && !message) {
+            const first = data.templates.find((t) => t.id === 'launch_01') || data.templates[0];
+            if (first) {
+              setSelectedTemplateId(first.id);
+              setTitle(first.title);
+              setMessage(first.message);
+              setAudience(first.defaultAudience);
+            }
+          }
         }
         if (Array.isArray(data.scheduled)) {
           setScheduled(data.scheduled);
@@ -139,8 +145,11 @@ export const AdminCustomPushSystem: React.FC = () => {
           setServerConfig(data.config);
         }
       }
-    } catch {
-      // Keep defaults
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: sanitizePushErrorMessage(err),
+      });
     } finally {
       setLoading(false);
     }
@@ -157,6 +166,7 @@ export const AdminCustomPushSystem: React.FC = () => {
       const ok = await enablePushNotifications();
       await loadSystemData();
       if (ok) {
+        setDeviceSubStatus((prev) => ({ ...prev, permission: 'granted', hasSubscription: true }));
         setStatusMessage({
           type: 'success',
           text: 'This device is now subscribed to real Web Push alerts!',
@@ -164,9 +174,14 @@ export const AdminCustomPushSystem: React.FC = () => {
       } else {
         setStatusMessage({
           type: 'error',
-          text: 'Notification permission was denied or unsupported in this browser context.',
+          text: 'Push not ready, check network',
         });
       }
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: sanitizePushErrorMessage(err),
+      });
     } finally {
       setSubscribingDevice(false);
     }
@@ -311,7 +326,17 @@ export const AdminCustomPushSystem: React.FC = () => {
           text: 'Cron check executed! Checked scheduled pushes and auto-dispatched any due alerts.',
         });
         await loadSystemData();
+      } else {
+        setStatusMessage({
+          type: 'error',
+          text: sanitizePushErrorMessage(res.error || 'Failed to run cron check.'),
+        });
       }
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: sanitizePushErrorMessage(err),
+      });
     } finally {
       setCronRunning(false);
     }
@@ -410,6 +435,11 @@ export const AdminCustomPushSystem: React.FC = () => {
           setStatusMessage({ type: 'info', text: 'Push record deleted.' });
         }
         await loadSystemData();
+      } else {
+        setStatusMessage({
+          type: 'error',
+          text: sanitizePushErrorMessage(res.error || 'Failed to run action.'),
+        });
       }
     } catch (err) {
       setStatusMessage({
@@ -514,7 +544,7 @@ export const AdminCustomPushSystem: React.FC = () => {
             <div className="space-y-1.5">
               <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center justify-between">
                 <span>Select Preloaded Template (Optional)</span>
-                <span className="text-[10px] text-[#888888]">21 Preloaded</span>
+                <span className="text-[10px] text-[#888888]">{templates.length} Preloaded</span>
               </label>
               <select
                 value={selectedTemplateId}

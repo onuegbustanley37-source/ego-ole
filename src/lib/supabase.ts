@@ -112,7 +112,10 @@ export type SupabaseTableName =
   | 'deliveries'
   | 'adverts'
   | 'admins'
-  | 'site_settings';
+  | 'site_settings'
+  | 'push_subscriptions'
+  | 'push_messages'
+  | 'push_logs';
 
 const tableColumnsCache = new Map<SupabaseTableName, Set<string>>();
 const tableColumnTypesCache = new Map<SupabaseTableName, Map<string, string>>();
@@ -180,6 +183,9 @@ const KNOWN_TABLES: SupabaseTableName[] = [
   'adverts',
   'admins',
   'site_settings',
+  'push_subscriptions',
+  'push_messages',
+  'push_logs',
 ];
 
 async function discoverColumnsFromOpenApi(): Promise<void> {
@@ -271,6 +277,67 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
   adverts: ['id', 'title', 'image_url', 'link', 'status', 'payload'],
   admins: ['id', 'full_name', 'phone', 'role', 'market'],
   site_settings: ['key', 'value', 'updated_at'],
+  push_subscriptions: [
+    'id',
+    'subscriber_id',
+    'owner_id',
+    'onesignal_id',
+    'player_id',
+    'subscription_id',
+    'token',
+    'provider',
+    'role',
+    'vendor_id',
+    'state',
+    'enabled',
+    'subscription',
+    'payload',
+    'created_at',
+    'updated_at',
+  ],
+  push_messages: [
+    'id',
+    'template_id',
+    'number',
+    'category',
+    'category_label',
+    'title',
+    'message',
+    'body',
+    'audience',
+    'default_audience',
+    'trigger_type',
+    'trigger_label',
+    'schedule_description',
+    'enabled',
+    'image_url',
+    'target_url',
+    'payload',
+    'created_at',
+    'updated_at',
+  ],
+  push_logs: [
+    'id',
+    'message_id',
+    'template_id',
+    'title',
+    'message',
+    'body',
+    'audience',
+    'image_url',
+    'target_url',
+    'status',
+    'scheduled_for',
+    'sent_at',
+    'delivered_count',
+    'onesignal_sent',
+    'web_push_sent',
+    'open_rate',
+    'trigger_key',
+    'error',
+    'payload',
+    'created_at',
+  ],
 };
 
 export async function ensureTableColumnsLoaded(table: SupabaseTableName): Promise<Set<string> | null> {

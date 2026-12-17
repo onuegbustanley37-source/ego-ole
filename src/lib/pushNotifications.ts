@@ -1,5 +1,20 @@
 import { buildPublicAppUrl } from './notifications';
 import { PushProviderMode } from '../types/market';
+import {
+  deleteResilient,
+  fetchTableRows,
+  isUuidString,
+  toDeterministicUuid,
+  updateResilient,
+  upsertResilient,
+} from './supabase';
+import {
+  PRELOADED_PUSH_TEMPLATES,
+  PushAudience,
+  PushCategoryKey,
+  PushNotificationTemplate,
+  ScheduledPushRecord,
+} from '../data/pushTemplates';
 
 export interface PublicPushConfig {
   pushEnabled: boolean;
@@ -23,10 +38,24 @@ export interface SubscribePushResult {
   webPushSubscriberCount?: number;
 }
 
+export interface SupabasePushSubscriptionRecord {
+  id: string;
+  subscriberId: string;
+  ownerId: string;
+  onesignalId: string;
+  provider: 'onesignal' | 'webpush' | 'fcm';
+  role: 'buyer' | 'vendor' | 'admin';
+  vendorId?: string;
+  state?: string;
+  enabled: boolean;
+  createdAt: string;
+}
+
 declare global {
   interface Window {
     OneSignalDeferred?: Array<(OneSignal: OneSignalInstance) => void | Promise<void>>;
     __egoOleOneSignalInitializedAppId?: string;
+    __egoOleOneSignalInstance?: OneSignalInstance;
   }
 }
 
@@ -47,24 +76,28 @@ interface OneSignalInstance {
 let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
 let cachedPublicPushConfig: PublicPushConfig | null = null;
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-  const rawData = window.atob(base64);
-  const buffer = new ArrayBuffer(rawData.length);
-  const outputArray = new Uint8Array(buffer);
-  for (let i = 0; i < rawData.length; i++) {
-    outputArray[i] = rawData.charCodeAt(i);
-  }
-  return outputArray;
+function cleanStr(val: unknown, fallback = ''): string {
+  if (typeof val === 'string') return val.trim();
+  if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+  return fallback;
 }
 
-function uint8ArrayToBase64Url(bytes: Uint8Array): string {
-  let binary = '';
-  for (let i = 0; i < bytes.length; i++) {
-    binary += String.fromCharCode(bytes[i]);
+function asBool(val: unknown, fallback = true): boolean {
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'string') {
+    const lower = val.trim().toLowerCase();
+    if (lower === 'false' || lower === '0' || lower === 'no') return false;
+    if (lower === 'true' || lower === '1' || lower === 'yes') return true;
   }
-  return window.btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return fallback;
+}
+
+function isRealOneSignalToken(val: unknown): val is string {
+  if (typeof val !== 'string') return false;
+  const s = val.trim();
+  if (!s || s === 'undefined' || s === 'null') return false;
+  if (s.startsWith('web_') || s.startsWith('http://') || s.startsWith('https://')) return false;
+  return s.length >= 6;
 }
 
 async function waitForServiceWorkerReady(timeoutMs = 5000): Promise<ServiceWorkerRegistration | null> {
@@ -123,7 +156,44 @@ export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistrati
 
 export function sanitizePushErrorMessage(msg: unknown): string {
   if (!msg) return 'An unexpected error occurred. Please try again.';
-  const str = msg instanceof Error ? msg.message : String(msg);
+
+  const extractString = (val: unknown, depth = 0): string => {
+    if (depth > 4 || val == null) return '';
+    if (typeof val === 'string') {
+      const trimmed = val.trim();
+      return trimmed === '[object Object]' ? '' : trimmed;
+    }
+    if (typeof val === 'number' || typeof val === 'boolean') return String(val);
+    if (val instanceof Error) {
+      const errMsg = val.message && val.message !== '[object Object]' ? val.message.trim() : '';
+      if (errMsg) return errMsg;
+      const causeMsg = extractString((val as Error & { cause?: unknown }).cause, depth + 1);
+      return causeMsg || 'Push notification request failed.';
+    }
+    if (Array.isArray(val)) {
+      const parts = val.map((item) => extractString(item, depth + 1)).filter(Boolean);
+      return parts.join('; ');
+    }
+    if (typeof val === 'object') {
+      const obj = val as Record<string, unknown>;
+      const priority =
+        extractString(obj.error, depth + 1) ||
+        extractString(obj.message, depth + 1) ||
+        extractString(obj.errors, depth + 1) ||
+        extractString(obj.details, depth + 1) ||
+        extractString((obj.response as Record<string, unknown> | undefined)?.data, depth + 1);
+      if (priority) return priority;
+      try {
+        const json = JSON.stringify(obj);
+        if (json && json !== '{}' && json !== '[]') return json;
+      } catch {
+        // ignore circular object
+      }
+    }
+    return '';
+  };
+
+  const str = extractString(msg) || 'Push notification operation failed. Please try again.';
   if (
     str.includes('Unexpected token') ||
     str.includes('is not valid JSON') ||
@@ -143,7 +213,11 @@ export async function safeParsePushJson<T>(resp: Response, fallback: T): Promise
       return fallback;
     }
     const clean = text.trim();
-    if (clean.startsWith('<') || clean.startsWith('The page') || (!clean.startsWith('{') && !clean.startsWith('['))) {
+    if (
+      clean.startsWith('<') ||
+      clean.startsWith('The page') ||
+      (!clean.startsWith('{') && !clean.startsWith('['))
+    ) {
       console.warn('[SafePushJson] Non-JSON payload received:', clean.slice(0, 100));
       return fallback;
     }
@@ -154,24 +228,98 @@ export async function safeParsePushJson<T>(resp: Response, fallback: T): Promise
   }
 }
 
+export function resolveConfiguredOneSignalAppId(override?: string): string {
+  const fromOverride = (override || '').trim();
+  if (isUuidString(fromOverride)) return fromOverride;
+  const fromEnv = (import.meta.env?.VITE_ONESIGNAL_APP_ID || '').trim();
+  if (isUuidString(fromEnv)) return fromEnv;
+  const fromCache = (cachedPublicPushConfig?.onesignalAppId || '').trim();
+  if (isUuidString(fromCache)) return fromCache;
+  return fromOverride || fromEnv || fromCache || '999470f4-2962-496c-b7d6-7bf3ccd5b6fc';
+}
+
+export async function fetchSupabasePushSubscriptions(): Promise<SupabasePushSubscriptionRecord[]> {
+  const res = await fetchTableRows('push_subscriptions');
+  if (res.missingTable || res.error) {
+    return [];
+  }
+  const seenTokens = new Set<string>();
+  const out: SupabasePushSubscriptionRecord[] = [];
+  for (const row of res.rows) {
+    const payload = (row.payload && typeof row.payload === 'object'
+      ? (row.payload as Record<string, unknown>)
+      : {}) as Record<string, unknown>;
+    const onesignalId = cleanStr(
+      row.onesignal_id ??
+        row.player_id ??
+        row.subscription_id ??
+        row.token ??
+        payload.onesignal_id ??
+        payload.token
+    );
+    if (!isRealOneSignalToken(onesignalId)) continue;
+    const enabled = asBool(row.enabled ?? payload.enabled, true);
+    if (!enabled) continue;
+    if (seenTokens.has(onesignalId)) continue;
+    seenTokens.add(onesignalId);
+
+    const roleRaw = cleanStr(row.role ?? payload.role, 'buyer').toLowerCase();
+    const role: 'buyer' | 'vendor' | 'admin' =
+      roleRaw === 'vendor' || roleRaw === 'admin' ? roleRaw : 'buyer';
+    const providerRaw = cleanStr(row.provider ?? payload.provider, 'onesignal').toLowerCase();
+    const provider: 'onesignal' | 'webpush' | 'fcm' =
+      providerRaw === 'webpush' || providerRaw === 'fcm' ? providerRaw : 'onesignal';
+
+    out.push({
+      id: cleanStr(row.id) || onesignalId,
+      subscriberId: cleanStr(row.subscriber_id ?? payload.subscriber_id) || onesignalId,
+      ownerId: cleanStr(row.owner_id ?? payload.owner_id) || cleanStr(row.subscriber_id) || onesignalId,
+      onesignalId,
+      provider,
+      role,
+      vendorId: cleanStr(row.vendor_id ?? payload.vendor_id) || undefined,
+      state: cleanStr(row.state ?? payload.state) || undefined,
+      enabled: true,
+      createdAt: cleanStr(row.created_at ?? payload.created_at) || new Date().toISOString(),
+    });
+  }
+  return out;
+}
+
 export async function fetchPublicPushConfig(forceRefresh = false): Promise<PublicPushConfig | null> {
   if (typeof window === 'undefined') return null;
   if (cachedPublicPushConfig && !forceRefresh) {
     return cachedPublicPushConfig;
   }
+
+  let serverData: Partial<PublicPushConfig> | null = null;
   try {
     const resp = await fetch('/api/push/public-config', {
       headers: { Accept: 'application/json' },
     });
-    if (!resp.ok) return cachedPublicPushConfig;
-    const data = await safeParsePushJson<PublicPushConfig | null>(resp, null);
-    if (data) {
-      cachedPublicPushConfig = data;
+    if (resp.ok) {
+      serverData = await safeParsePushJson<Partial<PublicPushConfig> | null>(resp, null);
     }
-    return cachedPublicPushConfig;
   } catch {
-    return cachedPublicPushConfig;
+    // Non-fatal on Vercel static hosting where only /api/send-push exists
   }
+
+  const supabaseSubs = await fetchSupabasePushSubscriptions();
+  const realCount = supabaseSubs.length;
+
+  const merged: PublicPushConfig = {
+    pushEnabled: serverData?.pushEnabled ?? true,
+    pushProvider: (serverData?.pushProvider as PushProviderMode) || 'onesignal',
+    vapidPublicKey: serverData?.vapidPublicKey || '',
+    onesignalAppId: resolveConfiguredOneSignalAppId(serverData?.onesignalAppId),
+    fcmVapidKey: serverData?.fcmVapidKey || '',
+    hasOneSignalRestApiKey: serverData?.hasOneSignalRestApiKey ?? true,
+    registeredCount: realCount > 0 ? realCount : serverData?.registeredCount ?? 0,
+    webPushSubscriberCount: realCount > 0 ? realCount : serverData?.webPushSubscriberCount ?? 0,
+    vapidReady: serverData?.vapidReady ?? true,
+  };
+  cachedPublicPushConfig = merged;
+  return merged;
 }
 
 export async function saveAdminPushConfigToServer(payload: {
@@ -189,9 +337,11 @@ export async function saveAdminPushConfigToServer(payload: {
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(payload),
     });
-    if (!resp.ok) {
-      const errBody = await safeParsePushJson<{ error?: string }>(resp, {});
-      throw new Error(errBody.error || `Server error (${resp.status}) saving push configuration.`);
+    if (!resp.ok && resp.status !== 404) {
+      const errBody = await safeParsePushJson<{ error?: unknown }>(resp, {});
+      throw new Error(
+        sanitizePushErrorMessage(errBody.error || `Server error (${resp.status}) saving push configuration.`)
+      );
     }
     return fetchPublicPushConfig(true);
   } catch (err) {
@@ -200,10 +350,11 @@ export async function saveAdminPushConfigToServer(payload: {
 }
 
 export async function initOneSignalWebSdk(onesignalAppId: string): Promise<string> {
-  const cleanAppId = (onesignalAppId || '').trim();
+  const cleanAppId = resolveConfiguredOneSignalAppId(onesignalAppId);
   if (!cleanAppId || typeof window === 'undefined') {
-    throw new Error('Push not ready, check network and try again');
+    throw new Error('Push not ready, check network');
   }
+
   try {
     if (!document.getElementById('ego-ole-onesignal-sdk')) {
       const script = document.createElement('script');
@@ -217,10 +368,11 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
     let subId = '';
     for (let attempt = 1; attempt <= 2; attempt++) {
       subId = await new Promise<string>((resolve) => {
-        const timeout = window.setTimeout(() => resolve(''), 6000);
+        const timeout = window.setTimeout(() => resolve(''), 7000);
         window.OneSignalDeferred = window.OneSignalDeferred || [];
         window.OneSignalDeferred.push(async (OneSignal) => {
           try {
+            window.__egoOleOneSignalInstance = OneSignal;
             if (window.__egoOleOneSignalInitializedAppId !== cleanAppId) {
               window.__egoOleOneSignalInitializedAppId = cleanAppId;
               await OneSignal.init({
@@ -230,157 +382,163 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
                 serviceWorkerParam: { scope: '/' },
               });
             }
+            await OneSignal.Notifications?.requestPermission?.().catch(() => undefined);
             await OneSignal.User?.PushSubscription?.optIn?.().catch(() => undefined);
-            const id = OneSignal.User?.PushSubscription?.id || '';
+
+            let resolvedId = OneSignal.User?.PushSubscription?.id || '';
+            // OneSignal v16 sometimes populates PushSubscription.id a moment after optIn()
+            for (let poll = 0; poll < 5 && !isRealOneSignalToken(resolvedId); poll++) {
+              await new Promise((r) => window.setTimeout(r, 350));
+              resolvedId = OneSignal.User?.PushSubscription?.id || '';
+            }
             window.clearTimeout(timeout);
-            resolve(typeof id === 'string' ? id : '');
+            resolve(isRealOneSignalToken(resolvedId) ? resolvedId.trim() : '');
           } catch {
             window.clearTimeout(timeout);
             resolve('');
           }
         });
       });
-      if (subId) break;
+      if (isRealOneSignalToken(subId)) break;
       if (attempt === 1) {
-        await new Promise((r) => window.setTimeout(r, 1500));
+        await new Promise((r) => window.setTimeout(r, 1200));
       }
     }
 
-    if (!subId) {
-      throw new Error('Push not ready, check network and try again');
+    if (!isRealOneSignalToken(subId)) {
+      throw new Error('Push not ready, check network');
     }
-    return subId;
+    return subId.trim();
   } catch (err) {
-    throw new Error(err instanceof Error ? err.message : 'Push not ready, check network and try again');
+    const clean = sanitizePushErrorMessage(err);
+    throw new Error(clean === 'Push not ready, check network' ? clean : 'Push not ready, check network');
   }
 }
 
-async function obtainAndRegisterBrowserPushSubscription(params: {
+async function saveOneSignalSubscriptionToSupabase(params: {
+  onesignalId: string;
   subscriberId: string;
   ownerId: string;
   role: 'buyer' | 'vendor' | 'admin';
   vendorId?: string;
   state?: string;
-  overrideOneSignalAppId?: string;
-  overrideFcmVapidKey?: string;
-}): Promise<SubscribePushResult> {
-  const [reg, publicCfg] = await Promise.all([
-    ensurePushServiceWorker(),
-    fetchPublicPushConfig(true),
-  ]);
-
-  const effectiveVapidKey = (
-    publicCfg?.vapidPublicKey ||
-    params.overrideFcmVapidKey ||
-    ''
-  ).trim();
-
-  let subscription: PushSubscription | null = null;
-  if (reg?.pushManager && effectiveVapidKey) {
-    try {
-      subscription = await reg.pushManager.getSubscription();
-      if (subscription) {
-        const existingAppKeyBuf = subscription.options?.applicationServerKey;
-        if (existingAppKeyBuf) {
-          const existingB64 = uint8ArrayToBase64Url(new Uint8Array(existingAppKeyBuf));
-          if (existingB64 !== effectiveVapidKey) {
-            await subscription.unsubscribe().catch(() => false);
-            subscription = null;
-          }
-        }
-      }
-      if (!subscription) {
-        subscription = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(effectiveVapidKey),
-        });
-      }
-    } catch (err) {
-      console.warn('[Push Subscribe Warning]', err);
-      subscription = null;
-    }
+}): Promise<number> {
+  const token = params.onesignalId.trim();
+  if (!isRealOneSignalToken(token)) {
+    throw new Error('Push not ready, check network');
   }
 
-  const subscriptionObj = subscription ? subscription.toJSON() : undefined;
-  const subscriptionJson = subscriptionObj ? JSON.stringify(subscriptionObj) : '';
+  const nowIso = new Date().toISOString();
+  const rowId = isUuidString(token) ? token.toLowerCase() : toDeterministicUuid(token);
 
-  const effectiveOneSignalAppId = (
-    params.overrideOneSignalAppId ||
-    publicCfg?.onesignalAppId ||
-    import.meta.env.VITE_ONESIGNAL_APP_ID ||
-    ''
-  ).trim();
-  const oneSignalToken = effectiveOneSignalAppId
-    ? await initOneSignalWebSdk(effectiveOneSignalAppId)
-    : '';
+  const rowPayload: Record<string, unknown> = {
+    id: rowId,
+    subscriber_id: params.subscriberId || token,
+    owner_id: params.ownerId || params.subscriberId || token,
+    onesignal_id: token,
+    player_id: token,
+    subscription_id: token,
+    token,
+    provider: 'onesignal',
+    role: params.role || 'buyer',
+    vendor_id: params.vendorId || '',
+    state: params.state || '',
+    enabled: true,
+    created_at: nowIso,
+    updated_at: nowIso,
+    payload: {
+      subscriber_id: params.subscriberId || token,
+      owner_id: params.ownerId || params.subscriberId || token,
+      onesignal_id: token,
+      provider: 'onesignal',
+      role: params.role || 'buyer',
+      vendor_id: params.vendorId || '',
+      state: params.state || '',
+      enabled: true,
+    },
+  };
 
-  const provider: 'webpush' | 'fcm' | 'onesignal' = oneSignalToken
-    ? 'onesignal'
-    : 'webpush';
-  const primaryToken =
-    oneSignalToken || subscriptionObj?.endpoint || `web_${params.subscriberId}`;
+  await upsertResilient('push_subscriptions', rowPayload);
 
-  let subscriptionSaved = false;
-  let registeredCount: number | undefined;
-  let webPushSubscriberCount: number | undefined;
+  // Best-effort sync with local Express endpoint if running
+  try {
+    await fetch('/api/push/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        subscriberId: params.subscriberId,
+        ownerId: params.ownerId,
+        provider: 'onesignal',
+        token,
+        role: params.role,
+        vendorId: params.vendorId,
+        state: params.state,
+        enabled: true,
+      }),
+    });
+  } catch {
+    // Non-blocking
+  }
 
-  if (subscriptionObj || oneSignalToken) {
-    try {
-      const regResp = await fetch('/api/push/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          subscriberId: params.subscriberId,
-          ownerId: params.ownerId,
-          provider: subscriptionObj ? 'webpush' : provider,
-          token: subscriptionObj?.endpoint || primaryToken,
-          subscription: subscriptionObj,
-          role: params.role,
-          vendorId: params.vendorId,
-          state: params.state,
-          enabled: true,
-        }),
-      });
-      if (regResp.ok) {
-        const regData = await safeParsePushJson<{
-          ok?: boolean;
-          hasWebPushSubscription?: boolean;
-          registeredCount?: number;
-          webPushSubscriberCount?: number;
-        }>(regResp, {});
-        subscriptionSaved = Boolean(regData.ok && (regData.hasWebPushSubscription || oneSignalToken));
-        registeredCount = regData.registeredCount;
-        webPushSubscriberCount = regData.webPushSubscriberCount;
-      }
-      if (oneSignalToken) {
-        await fetch('/api/push/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            subscriberId: params.subscriberId,
-            ownerId: params.ownerId,
-            provider: 'onesignal',
-            token: oneSignalToken,
-            role: params.role,
-            vendorId: params.vendorId,
-            state: params.state,
-            enabled: true,
-          }),
-        });
-      }
-    } catch {
-      // Non-blocking
+  const subs = await fetchSupabasePushSubscriptions();
+  return Math.max(subs.length, 1);
+}
+
+async function obtainAndRegisterBrowserPushSubscription(
+  params: {
+    subscriberId: string;
+    ownerId: string;
+    role: 'buyer' | 'vendor' | 'admin';
+    vendorId?: string;
+    state?: string;
+    overrideOneSignalAppId?: string;
+    overrideFcmVapidKey?: string;
+  },
+  options: { throwOnMissingId: boolean }
+): Promise<SubscribePushResult | null> {
+  const effectiveOneSignalAppId = resolveConfiguredOneSignalAppId(params.overrideOneSignalAppId);
+
+  let oneSignalToken = '';
+  try {
+    oneSignalToken = await initOneSignalWebSdk(effectiveOneSignalAppId);
+  } catch (err) {
+    if (options.throwOnMissingId) {
+      throw err instanceof Error ? err : new Error('Push not ready, check network');
     }
+    return null;
+  }
+
+  if (!isRealOneSignalToken(oneSignalToken)) {
+    if (options.throwOnMissingId) {
+      throw new Error('Push not ready, check network');
+    }
+    return null;
+  }
+
+  const totalCount = await saveOneSignalSubscriptionToSupabase({
+    onesignalId: oneSignalToken,
+    subscriberId: params.subscriberId,
+    ownerId: params.ownerId,
+    role: params.role,
+    vendorId: params.vendorId,
+    state: params.state,
+  });
+
+  if (cachedPublicPushConfig) {
+    cachedPublicPushConfig = {
+      ...cachedPublicPushConfig,
+      registeredCount: totalCount,
+      webPushSubscriberCount: totalCount,
+    };
   }
 
   return {
     granted: true,
-    token: primaryToken,
-    provider,
-    subscriptionJson,
-    subscriptionSaved,
-    registeredCount,
-    webPushSubscriberCount,
+    token: oneSignalToken,
+    provider: 'onesignal',
+    subscriptionSaved: true,
+    registeredCount: totalCount,
+    webPushSubscriberCount: totalCount,
   };
 }
 
@@ -394,7 +552,7 @@ export async function subscribeToWebPushAndSave(params: {
   overrideFcmVapidKey?: string;
 }): Promise<SubscribePushResult> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
-    return { granted: false, token: '', provider: 'webpush', subscriptionSaved: false };
+    return { granted: false, token: '', provider: 'onesignal', subscriptionSaved: false };
   }
 
   let permission = Notification.permission;
@@ -402,10 +560,17 @@ export async function subscribeToWebPushAndSave(params: {
     permission = await Notification.requestPermission();
   }
   if (permission !== 'granted') {
-    return { granted: false, token: '', provider: 'webpush', subscriptionSaved: false };
+    return { granted: false, token: '', provider: 'onesignal', subscriptionSaved: false };
   }
 
-  return obtainAndRegisterBrowserPushSubscription(params);
+  const result = await obtainAndRegisterBrowserPushSubscription(params, {
+    throwOnMissingId: true,
+  });
+
+  if (!result || !isRealOneSignalToken(result.token)) {
+    throw new Error('Push not ready, check network');
+  }
+  return result;
 }
 
 export async function syncExistingPushSubscriptionToServer(params: {
@@ -419,7 +584,13 @@ export async function syncExistingPushSubscriptionToServer(params: {
 }): Promise<SubscribePushResult | null> {
   if (typeof window === 'undefined' || !('Notification' in window)) return null;
   if (Notification.permission !== 'granted') return null;
-  return obtainAndRegisterBrowserPushSubscription(params);
+  try {
+    return await obtainAndRegisterBrowserPushSubscription(params, {
+      throwOnMissingId: false,
+    });
+  } catch {
+    return null;
+  }
 }
 
 export async function getThisDevicePushStatus(): Promise<{
@@ -432,6 +603,15 @@ export async function getThisDevicePushStatus(): Promise<{
     return { supported: false, permission: 'unsupported', hasSubscription: false };
   }
   const permission = Notification.permission;
+  const oneSignalId = window.__egoOleOneSignalInstance?.User?.PushSubscription?.id;
+  if (permission === 'granted' && isRealOneSignalToken(oneSignalId)) {
+    return {
+      supported: true,
+      permission,
+      hasSubscription: true,
+      endpoint: oneSignalId,
+    };
+  }
   if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
     return { supported: false, permission, hasSubscription: false };
   }
@@ -441,7 +621,7 @@ export async function getThisDevicePushStatus(): Promise<{
     return {
       supported: true,
       permission,
-      hasSubscription: Boolean(sub?.endpoint),
+      hasSubscription: Boolean(sub?.endpoint && permission === 'granted'),
       endpoint: sub?.endpoint,
     };
   } catch {
@@ -459,6 +639,15 @@ export async function togglePushSubscriptionEnabled(params: {
   enabled: boolean;
 }): Promise<void> {
   try {
+    if (isRealOneSignalToken(params.token)) {
+      const rowId = isUuidString(params.token)
+        ? params.token.toLowerCase()
+        : toDeterministicUuid(params.token);
+      await updateResilient('push_subscriptions', rowId, {
+        enabled: params.enabled,
+        updated_at: new Date().toISOString(),
+      }).catch(() => undefined);
+    }
     await fetch('/api/push/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -471,7 +660,7 @@ export async function togglePushSubscriptionEnabled(params: {
         vendorId: params.vendorId,
         enabled: params.enabled,
       }),
-    });
+    }).catch(() => undefined);
   } catch {
     // ignore
   }
@@ -524,6 +713,444 @@ export async function showServiceWorkerNotificationPreview(params: {
   }
 }
 
+// ---------------------------------------------------------------------------
+// Supabase Push Messages (21 Preloaded Messages) + Push Logs Helpers
+// ---------------------------------------------------------------------------
+
+function normalizeCategoryKey(raw: unknown): PushCategoryKey {
+  const s = cleanStr(raw).toLowerCase();
+  if (s === 'launch' || s === 'welcome' || s === 'price_market' || s === 'festive') {
+    return s;
+  }
+  if (s.includes('welcome')) return 'welcome';
+  if (s.includes('price') || s.includes('market')) return 'price_market';
+  if (s.includes('festive')) return 'festive';
+  return 'launch';
+}
+
+function normalizeAudience(raw: unknown): PushAudience {
+  const s = cleanStr(raw, 'all').toLowerCase();
+  if (
+    s === 'all' ||
+    s === 'buyers' ||
+    s === 'vendors' ||
+    s === 'anambra' ||
+    s === 'enugu' ||
+    s === 'imo' ||
+    s === 'abia' ||
+    s === 'ebonyi'
+  ) {
+    return s;
+  }
+  return 'all';
+}
+
+function normalizeTriggerType(raw: unknown): PushNotificationTemplate['triggerType'] {
+  const s = cleanStr(raw).toLowerCase();
+  if (s === 'auto_schedule' || s === 'auto_event') return s;
+  return 'manual';
+}
+
+function categoryDefaultLabel(cat: PushCategoryKey): string {
+  switch (cat) {
+    case 'launch':
+      return 'A. LAUNCH';
+    case 'welcome':
+      return 'B. WELCOME & ENGAGEMENT';
+    case 'price_market':
+      return 'C. PRICE & MARKET';
+    case 'festive':
+      return 'D. FESTIVE';
+  }
+}
+
+function serializeTemplateToPushMessageRow(
+  tmpl: PushNotificationTemplate
+): Record<string, unknown> {
+  const nowIso = new Date().toISOString();
+  return {
+    id: tmpl.id,
+    template_id: tmpl.id,
+    number: tmpl.number,
+    category: tmpl.category,
+    category_label: tmpl.categoryLabel,
+    title: tmpl.title,
+    message: tmpl.message,
+    body: tmpl.message,
+    audience: tmpl.defaultAudience,
+    default_audience: tmpl.defaultAudience,
+    trigger_type: tmpl.triggerType,
+    trigger_label: tmpl.triggerLabel,
+    schedule_description: tmpl.scheduleDescription,
+    enabled: tmpl.enabled,
+    image_url: tmpl.imageUrl || '',
+    created_at: nowIso,
+    updated_at: nowIso,
+    payload: {
+      template_id: tmpl.id,
+      number: tmpl.number,
+      category: tmpl.category,
+      category_label: tmpl.categoryLabel,
+      default_audience: tmpl.defaultAudience,
+      trigger_type: tmpl.triggerType,
+      trigger_label: tmpl.triggerLabel,
+      schedule_description: tmpl.scheduleDescription,
+      image_url: tmpl.imageUrl || '',
+    },
+  };
+}
+
+function normalizePushMessageRow(
+  row: Record<string, unknown>,
+  index: number
+): PushNotificationTemplate {
+  const payload =
+    row.payload && typeof row.payload === 'object'
+      ? (row.payload as Record<string, unknown>)
+      : {};
+  const rowId = cleanStr(row.id);
+  const rawTemplateId = cleanStr(row.template_id ?? payload.template_id);
+  const matchedMeta =
+    PRELOADED_PUSH_TEMPLATES.find(
+      (t) => t.id === rawTemplateId || t.id === rowId || toDeterministicUuid(t.id) === rowId
+    ) || undefined;
+
+  const id = rawTemplateId || matchedMeta?.id || rowId || `msg_${index + 1}`;
+  const number = Number(row.number ?? payload.number ?? matchedMeta?.number ?? index + 1);
+  const category = normalizeCategoryKey(
+    row.category ?? payload.category ?? matchedMeta?.category
+  );
+
+  return {
+    id,
+    number: Number.isFinite(number) ? number : index + 1,
+    category,
+    categoryLabel:
+      cleanStr(row.category_label ?? payload.category_label) ||
+      matchedMeta?.categoryLabel ||
+      categoryDefaultLabel(category),
+    title: cleanStr(row.title) || matchedMeta?.title || 'EGO OLE Market Alert',
+    message:
+      cleanStr(row.message ?? row.body) ||
+      matchedMeta?.message ||
+      '',
+    defaultAudience: normalizeAudience(
+      row.default_audience ?? row.audience ?? payload.default_audience ?? matchedMeta?.defaultAudience
+    ),
+    triggerType: normalizeTriggerType(
+      row.trigger_type ?? payload.trigger_type ?? matchedMeta?.triggerType
+    ),
+    triggerLabel:
+      cleanStr(row.trigger_label ?? payload.trigger_label) ||
+      matchedMeta?.triggerLabel ||
+      'Manual Sender',
+    scheduleDescription:
+      cleanStr(row.schedule_description ?? payload.schedule_description) ||
+      matchedMeta?.scheduleDescription ||
+      '',
+    enabled: asBool(row.enabled, true),
+    imageUrl: cleanStr(row.image_url ?? payload.image_url) || undefined,
+  };
+}
+
+export async function fetchAndSeedPushMessages(): Promise<PushNotificationTemplate[]> {
+  const res = await fetchTableRows('push_messages');
+  if (res.missingTable || res.error) {
+    throw new Error(sanitizePushErrorMessage(res.error || 'Failed to read push_messages table.'));
+  }
+
+  let rows = res.rows;
+  if (rows.length === 0) {
+    const seedPayloads = PRELOADED_PUSH_TEMPLATES.map(serializeTemplateToPushMessageRow);
+    await upsertResilient('push_messages', seedPayloads);
+    const recheck = await fetchTableRows('push_messages');
+    if (recheck.error) {
+      throw new Error(sanitizePushErrorMessage(recheck.error));
+    }
+    rows = recheck.rows;
+  }
+
+  return rows
+    .map((r, i) => normalizePushMessageRow(r, i))
+    .sort((a, b) => a.number - b.number);
+}
+
+export interface PushLogRecordNormalized extends ScheduledPushRecord {
+  targetUrl?: string;
+  triggerKey?: string;
+}
+
+function normalizePushLogRow(row: Record<string, unknown>, index: number): PushLogRecordNormalized {
+  const payload =
+    row.payload && typeof row.payload === 'object'
+      ? (row.payload as Record<string, unknown>)
+      : {};
+  const rawStatus = cleanStr(row.status ?? payload.status, 'Sent').toLowerCase();
+  const status: ScheduledPushRecord['status'] =
+    rawStatus === 'scheduled' ? 'Scheduled' : rawStatus === 'failed' ? 'Failed' : 'Sent';
+
+  const deliveredCount = Number(row.delivered_count ?? payload.delivered_count ?? 0) || 0;
+  const onesignalSent = Number(row.onesignal_sent ?? payload.onesignal_sent ?? deliveredCount) || 0;
+  const webPushSent = Number(row.web_push_sent ?? payload.web_push_sent ?? 0) || 0;
+  const createdAt =
+    cleanStr(row.created_at ?? payload.created_at) || new Date().toISOString();
+  const scheduledFor =
+    cleanStr(row.scheduled_for ?? payload.scheduled_for) || createdAt;
+  const sentAt = cleanStr(row.sent_at ?? payload.sent_at) || (status !== 'Scheduled' ? createdAt : undefined);
+
+  return {
+    id: cleanStr(row.id) || `log_${index}_${Date.now()}`,
+    templateId: cleanStr(row.message_id ?? row.template_id ?? payload.template_id) || undefined,
+    title: cleanStr(row.title ?? payload.title) || 'EGO OLE Push',
+    message: cleanStr(row.message ?? row.body ?? payload.message) || '',
+    audience: normalizeAudience(row.audience ?? payload.audience),
+    imageUrl: cleanStr(row.image_url ?? payload.image_url) || undefined,
+    targetUrl: cleanStr(row.target_url ?? payload.target_url) || undefined,
+    status,
+    scheduledFor,
+    createdAt,
+    sentAt,
+    openRate:
+      cleanStr(row.open_rate ?? payload.open_rate) ||
+      (status === 'Scheduled' ? 'Scheduled' : `${deliveredCount} sent`),
+    deliveredCount,
+    onesignalSent,
+    webPushSent,
+    error: cleanStr(row.error ?? payload.error) || undefined,
+    triggerKey: cleanStr(row.trigger_key ?? payload.trigger_key) || undefined,
+  };
+}
+
+export async function fetchPushLogs(): Promise<PushLogRecordNormalized[]> {
+  const res = await fetchTableRows('push_logs');
+  if (res.missingTable || res.error) {
+    return [];
+  }
+  return res.rows
+    .map((r, i) => normalizePushLogRow(r, i))
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+async function savePushLogToSupabase(record: PushLogRecordNormalized): Promise<void> {
+  const dbId = isUuidString(record.id) ? record.id.toLowerCase() : toDeterministicUuid(record.id);
+  const templateDbId = record.templateId
+    ? isUuidString(record.templateId)
+      ? record.templateId.toLowerCase()
+      : toDeterministicUuid(record.templateId)
+    : undefined;
+
+  await upsertResilient('push_logs', {
+    id: dbId,
+    message_id: templateDbId || record.templateId || null,
+    template_id: record.templateId || null,
+    title: record.title,
+    message: record.message,
+    body: record.message,
+    audience: record.audience,
+    image_url: record.imageUrl || null,
+    target_url: record.targetUrl || '/',
+    status: record.status,
+    scheduled_for: record.scheduledFor,
+    sent_at: record.sentAt || null,
+    delivered_count: record.deliveredCount ?? 0,
+    onesignal_sent: record.onesignalSent ?? 0,
+    web_push_sent: record.webPushSent ?? 0,
+    open_rate: record.openRate || (record.status === 'Scheduled' ? 'Scheduled' : `${record.deliveredCount ?? 0} sent`),
+    trigger_key: record.triggerKey || null,
+    error: record.error || null,
+    created_at: record.createdAt,
+    payload: {
+      template_id: record.templateId,
+      title: record.title,
+      message: record.message,
+      audience: record.audience,
+      image_url: record.imageUrl,
+      target_url: record.targetUrl,
+      status: record.status,
+      scheduled_for: record.scheduledFor,
+      sent_at: record.sentAt,
+      delivered_count: record.deliveredCount ?? 0,
+      onesignal_sent: record.onesignalSent ?? 0,
+      web_push_sent: record.webPushSent ?? 0,
+      open_rate: record.openRate,
+      trigger_key: record.triggerKey,
+      error: record.error,
+      created_at: record.createdAt,
+    },
+  });
+}
+
+function matchSubscriptionAudience(
+  sub: SupabasePushSubscriptionRecord,
+  audience: string
+): boolean {
+  const aud = (audience || 'all').toLowerCase().trim();
+  if (aud === 'all') return true;
+  if (aud === 'buyers') return sub.role === 'buyer';
+  if (aud === 'vendors') return sub.role === 'vendor';
+  if (sub.state) return sub.state.toLowerCase() === aud;
+  return true;
+}
+
+async function dispatchViaApiAndLog(params: {
+  id?: string;
+  title: string;
+  message: string;
+  audience: string;
+  url?: string;
+  imageUrl?: string;
+  templateId?: string;
+  triggerKey?: string;
+  recipientSubscriberId?: string;
+  recipientVendorId?: string;
+  recipientRole?: 'buyer' | 'vendor' | 'admin';
+  preloadedSubscriptions?: SupabasePushSubscriptionRecord[];
+  requireActiveSubscription?: boolean;
+}): Promise<{
+  ok: boolean;
+  record: PushLogRecordNormalized;
+  deliveredCount: number;
+  onesignalSent: number;
+  webPushSent: number;
+  eligibleSubscribers: number;
+  targetUrl: string;
+  error?: string;
+}> {
+  const targetUrl = params.url || '/markets';
+  const nowIso = new Date().toISOString();
+  const recordId = params.id || `push_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  const allSubs = params.preloadedSubscriptions ?? (await fetchSupabasePushSubscriptions());
+  const matchingSubs = allSubs.filter((s) => {
+    if (!s.enabled || !isRealOneSignalToken(s.onesignalId)) return false;
+    if (params.recipientSubscriberId && s.subscriberId !== params.recipientSubscriberId && s.ownerId !== params.recipientSubscriberId) {
+      return false;
+    }
+    if (params.recipientVendorId && s.vendorId !== params.recipientVendorId && s.ownerId !== params.recipientVendorId) {
+      return false;
+    }
+    if (params.recipientRole && s.role !== params.recipientRole) {
+      return false;
+    }
+    return matchSubscriptionAudience(s, params.audience);
+  });
+
+  const subscriptionIds = Array.from(new Set(matchingSubs.map((s) => s.onesignalId)));
+
+  if (subscriptionIds.length === 0 && params.requireActiveSubscription) {
+    const errText = 'No subscribed devices found in push_subscriptions. Tap Subscribe This Device first.';
+    const failedRecord: PushLogRecordNormalized = {
+      id: recordId,
+      templateId: params.templateId,
+      title: params.title,
+      message: params.message,
+      audience: normalizeAudience(params.audience),
+      imageUrl: params.imageUrl,
+      targetUrl,
+      status: 'Failed',
+      scheduledFor: nowIso,
+      createdAt: nowIso,
+      sentAt: nowIso,
+      openRate: '0 sent',
+      deliveredCount: 0,
+      onesignalSent: 0,
+      webPushSent: 0,
+      error: errText,
+      triggerKey: params.triggerKey,
+    };
+    await savePushLogToSupabase(failedRecord).catch(() => undefined);
+    return {
+      ok: false,
+      record: failedRecord,
+      deliveredCount: 0,
+      onesignalSent: 0,
+      webPushSent: 0,
+      eligibleSubscribers: 0,
+      targetUrl,
+      error: errText,
+    };
+  }
+
+  let ok = false;
+  let onesignalSent = 0;
+  let webPushSent = 0;
+  let deliveredCount = 0;
+  let errText: string | undefined;
+
+  try {
+    const resp = await fetch('/api/send-push', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        title: params.title,
+        message: params.message,
+        body: params.message,
+        audience: params.audience,
+        url: targetUrl,
+        targetUrl,
+        imageUrl: params.imageUrl,
+        templateId: params.templateId,
+        subscriptionIds,
+      }),
+    });
+
+    const data = await safeParsePushJson<Record<string, unknown> | null>(resp, null);
+    if (!data) {
+      ok = false;
+      errText = `Push API returned HTTP ${resp.status} without valid JSON.`;
+    } else if (!resp.ok || data.ok === false) {
+      ok = false;
+      errText = sanitizePushErrorMessage(
+        data.error ?? data.errors ?? data.message ?? `Push API failed (HTTP ${resp.status})`
+      );
+    } else {
+      ok = true;
+      onesignalSent = Number(data.onesignalSent) || 0;
+      webPushSent = Number(data.webPushSent) || 0;
+      deliveredCount = Number(data.deliveredCount ?? onesignalSent + webPushSent) || 0;
+      if (data.warning) {
+        errText = sanitizePushErrorMessage(data.warning);
+      }
+    }
+  } catch (err) {
+    ok = false;
+    errText = sanitizePushErrorMessage(err);
+  }
+
+  const logRecord: PushLogRecordNormalized = {
+    id: recordId,
+    templateId: params.templateId,
+    title: params.title,
+    message: params.message,
+    audience: normalizeAudience(params.audience),
+    imageUrl: params.imageUrl,
+    targetUrl,
+    status: ok ? 'Sent' : 'Failed',
+    scheduledFor: nowIso,
+    createdAt: nowIso,
+    sentAt: nowIso,
+    openRate: deliveredCount > 0 ? `${deliveredCount} sent` : '0 sent',
+    deliveredCount,
+    onesignalSent,
+    webPushSent,
+    error: errText,
+    triggerKey: params.triggerKey,
+  };
+
+  await savePushLogToSupabase(logRecord);
+
+  return {
+    ok,
+    record: logRecord,
+    deliveredCount,
+    onesignalSent,
+    webPushSent,
+    eligibleSubscribers: subscriptionIds.length,
+    targetUrl,
+    error: errText,
+  };
+}
+
 export async function sendServerPushNotification(params: {
   title: string;
   body: string;
@@ -534,60 +1161,45 @@ export async function sendServerPushNotification(params: {
   recipientVendorId?: string;
   recipientRole?: 'buyer' | 'vendor' | 'admin';
   fallbackLocalPreview?: boolean;
+  isTestPush?: boolean;
 }): Promise<{ webPushSent: number; onesignalSent: number }> {
   const canonicalUrl = buildPublicAppUrl(params.url || '/');
-  try {
-    const resp = await fetch('/api/push/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
+  const res = await dispatchViaApiAndLog({
+    title: params.title,
+    message: params.body,
+    audience: params.recipientRole === 'vendor' ? 'vendors' : params.recipientRole === 'buyer' ? 'buyers' : 'all',
+    url: params.url || canonicalUrl,
+    imageUrl: params.image,
+    recipientSubscriberId: params.recipientSubscriberId,
+    recipientVendorId: params.recipientVendorId,
+    recipientRole: params.recipientRole,
+    requireActiveSubscription: Boolean(params.isTestPush),
+  });
+
+  if (!res.ok) {
+    if (params.isTestPush) {
+      throw new Error(sanitizePushErrorMessage(res.error || 'Failed to send test push notification.'));
+    }
+    if (params.fallbackLocalPreview) {
+      await showServiceWorkerNotificationPreview({
         title: params.title,
         body: params.body,
-        url: canonicalUrl,
+        url: params.url,
         tag: params.tag,
-        image: params.image,
-        recipientSubscriberId: params.recipientSubscriberId,
-        recipientVendorId: params.recipientVendorId,
-        recipientRole: params.recipientRole,
-      }),
-    });
-
-    if (resp.ok) {
-      const result = await safeParsePushJson<{
-        webPushSent?: number;
-        onesignalSent?: number;
-      }>(resp, { webPushSent: 0, onesignalSent: 0 });
-      const webPushSent = Number(result.webPushSent) || 0;
-      const onesignalSent = Number(result.onesignalSent) || 0;
-      if (params.fallbackLocalPreview && webPushSent === 0 && onesignalSent === 0) {
-        await showServiceWorkerNotificationPreview({
-          title: params.title,
-          body: params.body,
-          url: params.url,
-          tag: params.tag,
-        });
-      }
-      return { webPushSent, onesignalSent };
+      });
     }
-  } catch {
-    // Fall back below if needed
   }
 
-  if (params.fallbackLocalPreview) {
-    await showServiceWorkerNotificationPreview({
-      title: params.title,
-      body: params.body,
-      url: params.url,
-      tag: params.tag,
-    });
-  }
-  return { webPushSent: 0, onesignalSent: 0 };
+  return {
+    webPushSent: res.webPushSent,
+    onesignalSent: res.onesignalSent,
+  };
 }
 
 export async function fetchPushSystemData(): Promise<{
-  templates: any[];
-  scheduled: any[];
-  history: any[];
+  templates: PushNotificationTemplate[];
+  scheduled: PushLogRecordNormalized[];
+  history: PushLogRecordNormalized[];
   config: {
     pushEnabled: boolean;
     pushProvider: string;
@@ -599,12 +1211,32 @@ export async function fetchPushSystemData(): Promise<{
   };
 } | null> {
   try {
-    const resp = await fetch('/api/push/system', {
-      headers: { Accept: 'application/json' },
-    });
-    if (!resp.ok) return null;
-    return await safeParsePushJson(resp, null);
-  } catch {
+    const [templates, logs, subscriptions, pubConfig] = await Promise.all([
+      fetchAndSeedPushMessages(),
+      fetchPushLogs(),
+      fetchSupabasePushSubscriptions(),
+      fetchPublicPushConfig(true),
+    ]);
+
+    const scheduled = logs.filter((item) => item.status === 'Scheduled');
+    const subCount = subscriptions.length;
+
+    return {
+      templates,
+      scheduled,
+      history: logs,
+      config: {
+        pushEnabled: pubConfig?.pushEnabled ?? true,
+        pushProvider: pubConfig?.pushProvider || 'onesignal',
+        onesignalAppId: resolveConfiguredOneSignalAppId(pubConfig?.onesignalAppId),
+        hasOneSignalRestApiKey: pubConfig?.hasOneSignalRestApiKey ?? true,
+        registeredCount: subCount,
+        webPushSubscriberCount: subCount,
+        vapidReady: pubConfig?.vapidReady ?? true,
+      },
+    };
+  } catch (err) {
+    console.error('[PushSystem Fetch Error]', sanitizePushErrorMessage(err));
     return null;
   }
 }
@@ -618,7 +1250,7 @@ export async function sendCustomPushNotification(params: {
   url?: string;
 }): Promise<{
   ok: boolean;
-  record?: any;
+  record?: PushLogRecordNormalized;
   error?: string;
   onesignalSent?: number;
   webPushSent?: number;
@@ -628,30 +1260,26 @@ export async function sendCustomPushNotification(params: {
   targetUrl?: string;
 }> {
   try {
-    let resp = await fetch('/api/push/send', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(params),
+    const res = await dispatchViaApiAndLog({
+      title: params.title,
+      message: params.message,
+      audience: params.audience,
+      imageUrl: params.imageUrl,
+      templateId: params.templateId,
+      url: params.url || '/markets',
+      requireActiveSubscription: false,
     });
-    if (resp.status === 404) {
-      resp = await fetch('/api/push/custom-send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(params),
-      });
-    }
-    const data = await safeParsePushJson<any>(resp, null);
-    if (!data) {
-      const errText = `Server returned status ${resp.status}. Please check backend configuration.`;
-      console.error('[PushSend Error]', errText);
-      return { ok: false, error: errText };
-    }
-    if (!resp.ok || !data.ok) {
-      const errText = data.error || data.message || `Failed to dispatch custom push (HTTP ${resp.status}).`;
-      console.error('[PushSend Failed]', data);
-      return { ok: false, error: sanitizePushErrorMessage(errText) };
-    }
-    return data;
+    return {
+      ok: res.ok,
+      record: res.record,
+      error: res.ok ? undefined : res.error,
+      onesignalSent: res.onesignalSent,
+      webPushSent: res.webPushSent,
+      webPushFailed: res.ok ? 0 : 1,
+      deliveredCount: res.deliveredCount,
+      eligibleSubscribers: res.eligibleSubscribers,
+      targetUrl: res.targetUrl,
+    };
   } catch (err) {
     console.error('[PushSend Exception]', err);
     return { ok: false, error: sanitizePushErrorMessage(err) };
@@ -666,26 +1294,51 @@ export async function schedulePushNotification(params: {
   imageUrl?: string;
   templateId?: string;
   url?: string;
-}): Promise<{ ok: boolean; record?: any; error?: string }> {
+}): Promise<{ ok: boolean; record?: PushLogRecordNormalized; error?: string }> {
   try {
-    const resp = await fetch('/api/push/schedule', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = await safeParsePushJson<any>(resp, null);
-    if (!data) {
+    const dueMs = new Date(params.scheduledFor).getTime();
+    if (!params.scheduledFor || Number.isNaN(dueMs)) {
+      return { ok: false, error: 'A valid schedule date and time is required.' };
+    }
+
+    const recordId = `push_sch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    if (dueMs - Date.now() <= 5000) {
+      const sent = await dispatchViaApiAndLog({
+        id: recordId,
+        title: params.title,
+        message: params.message,
+        audience: params.audience,
+        imageUrl: params.imageUrl,
+        templateId: params.templateId,
+        url: params.url || '/markets',
+      });
       return {
-        ok: false,
-        error: resp.ok
-          ? 'Invalid server response while scheduling push.'
-          : `Server error (${resp.status}) while scheduling push.`,
+        ok: sent.ok,
+        record: sent.record,
+        error: sent.ok ? undefined : sent.error,
       };
     }
-    if (!resp.ok || !data.ok) {
-      return { ok: false, error: sanitizePushErrorMessage(data.error || 'Failed to schedule push.') };
-    }
-    return data;
+
+    const nowIso = new Date().toISOString();
+    const record: PushLogRecordNormalized = {
+      id: recordId,
+      templateId: params.templateId,
+      title: params.title,
+      message: params.message,
+      audience: normalizeAudience(params.audience),
+      imageUrl: params.imageUrl,
+      targetUrl: params.url || '/markets',
+      status: 'Scheduled',
+      scheduledFor: new Date(dueMs).toISOString(),
+      createdAt: nowIso,
+      openRate: 'Scheduled',
+      deliveredCount: 0,
+      onesignalSent: 0,
+      webPushSent: 0,
+    };
+
+    await savePushLogToSupabase(record);
+    return { ok: true, record };
   } catch (err) {
     return { ok: false, error: sanitizePushErrorMessage(err) };
   }
@@ -698,18 +1351,45 @@ export async function updatePushTemplateApi(params: {
   message?: string;
   enabled?: boolean;
   defaultAudience?: string;
-}): Promise<{ ok: boolean; templates?: any[]; error?: string }> {
+}): Promise<{ ok: boolean; templates?: PushNotificationTemplate[]; error?: string }> {
   try {
-    const resp = await fetch('/api/push/templates/update', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = await safeParsePushJson<any>(resp, null);
-    if (!data || !resp.ok || !data.ok) {
-      return { ok: false, error: sanitizePushErrorMessage(data?.error || 'Failed to update template.') };
+    const current = await fetchAndSeedPushMessages();
+    const nowIso = new Date().toISOString();
+
+    if (params.category && typeof params.enabled === 'boolean') {
+      const matching = current.filter((t) => t.category === params.category);
+      await Promise.all(
+        matching.map((t) =>
+          updateResilient('push_messages', t.id, {
+            enabled: params.enabled,
+            updated_at: nowIso,
+            payload: {
+              ...serializeTemplateToPushMessageRow(t).payload as Record<string, unknown>,
+              enabled: params.enabled,
+            },
+          })
+        )
+      );
     }
-    return data;
+
+    if (params.templateId) {
+      const target = current.find((t) => t.id === params.templateId);
+      if (target) {
+        const nextTemplate: PushNotificationTemplate = {
+          ...target,
+          title: params.title?.trim() || target.title,
+          message: params.message?.trim() || target.message,
+          enabled: typeof params.enabled === 'boolean' ? params.enabled : target.enabled,
+          defaultAudience: params.defaultAudience
+            ? normalizeAudience(params.defaultAudience)
+            : target.defaultAudience,
+        };
+        await upsertResilient('push_messages', serializeTemplateToPushMessageRow(nextTemplate));
+      }
+    }
+
+    const updated = await fetchAndSeedPushMessages();
+    return { ok: true, templates: updated };
   } catch (err) {
     return { ok: false, error: sanitizePushErrorMessage(err) };
   }
@@ -718,33 +1398,211 @@ export async function updatePushTemplateApi(params: {
 export async function historyPushActionApi(params: {
   action: 'resend' | 'duplicate' | 'delete';
   recordId: string;
-}): Promise<{ ok: boolean; history?: any[]; scheduled?: any[]; error?: string }> {
+}): Promise<{
+  ok: boolean;
+  history?: PushLogRecordNormalized[];
+  scheduled?: PushLogRecordNormalized[];
+  error?: string;
+}> {
   try {
-    const resp = await fetch('/api/push/history/action', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify(params),
-    });
-    const data = await safeParsePushJson<any>(resp, null);
-    if (!data || !resp.ok || !data.ok) {
-      return { ok: false, error: sanitizePushErrorMessage(data?.error || 'Failed to execute history action.') };
+    if (!params.recordId) {
+      return { ok: false, error: 'Record ID is required.' };
     }
-    return data;
+
+    if (params.action === 'delete') {
+      await deleteResilient('push_logs', params.recordId);
+      const logs = await fetchPushLogs();
+      return {
+        ok: true,
+        history: logs,
+        scheduled: logs.filter((l) => l.status === 'Scheduled'),
+      };
+    }
+
+    const logs = await fetchPushLogs();
+    const target = logs.find(
+      (l) => l.id === params.recordId || toDeterministicUuid(l.id) === params.recordId
+    );
+    if (!target) {
+      return { ok: false, error: 'Push log record not found.' };
+    }
+
+    if (params.action === 'resend') {
+      const sent = await dispatchViaApiAndLog({
+        title: target.title,
+        message: target.message,
+        audience: target.audience,
+        imageUrl: target.imageUrl,
+        templateId: target.templateId,
+        url: target.targetUrl || '/markets',
+      });
+      if (!sent.ok) {
+        return { ok: false, error: sanitizePushErrorMessage(sent.error || 'Failed to resend push.') };
+      }
+      const freshLogs = await fetchPushLogs();
+      return {
+        ok: true,
+        history: freshLogs,
+        scheduled: freshLogs.filter((l) => l.status === 'Scheduled'),
+      };
+    }
+
+    if (params.action === 'duplicate') {
+      const nowIso = new Date().toISOString();
+      const dupRecord: PushLogRecordNormalized = {
+        ...target,
+        id: `push_dup_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        status: 'Scheduled',
+        createdAt: nowIso,
+        scheduledFor: new Date(Date.now() + 3600 * 1000).toISOString(),
+        sentAt: undefined,
+        openRate: 'Scheduled',
+        deliveredCount: 0,
+        onesignalSent: 0,
+        webPushSent: 0,
+        error: undefined,
+        triggerKey: undefined,
+      };
+      await savePushLogToSupabase(dupRecord);
+      const freshLogs = await fetchPushLogs();
+      return {
+        ok: true,
+        history: freshLogs,
+        scheduled: freshLogs.filter((l) => l.status === 'Scheduled'),
+      };
+    }
+
+    return { ok: false, error: 'Unsupported action.' };
   } catch (err) {
     return { ok: false, error: sanitizePushErrorMessage(err) };
   }
 }
 
-export async function triggerPushCronCheckApi(): Promise<{ ok: boolean; scheduled?: any[]; history?: any[] }> {
+export async function triggerPushCronCheckApi(): Promise<{
+  ok: boolean;
+  scheduled?: PushLogRecordNormalized[];
+  history?: PushLogRecordNormalized[];
+  dispatchedCount?: number;
+  error?: string;
+}> {
   try {
-    const resp = await fetch('/api/push/cron-run', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    });
-    const data = await safeParsePushJson<any>(resp, { ok: false });
-    return data;
-  } catch {
-    return { ok: false };
+    // Strictly read from Supabase push_messages + push_subscriptions + push_logs (NO localStorage)
+    const [templates, subscriptions, logs] = await Promise.all([
+      fetchAndSeedPushMessages(),
+      fetchSupabasePushSubscriptions(),
+      fetchPushLogs(),
+    ]);
+
+    const now = new Date();
+    const nowMs = now.getTime();
+    let dispatchedCount = 0;
+
+    // 1. Dispatch any explicit scheduled logs in push_logs whose scheduledFor time has arrived
+    for (const item of logs) {
+      if (item.status === 'Scheduled' && new Date(item.scheduledFor).getTime() <= nowMs) {
+        const res = await dispatchViaApiAndLog({
+          id: item.id,
+          title: item.title,
+          message: item.message,
+          audience: item.audience,
+          imageUrl: item.imageUrl,
+          templateId: item.templateId,
+          url: item.targetUrl || '/markets',
+          preloadedSubscriptions: subscriptions,
+        });
+        if (res.ok) dispatchedCount += 1;
+      }
+    }
+
+    // 2. Check enabled automated schedules from push_messages (WAT = UTC+1)
+    const watNow = new Date(nowMs + 60 * 60 * 1000);
+    const watHour = watNow.getUTCHours();
+    const watMinute = watNow.getUTCMinutes();
+    const todayYmd = watNow.toISOString().slice(0, 10);
+    const dayOfWeek = watNow.getUTCDay(); // 1 = Monday
+
+    const alreadyTriggeredToday = new Set<string>();
+    for (const log of logs) {
+      if (log.triggerKey) alreadyTriggeredToday.add(log.triggerKey);
+      if (log.templateId && log.sentAt && log.sentAt.slice(0, 10) === todayYmd) {
+        alreadyTriggeredToday.add(`${log.templateId}_${todayYmd}`);
+      }
+    }
+
+    const triggerAutomatedTemplate = async (
+      templateId: string,
+      triggerKey: string,
+      url: string
+    ) => {
+      if (alreadyTriggeredToday.has(triggerKey) || alreadyTriggeredToday.has(`${templateId}_${todayYmd}`)) {
+        return;
+      }
+      const tmpl = templates.find((t) => t.id === templateId);
+      if (!tmpl || !tmpl.enabled) return;
+
+      alreadyTriggeredToday.add(triggerKey);
+      const res = await dispatchViaApiAndLog({
+        title: tmpl.title,
+        message: tmpl.message,
+        audience: tmpl.defaultAudience,
+        imageUrl: tmpl.imageUrl,
+        templateId: tmpl.id,
+        triggerKey,
+        url,
+        preloadedSubscriptions: subscriptions,
+      });
+      if (res.ok) dispatchedCount += 1;
+    };
+
+    // Daily Summary (6:30 AM WAT)
+    if (watHour === 6 && watMinute >= 20 && watMinute <= 40) {
+      await triggerAutomatedTemplate('price_09', `daily_summary_${todayYmd}`, '/markets');
+    }
+
+    // Market Day 6:00 AM WAT
+    if (watHour === 6 && watMinute >= 0 && watMinute <= 15) {
+      await triggerAutomatedTemplate('price_10', `market_day_${todayYmd}`, '/markets');
+    }
+
+    // Vendor Weekly Monday 8:00 AM WAT
+    if (dayOfWeek === 1 && watHour === 8 && watMinute <= 20) {
+      await triggerAutomatedTemplate('price_11', `vendor_weekly_${todayYmd}`, '/vendor/dashboard');
+    }
+
+    // Festive annual check at 7:00 AM WAT
+    const festiveMonth = watNow.getUTCMonth() + 1;
+    const festiveDate = watNow.getUTCDate();
+    const festiveMapping: Record<string, string> = {
+      '1-1': 'festive_12',
+      '2-14': 'festive_13',
+      '5-1': 'festive_15',
+      '5-27': 'festive_16',
+      '6-12': 'festive_17',
+      '10-1': 'festive_18',
+      '12-25': 'festive_19',
+      '12-26': 'festive_20',
+      '12-31': 'festive_21',
+    };
+    const festiveTemplateId = festiveMapping[`${festiveMonth}-${festiveDate}`];
+    if (festiveTemplateId && watHour === 7 && watMinute <= 25) {
+      await triggerAutomatedTemplate(
+        festiveTemplateId,
+        `festive_${festiveTemplateId}_${todayYmd}`,
+        '/markets'
+      );
+    }
+
+    const updatedLogs = await fetchPushLogs();
+    return {
+      ok: true,
+      dispatchedCount,
+      scheduled: updatedLogs.filter((l) => l.status === 'Scheduled'),
+      history: updatedLogs,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: sanitizePushErrorMessage(err),
+    };
   }
 }
-

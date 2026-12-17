@@ -120,9 +120,11 @@ export const ProfileNotificationsPage: React.FC = () => {
         setPushFeedback(
           granted
             ? 'Push Notifications turned ON! Alerts will now arrive in your phone notification bar.'
-            : 'Browser blocked notifications. Enable notifications in your browser site settings.'
+            : 'Push not ready, check network'
         );
       }
+    } catch (err) {
+      setPushFeedback(err instanceof Error ? err.message : 'Push not ready, check network');
     } finally {
       setPushToggleBusy(false);
     }

@@ -74,6 +74,9 @@ export const PushPermissionModal: React.FC = () => {
       await enablePushNotifications();
       markPromptSeen();
       setOpen(false);
+    } catch {
+      markPromptSeen();
+      setOpen(false);
     } finally {
       setBusy(false);
     }

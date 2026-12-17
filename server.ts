@@ -1741,6 +1741,175 @@ async function startServer() {
     }
   });
 
+  app.post('/api/send-push', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const title =
+        typeof body.title === 'string' && body.title.trim()
+          ? body.title.trim().slice(0, 140)
+          : 'EGO OLE Market Alert';
+      const messageRaw =
+        typeof body.message === 'string' && body.message.trim()
+          ? body.message.trim()
+          : typeof body.body === 'string' && body.body.trim()
+          ? body.body.trim()
+          : '';
+      if (!messageRaw) {
+        res.status(400).json({ ok: false, error: 'Push notification message is required.' });
+        return;
+      }
+
+      const message = messageRaw.slice(0, 500);
+      const relPath = resolvePushTargetPath(body.targetUrl ?? body.url, undefined, title);
+      const targetUrl = buildPublicPushUrl(relPath);
+      const audience =
+        typeof body.audience === 'string' && body.audience.trim()
+          ? body.audience.trim().toLowerCase()
+          : 'all';
+      const rawImg =
+        typeof body.imageUrl === 'string'
+          ? body.imageUrl
+          : typeof body.image === 'string'
+          ? body.image
+          : '';
+      const imageUrl = rawImg.trim().startsWith('https://') ? rawImg.trim().slice(0, 500) : undefined;
+
+      const subIdSet = new Set<string>();
+      for (const src of [body.subscriptionIds, body.playerIds, body.onesignalIds]) {
+        if (Array.isArray(src)) {
+          for (const val of src) {
+            if (typeof val === 'string') {
+              const clean = val.trim();
+              if (
+                clean &&
+                clean !== 'undefined' &&
+                clean !== 'null' &&
+                !clean.startsWith('web_') &&
+                !clean.startsWith('http')
+              ) {
+                subIdSet.add(clean);
+              }
+            }
+          }
+        }
+      }
+      const subscriptionIds = Array.from(subIdSet).slice(0, 2000);
+
+      const onesignalAppId =
+        (process.env.ONESIGNAL_APP_ID || process.env.VITE_ONESIGNAL_APP_ID || serverPushConfig.onesignalAppId || '').trim();
+      const onesignalRestApiKey =
+        (process.env.ONESIGNAL_REST_API_KEY || serverPushConfig.onesignalRestApiKey || '').trim();
+
+      if (!onesignalAppId) {
+        res.status(500).json({ ok: false, onesignalSent: 0, deliveredCount: 0, error: 'ONESIGNAL_APP_ID is missing on server.' });
+        return;
+      }
+      if (!onesignalRestApiKey || onesignalRestApiKey.startsWith('not-set')) {
+        res.status(500).json({ ok: false, onesignalSent: 0, deliveredCount: 0, error: 'ONESIGNAL_REST_API_KEY is missing on server.' });
+        return;
+      }
+
+      const osPayload: Record<string, unknown> = {
+        app_id: onesignalAppId,
+        headings: { en: title },
+        contents: { en: message },
+        chrome_web_icon: `${PUBLIC_APP_URL}/pwa-192x192.png`,
+        chrome_web_badge: `${PUBLIC_APP_URL}/pwa-192x192.png`,
+        url: targetUrl,
+      };
+      if (imageUrl) {
+        osPayload.big_picture = imageUrl;
+        osPayload.chrome_web_image = imageUrl;
+      }
+      if (subscriptionIds.length > 0) {
+        osPayload.include_subscription_ids = subscriptionIds;
+      } else if (audience === 'buyers') {
+        osPayload.filters = [{ field: 'tag', key: 'role', relation: '=', value: 'buyer' }];
+      } else if (audience === 'vendors') {
+        osPayload.filters = [{ field: 'tag', key: 'role', relation: '=', value: 'vendor' }];
+      } else if (audience !== 'all') {
+        const stateName = audience.charAt(0).toUpperCase() + audience.slice(1);
+        osPayload.filters = [{ field: 'tag', key: 'state', relation: '=', value: stateName }];
+      } else {
+        osPayload.included_segments = ['Total Subscriptions'];
+      }
+
+      const osResp = await fetch('https://api.onesignal.com/notifications', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Key ${onesignalRestApiKey}`,
+        },
+        body: JSON.stringify(osPayload),
+      });
+
+      const rawText = await osResp.text();
+      let osData: Record<string, unknown> = {};
+      try {
+        osData = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : {};
+      } catch {
+        osData = { raw: rawText };
+      }
+
+      const formatOsErr = (d: Record<string, unknown>, st: number) => {
+        const rawErr = d.errors ?? d.error ?? d.message;
+        if (typeof rawErr === 'string' && rawErr.trim()) return rawErr.trim();
+        if (Array.isArray(rawErr) && rawErr.length > 0) {
+          return rawErr.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).filter(Boolean).join('; ');
+        }
+        if (rawErr && typeof rawErr === 'object') return JSON.stringify(rawErr);
+        return `OneSignal API error (HTTP ${st})`;
+      };
+
+      if (!osResp.ok) {
+        const errMsg = formatOsErr(osData, osResp.status);
+        res.status(osResp.status >= 400 && osResp.status < 600 ? osResp.status : 502).json({
+          ok: false,
+          onesignalSent: 0,
+          webPushSent: 0,
+          deliveredCount: 0,
+          targetUrl: relPath,
+          error: errMsg,
+        });
+        return;
+      }
+
+      const recipients = Number(osData.recipients) || 0;
+      const inlineErr = osData.errors ? formatOsErr(osData, osResp.status) : '';
+      if (osData.errors && recipients === 0 && !osData.id) {
+        res.status(400).json({
+          ok: false,
+          onesignalSent: 0,
+          webPushSent: 0,
+          deliveredCount: 0,
+          targetUrl: relPath,
+          error: inlineErr || 'OneSignal did not deliver notification.',
+        });
+        return;
+      }
+
+      const sentCount = recipients > 0 ? recipients : subscriptionIds.length > 0 ? subscriptionIds.length : 1;
+      res.json({
+        ok: true,
+        id: typeof osData.id === 'string' ? osData.id : null,
+        onesignalSent: sentCount,
+        webPushSent: 0,
+        deliveredCount: sentCount,
+        targetUrl: relPath,
+        ...(inlineErr ? { warning: inlineErr } : {}),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : typeof err === 'object' && err !== null ? JSON.stringify(err) : String(err);
+      res.status(500).json({
+        ok: false,
+        onesignalSent: 0,
+        webPushSent: 0,
+        deliveredCount: 0,
+        error: msg || 'Unable to send push notification.',
+      });
+    }
+  });
+
   // Complete EGO OLE Push System Endpoints
   app.get('/api/push/system', (_req: Request, res: Response) => {
     try {

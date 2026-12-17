@@ -2976,12 +2976,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       overrideFcmVapidKey: pushSettings.fcmVapidKey,
     });
 
-    if (!res.granted) return false;
+    if (!res.granted || !res.token) return false;
 
     await updateUserNotificationPrefs({
       pushOptIn: true,
-      pushToken: res.token || userNotificationPrefs.pushToken || `web_${guestSubscriberId}`,
-      pushProvider: res.provider || 'webpush',
+      pushToken: res.token,
+      pushProvider: res.provider || 'onesignal',
     });
     return true;
   }, [
@@ -2992,7 +2992,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     currentVendor,
     pushSettings.onesignalAppId,
     pushSettings.fcmVapidKey,
-    userNotificationPrefs.pushToken,
     updateUserNotificationPrefs,
   ]);
 
@@ -3070,7 +3069,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       body: 'Live Southeast market prices and notifications are active.',
       url: '/',
       tag: 'ego_ole_test_push',
-      fallbackLocalPreview: true,
+      isTestPush: true,
     });
   }, []);
 
