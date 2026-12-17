@@ -111,7 +111,8 @@ export type SupabaseTableName =
   | 'riders'
   | 'deliveries'
   | 'adverts'
-  | 'admins';
+  | 'admins'
+  | 'site_settings';
 
 const tableColumnsCache = new Map<SupabaseTableName, Set<string>>();
 const tableColumnTypesCache = new Map<SupabaseTableName, Map<string, string>>();
@@ -178,6 +179,7 @@ const KNOWN_TABLES: SupabaseTableName[] = [
   'deliveries',
   'adverts',
   'admins',
+  'site_settings',
 ];
 
 async function discoverColumnsFromOpenApi(): Promise<void> {
@@ -268,6 +270,7 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
   deliveries: ['id', 'stall_id', 'buyer_id', 'buyer_phone', 'vendor_phone', 'total_amount', 'status', 'payload'],
   adverts: ['id', 'title', 'image_url', 'link', 'status', 'payload'],
   admins: ['id', 'full_name', 'phone', 'role', 'market'],
+  site_settings: ['key', 'value', 'updated_at'],
 };
 
 export async function ensureTableColumnsLoaded(table: SupabaseTableName): Promise<Set<string> | null> {

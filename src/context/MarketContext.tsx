@@ -49,6 +49,7 @@ import {
   toDeterministicUuid,
   updateResilient,
   upsertResilient,
+  uploadStallImageToStorage,
 } from '../lib/supabase';
 import {
   getLagosTodayParts,
@@ -1925,7 +1926,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     await flushPendingOfflineQueue();
 
-    const [marketsRes, vendorsRes, stallsRes, productsRes, deliveriesRes, ordersRes, advertsRes, adminsRes, serverAdvertsRes] =
+    const [marketsRes, vendorsRes, stallsRes, productsRes, deliveriesRes, ordersRes, advertsRes, adminsRes, siteSettingsRes, serverAdvertsRes] =
       await Promise.all([
         fetchTableRows('markets'),
         fetchTableRows('vendors'),
@@ -1935,8 +1936,25 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         fetchTableRows('orders'),
         fetchTableRows('adverts'),
         fetchTableRows('admins'),
+        fetchTableRows('site_settings'),
         fetchServerAdverts(),
       ]);
+
+    if (!siteSettingsRes.missingTable && siteSettingsRes.rows.length > 0) {
+      for (const row of siteSettingsRes.rows) {
+        if (row.key === 'trending_hero' && typeof row.value === 'string') {
+          try {
+            const parsed = JSON.parse(row.value) as TrendingHeroConfig;
+            if (parsed && typeof parsed === 'object') {
+              setTrendingHero(parsed);
+              writeLocalJson(LOCAL_TRENDING_HERO_KEY, parsed);
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
 
     // Extract admin auth secrets & synced invite records from Supabase admins rows
     const remoteSyncedInvites: AdminInvite[] = [];
@@ -6485,12 +6503,37 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const updateTrendingHero = useCallback(
     async (payload: TrendingHeroConfig): Promise<TrendingHeroConfig> => {
       if (!isAdmin) throw new Error(ONLY_ADMIN_CAN_CHANGE_MSG);
+
+      let imageUrl = (payload.imageUrl || '').trim();
+      if (imageUrl.startsWith('data:')) {
+        try {
+          const resp = await fetch(imageUrl);
+          const blob = await resp.blob();
+          imageUrl = await uploadStallImageToStorage(blob, 'trending_hero_' + Date.now(), 'cover');
+        } catch (err) {
+          console.warn('[TrendingHero] Storage upload warning, keeping dataUrl:', err);
+        }
+      }
+
       const saved: TrendingHeroConfig = {
         title: (payload.title || '').trim().slice(0, 120),
         description: (payload.description || '').trim().slice(0, 320),
-        imageUrl: (payload.imageUrl || '').trim().slice(0, 480000),
+        imageUrl: imageUrl.slice(0, 480000),
       };
+
       setTrendingHero(saved);
+      writeLocalJson(LOCAL_TRENDING_HERO_KEY, saved);
+
+      try {
+        await upsertResilient('site_settings', {
+          key: 'trending_hero',
+          value: JSON.stringify(saved),
+          updated_at: new Date().toISOString(),
+        });
+      } catch (err) {
+        console.warn('[TrendingHero] Supabase site_settings sync warning:', err);
+      }
+
       return saved;
     },
     [isAdmin]
@@ -6807,34 +6850,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         user?.email ||
         'Admin';
 
-      let serverSynced = false;
-      const patchRes = await patchServerAdvert(advertId, {
-        status: 'active',
-        monthlyPrice,
-        amountPaid: nextAmountPaid,
-        startDate: nextStartDate,
-        endDate: nextEndDate,
-        reviewedBy: reviewer,
-        reviewedAtMs: nowMs,
-        rejectionReason: '',
-      });
-      serverSynced = patchRes.ok;
-      if (!serverSynced && target) {
-        const saveRes = await saveServerAdvert({
-          ...target,
-          status: 'active',
-          monthlyPrice,
-          amountPaid: nextAmountPaid,
-          startDate: nextStartDate,
-          endDate: nextEndDate,
-          reviewedBy: reviewer,
-          reviewedAtMs: nowMs,
-          rejectionReason: undefined,
-          updatedAtMs: nowMs,
-        });
-        serverSynced = saveRes.ok;
-      }
-
       let supabaseErr: unknown = null;
       try {
         await updateResilient('adverts', advertId, {
@@ -6857,10 +6872,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         supabaseErr = err;
       }
 
-      if (!serverSynced && supabaseErr) {
+      if (supabaseErr) {
         throw new Error(
-          patchRes.error ||
-            (supabaseErr instanceof Error ? supabaseErr.message : 'Unable to sync advert approval to backend.')
+          supabaseErr instanceof Error ? supabaseErr.message : 'Unable to sync advert approval to database.'
         );
       }
 
@@ -6903,25 +6917,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const cleanReason =
         (reason || '').trim().slice(0, 300) || 'Rejected by Admin after review';
 
-      let serverSynced = false;
-      const patchRes = await patchServerAdvert(advertId, {
+      void patchServerAdvert(advertId, {
         status: 'rejected',
         rejectionReason: cleanReason,
         reviewedBy: reviewer,
         reviewedAtMs: nowMs,
-      });
-      serverSynced = patchRes.ok;
-      if (!serverSynced && target) {
-        const saveRes = await saveServerAdvert({
-          ...target,
-          status: 'rejected',
-          rejectionReason: cleanReason,
-          reviewedBy: reviewer,
-          reviewedAtMs: nowMs,
-          updatedAtMs: nowMs,
-        });
-        serverSynced = saveRes.ok;
-      }
+      }).catch(() => {});
 
       let supabaseErr: unknown = null;
       try {
@@ -6937,10 +6938,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         supabaseErr = err;
       }
 
-      if (!serverSynced && supabaseErr) {
+      if (supabaseErr) {
         throw new Error(
-          patchRes.error ||
-            (supabaseErr instanceof Error ? supabaseErr.message : 'Unable to sync advert rejection to backend.')
+          supabaseErr instanceof Error ? supabaseErr.message : 'Unable to sync advert rejection to database.'
         );
       }
 
@@ -6979,14 +6979,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const nextAmountPaid = (target.amountPaid ?? 0) + currentRate;
       const nowMs = Date.now();
 
-      const patchRes = await patchServerAdvert(advertId, {
+      void patchServerAdvert(advertId, {
         status: 'active',
         startDate: nextStartDate,
         endDate: nextEndDate,
         monthlyPrice: currentRate,
         amountPaid: nextAmountPaid,
         rejectionReason: '',
-      });
+      }).catch(() => {});
 
       let supabaseErr: unknown = null;
       try {
@@ -7008,8 +7008,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         supabaseErr = err;
       }
 
-      if (!patchRes.ok && supabaseErr) {
-        throw new Error(patchRes.error || 'Unable to renew advert in backend.');
+      if (supabaseErr) {
+        throw new Error(
+          supabaseErr instanceof Error ? supabaseErr.message : 'Unable to renew advert in database.'
+        );
       }
 
       setFsAdverts((prev) => {
@@ -7039,10 +7041,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     async (advertId: string, status: AdvertStatus) => {
       if (!isAdmin) throw new Error('Admin access required.');
       const nowMs = Date.now();
-      const patchRes = await patchServerAdvert(advertId, {
+      void patchServerAdvert(advertId, {
         status,
         ...(status === 'active' ? { rejectionReason: '' } : {}),
-      });
+      }).catch(() => {});
+
       let supabaseErr: unknown = null;
       try {
         await updateResilient('adverts', advertId, {
@@ -7053,8 +7056,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       } catch (err) {
         supabaseErr = err;
       }
-      if (!patchRes.ok && supabaseErr) {
-        throw new Error(patchRes.error || 'Unable to update advert status in backend.');
+      if (supabaseErr) {
+        throw new Error(
+          supabaseErr instanceof Error ? supabaseErr.message : 'Unable to update advert status in database.'
+        );
       }
       setFsAdverts((prev) => {
         const next = prev.map((a) =>
@@ -7077,15 +7082,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const deleteAdvert = useCallback(
     async (advertId: string) => {
       if (!isAdmin) throw new Error('Admin access required.');
-      const delRes = await deleteServerAdvert(advertId);
+      void deleteServerAdvert(advertId).catch(() => {});
       let supabaseErr: unknown = null;
       try {
         await deleteResilient('adverts', advertId);
       } catch (err) {
         supabaseErr = err;
       }
-      if (!delRes.ok && supabaseErr) {
-        throw new Error('Unable to delete advert from backend.');
+      if (supabaseErr) {
+        throw new Error(
+          supabaseErr instanceof Error ? supabaseErr.message : 'Unable to delete advert from database.'
+        );
       }
       setFsAdverts((prev) => {
         const next = prev.filter((a) => a.id !== advertId);

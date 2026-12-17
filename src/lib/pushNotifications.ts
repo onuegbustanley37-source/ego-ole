@@ -614,25 +614,32 @@ export async function sendCustomPushNotification(params: {
   targetUrl?: string;
 }> {
   try {
-    const resp = await fetch('/api/push/custom-send', {
+    let resp = await fetch('/api/push/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify(params),
     });
+    if (resp.status === 404) {
+      resp = await fetch('/api/push/custom-send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(params),
+      });
+    }
     const data = await safeParsePushJson<any>(resp, null);
     if (!data) {
-      return {
-        ok: false,
-        error: resp.ok
-          ? 'Invalid server response. Please try again.'
-          : `Server returned status ${resp.status}. Please try again.`,
-      };
+      const errText = `Server returned status ${resp.status}. Please check backend configuration.`;
+      console.error('[PushSend Error]', errText);
+      return { ok: false, error: errText };
     }
     if (!resp.ok || !data.ok) {
-      return { ok: false, error: sanitizePushErrorMessage(data.error || 'Failed to dispatch custom push.') };
+      const errText = data.error || data.message || `Failed to dispatch custom push (HTTP ${resp.status}).`;
+      console.error('[PushSend Failed]', data);
+      return { ok: false, error: sanitizePushErrorMessage(errText) };
     }
     return data;
   } catch (err) {
+    console.error('[PushSend Exception]', err);
     return { ok: false, error: sanitizePushErrorMessage(err) };
   }
 }

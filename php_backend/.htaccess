@@ -1,0 +1,20 @@
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /
+
+    # Route /api/push/public-config to PHP script
+    RewriteRule ^api/push/public-config/?$ api/push/public-config.php [L,QSA]
+
+    # Route /api/push/send and custom-send to PHP script
+    RewriteRule ^api/push/send/?$ api/push/send.php [L,QSA]
+    RewriteRule ^api/push/custom-send/?$ api/push/send.php [L,QSA]
+
+    # Route /api/adverts to PHP script
+    RewriteRule ^api/adverts/?$ api/adverts.php [L,QSA]
+    RewriteRule ^api/adverts/(.*)$ api/adverts.php?id=$1 [L,QSA]
+
+    # React Router HTML5 History API fallback to index.html
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ index.html [L]
+</IfModule>
