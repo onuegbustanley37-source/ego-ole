@@ -30,6 +30,7 @@ import {
   ensureBestEffortSupabaseSession,
   ensureTableColumnsLoaded,
   ensureVendorExistsInSupabase,
+  fetchPaymentSettingsFromSupabase,
   fetchTableRows,
   isSupabaseNetworkError,
   isValidAdvertRow,
@@ -40,8 +41,10 @@ import {
   normalizeProductRow,
   normalizeStallRow,
   normalizeVendorRow,
+  parsePaymentSettingsFromRows,
   registerMarketDbRowId,
   saveMarketRecordToSupabase,
+  savePaymentSettingsToSupabase,
   serializeAdvertRow,
   serializeDeliveryRow,
   serializeMarketRow,
@@ -533,6 +536,7 @@ interface MarketContextValue {
     planPrice: string;
   }) => Promise<VendorPlanSubscription | null>;
   paymentSettings: PaymentSettings;
+  refreshPaymentSettings: () => Promise<PaymentSettings>;
   updatePaymentSettings: (payload: PaymentSettings) => Promise<PaymentSettings>;
   trendingHero: TrendingHeroConfig;
   updateTrendingHero: (payload: TrendingHeroConfig) => Promise<TrendingHeroConfig>;
@@ -1224,8 +1228,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return Number.isFinite(saved) && saved >= 100 ? saved : DEFAULT_ADVERT_MONTHLY_PRICE;
   });
   const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>(() => {
-    const saved = readLocalJson<Partial<PaymentSettings>>('ego_ole_payment_controls_v1', {});
-    return resolvePaymentSettings(saved);
+    try {
+      localStorage.removeItem('ego_ole_payment_controls_v1');
+    } catch {
+      // ignore
+    }
+    return resolvePaymentSettings();
   });
   const [trendingHero, setTrendingHero] = useState<TrendingHeroConfig>(() =>
     readLocalJson<TrendingHeroConfig>(LOCAL_TRENDING_HERO_KEY, DEFAULT_TRENDING_HERO_CONFIG)
@@ -1839,7 +1847,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     await flushPendingOfflineQueue();
 
-    const [marketsRes, vendorsRes, stallsRes, productsRes, deliveriesRes, ordersRes, advertsRes, adminsRes, siteSettingsRes] =
+    const [marketsRes, vendorsRes, stallsRes, productsRes, deliveriesRes, ordersRes, advertsRes, adminsRes, appSettingsRes, siteSettingsRes] =
       await Promise.all([
         fetchTableRows('markets'),
         fetchTableRows('vendors'),
@@ -1849,8 +1857,36 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         fetchTableRows('orders'),
         fetchTableRows('adverts'),
         fetchTableRows('admins'),
+        fetchTableRows('app_settings'),
         fetchTableRows('site_settings'),
       ]);
+
+    const parsedFromApp =
+      !appSettingsRes.missingTable && appSettingsRes.rows.length > 0
+        ? parsePaymentSettingsFromRows(appSettingsRes.rows)
+        : null;
+    const parsedFromSite =
+      !siteSettingsRes.missingTable && siteSettingsRes.rows.length > 0
+        ? parsePaymentSettingsFromRows(siteSettingsRes.rows)
+        : null;
+
+    const latestRemotePayment =
+      parsedFromApp && parsedFromSite
+        ? Number(parsedFromSite.version || 0) > Number(parsedFromApp.version || 0)
+          ? parsedFromSite
+          : parsedFromApp
+        : parsedFromApp || parsedFromSite;
+
+    if (latestRemotePayment) {
+      setPaymentSettings((prev) => {
+        const prevVer = Number(prev.version || 0);
+        const remoteVer = Number(latestRemotePayment.version || 0);
+        if (remoteVer === 0 || remoteVer >= prevVer) {
+          return latestRemotePayment;
+        }
+        return prev;
+      });
+    }
 
     if (!siteSettingsRes.missingTable && siteSettingsRes.rows.length > 0) {
       for (const row of siteSettingsRes.rows) {
@@ -2142,6 +2178,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'adverts' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'admins' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'site_settings' }, scheduleRealtimeRefresh)
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           void refreshAllSupabaseTables(false);
@@ -2168,7 +2206,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       window.addEventListener('online', handleOnlineRefresh);
     }
 
-    // Periodic visible-tab safety poll (20s) so updates still arrive if Realtime WebSocket is blocked/inactive
+    // Periodic visible-tab safety poll (12s) so payment settings & live catalog sync without logout
     const pollIntervalId = window.setInterval(() => {
       if (
         (typeof navigator === 'undefined' || navigator.onLine) &&
@@ -2176,7 +2214,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ) {
         void refreshAllSupabaseTables(false);
       }
-    }, 20000);
+    }, 12000);
 
     return () => {
       if (realtimeDebounceTimer !== undefined) {
@@ -6561,9 +6599,34 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return { count: pending.length };
   }, [isAdmin, planPayments, adminConfirmPlanPayment]);
 
+  const refreshPaymentSettings = useCallback(async (): Promise<PaymentSettings> => {
+    try {
+      const remote = await fetchPaymentSettingsFromSupabase();
+      if (remote?.settings) {
+        setPaymentSettings((prev) => {
+          const prevVer = Number(prev.version || 0);
+          const remoteVer = Number(remote.settings.version || 0);
+          if (remoteVer === 0 || remoteVer >= prevVer) {
+            return remote.settings;
+          }
+          return prev;
+        });
+        return remote.settings;
+      }
+    } catch {
+      // keep current state on transient network failure
+    }
+    return paymentSettings;
+  }, [paymentSettings]);
+
+  // Immediate Supabase sync on mount for payment settings so Product/Cart/Checkout reflect latest mode right away
+  useEffect(() => {
+    void refreshPaymentSettings();
+  }, []);
+
   const updatePaymentSettings = useCallback(
     async (payload: PaymentSettings): Promise<PaymentSettings> => {
-      if (!isAdmin) {
+      if (!isAdmin && !isAppOwner) {
         throw new Error('Admin access required to update payment settings.');
       }
       const cleanBank = (payload.bankName || '').trim().slice(0, 100);
@@ -6578,7 +6641,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Account Number must be 6-24 digits.');
       }
 
-      const saved: PaymentSettings = {
+      const candidate: PaymentSettings = {
         bankName: cleanBank,
         accountName: cleanAccName,
         accountNumber: cleanAccNo,
@@ -6589,11 +6652,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         allowDirectPay: Boolean(resolvedControls.allowDirectPay),
         paymentMessagesEnabled: resolvedControls.paymentMessagesEnabled !== false,
       };
-      setPaymentSettings(saved);
-      writeLocalJson('ego_ole_payment_controls_v1', saved);
-      return saved;
+
+      const { settings: persisted } = await savePaymentSettingsToSupabase(candidate);
+      try {
+        localStorage.removeItem('ego_ole_payment_controls_v1');
+      } catch {
+        // ignore
+      }
+      setPaymentSettings(persisted);
+      return persisted;
     },
-    [isAdmin]
+    [isAdmin, isAppOwner]
   );
 
   const updateTrendingHero = useCallback(
@@ -7317,6 +7386,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       vendorPlans,
       selectVendorPlan,
       paymentSettings,
+      refreshPaymentSettings,
       updatePaymentSettings,
       trendingHero,
       updateTrendingHero,
@@ -7516,6 +7586,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       vendorPlans,
       selectVendorPlan,
       paymentSettings,
+      refreshPaymentSettings,
       updatePaymentSettings,
       trendingHero,
       updateTrendingHero,

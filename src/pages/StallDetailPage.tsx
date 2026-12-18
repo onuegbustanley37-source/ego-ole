@@ -120,14 +120,17 @@ export const StallDetailPage: React.FC = () => {
     recordProductView,
     recordWhatsAppInquiryOrder,
     paymentSettings,
+    refreshPaymentSettings,
     orders,
     vendorKycRecords,
   } = useMarket();
 
   const paymentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
   const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
-  const showSafePay = paymentMode !== 'whatsapp_only';
-  const showWhatsApp = paymentMessagesEnabled && paymentMode !== 'safe_pay_only';
+  const isWhatsAppOnly = paymentMode === 'whatsapp_only';
+  const isSafePayOnly = paymentMode === 'safe_pay_only';
+  const showSafePay = !isWhatsAppOnly;
+  const showWhatsApp = isWhatsAppOnly || (paymentMessagesEnabled && !isSafePayOnly);
   const isOnline = useOnlineStatus();
   const [offlineActionNotice, setOfflineActionNotice] = useState(false);
 
@@ -253,6 +256,9 @@ export const StallDetailPage: React.FC = () => {
   }, [stall, stallItems, searchText, priceBracket, sortBy, resolveCategory]);
 
   const selectedProductId = searchParams.get('product');
+  useEffect(() => {
+    void refreshPaymentSettings();
+  }, [id, selectedProductId, refreshPaymentSettings]);
   const selectedProduct = useMemo(() => {
     if (!selectedProductId || !stall) return null;
     return (
@@ -621,7 +627,7 @@ export const StallDetailPage: React.FC = () => {
                       rating={stallTrust.rating}
                       className="!text-[#E2E8F0]"
                     />
-                    <BuyerProtectionNotice />
+                    {showSafePay && <BuyerProtectionNotice />}
                   </div>
                 )}
 
@@ -949,7 +955,7 @@ export const StallDetailPage: React.FC = () => {
                   </Link>
                 )
               )}
-              {cartCount > 0 && (
+              {showSafePay && cartCount > 0 && (
                 <button
                   type="button"
                   onClick={() => setCartDrawerOpen(true)}
@@ -1233,9 +1239,14 @@ export const StallDetailPage: React.FC = () => {
                                 {priceDisplay.tagLabel}
                               </span>
                             )}
-                            {cardSelectedVariant && (
+                            {showSafePay && cardSelectedVariant && (
                               <span className="rounded bg-[#0A0A0A] px-1.5 py-0.5 text-[9px] font-bold text-[#D4AF37]">
                                 {cardSelectedVariant.label} Locked
+                              </span>
+                            )}
+                            {!showSafePay && cardSelectedVariant && (
+                              <span className="rounded bg-[#F5F5F5] px-1.5 py-0.5 text-[9px] font-bold text-[#0A0A0A]">
+                                {cardSelectedVariant.label}
                               </span>
                             )}
                           </div>
@@ -1292,7 +1303,7 @@ export const StallDetailPage: React.FC = () => {
                         <p className="hidden sm:block text-xs text-[#333333] truncate">
                           Days: {item.availableDays.join(', ')}
                         </p>
-                        <BuyerProtectionNotice compact />
+                        {showSafePay && <BuyerProtectionNotice compact />}
                       </div>
                     </div>
 
@@ -1775,12 +1786,12 @@ export const StallDetailPage: React.FC = () => {
                           <span className="text-xs font-semibold text-[#333333]">
                             / {activeVariant ? activeVariant.label : selectedProduct.unit}
                           </span>
-                          {detailIsPriceLocked ? (
+                          {showSafePay && detailIsPriceLocked ? (
                             <span className="inline-flex items-center gap-1 rounded bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-bold text-[#D4AF37]">
                               <Lock className="h-3 w-3" />
                               Price Locked
                             </span>
-                          ) : detailPriceDisplay.tagLabel ? (
+                          ) : showSafePay && detailPriceDisplay.tagLabel ? (
                             <span className="rounded bg-[#DC2626] px-2 py-0.5 text-[10px] font-bold text-[#FFFFFF]">
                               {detailPriceDisplay.tagLabel}
                             </span>
@@ -1798,7 +1809,9 @@ export const StallDetailPage: React.FC = () => {
                       {detailVariants.length > 0 && (
                         <div className="space-y-1.5">
                           <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#0A0A0A]">
-                            Select Size / Variant (Required to Lock Price)
+                            {showSafePay
+                              ? 'Select Size / Variant (Required to Lock Price)'
+                              : 'Select Size / Variant'}
                           </p>
                           <div className="flex flex-wrap gap-1.5">
                             {detailVariants.map((variant, vIdx) => {
@@ -1862,10 +1875,14 @@ export const StallDetailPage: React.FC = () => {
                         </p>
                       </div>
 
-                      <BuyerProtectionNotice compact />
-                      <EscrowProgressStepper previewMode compact />
+                      {showSafePay && (
+                        <>
+                          <BuyerProtectionNotice compact />
+                          <EscrowProgressStepper previewMode compact />
+                        </>
+                      )}
 
-                      {isDetailInStock && (
+                      {showSafePay && isDetailInStock && (
                         <div className="flex items-center justify-between gap-3 pt-1">
                           <span className="text-xs font-extrabold uppercase tracking-wider text-[#0A0A0A]">
                             Quantity
@@ -1896,7 +1913,7 @@ export const StallDetailPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {addedToCartMsg && (
+                  {showSafePay && addedToCartMsg && (
                     <div className="rounded-xl border-2 border-[#D4AF37] bg-[#D4AF37]/15 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#0A0A0A]">
                         <Check className="h-4 w-4 text-[#D4AF37] shrink-0" />
@@ -1917,28 +1934,30 @@ export const StallDetailPage: React.FC = () => {
                   )}
 
                   <div className="flex flex-col sm:flex-row gap-2.5 pt-2 border-t border-[#0A0A0A]/10">
-                    <button
-                      type="button"
-                      disabled={!isDetailInStock || !detailIsPriceLocked}
-                      onClick={() => {
-                        addToCart(stall, selectedProduct, detailQty, activeVariant);
-                        setAddedToCartMsg(
-                          `Added ${detailQty} × ${selectedProduct.itemName}${
-                            activeVariant ? ` (${activeVariant.label})` : ''
-                          } to your cart.`
-                        );
-                      }}
-                      className="flex-1 inline-flex items-center justify-center gap-2 h-12 px-5 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-sm font-extrabold cursor-pointer disabled:opacity-50 transition-colors"
-                    >
-                      <ShoppingCart className="h-4 w-4" />
-                      {!isDetailInStock
-                        ? 'Out of Stock'
-                        : detailRequiresVariantPick
-                          ? 'Pick Size First'
-                          : activeUnitPrice > 0
-                            ? `Add to Cart · ${formatNaira(activeUnitPrice * detailQty)}`
-                            : 'Add to Cart'}
-                    </button>
+                    {showSafePay && (
+                      <button
+                        type="button"
+                        disabled={!isDetailInStock || !detailIsPriceLocked}
+                        onClick={() => {
+                          addToCart(stall, selectedProduct, detailQty, activeVariant);
+                          setAddedToCartMsg(
+                            `Added ${detailQty} × ${selectedProduct.itemName}${
+                              activeVariant ? ` (${activeVariant.label})` : ''
+                            } to your cart.`
+                          );
+                        }}
+                        className="flex-1 inline-flex items-center justify-center gap-2 h-12 px-5 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-sm font-extrabold cursor-pointer disabled:opacity-50 transition-colors"
+                      >
+                        <ShoppingCart className="h-4 w-4" />
+                        {!isDetailInStock
+                          ? 'Out of Stock'
+                          : detailRequiresVariantPick
+                            ? 'Pick Size First'
+                            : activeUnitPrice > 0
+                              ? `Add to Cart · ${formatNaira(activeUnitPrice * detailQty)}`
+                              : 'Add to Cart'}
+                      </button>
+                    )}
 
                     {showSafePay && isDetailInStock && detailIsPriceLocked && (
                       isOnline ? (
@@ -2008,7 +2027,9 @@ export const StallDetailPage: React.FC = () => {
                             ownerName: stall.vendorName || stall.stallName,
                           });
                         }}
-                        className="inline-flex items-center justify-center gap-2 h-12 px-4 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-sm font-extrabold transition-colors"
+                        className={`${
+                          !showSafePay ? 'flex-1 ' : ''
+                        }inline-flex items-center justify-center gap-2 h-12 px-5 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-sm font-extrabold transition-colors`}
                       >
                         <MessageCircle className="h-4 w-4" />
                         I&apos;m Interested
@@ -2017,12 +2038,23 @@ export const StallDetailPage: React.FC = () => {
                         <button
                           type="button"
                           disabled
-                          className="inline-flex items-center justify-center gap-1.5 h-12 px-4 rounded-lg bg-[#333333] text-[#FFFFFF]/80 text-sm font-extrabold opacity-75 cursor-not-allowed"
+                          className={`${
+                            !showSafePay ? 'flex-1 ' : ''
+                          }inline-flex items-center justify-center gap-1.5 h-12 px-5 rounded-lg bg-[#333333] text-[#FFFFFF]/80 text-sm font-extrabold opacity-75 cursor-not-allowed`}
                         >
                           <WifiOff className="h-4 w-4 text-[#D4AF37]" />
                           Chat Needs Internet
                         </button>
                       )
+                    )}
+                    {showWhatsApp && !showSafePay && !detailIsPriceLocked && (
+                      <button
+                        type="button"
+                        disabled
+                        className="flex-1 inline-flex items-center justify-center gap-2 h-12 px-5 rounded-lg bg-[#F5F5F5] text-[#0A0A0A]/60 text-sm font-extrabold cursor-not-allowed"
+                      >
+                        Pick Size Above First
+                      </button>
                     )}
                   </div>
                 </div>

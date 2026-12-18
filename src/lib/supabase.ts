@@ -4,12 +4,14 @@ import type {
   Market,
   MarketDay,
   Order,
+  PaymentSettings,
   SEState,
   Stall,
   StallItem,
   VendorAccount,
 } from '../types/market';
 import { resolveMarketTown } from '../data/igboMarkets';
+import { resolvePaymentSettings } from './vendorPlans';
 import { addDaysToYmd, getLocalYmdDate, parseTimestampMs } from './utils';
 
 function cleanEnv(value: string | undefined): string {
@@ -112,6 +114,7 @@ export type SupabaseTableName =
   | 'deliveries'
   | 'adverts'
   | 'admins'
+  | 'app_settings'
   | 'site_settings'
   | 'push_subscriptions'
   | 'push_messages'
@@ -182,6 +185,7 @@ const KNOWN_TABLES: SupabaseTableName[] = [
   'deliveries',
   'adverts',
   'admins',
+  'app_settings',
   'site_settings',
   'push_subscriptions',
   'push_messages',
@@ -293,6 +297,7 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
     'payload',
   ],
   admins: ['id', 'full_name', 'phone', 'role', 'market'],
+  app_settings: ['key', 'value', 'updated_at'],
   site_settings: ['key', 'value', 'updated_at'],
   push_subscriptions: [
     'id',
@@ -2032,4 +2037,270 @@ export async function ensureBestEffortSupabaseSession(meta: {
     // Graceful fallback when anonymous auth is disabled on project
   }
 }
+
+function parseJsonObjectSafe(raw: unknown): Record<string, unknown> | null {
+  if (!raw) return null;
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw as Record<string, unknown>;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('{')) return null;
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function parsePaymentSettingsFromRows(
+  rows: Record<string, unknown>[]
+): PaymentSettings | null {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  const targetRow =
+    rows.find((r) => String(r.key || '').trim() === 'payment_settings') ||
+    rows.find((r) => String(r.id || '').trim() === 'payment_settings') ||
+    rows.find(
+      (r) =>
+        r.payment_settings !== undefined ||
+        r.paymentSettings !== undefined ||
+        r.payment_mode !== undefined ||
+        r.paymentMode !== undefined
+    );
+  if (!targetRow) return null;
+
+  const embedded =
+    parseJsonObjectSafe(targetRow.value) ||
+    parseJsonObjectSafe(targetRow.payment_settings) ||
+    parseJsonObjectSafe(targetRow.paymentSettings) ||
+    parseJsonObjectSafe(targetRow.data) ||
+    parseJsonObjectSafe(targetRow.settings) ||
+    {};
+
+  const flatMode = targetRow.payment_mode ?? targetRow.paymentMode;
+  const rawVersion = Number(
+    embedded.version ?? targetRow.version ?? Date.parse(String(targetRow.updated_at ?? targetRow.updatedAt ?? ''))
+  );
+  const rawUpdatedAt = str(
+    embedded.updatedAt ?? embedded.updated_at ?? targetRow.updated_at ?? targetRow.updatedAt
+  );
+
+  return resolvePaymentSettings({
+    ...(embedded as Partial<PaymentSettings>),
+    ...(typeof flatMode === 'string' && flatMode ? { paymentMode: flatMode as PaymentSettings['paymentMode'] } : {}),
+    ...(targetRow.bank_name || targetRow.bankName ? { bankName: str(targetRow.bank_name ?? targetRow.bankName) } : {}),
+    ...(targetRow.account_name || targetRow.accountName ? { accountName: str(targetRow.account_name ?? targetRow.accountName) } : {}),
+    ...(targetRow.account_number || targetRow.accountNumber ? { accountNumber: str(targetRow.account_number ?? targetRow.accountNumber) } : {}),
+    ...(Number.isFinite(rawVersion) && rawVersion > 0 ? { version: rawVersion } : {}),
+    ...(rawUpdatedAt ? { updatedAt: rawUpdatedAt } : {}),
+  });
+}
+
+async function writePaymentSettingsRow(
+  table: 'app_settings' | 'site_settings',
+  stamped: PaymentSettings
+): Promise<{
+  ok: boolean;
+  missingTable?: boolean;
+  settings?: PaymentSettings;
+  error?: string;
+}> {
+  if (!supabaseConfigured) {
+    return { ok: false, error: 'Supabase is not configured.' };
+  }
+
+  await ensureTableColumnsLoaded(table);
+  const fetchRes = await fetchTableRows(table);
+  if (fetchRes.missingTable) {
+    return {
+      ok: false,
+      missingTable: true,
+      error: fetchRes.error || `Table "${table}" does not exist.`,
+    };
+  }
+
+  const existingRow =
+    fetchRes.rows.find((r) => String(r.key || '').trim() === 'payment_settings') ||
+    fetchRes.rows.find((r) => String(r.id || '').trim() === 'payment_settings') ||
+    fetchRes.rows.find(
+      (r) =>
+        r.payment_settings !== undefined ||
+        r.paymentSettings !== undefined ||
+        r.payment_mode !== undefined
+    );
+
+  const discoveredCols = tableColumnsCache.get(table);
+  const colTypes = tableColumnTypesCache.get(table);
+  const knownCols =
+    discoveredCols && discoveredCols.size > 0
+      ? discoveredCols
+      : new Set<string>(CORE_TABLE_COLUMNS[table]);
+
+  const jsonValueAsString = JSON.stringify(stamped);
+  const valueIsString =
+    table === 'site_settings' ||
+    colTypes?.get('value') === 'string' ||
+    colTypes?.get('value') === undefined;
+
+  const candidate: Record<string, unknown> = {
+    key: 'payment_settings',
+    id: existingRow?.id ? existingRow.id : 'payment_settings',
+    value: valueIsString ? jsonValueAsString : stamped,
+    payment_settings:
+      colTypes?.get('payment_settings') === 'string' ? jsonValueAsString : stamped,
+    paymentSettings: stamped,
+    payment_mode: stamped.paymentMode,
+    paymentMode: stamped.paymentMode,
+    bank_name: stamped.bankName,
+    account_name: stamped.accountName,
+    account_number: stamped.accountNumber,
+    version: stamped.version,
+    updated_at: stamped.updatedAt,
+    updatedAt: stamped.updatedAt,
+  };
+
+  try {
+    if (existingRow) {
+      const matchCol = existingRow.key !== undefined ? 'key' : 'id';
+      const matchVal = existingRow[matchCol];
+      const patchRaw = { ...candidate };
+      delete patchRaw[matchCol];
+      const patch = filterPayloadToKnownColumns(table, patchRaw);
+
+      if (Object.keys(patch).length > 0) {
+        const { error: updErr } = await withTimeout(
+          supabase.from(table).update(patch).eq(matchCol, matchVal).select(),
+          12000,
+          `Updating ${table} timed out.`
+        );
+        if (updErr) {
+          // Retry with opposite string/object encoding if json/text mismatch or strip bad col
+          const retryPayload: Record<string, unknown> = {
+            ...patch,
+            ...(patch.value !== undefined
+              ? { value: typeof patch.value === 'string' ? stamped : jsonValueAsString }
+              : {}),
+          };
+          const { error: retryErr } = await withTimeout(
+            supabase.from(table).update(retryPayload).eq(matchCol, matchVal).select(),
+            12000,
+            `Updating ${table} timed out.`
+          );
+          if (retryErr) {
+            return { ok: false, error: retryErr.message || updErr.message };
+          }
+        }
+      }
+    } else {
+      const conflictCol = knownCols.has('key') ? 'key' : 'id';
+      try {
+        await upsertResilient(table, candidate, conflictCol);
+      } catch (upsertErr) {
+        const msg = upsertErr instanceof Error ? upsertErr.message : String(upsertErr);
+        // Retry if value column expected object vs string
+        if (candidate.value !== undefined) {
+          const alt = {
+            ...candidate,
+            value: typeof candidate.value === 'string' ? stamped : jsonValueAsString,
+          };
+          await upsertResilient(table, alt, conflictCol);
+        } else {
+          return { ok: false, error: msg };
+        }
+      }
+    }
+
+    // Verify persistence via fresh Supabase read-back
+    const verifyRes = await fetchTableRows(table);
+    const verified = parsePaymentSettingsFromRows(verifyRes.rows);
+    if (!verified || verified.paymentMode !== stamped.paymentMode) {
+      return {
+        ok: false,
+        error: `Supabase "${table}" write completed but verification did not confirm saved payment_mode.`,
+      };
+    }
+
+    return {
+      ok: true,
+      settings: {
+        ...stamped,
+        ...verified,
+        version: verified.version || stamped.version,
+        updatedAt: verified.updatedAt || stamped.updatedAt,
+      },
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function fetchPaymentSettingsFromSupabase(): Promise<{
+  settings: PaymentSettings;
+  table: 'app_settings' | 'site_settings';
+} | null> {
+  if (!supabaseConfigured) return null;
+  const [appRes, siteRes] = await Promise.all([
+    fetchTableRows('app_settings'),
+    fetchTableRows('site_settings'),
+  ]);
+
+  const fromApp = !appRes.missingTable ? parsePaymentSettingsFromRows(appRes.rows) : null;
+  const fromSite = !siteRes.missingTable ? parsePaymentSettingsFromRows(siteRes.rows) : null;
+
+  if (fromApp && fromSite) {
+    const appVer = Number(fromApp.version || 0);
+    const siteVer = Number(fromSite.version || 0);
+    if (siteVer > appVer) {
+      return { settings: fromSite, table: 'site_settings' };
+    }
+    return { settings: fromApp, table: 'app_settings' };
+  }
+  if (fromApp) return { settings: fromApp, table: 'app_settings' };
+  if (fromSite) return { settings: fromSite, table: 'site_settings' };
+  return null;
+}
+
+export async function savePaymentSettingsToSupabase(
+  settings: PaymentSettings
+): Promise<{ settings: PaymentSettings; table: 'app_settings' | 'site_settings' }> {
+  const stamped = resolvePaymentSettings({
+    ...settings,
+    version: Date.now(),
+    updatedAt: new Date().toISOString(),
+  });
+
+  const appRes = await writePaymentSettingsRow('app_settings', stamped);
+  if (appRes.ok && appRes.settings) {
+    // Best-effort mirror to site_settings for backwards compatibility
+    void writePaymentSettingsRow('site_settings', stamped).catch(() => {});
+    return { settings: appRes.settings, table: 'app_settings' };
+  }
+
+  // If app_settings table is missing in Supabase, fall back cleanly to site_settings
+  if (appRes.missingTable) {
+    const siteRes = await writePaymentSettingsRow('site_settings', stamped);
+    if (siteRes.ok && siteRes.settings) {
+      console.warn(
+        '[PaymentSettings] Supabase table "app_settings" was not found; saved to "site_settings" instead.'
+      );
+      return { settings: siteRes.settings, table: 'site_settings' };
+    }
+    throw new Error(
+      `Failed to save payment settings to Supabase (app_settings missing; site_settings failed: ${siteRes.error || 'unknown error'}).`
+    );
+  }
+
+  throw new Error(
+    `Failed to save payment_settings to Supabase app_settings: ${appRes.error || 'Check table permissions/RLS policy.'}`
+  );
+}
+
 

@@ -191,12 +191,12 @@ export function AdminInviteAcceptPage() {
           <div className="flex items-center gap-3">
             <img
               src="/logo.png"
-              alt="EGO OLE?"
+              alt="EGO OLE"
               className="h-10 w-10 rounded-full border border-[#D4AF37] object-contain bg-[#FFFFFF]"
             />
             <div>
               <span className="text-xs uppercase tracking-wider font-extrabold text-[#D4AF37] block">
-                EGO OLE? Marketplace
+                EGO OLE Marketplace
               </span>
               <span className="text-base font-extrabold text-[#FFFFFF]">
                 Admin Invitation System

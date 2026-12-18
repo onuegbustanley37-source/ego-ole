@@ -218,6 +218,7 @@ export const AdminDashboardPage: React.FC = () => {
     saveVendorPlanDefinition,
     deleteVendorPlanDefinition,
     paymentSettings,
+    refreshPaymentSettings,
     updatePaymentSettings,
     trendingHero,
     updateTrendingHero,
@@ -457,6 +458,22 @@ export const AdminDashboardPage: React.FC = () => {
   const [paymentControlBusy, setPaymentControlBusy] = useState(false);
   const [paymentControlMsg, setPaymentControlMsg] = useState<string | null>(null);
   const [paymentControlError, setPaymentControlError] = useState<string | null>(null);
+  const [lastSavedAtIso, setLastSavedAtIso] = useState<string | null>(null);
+
+  const effectiveLastSavedIso = lastSavedAtIso || paymentSettings.updatedAt || null;
+  const formattedLastSaved = useMemo(() => {
+    if (!effectiveLastSavedIso) return null;
+    const dt = new Date(effectiveLastSavedIso);
+    if (Number.isNaN(dt.getTime())) return null;
+    const today = new Date();
+    const sameDay =
+      dt.getFullYear() === today.getFullYear() &&
+      dt.getMonth() === today.getMonth() &&
+      dt.getDate() === today.getDate();
+    return sameDay
+      ? dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      : dt.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  }, [effectiveLastSavedIso]);
   const [orderDisputeFilter, setOrderDisputeFilter] = useState<'all' | 'disputed' | 'held' | 'released'>('all');
   const [orderDisputeBusyId, setOrderDisputeBusyId] = useState<string | null>(null);
   const [orderDisputeMsg, setOrderDisputeMsg] = useState<string | null>(null);
@@ -752,6 +769,10 @@ export const AdminDashboardPage: React.FC = () => {
       navigate('/ego-ole-owner-2026', { replace: true });
     }
   }, [authReady, isAdmin, location.pathname, navigate]);
+
+  useEffect(() => {
+    void refreshPaymentSettings();
+  }, [refreshPaymentSettings]);
 
   const filteredStalls = useMemo(() => {
     const q = queryText.trim().toLowerCase();
@@ -2549,6 +2570,7 @@ export const AdminDashboardPage: React.FC = () => {
         accountNumber: accountNumberDraft,
         paystackPublicKey: paystackKeyDraft,
       });
+      setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
       setSettingsMsg(
         `Payment Settings saved: ${saved.bankName} · ${saved.accountNumber} (${saved.accountName}).`
       );
@@ -3962,13 +3984,18 @@ export const AdminDashboardPage: React.FC = () => {
               One-button control for buyer checkout, WhatsApp price lock, and vendor bank privacy.
             </p>
           </div>
-          <span className="inline-flex items-center rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-extrabold text-[#0A0A0A] self-start sm:self-center">
-            {(paymentSettings.paymentMode || 'safe_pay_whatsapp') === 'safe_pay_only'
-              ? 'Safe Pay Only'
-              : (paymentSettings.paymentMode || 'safe_pay_whatsapp') === 'whatsapp_only'
-                ? 'WhatsApp Only'
-                : 'Safe Pay + WhatsApp'}
-          </span>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+            <span className="inline-flex items-center rounded-lg bg-[#161616] border border-[#D4AF37]/60 px-3 py-1.5 text-xs font-bold text-[#F5F5F5]">
+              Last Saved: {formattedLastSaved || 'Not saved yet'}
+            </span>
+            <span className="inline-flex items-center rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-extrabold text-[#0A0A0A]">
+              {(paymentSettings.paymentMode || 'safe_pay_whatsapp') === 'safe_pay_only'
+                ? 'Safe Pay Only'
+                : (paymentSettings.paymentMode || 'safe_pay_whatsapp') === 'whatsapp_only'
+                  ? 'WhatsApp Only'
+                  : 'Safe Pay + WhatsApp'}
+            </span>
+          </div>
         </div>
 
         {/* 1-Click Payment Mode Master Switch */}
@@ -4008,11 +4035,13 @@ export const AdminDashboardPage: React.FC = () => {
                     setPaymentControlMsg(null);
                     setPaymentControlBusy(true);
                     try {
-                      await updatePaymentSettings({
+                      const saved = await updatePaymentSettings({
                         ...paymentSettings,
                         paymentMode: opt.id,
                       });
-                      setPaymentControlMsg(`Payment Mode switched to ${opt.label}.`);
+                      const savedStamp = saved.updatedAt || new Date().toISOString();
+                      setLastSavedAtIso(savedStamp);
+                      setPaymentControlMsg(`Payment Mode switched to ${opt.label} and synced to all devices.`);
                     } catch (err) {
                       setPaymentControlError(
                         err instanceof Error ? err.message : 'Unable to update Payment Mode.'
@@ -4061,10 +4090,11 @@ export const AdminDashboardPage: React.FC = () => {
                 setPaymentControlBusy(true);
                 try {
                   const nextVal = !Boolean(paymentSettings.showVendorAccountToBuyer);
-                  await updatePaymentSettings({
+                  const saved = await updatePaymentSettings({
                     ...paymentSettings,
                     showVendorAccountToBuyer: nextVal,
                   });
+                  setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
                   setPaymentControlMsg(
                     `Show Vendor Account to Buyer set to ${nextVal ? 'ON' : 'OFF'}.`
                   );
@@ -4108,10 +4138,11 @@ export const AdminDashboardPage: React.FC = () => {
                 setPaymentControlBusy(true);
                 try {
                   const nextVal = !Boolean(paymentSettings.allowDirectPay);
-                  await updatePaymentSettings({
+                  const saved = await updatePaymentSettings({
                     ...paymentSettings,
                     allowDirectPay: nextVal,
                   });
+                  setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
                   setPaymentControlMsg(
                     `Allow Direct Pay set to ${nextVal ? 'ON' : 'OFF'}.`
                   );
@@ -4157,10 +4188,11 @@ export const AdminDashboardPage: React.FC = () => {
               setPaymentControlBusy(true);
               try {
                 const nextVal = paymentSettings.paymentMessagesEnabled === false;
-                await updatePaymentSettings({
+                const saved = await updatePaymentSettings({
                   ...paymentSettings,
                   paymentMessagesEnabled: nextVal,
                 });
+                setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
                 setPaymentControlMsg(
                   `Payment Messages set to ${nextVal ? 'ON (3 Locked Messages Active)' : 'OFF (I AM INTERESTED Hidden)'}.`
                 );
@@ -4189,12 +4221,23 @@ export const AdminDashboardPage: React.FC = () => {
         {paymentControlError && (
           <p className="text-xs font-bold text-[#FCA5A5]">{paymentControlError}</p>
         )}
-        {paymentControlMsg && (
-          <p className="text-xs font-bold text-[#D4AF37] flex items-center gap-1.5">
-            <Check className="h-4 w-4 shrink-0" />
-            {paymentControlMsg}
-          </p>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          {paymentControlMsg ? (
+            <p className="font-bold text-[#D4AF37] flex items-center gap-1.5">
+              <Check className="h-4 w-4 shrink-0" />
+              {paymentControlMsg}
+            </p>
+          ) : (
+            <span className="text-[#F5F5F5]/70">
+              Changes save directly to Supabase and sync to buyer &amp; vendor phones automatically.
+            </span>
+          )}
+          {formattedLastSaved && (
+            <span className="font-mono font-bold text-[#D4AF37]">
+              Last Saved: {formattedLastSaved}
+            </span>
+          )}
+        </div>
       </Card>
 
       {/* Summary Stats: Total Stalls, Total Products, Pending Vendors */}

@@ -361,7 +361,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                 Vendor Onboarding
               </span>
               <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#FFFFFF]">
-                Become a Vendor on EGO OLE?
+                Become a Vendor on EGO OLE
               </h2>
               <p className="text-xs sm:text-sm text-[#CCCCCC]">
                 Open your market stall inside the app in under 2 minutes across South East Nigeria.
@@ -510,7 +510,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-base sm:text-lg font-extrabold text-[#0A0A0A]">
-                        Open Your Stall on EGO OLE? — Step {step} of 4
+                        Open Your Stall on EGO OLE — Step {step} of 4
                       </h3>
                       <p className="text-xs text-[#555555]">
                         Complete inside the app. Your Vendor Account is created immediately on submit.

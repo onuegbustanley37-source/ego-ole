@@ -491,6 +491,8 @@ export function resolvePaymentSettings(raw?: Partial<PaymentSettings> | null): P
     mode === 'safe_pay_only' || mode === 'whatsapp_only' || mode === 'safe_pay_whatsapp'
       ? mode
       : DEFAULT_PAYMENT_SETTINGS.paymentMode;
+  const parsedVersion = Number(raw?.version);
+  const updatedAt = typeof raw?.updatedAt === 'string' ? raw.updatedAt.trim() : '';
   return {
     bankName: (raw?.bankName || '').trim() || DEFAULT_PAYMENT_SETTINGS.bankName,
     accountName: (raw?.accountName || '').trim() || DEFAULT_PAYMENT_SETTINGS.accountName,
@@ -501,5 +503,7 @@ export function resolvePaymentSettings(raw?: Partial<PaymentSettings> | null): P
     paymentMessagesEnabled: raw?.paymentMessagesEnabled !== false,
     showVendorAccountToBuyer: Boolean(raw?.showVendorAccountToBuyer),
     allowDirectPay: Boolean(raw?.allowDirectPay),
+    version: Number.isFinite(parsedVersion) && parsedVersion > 0 ? parsedVersion : 0,
+    updatedAt,
   };
 }

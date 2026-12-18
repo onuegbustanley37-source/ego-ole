@@ -66,7 +66,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     openVendorLogin,
     signOutUser,
     refreshLiveData,
+    paymentSettings,
   } = useMarket();
+
+  const isWhatsAppOnlyMode = paymentSettings.paymentMode === 'whatsapp_only';
 
   const pendingAdvertCount = isAdmin
     ? adverts.filter((ad) => ad.status === 'pending').length
@@ -254,19 +257,21 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
             <PWAInstallButton />
 
-            <button
-              type="button"
-              onClick={() => setCartDrawerOpen(true)}
-              aria-label="Open market cart"
-              className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer shrink-0"
-            >
-              <ShoppingCart className="h-4 w-4" />
-              {cartCount > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#0A0A0A] border border-[#D4AF37] px-1 text-[10px] font-mono font-bold text-[#D4AF37]">
-                  {cartCount}
-                </span>
-              )}
-            </button>
+            {!isWhatsAppOnlyMode && (
+              <button
+                type="button"
+                onClick={() => setCartDrawerOpen(true)}
+                aria-label="Open market cart"
+                className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer shrink-0"
+              >
+                <ShoppingCart className="h-4 w-4" />
+                {cartCount > 0 && (
+                  <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#0A0A0A] border border-[#D4AF37] px-1 text-[10px] font-mono font-bold text-[#D4AF37]">
+                    {cartCount}
+                  </span>
+                )}
+              </button>
+            )}
 
             <Link
               to="/notifications"
@@ -520,11 +525,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       <footer className="border-t border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] py-6 mt-6">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col items-center justify-center gap-3 text-center">
           <div className="flex items-center gap-3">
-            <Link to="/" aria-label="EGO OLE? Home" className="rounded-full">
+            <Link to="/" aria-label="EGO OLE Home" className="rounded-full">
               <BrandLogo sizeClass="w-12 h-12" />
             </Link>
             <div className="text-left">
-              <p className="text-sm font-extrabold text-[#FFFFFF]">EGO OLE?</p>
+              <p className="text-sm font-extrabold text-[#FFFFFF]">EGO OLE</p>
               <p className="market-cycle-text text-[10px] text-[#D4AF37]">
                 EKE • ORIE • AFOR • NKWO
               </p>

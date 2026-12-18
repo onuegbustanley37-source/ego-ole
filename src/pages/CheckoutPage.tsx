@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
@@ -10,7 +10,12 @@ import { Card } from '../components/ui/card';
 
 export const CheckoutPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { stalls, stallItems } = useMarket();
+  const { stalls, stallItems, paymentSettings, refreshPaymentSettings } = useMarket();
+  const isWhatsAppOnly = (paymentSettings.paymentMode || 'safe_pay_whatsapp') === 'whatsapp_only';
+
+  useEffect(() => {
+    void refreshPaymentSettings();
+  }, [refreshPaymentSettings]);
 
   const stallIdParam = searchParams.get('stallId');
   const itemIdParam = searchParams.get('itemId');
@@ -60,7 +65,7 @@ export const CheckoutPage: React.FC = () => {
             <Link to="/stalls">Browse Online Stalls</Link>
           </Button>
         </div>
-        <BuyerSafePayOrdersSection />
+        {!isWhatsAppOnly && <BuyerSafePayOrdersSection />}
       </div>
     );
   }
@@ -120,7 +125,7 @@ export const CheckoutPage: React.FC = () => {
         initialVariantLabel={variantParam}
       />
 
-      <BuyerSafePayOrdersSection />
+      {!isWhatsAppOnly && <BuyerSafePayOrdersSection />}
     </div>
   );
 };

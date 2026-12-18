@@ -1145,10 +1145,7 @@ export const HomePage: React.FC = () => {
             />
           </div>
 
-          {/* Row 2: Title with slide up & shine sweep on OLE */}
-          <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-[#FFFFFF] mt-1.5 animate-ego-title">
-            EGO <span className="animate-ego-ole inline-block">OLE</span>
-          </h1>
+
 
           {/* Row 3: Tagline */}
           <p className="text-xs sm:text-sm font-extrabold text-[#D4AF37] tracking-wide mt-0.5 animate-ego-tagline">

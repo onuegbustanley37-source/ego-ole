@@ -235,7 +235,7 @@ export const ProfileNotificationsPage: React.FC = () => {
             Profile &gt; Notifications
           </h1>
           <p className="text-xs sm:text-sm text-[#555555] dark:text-[#CCCCCC]">
-            Control how EGO OLE? sends price drops, new items, and 6:00 AM market day reminders on App &amp; WhatsApp.
+            Control how EGO OLE sends price drops, new items, and 6:00 AM market day reminders on App &amp; WhatsApp.
           </p>
         </div>
         {notificationPermission !== 'granted' && notificationPermission !== 'unsupported' && (
@@ -409,7 +409,7 @@ export const ProfileNotificationsPage: React.FC = () => {
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="space-y-1">
                 <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  Sell on EGO OLE? Open your stall in 2 minutes
+                  Sell on EGO OLE. Open your stall in 2 minutes
                 </p>
                 <p className="text-xs text-[#555555] dark:text-[#CCCCCC]">
                   Apply directly inside the app — your Vendor Account and My Stall page are created automatically.

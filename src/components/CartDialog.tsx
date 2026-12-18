@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { MessageCircle, Minus, Plus, ShoppingCart, Trash2, WifiOff } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
@@ -25,14 +25,23 @@ export const CartDialog: React.FC = () => {
     stallItems,
     stalls,
     paymentSettings,
+    refreshPaymentSettings,
     recordWhatsAppInquiryOrder,
   } = useMarket();
   const isOnline = useOnlineStatus();
 
   const paymentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
   const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
-  const showSafePay = paymentMode !== 'whatsapp_only';
-  const showWhatsApp = paymentMessagesEnabled && paymentMode !== 'safe_pay_only';
+  const isWhatsAppOnly = paymentMode === 'whatsapp_only';
+  const isSafePayOnly = paymentMode === 'safe_pay_only';
+  const showSafePay = !isWhatsAppOnly;
+  const showWhatsApp = isWhatsAppOnly || (paymentMessagesEnabled && !isSafePayOnly);
+
+  useEffect(() => {
+    if (cartDrawerOpen) {
+      void refreshPaymentSettings();
+    }
+  }, [cartDrawerOpen]);
 
   const pricedTotal = cart.reduce(
     (sum, item) => sum + (item.price > 0 ? item.price * item.quantity : 0),
@@ -49,7 +58,9 @@ export const CartDialog: React.FC = () => {
               My Market Cart ({cartCount})
             </DialogTitle>
             <DialogDescription className="text-xs text-[#FFFFFF]/80">
-              Review locked item prices and check out securely.
+              {showSafePay
+                ? 'Review locked item prices and check out securely.'
+                : 'Review items and send your inquiry on WhatsApp.'}
             </DialogDescription>
           </DialogHeader>
         </div>
@@ -76,7 +87,9 @@ export const CartDialog: React.FC = () => {
                 Your cart is empty
               </p>
               <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                Tap any product card in a stall to pick size &amp; tap Add to Cart.
+                {isWhatsAppOnly
+                  ? "Tap any product card in a stall to message the vendor with I'm Interested."
+                  : 'Tap any product card in a stall to pick size & tap Add to Cart.'}
               </p>
               <Button asChild size="sm" onClick={() => setCartDrawerOpen(false)}>
                 <Link to="/stalls">Browse Stalls</Link>
@@ -141,7 +154,9 @@ export const CartDialog: React.FC = () => {
                           </p>
                           <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
                             {priceDisp.hasValidPrice
-                              ? `${formatNaira(ci.price)} / ${unitLabel} (Locked)`
+                              ? showSafePay
+                                ? `${formatNaira(ci.price)} / ${unitLabel} (Locked)`
+                                : `${formatNaira(ci.price)} / ${unitLabel}`
                               : `Price not added yet (${unitLabel})`}
                           </p>
                         </div>
@@ -224,7 +239,7 @@ export const CartDialog: React.FC = () => {
                                 className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-bold hover:bg-[#25D366]/90"
                               >
                                 <MessageCircle className="h-3.5 w-3.5" />
-                                WhatsApp
+                                I&apos;m Interested
                               </a>
                             ) : (
                               <span className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg bg-[#333333]/80 text-[#FFFFFF]/80 text-[11px] font-bold">
@@ -262,7 +277,7 @@ export const CartDialog: React.FC = () => {
               <div className="pt-3 border-t border-[#F5F5F5] dark:border-[#333333] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                    Cart Total (Exact Locked Prices)
+                    {showSafePay ? 'Cart Total (Exact Locked Prices)' : 'Cart Total'}
                   </p>
                   <p className="font-mono text-xl font-extrabold text-[#D4AF37]">
                     {pricedTotal > 0 ? formatNaira(pricedTotal) : 'Price not added yet'}
@@ -277,7 +292,7 @@ export const CartDialog: React.FC = () => {
                   >
                     Clear Cart
                   </button>
-                  {(() => {
+                  {showSafePay && (() => {
                     const firstPriced = cart.find((ci) => ci.price > 0);
                     if (!firstPriced) return null;
                     if (!isOnline) {
@@ -308,7 +323,7 @@ export const CartDialog: React.FC = () => {
                 </div>
               </div>
 
-              <BuyerProtectionNotice compact />
+              {showSafePay && <BuyerProtectionNotice compact />}
             </>
           )}
         </div>

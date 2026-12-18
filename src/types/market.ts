@@ -441,6 +441,8 @@ export interface PaymentSettings {
   paymentMessagesEnabled?: boolean;
   showVendorAccountToBuyer?: boolean;
   allowDirectPay?: boolean;
+  version?: number;
+  updatedAt?: string;
 }
 
 export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
@@ -453,6 +455,8 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   paymentMessagesEnabled: true,
   showVendorAccountToBuyer: false,
   allowDirectPay: false,
+  version: 0,
+  updatedAt: '',
 };
 
 export interface TrendingHeroConfig {
