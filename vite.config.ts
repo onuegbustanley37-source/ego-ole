@@ -2,7 +2,7 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 
 function readPackageVersion(): string {
@@ -31,7 +31,15 @@ function getEmbeddedImageManifestEntries(revision: string): Array<{ url: string;
   }
 }
 
-export default defineConfig(({ command }) => {
+export default defineConfig(({ command, mode }) => {
+  const env = loadEnv(mode, process.cwd(), '');
+  const resolvedOneSignalAppId = (
+    env.VITE_ONESIGNAL_APP_ID ||
+    process.env.VITE_ONESIGNAL_APP_ID ||
+    env.ONESIGNAL_APP_ID ||
+    process.env.ONESIGNAL_APP_ID ||
+    '999470f4-2962-496c-b7d6-7bf3ccd5b6fc'
+  ).trim();
   const appVersion = readPackageVersion();
   const buildId =
     command === 'build' ? `${appVersion}-${Date.now()}` : `${appVersion}-dev`;
@@ -46,6 +54,7 @@ export default defineConfig(({ command }) => {
     define: {
       __APP_VERSION__: JSON.stringify(appVersion),
       __APP_BUILD_ID__: JSON.stringify(buildId),
+      'import.meta.env.VITE_ONESIGNAL_APP_ID': JSON.stringify(resolvedOneSignalAppId),
     },
     plugins: [
       react(),
@@ -72,6 +81,7 @@ export default defineConfig(({ command }) => {
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [
             /^\/api\//i,
+            /^\/push\/onesignal\//i,
             /\/(version\.json|manifest\.json|manifest\.webmanifest|sw\.js|dev-sw\.js|sw-push\.js|OneSignalSDKWorker\.js|registerSW\.js)(\?.*)?$/i,
           ],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],

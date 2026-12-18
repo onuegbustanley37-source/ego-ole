@@ -4,8 +4,8 @@
  */
 
 import { useEffect, useRef } from 'react';
-import OneSignal, { type IInitObject } from 'react-onesignal';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { bootstrapOneSignal } from './lib/pushNotifications';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { MarketProvider, useMarket } from './context/MarketContext';
@@ -72,36 +72,9 @@ function OwnerAutoRedirect() {
   return null;
 }
 
-const ONESIGNAL_APP_ID = '999470f4-2962-496c-b7d6-7bf3ccd5b6fc';
-let oneSignalInitPromise: Promise<void> | null = null;
-
 export default function App() {
   useEffect(() => {
-    if (typeof window === 'undefined' || oneSignalInitPromise) return;
-
-    const initOptions: IInitObject = {
-      appId: ONESIGNAL_APP_ID,
-      allowLocalhostAsSecureOrigin: true,
-      serviceWorkerPath: 'OneSignalSDKWorker.js',
-      serviceWorkerParam: { scope: '/push/onesignal/' },
-      serviceWorkerOverrideForTypical: true,
-      notifyButton: {
-        enable: true,
-      } as IInitObject['notifyButton'],
-    };
-
-    oneSignalInitPromise = OneSignal.init(initOptions)
-      .then(() => {
-        window.__egoOleOneSignalInitializedAppId = ONESIGNAL_APP_ID;
-      })
-      .catch((err) => {
-        const msg = err instanceof Error ? err.message : String(err || '');
-        if (/already initialized/i.test(msg)) {
-          window.__egoOleOneSignalInitializedAppId = ONESIGNAL_APP_ID;
-        }
-        // Non-fatal in unsupported browsers or restricted preview contexts
-      });
-    window.__egoOleOneSignalInitPromise = oneSignalInitPromise;
+    void bootstrapOneSignal();
   }, []);
 
   return (

@@ -190,8 +190,12 @@ import {
   sanitizeNotificationPhotoUrl,
   shouldShowNotificationInApp,
 } from '../lib/notifications';
+import OneSignal, { type SubscriptionChangeEvent } from 'react-onesignal';
 import {
+  bootstrapOneSignal,
   fetchPublicPushConfig,
+  optOutOneSignalPush,
+  resolveConfiguredOneSignalAppId,
   saveAdminPushConfigToServer,
   sendServerPushNotification,
   subscribeToWebPushAndSave,
@@ -2796,18 +2800,29 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return perm === 'granted';
   }, []);
 
+  const pushOptInRef = useRef<boolean>(userNotificationPrefs.pushOptIn);
+  useEffect(() => {
+    pushOptInRef.current = userNotificationPrefs.pushOptIn;
+  }, [userNotificationPrefs.pushOptIn]);
+
   const enablePushNotifications = useCallback(async (): Promise<boolean> => {
-    const granted = await requestBrowserNotifications();
-    if (!granted) return false;
+    const appId = resolveConfiguredOneSignalAppId(
+      (pushSettings.onesignalAppId || '').trim() || DEFAULT_PUSH_SETTINGS_CONFIG.onesignalAppId
+    );
+    await bootstrapOneSignal(appId, { retryIfFailed: true });
+
     const res = await subscribeToWebPushAndSave({
       subscriberId: activeActorId || guestSubscriberId,
       ownerId: activeActorId || guestSubscriberId,
       role: isAdmin ? 'admin' : currentVendor ? 'vendor' : 'buyer',
       vendorId: currentVendor?.id,
-      overrideOneSignalAppId:
-        (pushSettings.onesignalAppId || '').trim() || DEFAULT_PUSH_SETTINGS_CONFIG.onesignalAppId,
+      overrideOneSignalAppId: appId,
       overrideFcmVapidKey: pushSettings.fcmVapidKey,
     });
+
+    if (typeof window !== 'undefined' && 'Notification' in window) {
+      setNotificationPermission(Notification.permission);
+    }
 
     if (!res.granted || !res.token) return false;
 
@@ -2818,7 +2833,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
     return true;
   }, [
-    requestBrowserNotifications,
     activeActorId,
     guestSubscriberId,
     isAdmin,
@@ -2830,37 +2844,83 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
-    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const appId = resolveConfiguredOneSignalAppId(
+      (pushSettings.onesignalAppId || '').trim() || DEFAULT_PUSH_SETTINGS_CONFIG.onesignalAppId
+    );
 
-    const runSync = () => {
+    let cancelled = false;
+    const runSync = async (forceWhenOptedIn = false) => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      await bootstrapOneSignal(appId);
+      if (cancelled) return;
       if (Notification.permission !== 'granted') return;
-      void syncExistingPushSubscriptionToServer({
+      const osOptedIn =
+        OneSignal.User?.PushSubscription?.optedIn ??
+        window.OneSignal?.User?.PushSubscription?.optedIn;
+      if (!forceWhenOptedIn && osOptedIn === false && !pushOptInRef.current) return;
+
+      const res = await syncExistingPushSubscriptionToServer({
         subscriberId: activeActorId || guestSubscriberId,
         ownerId: activeActorId || guestSubscriberId,
         role: isAdmin ? 'admin' : currentVendor ? 'vendor' : 'buyer',
         vendorId: currentVendor?.id,
-        overrideOneSignalAppId:
-          (pushSettings.onesignalAppId || '').trim() || DEFAULT_PUSH_SETTINGS_CONFIG.onesignalAppId,
+        overrideOneSignalAppId: appId,
         overrideFcmVapidKey: pushSettings.fcmVapidKey,
-      }).then((res) => {
-        if (res?.granted && res.subscriptionSaved && !userNotificationPrefs.pushOptIn) {
-          void updateUserNotificationPrefs({
-            pushOptIn: true,
-            pushToken: res.token,
-            pushProvider: res.provider || 'webpush',
-          });
-        }
       });
+      if (!cancelled && res?.granted && res.subscriptionSaved && res.token) {
+        await updateUserNotificationPrefs({
+          pushOptIn: true,
+          pushToken: res.token,
+          pushProvider: res.provider || 'onesignal',
+        });
+      }
     };
 
-    runSync();
+    void runSync(false);
+
+    const handleSubChange = (change: SubscriptionChangeEvent) => {
+      if (cancelled) return;
+      const nextId = change?.current?.id;
+      const optedIn = change?.current?.optedIn;
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        setNotificationPermission(Notification.permission);
+      }
+      if (nextId && optedIn !== false && Notification.permission === 'granted') {
+        void runSync(true);
+      }
+    };
+
+    const handlePermChange = (allowed: boolean) => {
+      if (cancelled) return;
+      if (typeof window !== 'undefined' && 'Notification' in window) {
+        setNotificationPermission(Notification.permission);
+      }
+      if (allowed) {
+        void runSync(true);
+      }
+    };
 
     const handleInstalled = () => {
-      runSync();
+      void runSync(false);
     };
+
+    try {
+      OneSignal.User.PushSubscription.addEventListener('change', handleSubChange);
+      OneSignal.Notifications.addEventListener('permissionChange', handlePermChange);
+    } catch {
+      // ignore if OneSignal event attachment not yet available
+    }
+
     window.addEventListener('appinstalled', handleInstalled);
     window.addEventListener('ego-ole-app-installed', handleInstalled);
     return () => {
+      cancelled = true;
+      try {
+        OneSignal.User.PushSubscription.removeEventListener('change', handleSubChange);
+        OneSignal.Notifications.removeEventListener('permissionChange', handlePermChange);
+      } catch {
+        // ignore cleanup
+      }
       window.removeEventListener('appinstalled', handleInstalled);
       window.removeEventListener('ego-ole-app-installed', handleInstalled);
     };
@@ -2872,15 +2932,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     notificationPermission,
     pushSettings.onesignalAppId,
     pushSettings.fcmVapidKey,
-    userNotificationPrefs.pushOptIn,
     updateUserNotificationPrefs,
   ]);
 
   const disablePushNotifications = useCallback(async () => {
+    await optOutOneSignalPush();
     await togglePushSubscriptionEnabled({
       subscriberId: activeActorId || guestSubscriberId,
       ownerId: activeActorId || guestSubscriberId,
-      provider: userNotificationPrefs.pushProvider || 'webpush',
+      provider: userNotificationPrefs.pushProvider || 'onesignal',
       token: userNotificationPrefs.pushToken || guestSubscriberId,
       role: isAdmin ? 'admin' : currentVendor ? 'vendor' : 'buyer',
       vendorId: currentVendor?.id,

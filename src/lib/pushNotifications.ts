@@ -55,11 +55,14 @@ export interface SupabasePushSubscriptionRecord {
 declare global {
   interface Window {
     __egoOleOneSignalInitializedAppId?: string;
-    __egoOleOneSignalInitPromise?: Promise<void>;
+    __egoOleOneSignalInitPromise?: Promise<boolean>;
+    __egoOleOneSignalInitError?: string;
   }
 }
 
-export const ONESIGNAL_APP_ID = '999470f4-2962-496c-b7d6-7bf3ccd5b6fc';
+const RAW_ENV_ONESIGNAL_APP_ID = cleanStr(import.meta.env?.VITE_ONESIGNAL_APP_ID);
+export const ONESIGNAL_APP_ID =
+  RAW_ENV_ONESIGNAL_APP_ID || '999470f4-2962-496c-b7d6-7bf3ccd5b6fc';
 
 let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
 let cachedPublicPushConfig: PublicPushConfig | null = null;
@@ -233,6 +236,183 @@ export function resolveConfiguredOneSignalAppId(override?: string): string {
   return fromOverride || fromEnv || fromCache || ONESIGNAL_APP_ID;
 }
 
+export function getOneSignalInitState(): {
+  initialized: boolean;
+  appId: string;
+  error?: string;
+} {
+  const appId = resolveConfiguredOneSignalAppId();
+  if (typeof window === 'undefined') {
+    return { initialized: false, appId };
+  }
+  const initialized = Boolean(
+    window.__egoOleOneSignalInitializedAppId || window.OneSignal?.User
+  );
+  return {
+    initialized,
+    appId: window.__egoOleOneSignalInitializedAppId || appId,
+    error: initialized ? undefined : window.__egoOleOneSignalInitError,
+  };
+}
+
+export function isOneSignalAllowedOrigin(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  return host === 'egooleapp.com.ng' || host === 'localhost' || host === '127.0.0.1';
+}
+
+function formatOriginMismatchMessage(): string {
+  if (typeof window !== 'undefined' && window.location.hostname.toLowerCase() === 'www.egooleapp.com.ng') {
+    return 'Open https://egooleapp.com.ng (without www) to enable Push Notifications.';
+  }
+  return 'Push notifications are configured for https://egooleapp.com.ng (disabled on preview domains).';
+}
+
+export function bootstrapOneSignal(
+  overrideAppId?: string,
+  options?: { retryIfFailed?: boolean }
+): Promise<boolean> {
+  if (typeof window === 'undefined') {
+    return Promise.resolve(false);
+  }
+
+  const rawEnvAppId = (import.meta.env?.VITE_ONESIGNAL_APP_ID || '').trim();
+  if (!rawEnvAppId) {
+    console.error(
+      '[OneSignal Init Error] VITE_ONESIGNAL_APP_ID is undefined or empty. Ensure VITE_ONESIGNAL_APP_ID is set in Vercel/Vite environment variables.'
+    );
+  }
+
+  const cleanAppId = resolveConfiguredOneSignalAppId(overrideAppId);
+  if (!isUuidString(cleanAppId)) {
+    const errMsg = `Invalid OneSignal App ID: "${cleanAppId}". Check VITE_ONESIGNAL_APP_ID.`;
+    console.error('[OneSignal Init Error]', errMsg);
+    window.__egoOleOneSignalInitError = errMsg;
+    return Promise.resolve(false);
+  }
+
+  if (window.__egoOleOneSignalInitializedAppId || window.OneSignal?.User) {
+    window.__egoOleOneSignalInitializedAppId = cleanAppId;
+    window.__egoOleOneSignalInitError = undefined;
+    return Promise.resolve(true);
+  }
+
+  if (!isOneSignalAllowedOrigin()) {
+    const originMsg = formatOriginMismatchMessage();
+    console.warn('[OneSignal Init]', originMsg, 'Current origin:', window.location.origin);
+    window.__egoOleOneSignalInitError = originMsg;
+    return Promise.resolve(false);
+  }
+
+  if (window.__egoOleOneSignalInitPromise) {
+    if (!options?.retryIfFailed || !window.__egoOleOneSignalInitError) {
+      return window.__egoOleOneSignalInitPromise;
+    }
+    window.__egoOleOneSignalInitPromise = undefined;
+  }
+
+  if (!('Notification' in window) || !OneSignal.Notifications.isPushSupported()) {
+    const errMsg = 'This browser or preview context does not support Web Push notifications.';
+    console.warn('[OneSignal Init]', errMsg);
+    window.__egoOleOneSignalInitError = errMsg;
+    return Promise.resolve(false);
+  }
+
+  // If a previous SDK script tag errored out and OneSignal global never attached, remove it so react-onesignal can reload it on retry
+  if (window.__egoOleOneSignalInitError && !window.OneSignal) {
+    const staleScript = document.getElementById('onesignal-sdk');
+    if (staleScript) {
+      staleScript.remove();
+    }
+  }
+
+  window.__egoOleOneSignalInitError = undefined;
+
+  const initOptions: IInitObject = {
+    appId: cleanAppId,
+    allowLocalhostAsSecureOrigin: true,
+    path: '/',
+    serviceWorkerPath: 'OneSignalSDKWorker.js',
+    serviceWorkerParam: { scope: '/push/onesignal/' },
+    serviceWorkerOverrideForTypical: true,
+    notifyButton: {
+      enable: true,
+    } as IInitObject['notifyButton'],
+  };
+
+  let settled = false;
+  const initPromise = new Promise<boolean>((resolve) => {
+    const finish = (ok: boolean, errorMsg?: string) => {
+      if (settled) return;
+      settled = true;
+      if (ok) {
+        window.__egoOleOneSignalInitializedAppId = cleanAppId;
+        window.__egoOleOneSignalInitError = undefined;
+      } else {
+        window.__egoOleOneSignalInitError = errorMsg || 'OneSignal initialization failed.';
+      }
+      resolve(ok);
+    };
+
+    const timeoutId = window.setTimeout(() => {
+      const timeoutMsg = 'OneSignal SDK initialization timed out after 12s. Check network connectivity or CDN access.';
+      console.error('[OneSignal Init Error]', timeoutMsg);
+      finish(false, timeoutMsg);
+    }, 12000);
+
+    OneSignal.init(initOptions)
+      .then(() => {
+        window.clearTimeout(timeoutId);
+        finish(true);
+      })
+      .catch((err) => {
+        window.clearTimeout(timeoutId);
+        const msg = sanitizePushErrorMessage(err);
+        if (/already initialized/i.test(msg)) {
+          finish(true);
+          return;
+        }
+        if (/can only be used on/i.test(msg)) {
+          const originMsg = formatOriginMismatchMessage();
+          console.warn('[OneSignal Init]', msg);
+          finish(false, originMsg);
+          return;
+        }
+        console.error('[OneSignal Init Error]', msg, err);
+        finish(false, msg);
+      });
+
+    // Monitor SDK script tag load errors directly if appended synchronously by react-onesignal
+    const scriptEl = document.getElementById('onesignal-sdk');
+    if (scriptEl) {
+      scriptEl.addEventListener(
+        'error',
+        () => {
+          window.clearTimeout(timeoutId);
+          const loadErr = 'Failed to load OneSignal SDK script from https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
+          console.error('[OneSignal Init Error]', loadErr);
+          finish(false, loadErr);
+        },
+        { once: true }
+      );
+    }
+  });
+
+  window.__egoOleOneSignalInitPromise = initPromise;
+  return initPromise;
+}
+
+export async function optOutOneSignalPush(): Promise<void> {
+  if (typeof window === 'undefined') return;
+  try {
+    if (window.__egoOleOneSignalInitializedAppId || window.OneSignal?.User) {
+      await OneSignal.User.PushSubscription.optOut();
+    }
+  } catch (err) {
+    console.warn('[OneSignal OptOut Warning]', sanitizePushErrorMessage(err));
+  }
+}
+
 export async function fetchSupabasePushSubscriptions(): Promise<SupabasePushSubscriptionRecord[]> {
   const res = await fetchTableRows('push_subscriptions');
   if (res.missingTable || res.error) {
@@ -347,6 +527,7 @@ export async function saveAdminPushConfigToServer(payload: {
 export async function initOneSignalWebSdk(onesignalAppId: string): Promise<string> {
   const cleanAppId = resolveConfiguredOneSignalAppId(onesignalAppId);
   if (!cleanAppId || typeof window === 'undefined') {
+    console.error('[OneSignal Init Error] OneSignal App ID is undefined or window is unavailable.');
     throw new Error('Push not ready, check network');
   }
 
@@ -356,106 +537,139 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
     );
   }
 
+  const ready = await bootstrapOneSignal(cleanAppId, { retryIfFailed: true });
+  const initState = getOneSignalInitState();
+  if (!ready && !initState.initialized) {
+    const errDetail = initState.error || window.__egoOleOneSignalInitError || 'Unknown initialization error';
+    if (!isOneSignalAllowedOrigin() || /without www|preview domains/i.test(errDetail)) {
+      console.warn('[OneSignal Init]', errDetail);
+      throw new Error(errDetail);
+    }
+    console.error('[OneSignal Init Error] OneSignal SDK is not initialized:', errDetail);
+    throw new Error('Push not ready, check network');
+  }
+
+  if (
+    OneSignal.Notifications?.permissionNative === 'denied' ||
+    (typeof Notification !== 'undefined' && Notification.permission === 'denied')
+  ) {
+    throw new Error(
+      'Notification permission is blocked in your browser. Please allow notifications for egooleapp.com.ng and try again.'
+    );
+  }
+
+  let subId =
+    OneSignal.User?.PushSubscription?.id ||
+    window.OneSignal?.User?.PushSubscription?.id ||
+    '';
+  const currentOptedIn =
+    OneSignal.User?.PushSubscription?.optedIn ??
+    window.OneSignal?.User?.PushSubscription?.optedIn;
+  if (isRealOneSignalToken(subId) && currentOptedIn !== false) {
+    return subId.trim();
+  }
+
+  let capturedChangeId = '';
+  const handleSubChange = (change: { current?: { id?: string | null } }) => {
+    const nextId = change?.current?.id;
+    if (isRealOneSignalToken(nextId)) {
+      capturedChangeId = nextId.trim();
+    }
+  };
+
   try {
-    if (window.__egoOleOneSignalInitPromise) {
-      await Promise.race([
-        window.__egoOleOneSignalInitPromise,
-        new Promise<void>((resolve) => window.setTimeout(resolve, 7000)),
-      ]);
-    }
-    if (!window.__egoOleOneSignalInitializedAppId) {
-      const initAttempt = OneSignal.init({
-        appId: cleanAppId,
-        allowLocalhostAsSecureOrigin: true,
-        serviceWorkerPath: 'OneSignalSDKWorker.js',
-        serviceWorkerParam: { scope: '/push/onesignal/' },
-        serviceWorkerOverrideForTypical: true,
-        notifyButton: { enable: true } as IInitObject['notifyButton'],
-      })
-        .then(() => {
-          window.__egoOleOneSignalInitializedAppId = cleanAppId;
-        })
-        .catch((err) => {
-          const msg = err instanceof Error ? err.message : String(err || '');
-          if (/already initialized/i.test(msg)) {
-            window.__egoOleOneSignalInitializedAppId = cleanAppId;
-          }
-        });
-      window.__egoOleOneSignalInitPromise = initAttempt;
-      await Promise.race([
-        initAttempt,
-        new Promise<void>((resolve) => window.setTimeout(resolve, 7000)),
-      ]);
-    }
+    OneSignal.User.PushSubscription.addEventListener('change', handleSubChange);
+  } catch (err) {
+    console.warn('[OneSignal Listener Warning]', sanitizePushErrorMessage(err));
+  }
 
-    let subId = OneSignal.User?.PushSubscription?.id || '';
-    if (isRealOneSignalToken(subId) && OneSignal.User?.PushSubscription?.optedIn !== false) {
-      return subId.trim();
-    }
+  try {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      const hasNativePerm =
+        (typeof Notification !== 'undefined' && Notification.permission === 'granted') ||
+        OneSignal.Notifications?.permission === true;
 
-    let capturedChangeId = '';
-    const handleSubChange = (change: { current?: { id?: string | null } }) => {
-      const nextId = change?.current?.id;
-      if (isRealOneSignalToken(nextId)) {
-        capturedChangeId = nextId.trim();
-      }
-    };
+      if (!hasNativePerm) {
+        let permGranted = false;
+        try {
+          permGranted = Boolean(await OneSignal.Notifications.requestPermission());
+        } catch (permErr) {
+          console.error('[OneSignal Permission Error]', sanitizePushErrorMessage(permErr), permErr);
+        }
 
-    try {
-      OneSignal.User.PushSubscription.addEventListener('change', handleSubChange);
-    } catch {
-      // ignore if listener cannot attach yet
-    }
+        const nowNativePerm =
+          typeof Notification !== 'undefined'
+            ? Notification.permission
+            : OneSignal.Notifications?.permissionNative || 'default';
 
-    try {
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        await Promise.race([
-          (async () => {
-            await OneSignal.Notifications.requestPermission().catch(() => false);
-            await OneSignal.User.PushSubscription.optIn().catch(() => undefined);
-          })(),
-          new Promise<void>((resolve) => window.setTimeout(resolve, 5000)),
-        ]);
-
-        if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
+        if (nowNativePerm === 'denied') {
           throw new Error(
             'Notification permission is blocked in your browser. Please allow notifications for egooleapp.com.ng and try again.'
           );
         }
 
-        let resolvedId = capturedChangeId || OneSignal.User?.PushSubscription?.id || '';
-        for (let poll = 0; poll < 14 && !isRealOneSignalToken(resolvedId); poll++) {
-          await new Promise((r) => window.setTimeout(r, 300));
-          resolvedId = capturedChangeId || OneSignal.User?.PushSubscription?.id || '';
-        }
-
-        if (isRealOneSignalToken(resolvedId)) {
-          subId = resolvedId.trim();
-          break;
-        }
-        if (attempt === 1) {
-          await new Promise((r) => window.setTimeout(r, 1000));
+        if (!permGranted && nowNativePerm !== 'granted' && OneSignal.Notifications?.permission !== true) {
+          throw new Error('Please tap Allow on your browser prompt to turn ON push notifications.');
         }
       }
-    } finally {
+
       try {
-        OneSignal.User.PushSubscription.removeEventListener('change', handleSubChange);
-      } catch {
-        // ignore cleanup error
+        await Promise.race([
+          OneSignal.User.PushSubscription.optIn(),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 6000)),
+        ]);
+      } catch (optInErr) {
+        console.error('[OneSignal OptIn Error]', sanitizePushErrorMessage(optInErr), optInErr);
+      }
+
+      if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
+        throw new Error(
+          'Notification permission is blocked in your browser. Please allow notifications for egooleapp.com.ng and try again.'
+        );
+      }
+
+      let resolvedId =
+        capturedChangeId ||
+        OneSignal.User?.PushSubscription?.id ||
+        window.OneSignal?.User?.PushSubscription?.id ||
+        '';
+      for (let poll = 0; poll < 28 && !isRealOneSignalToken(resolvedId); poll++) {
+        await new Promise((r) => window.setTimeout(r, 350));
+        resolvedId =
+          capturedChangeId ||
+          OneSignal.User?.PushSubscription?.id ||
+          window.OneSignal?.User?.PushSubscription?.id ||
+          '';
+      }
+
+      if (isRealOneSignalToken(resolvedId)) {
+        subId = resolvedId.trim();
+        break;
+      }
+
+      if (attempt === 1) {
+        await new Promise((r) => window.setTimeout(r, 800));
       }
     }
+  } finally {
+    try {
+      OneSignal.User.PushSubscription.removeEventListener('change', handleSubChange);
+    } catch {
+      // ignore cleanup error
+    }
+  }
 
-    if (!isRealOneSignalToken(subId)) {
-      throw new Error('Push not ready, check network');
-    }
-    return subId.trim();
-  } catch (err) {
-    const clean = sanitizePushErrorMessage(err);
-    if (/permission is blocked/i.test(clean)) {
-      throw new Error(clean);
-    }
+  if (!isRealOneSignalToken(subId)) {
+    console.error('[OneSignal Subscription Error] PushSubscription.id remained empty after optIn.', {
+      appId: cleanAppId,
+      permission: typeof Notification !== 'undefined' ? Notification.permission : 'unknown',
+      osPermission: OneSignal.Notifications?.permission,
+      optedIn: OneSignal.User?.PushSubscription?.optedIn,
+      initError: window.__egoOleOneSignalInitError,
+    });
     throw new Error('Push not ready, check network');
   }
+  return subId.trim();
 }
 
 async function saveOneSignalSubscriptionToSupabase(params: {
@@ -604,14 +818,6 @@ export async function subscribeToWebPushAndSave(params: {
   overrideFcmVapidKey?: string;
 }): Promise<SubscribePushResult> {
   if (typeof window === 'undefined' || !('Notification' in window)) {
-    return { granted: false, token: '', provider: 'onesignal', subscriptionSaved: false };
-  }
-
-  let permission = Notification.permission;
-  if (permission !== 'granted') {
-    permission = await Notification.requestPermission();
-  }
-  if (permission !== 'granted') {
     return { granted: false, token: '', provider: 'onesignal', subscriptionSaved: false };
   }
 

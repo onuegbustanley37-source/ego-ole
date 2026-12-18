@@ -28,6 +28,7 @@ import {
 } from '../data/pushTemplates';
 import {
   fetchPushSystemData,
+  getOneSignalInitState,
   getThisDevicePushStatus,
   historyPushActionApi,
   sanitizePushErrorMessage,
@@ -175,9 +176,12 @@ export const AdminCustomPushSystem: React.FC = () => {
           text: 'This device is now subscribed via OneSignal and saved to Supabase!',
         });
       } else {
+        const initState = getOneSignalInitState();
         setStatusMessage({
           type: 'error',
-          text: 'Push not ready, check network',
+          text: initState.initialized
+            ? 'Please allow notifications in your browser prompt to subscribe this device.'
+            : 'Push not ready, check network',
         });
       }
     } catch (err) {

@@ -24,6 +24,7 @@ import { Input } from '../components/ui/input';
 import { useMarket } from '../context/MarketContext';
 import { MARKET_DAYS } from '../lib/igboCalendar';
 import { SMART_WA_DAILY_LIMIT, getTodayIsoDate } from '../lib/notifications';
+import { getOneSignalInitState } from '../lib/pushNotifications';
 import { NotificationChannelPrefs, VENDOR_WHATSAPP_ONBOARDING_URL } from '../types/market';
 
 const CHANNEL_ROWS: Array<{
@@ -73,7 +74,6 @@ export const ProfileNotificationsPage: React.FC = () => {
     toggleMarketReminder,
     toggleFollowVendor,
     notificationPermission,
-    requestBrowserNotifications,
     enablePushNotifications,
     disablePushNotifications,
     sendTestPushNotification,
@@ -117,13 +117,21 @@ export const ProfileNotificationsPage: React.FC = () => {
         setPushFeedback('Outside-app Push Notifications turned OFF.');
       } else {
         const granted = await enablePushNotifications();
-        setPushFeedback(
-          granted
-            ? 'Push Notifications turned ON! Alerts will now arrive in your phone notification bar.'
-            : 'Push not ready, check network'
-        );
+        if (granted) {
+          setPushFeedback(
+            'Push Notifications turned ON! Alerts will now arrive in your phone notification bar.'
+          );
+        } else {
+          const initState = getOneSignalInitState();
+          setPushFeedback(
+            initState.initialized
+              ? 'Please tap Allow on your browser prompt to turn ON phone notifications.'
+              : 'Push not ready, check network'
+          );
+        }
       }
     } catch (err) {
+      console.error('[Profile Push Toggle Error]', err);
       setPushFeedback(err instanceof Error ? err.message : 'Push not ready, check network');
     } finally {
       setPushToggleBusy(false);
@@ -231,7 +239,12 @@ export const ProfileNotificationsPage: React.FC = () => {
           </p>
         </div>
         {notificationPermission !== 'granted' && notificationPermission !== 'unsupported' && (
-          <Button type="button" onClick={requestBrowserNotifications} className="shrink-0">
+          <Button
+            type="button"
+            disabled={pushToggleBusy}
+            onClick={() => void handleTogglePushSwitch()}
+            className="shrink-0"
+          >
             <Bell className="h-4 w-4" />
             <span>Allow Browser Alerts</span>
           </Button>

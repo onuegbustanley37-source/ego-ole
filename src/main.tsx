@@ -7,10 +7,12 @@ import {
   markCurrentVersionActive,
   registerUpdateSW,
 } from './lib/appVersion';
+import { bootstrapOneSignal } from './lib/pushNotifications';
 import './index.css';
 
 if (typeof window !== 'undefined') {
   markCurrentVersionActive();
+  void bootstrapOneSignal();
 
   if ('serviceWorker' in navigator) {
     const updateSW = registerSW({
