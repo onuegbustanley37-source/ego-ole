@@ -1136,8 +1136,13 @@ export function normalizeVendorRow(row: Record<string, unknown>): VendorAccount 
         : undefined;
   return {
     id: str(row.id) || `vnd_${Date.now()}`,
+    fullName: str(row.fullName ?? row.full_name) || undefined,
     brandName: str(row.brandName ?? row.brand_name ?? row.name ?? row.full_name) || 'Market Vendor',
     phone: str(row.phone ?? row.phone_number ?? row.whatsapp) || '',
+    whatsapp: str(row.whatsapp ?? row.whatsapp_number ?? row.phone) || undefined,
+    marketId: str(row.marketId ?? row.market_id) || undefined,
+    marketName: str(row.market ?? row.marketName ?? row.market_name) || undefined,
+    stallId: str(row.stallId ?? row.stall_id) || undefined,
     role: rawRole === 'admin' || rawRole === 'super_admin' || rawRole === 'owner' ? 'admin' : 'vendor',
     status: rawStatus === 'suspended' ? 'suspended' : 'active',
     ownerId: str(row.ownerId ?? row.owner_id) || str(row.id),
@@ -1166,7 +1171,7 @@ export function serializeVendorRow(
     id: v.id,
     phone: v.phone,
     brand_name: v.brandName,
-    stall_id: v.stallId || `stall_${v.id}`,
+    ...(v.stallId ? { stall_id: v.stallId } : {}),
     plan_id: planVal,
   };
   const known = tableColumnsCache.get('vendors');
@@ -1177,6 +1182,10 @@ export function serializeVendorRow(
     ...base,
     brandName: v.brandName,
     name: v.brandName,
+    ...(v.fullName ? { fullName: v.fullName, full_name: v.fullName } : {}),
+    ...(v.whatsapp ? { whatsapp: v.whatsapp, whatsapp_number: v.whatsapp } : {}),
+    ...(v.marketId ? { marketId: v.marketId, market_id: v.marketId } : {}),
+    ...(v.marketName ? { market: v.marketName, marketName: v.marketName, market_name: v.marketName } : {}),
     role: v.role,
     status: v.status,
     ownerId: v.ownerId || v.id,
@@ -1199,6 +1208,77 @@ export function serializeVendorRow(
     ...(v.phoneVerified !== undefined ? { phoneVerified: Boolean(v.phoneVerified), phone_verified: Boolean(v.phoneVerified) } : {}),
   };
   return filterPayloadToKnownColumns('vendors', extended);
+}
+
+export async function ensureVendorExistsInSupabase(
+  candidateVendorId: string,
+  fallbackVendor?: (VendorAccount & { pinSalt?: string; pinHash?: string }) | null
+): Promise<string | null> {
+  const cleanId = (candidateVendorId || '').trim();
+  if (!cleanId) return null;
+
+  await ensureTableColumnsLoaded('vendors');
+
+  // 1. Check exact ID match in Supabase vendors table
+  try {
+    const exactRes = await withTimeout(
+      supabase.from('vendors').select('id').eq('id', cleanId).maybeSingle(),
+      8000,
+      'Timed out checking vendor in Supabase.'
+    );
+    if (!exactRes.error && exactRes.data && typeof exactRes.data === 'object' && 'id' in exactRes.data) {
+      return String((exactRes.data as { id: unknown }).id);
+    }
+  } catch {
+    // ignore and try UUID / phone fallback
+  }
+
+  // 2. Check deterministic UUID version in Supabase vendors table
+  if (!isUuidString(cleanId)) {
+    try {
+      const uuidCandidate = toDeterministicUuid(cleanId);
+      const uuidRes = await withTimeout(
+        supabase.from('vendors').select('id').eq('id', uuidCandidate).maybeSingle(),
+        8000,
+        'Timed out checking vendor UUID in Supabase.'
+      );
+      if (!uuidRes.error && uuidRes.data && typeof uuidRes.data === 'object' && 'id' in uuidRes.data) {
+        return String((uuidRes.data as { id: unknown }).id);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 3. Check by phone in Supabase vendors table if fallbackVendor has a phone
+  const cleanPhone = (fallbackVendor?.phone || '').trim();
+  if (cleanPhone) {
+    try {
+      const phoneRes = await withTimeout(
+        supabase.from('vendors').select('id').eq('phone', cleanPhone).maybeSingle(),
+        8000,
+        'Timed out checking vendor phone in Supabase.'
+      );
+      if (!phoneRes.error && phoneRes.data && typeof phoneRes.data === 'object' && 'id' in phoneRes.data) {
+        return String((phoneRes.data as { id: unknown }).id);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 4. Upsert the non-admin vendor record into Supabase vendors table if provided
+  if (fallbackVendor && fallbackVendor.role !== 'admin') {
+    const saved = await upsertResilient(
+      'vendors',
+      serializeVendorRow({ ...fallbackVendor, id: cleanId })
+    );
+    if (saved.length > 0 && saved[0]?.id) {
+      return String(saved[0].id);
+    }
+  }
+
+  return null;
 }
 
 export function normalizeStallRow(row: Record<string, unknown>): Stall {
@@ -1292,6 +1372,7 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
 
   const base: Record<string, unknown> = {
     id: s.id,
+    ...(s.vendorId ? { vendor_id: s.vendorId } : {}),
     owner_name: s.vendorName,
     owner_phone: s.phone,
     stall_name: s.stallName,

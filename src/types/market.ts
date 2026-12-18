@@ -258,8 +258,13 @@ export interface ManagedAdminItem {
 
 export interface VendorAccount {
   id: string;
+  fullName?: string;
   brandName: string;
   phone: string;
+  whatsapp?: string;
+  marketId?: string;
+  marketName?: string;
+  stallId?: string;
   role: 'vendor' | 'admin';
   status: 'active' | 'suspended';
   ownerId: string;

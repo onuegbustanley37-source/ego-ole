@@ -87,6 +87,7 @@ import {
   isValidNigerianPhone,
   isValidPhoneAdminSecret,
   isValidPin,
+  isValidTenPlusPhone,
   maskNigerianPhone,
   normalizeVendorPhone,
 } from '../lib/phoneAuth';
@@ -99,6 +100,7 @@ import {
   getAdvertComputedStatus,
   getAdvertDaysRemaining,
   getLocalYmdDate,
+  makeSafeId,
   SUPER_ADMIN_EMAIL,
 } from '../lib/utils';
 import {
@@ -141,6 +143,7 @@ import { AdminNotificationsTab } from '../components/AdminNotificationsTab';
 import { AdminPushSettingsCard } from '../components/AdminPushSettingsCard';
 import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { PhoneNamePinResetForm } from '../components/PhoneNamePinResetForm';
+import { StallPictureUploader } from '../components/StallPictureUploader';
 import { VerifiedVendorBadge } from '../components/TrustSignals';
 import { getAdminPlatformAnalytics } from '../lib/trustAndWallet';
 import { Button } from '../components/ui/button';
@@ -242,6 +245,7 @@ export const AdminDashboardPage: React.FC = () => {
     adminDeleteStall,
     setStallItemHidden,
     adminUpdateProductPhoto,
+    saveVendorStall,
     saveStallItem,
     deleteVendorStallItem,
     adverts,
@@ -393,12 +397,48 @@ export const AdminDashboardPage: React.FC = () => {
   const [selectedVendorIds, setSelectedVendorIds] = useState<string[]>([]);
   const [resettingVendorId, setResettingVendorId] = useState<string | null>(null);
   const [newPinDraft, setNewPinDraft] = useState('');
+  const [showCreateVendorForm, setShowCreateVendorForm] = useState(false);
+  const [newVendorFullName, setNewVendorFullName] = useState('');
   const [newVendorBrand, setNewVendorBrand] = useState('');
   const [newVendorPhone, setNewVendorPhone] = useState('');
+  const [newVendorMarketId, setNewVendorMarketId] = useState('');
   const [newVendorPin, setNewVendorPin] = useState('');
+  const [showNewVendorPin, setShowNewVendorPin] = useState(false);
+  const [createdVendorSummary, setCreatedVendorSummary] = useState<{
+    id: string;
+    fullName: string;
+    brandName: string;
+    phone: string;
+    marketId?: string;
+    marketName?: string;
+    generatedPin?: string;
+  } | null>(null);
   const [vendorBusy, setVendorBusy] = useState(false);
   const [vendorMsg, setVendorMsg] = useState<string | null>(null);
   const [vendorError, setVendorError] = useState<string | null>(null);
+
+  // Admin Create Stall for Vendor State
+  const [showCreateStallForm, setShowCreateStallForm] = useState(false);
+  const [stallTargetVendorId, setStallTargetVendorId] = useState('');
+  const [stallFormName, setStallFormName] = useState('');
+  const [stallFormVendorName, setStallFormVendorName] = useState('');
+  const [stallFormPhone, setStallFormPhone] = useState('');
+  const [stallFormMarketId, setStallFormMarketId] = useState('');
+  const [stallFormCategory, setStallFormCategory] = useState('Foodstuff');
+  const [stallFormDescription, setStallFormDescription] = useState('');
+  const [stallFormCoverImage, setStallFormCoverImage] = useState('');
+  const [stallFormProfileImage, setStallFormProfileImage] = useState('');
+  const [stallFormBusy, setStallFormBusy] = useState(false);
+  const [stallFormError, setStallFormError] = useState<string | null>(null);
+  const [showInlineCreateVendor, setShowInlineCreateVendor] = useState(false);
+  const [inlineVendorFullName, setInlineVendorFullName] = useState('');
+  const [inlineVendorPhone, setInlineVendorPhone] = useState('');
+  const [inlineVendorMarketId, setInlineVendorMarketId] = useState('');
+  const [inlineVendorBusinessName, setInlineVendorBusinessName] = useState('');
+  const [inlineVendorPassword, setInlineVendorPassword] = useState('');
+  const [inlineVendorBusy, setInlineVendorBusy] = useState(false);
+  const [inlineVendorError, setInlineVendorError] = useState<string | null>(null);
+  const [inlineCreatedVendorNote, setInlineCreatedVendorNote] = useState<string | null>(null);
 
   // Plan Payments & Payment Settings State
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
@@ -2030,33 +2070,266 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
+  const selectableVendors = useMemo(
+    () =>
+      vendors.filter(
+        (v) =>
+          v.role !== 'admin' &&
+          !v.id.startsWith('adm_') &&
+          v.id !== activeActorId
+      ),
+    [vendors, activeActorId]
+  );
+
+  const openCreateStallForVendor = (preselectedVendor?: {
+    id: string;
+    fullName?: string;
+    brandName: string;
+    phone: string;
+    marketId?: string;
+  }) => {
+    setActiveTab('stalls');
+    setShowCreateStallForm(true);
+    setShowInlineCreateVendor(false);
+    setStallFormError(null);
+    setInlineVendorError(null);
+    setInlineCreatedVendorNote(null);
+    setModMsg(null);
+    setModError(null);
+
+    if (preselectedVendor && preselectedVendor.id) {
+      setStallTargetVendorId(preselectedVendor.id);
+      setStallFormName(preselectedVendor.brandName || '');
+      setStallFormVendorName(preselectedVendor.fullName || preselectedVendor.brandName || '');
+      setStallFormPhone(preselectedVendor.phone || '');
+      setStallFormMarketId(preselectedVendor.marketId || markets[0]?.id || 'mkt_eke_awka');
+    } else {
+      setStallTargetVendorId('');
+      setStallFormName('');
+      setStallFormVendorName('');
+      setStallFormPhone('');
+      setStallFormMarketId(markets[0]?.id || 'mkt_eke_awka');
+    }
+    setStallFormCategory(allCategories[0] || 'Foodstuff');
+    setStallFormDescription('');
+    setStallFormCoverImage('');
+    setStallFormProfileImage('');
+  };
+
+  const handleSelectVendorForStall = (selectedId: string) => {
+    setStallTargetVendorId(selectedId);
+    setStallFormError(null);
+    if (!selectedId) return;
+    const picked = selectableVendors.find((v) => v.id === selectedId);
+    if (!picked) return;
+    setStallFormVendorName((prev) => prev.trim() || picked.fullName || picked.brandName || '');
+    setStallFormName((prev) => prev.trim() || picked.brandName || '');
+    setStallFormPhone((prev) => prev.trim() || picked.phone || '');
+    if (picked.marketId) {
+      setStallFormMarketId(picked.marketId);
+    }
+  };
+
+  const handleInlineCreateVendorSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setInlineVendorError(null);
+    setInlineCreatedVendorNote(null);
+
+    const cleanFullName = inlineVendorFullName.trim();
+    const cleanBusiness = (inlineVendorBusinessName || cleanFullName).trim();
+    const cleanPhone = normalizeVendorPhone(inlineVendorPhone);
+    const cleanPassword = inlineVendorPassword.trim();
+
+    if (cleanFullName.length < 2) {
+      setInlineVendorError('Full Name must be at least 2 characters.');
+      return;
+    }
+    if (cleanBusiness.length < 2) {
+      setInlineVendorError('Business Name must be at least 2 characters.');
+      return;
+    }
+    if (!isValidTenPlusPhone(cleanPhone)) {
+      setInlineVendorError('Enter a valid 10-15 digit Phone / WhatsApp number.');
+      return;
+    }
+    if (cleanPassword && !isValidPhoneAdminSecret(cleanPassword)) {
+      setInlineVendorError('Password / PIN must be 4-64 characters (or leave blank to auto-generate).');
+      return;
+    }
+
+    setInlineVendorBusy(true);
+    try {
+      const created = await adminCreateVendorAccount({
+        fullName: cleanFullName,
+        brandName: cleanBusiness,
+        phone: cleanPhone,
+        whatsapp: cleanPhone,
+        marketId: inlineVendorMarketId || stallFormMarketId || undefined,
+        pin: cleanPassword || undefined,
+      });
+
+      setStallTargetVendorId(created.id);
+      setStallFormVendorName(created.fullName || cleanFullName);
+      setStallFormName(created.brandName || cleanBusiness);
+      setStallFormPhone(created.phone || cleanPhone);
+      if (created.marketId || inlineVendorMarketId) {
+        setStallFormMarketId(created.marketId || inlineVendorMarketId);
+      }
+      setStallFormError(null);
+      setShowInlineCreateVendor(false);
+      setInlineCreatedVendorNote(
+        created.generatedPin
+          ? `Vendor "${created.brandName}" created & selected (ID: ${created.id}). Auto-generated password: ${created.generatedPin}`
+          : `Vendor "${created.brandName}" created & selected (ID: ${created.id}).`
+      );
+      setInlineVendorFullName('');
+      setInlineVendorPhone('');
+      setInlineVendorBusinessName('');
+      setInlineVendorPassword('');
+    } catch (err) {
+      setInlineVendorError(err instanceof Error ? err.message : 'Unable to create vendor.');
+    } finally {
+      setInlineVendorBusy(false);
+    }
+  };
+
+  const handleAdminCreateStallSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setStallFormError(null);
+    setModError(null);
+    setModMsg(null);
+
+    if (!isAdmin && !isAppOwner) {
+      setStallFormError('Only Owner or Admin can create stalls for vendors here.');
+      return;
+    }
+
+    if (!stallTargetVendorId.trim()) {
+      setStallFormError('Please select a vendor first');
+      return;
+    }
+
+    const chosenVendor = selectableVendors.find((v) => v.id === stallTargetVendorId.trim());
+    if (!chosenVendor || chosenVendor.role === 'admin' || chosenVendor.id === activeActorId) {
+      setStallFormError('Please select a valid vendor from the vendors list (Admin ID cannot be used).');
+      return;
+    }
+
+    const cleanStallName = stallFormName.trim();
+    const cleanVendorName = (stallFormVendorName || chosenVendor.fullName || chosenVendor.brandName).trim();
+    const cleanPhone = normalizeVendorPhone(stallFormPhone || chosenVendor.phone);
+    const chosenMarketId = stallFormMarketId || chosenVendor.marketId || markets[0]?.id || 'mkt_eke_awka';
+
+    if (cleanStallName.length < 2) {
+      setStallFormError('Stall Name must be at least 2 characters.');
+      return;
+    }
+    if (cleanVendorName.length < 2) {
+      setStallFormError('Vendor Name must be at least 2 characters.');
+      return;
+    }
+    if (!isValidTenPlusPhone(cleanPhone)) {
+      setStallFormError('Enter a valid 10-15 digit Phone / WhatsApp number.');
+      return;
+    }
+
+    setStallFormBusy(true);
+    try {
+      const createdStallId = await saveVendorStall({
+        targetVendorId: chosenVendor.id,
+        vendorName: cleanVendorName,
+        stallName: cleanStallName,
+        phone: cleanPhone,
+        marketId: chosenMarketId,
+        image: stallFormCoverImage.trim(),
+        profileImage: stallFormProfileImage.trim() || undefined,
+        description:
+          stallFormDescription.trim() ||
+          `Fresh goods from ${cleanStallName} at ${markets.find((m) => m.id === chosenMarketId)?.name || 'Eke Awka Market'}.`,
+        categories: [stallFormCategory || 'Foodstuff'],
+      });
+
+      setSelectedStallId(createdStallId);
+      setShowCreateStallForm(false);
+      setModMsg(
+        `Stall "${cleanStallName}" created for ${chosenVendor.fullName || chosenVendor.brandName} (${chosenVendor.phone}) and saved to Supabase.`
+      );
+      setStallTargetVendorId('');
+      setStallFormName('');
+      setStallFormVendorName('');
+      setStallFormPhone('');
+      setStallFormDescription('');
+      setStallFormCoverImage('');
+      setStallFormProfileImage('');
+      setInlineCreatedVendorNote(null);
+    } catch (err) {
+      setStallFormError(err instanceof Error ? err.message : 'Unable to save stall.');
+    } finally {
+      setStallFormBusy(false);
+    }
+  };
+
   const handleCreateVendorSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setVendorError(null);
     setVendorMsg(null);
-    const cleanPhone = cleanDigits(newVendorPhone);
-    if (newVendorBrand.trim().length < 2) {
-      setVendorError('Brand Name must be at least 2 characters.');
+    setCreatedVendorSummary(null);
+
+    if (!isAdmin && !isAppOwner) {
+      setVendorError('Only Owner or Admin can create vendors.');
       return;
     }
-    if (!isValidNigerianPhone(cleanPhone)) {
-      setVendorError('Phone number must be 11 digits starting with 0.');
+
+    const cleanFullName = newVendorFullName.trim();
+    const cleanBusinessName = (newVendorBrand || cleanFullName).trim();
+    const cleanPhone = normalizeVendorPhone(newVendorPhone);
+    const cleanPin = newVendorPin.trim();
+
+    if (cleanFullName.length < 2) {
+      setVendorError('Full Name must be at least 2 characters.');
       return;
     }
-    if (!isValidPin(newVendorPin)) {
-      setVendorError('PIN must be 4 digits.');
+    if (cleanBusinessName.length < 2) {
+      setVendorError('Business Name must be at least 2 characters.');
       return;
     }
+    if (!isValidTenPlusPhone(cleanPhone)) {
+      setVendorError('Phone / WhatsApp number must be 10-15 digits.');
+      return;
+    }
+    if (cleanPin && !isValidPhoneAdminSecret(cleanPin)) {
+      setVendorError('Password / PIN must be 4-64 characters (or leave empty to auto-generate).');
+      return;
+    }
+
     setVendorBusy(true);
     try {
       const created = await adminCreateVendorAccount({
-        brandName: newVendorBrand,
+        fullName: cleanFullName,
+        brandName: cleanBusinessName,
         phone: cleanPhone,
-        pin: newVendorPin,
+        whatsapp: cleanPhone,
+        marketId: newVendorMarketId || undefined,
+        pin: cleanPin || undefined,
       });
-      setVendorMsg(`Vendor account created for ${created.brandName} (${created.phone}).`);
+      setCreatedVendorSummary({
+        id: created.id,
+        fullName: created.fullName || cleanFullName,
+        brandName: created.brandName,
+        phone: created.phone,
+        marketId: created.marketId,
+        marketName: created.marketName,
+        generatedPin: created.generatedPin,
+      });
+      setVendorMsg(
+        created.generatedPin
+          ? `Vendor created: ${created.fullName || created.brandName} — ${created.brandName} (${created.phone}). Auto-generated password: ${created.generatedPin}`
+          : `Vendor created: ${created.fullName || created.brandName} — ${created.brandName} (${created.phone}).`
+      );
+      setNewVendorFullName('');
       setNewVendorBrand('');
       setNewVendorPhone('');
+      setNewVendorMarketId('');
       setNewVendorPin('');
     } catch (err) {
       setVendorError(err instanceof Error ? err.message : 'Unable to create vendor account.');
@@ -4703,7 +4976,45 @@ export const AdminDashboardPage: React.FC = () => {
       )}
 
       {activeTab === 'stalls' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="space-y-4">
+          {(isAdmin || isAppOwner) && (
+            <Card className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border border-[#D4AF37]/50">
+              <div>
+                <h2 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Market Stalls &amp; Assisted Vendor Setup
+                </h2>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                  Create a stall for any registered market vendor, upload their cover photo, and save directly under their vendor profile.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => {
+                    if (showCreateStallForm) {
+                      setShowCreateStallForm(false);
+                    } else {
+                      openCreateStallForVendor();
+                    }
+                  }}
+                  className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold"
+                >
+                  <Plus className="h-4 w-4" />
+                  {showCreateStallForm ? 'Close Create Stall Form' : 'Create Stall for Vendor'}
+                </Button>
+              </div>
+            </Card>
+          )}
+
+          {modMsg && !selectedStall && !showCreateStallForm && (
+            <div className="rounded-xl border border-[#D4AF37] bg-[#D4AF37]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+              <Check className="h-4 w-4 text-[#D4AF37]" />
+              {modMsg}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: All Stalls List */}
           <Card className="lg:col-span-5 min-w-0 p-4 space-y-4">
             <div className="relative">
@@ -4718,12 +5029,13 @@ export const AdminDashboardPage: React.FC = () => {
 
             <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333] max-h-[600px] overflow-y-auto">
               {filteredStalls.map((stall) => {
-                const active = stall.id === selectedStallId;
+                const active = !showCreateStallForm && stall.id === selectedStallId;
                 return (
                   <button
                     key={stall.id}
                     type="button"
                     onClick={() => {
+                      setShowCreateStallForm(false);
                       setSelectedStallId(stall.id);
                       setModMsg(null);
                       setModError(null);
@@ -4778,19 +5090,321 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           </Card>
 
-          {/* Right: Read-only Stall Viewer + Approve / Reject / Hide Moderation */}
+          {/* Right: Create Stall for Vendor OR Read-only Stall Viewer + Moderation */}
           <Card
             className={`lg:col-span-7 min-w-0 p-4 sm:p-6 space-y-5 ${
-              selectedStall ? 'order-first lg:order-none' : ''
+              showCreateStallForm || selectedStall ? 'order-first lg:order-none' : ''
             }`}
           >
-            {!selectedStall ? (
+            {showCreateStallForm && (isAdmin || isAppOwner) ? (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
+                  <div>
+                    <h2 className="text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Create Stall for Vendor
+                    </h2>
+                    <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                      Select an existing vendor below (never Admin ID) or create a new vendor inline before saving the stall.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateStallForm(false)}
+                    className="h-9 px-3 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/25 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D4AF37] cursor-pointer self-start sm:self-auto"
+                  >
+                    Back to Viewer
+                  </button>
+                </div>
+
+                {/* Step 1: Vendor Picker + Inline Create New Vendor */}
+                <div className="rounded-xl border border-[#D4AF37] bg-[#F5F5F5]/70 dark:bg-[#0A0A0A] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      htmlFor="admin-stall-vendor-picker"
+                      className="text-xs font-extrabold uppercase tracking-wide text-[#0A0A0A] dark:text-[#D4AF37]"
+                    >
+                      1. Select Vendor (Required) *
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowInlineCreateVendor((prev) => !prev);
+                        setInlineVendorError(null);
+                      }}
+                      className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#0A0A0A] dark:bg-[#D4AF37] text-[#D4AF37] dark:text-[#0A0A0A] text-xs font-extrabold cursor-pointer hover:opacity-90"
+                    >
+                      <UserPlus className="h-3.5 w-3.5" />
+                      {showInlineCreateVendor ? 'Cancel New Vendor' : 'Create New Vendor'}
+                    </button>
+                  </div>
+
+                  <select
+                    id="admin-stall-vendor-picker"
+                    value={stallTargetVendorId}
+                    onChange={(e) => handleSelectVendorForStall(e.target.value)}
+                    className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#D4AF37]/40 bg-[#FFFFFF] dark:bg-[#141414] px-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer"
+                  >
+                    <option value="">-- Select a vendor (Name · Phone · Stall) --</option>
+                    {selectableVendors.map((v) => {
+                      const existingStallForVendor = stalls.find(
+                        (s) => s.vendorId === v.id || s.ownerId === v.id
+                      );
+                      const displayVendorName =
+                        v.fullName && v.fullName !== v.brandName
+                          ? `${v.fullName} (${v.brandName})`
+                          : v.brandName;
+                      const stallLabel = existingStallForVendor?.stallName || 'No stall yet';
+                      return (
+                        <option key={v.id} value={v.id}>
+                          {displayVendorName} · {v.phone} · {stallLabel}
+                        </option>
+                      );
+                    })}
+                  </select>
+
+                  {inlineCreatedVendorNote && (
+                    <div className="rounded-lg border border-[#D4AF37] bg-[#D4AF37]/15 px-3 py-2 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                      <Check className="h-4 w-4 text-[#D4AF37] shrink-0" />
+                      <span>{inlineCreatedVendorNote}</span>
+                    </div>
+                  )}
+
+                  {showInlineCreateVendor && (
+                    <form
+                      onSubmit={handleInlineCreateVendorSubmit}
+                      className="rounded-xl border border-[#D4AF37]/60 bg-[#FFFFFF] dark:bg-[#141414] p-4 space-y-3"
+                    >
+                      <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        Create New Vendor &amp; Auto-Select
+                      </p>
+                      {inlineVendorError && (
+                        <div
+                          role="alert"
+                          className="rounded-lg border border-[#DC2626] bg-[#DC2626]/10 px-3 py-2 text-xs font-bold text-[#DC2626] dark:text-[#F87171]"
+                        >
+                          {inlineVendorError}
+                        </div>
+                      )}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            Full Name *
+                          </label>
+                          <Input
+                            required
+                            value={inlineVendorFullName}
+                            onChange={(e) => setInlineVendorFullName(e.target.value)}
+                            placeholder="e.g. Glory Okafor"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            Phone / WhatsApp *
+                          </label>
+                          <Input
+                            required
+                            type="tel"
+                            inputMode="numeric"
+                            maxLength={15}
+                            value={inlineVendorPhone}
+                            onChange={(e) =>
+                              setInlineVendorPhone(cleanDigits(e.target.value).slice(0, 15))
+                            }
+                            placeholder="08012345678"
+                            className="font-mono"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            Business Name *
+                          </label>
+                          <Input
+                            required
+                            value={inlineVendorBusinessName}
+                            onChange={(e) => setInlineVendorBusinessName(e.target.value)}
+                            placeholder="e.g. GLORY'S FRESH SMOOTHIES"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            Market
+                          </label>
+                          <select
+                            value={inlineVendorMarketId || stallFormMarketId}
+                            onChange={(e) => setInlineVendorMarketId(e.target.value)}
+                            className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
+                          >
+                            <option value="">-- Select Market (Optional) --</option>
+                            {markets.map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.name} ({m.state})
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="sm:col-span-2 space-y-1">
+                          <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            Password / PIN (Leave blank to auto-generate)
+                          </label>
+                          <Input
+                            value={inlineVendorPassword}
+                            onChange={(e) => setInlineVendorPassword(e.target.value)}
+                            placeholder="Optional — auto-generates 6-digit password if empty"
+                            className="font-mono"
+                          />
+                        </div>
+                      </div>
+                      <div className="flex justify-end gap-2">
+                        <Button
+                          type="submit"
+                          size="sm"
+                          disabled={inlineVendorBusy}
+                          className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold"
+                        >
+                          <UserPlus className="h-4 w-4" />
+                          {inlineVendorBusy ? 'Creating Vendor...' : 'Save & Select Vendor'}
+                        </Button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+
+                {/* Step 2: Stall Info & Cover Upload */}
+                <form onSubmit={handleAdminCreateStallSubmit} className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        Stall Name *
+                      </label>
+                      <Input
+                        required
+                        value={stallFormName}
+                        onChange={(e) => setStallFormName(e.target.value)}
+                        placeholder="e.g. GLORY'S FRESH SMOOTHIES"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        Vendor Display Name *
+                      </label>
+                      <Input
+                        required
+                        value={stallFormVendorName}
+                        onChange={(e) => setStallFormVendorName(e.target.value)}
+                        placeholder="e.g. Glory"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        Phone / WhatsApp *
+                      </label>
+                      <Input
+                        required
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={15}
+                        value={stallFormPhone}
+                        onChange={(e) =>
+                          setStallFormPhone(cleanDigits(e.target.value).slice(0, 15))
+                        }
+                        placeholder="08012345678"
+                        className="font-mono"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        Market *
+                      </label>
+                      <select
+                        value={stallFormMarketId}
+                        onChange={(e) => setStallFormMarketId(e.target.value)}
+                        className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        {markets.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.name} ({m.state})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        Primary Category
+                      </label>
+                      <select
+                        value={stallFormCategory}
+                        onChange={(e) => setStallFormCategory(e.target.value)}
+                        className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        {allCategories.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1 sm:col-span-2">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        Stall Description
+                      </label>
+                      <Input
+                        value={stallFormDescription}
+                        onChange={(e) => setStallFormDescription(e.target.value)}
+                        placeholder="Fresh fruit smoothies, tiger nut milk & natural drinks..."
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Stall Cover &amp; Profile Photo
+                    </p>
+                    <StallPictureUploader
+                      stallId={makeSafeId(stallFormName || stallFormVendorName || 'new_stall')}
+                      stallName={stallFormName || 'New Vendor Stall'}
+                      coverImage={stallFormCoverImage}
+                      profileImage={stallFormProfileImage}
+                      canEdit={true}
+                      onChangeCover={setStallFormCoverImage}
+                      onChangeProfile={setStallFormProfileImage}
+                    />
+                  </div>
+
+                  {stallFormError && (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-[#DC2626] bg-[#DC2626]/10 px-3 py-2.5 text-xs font-bold text-[#DC2626] dark:text-[#F87171]"
+                    >
+                      {stallFormError}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowCreateStallForm(false)}
+                      className="h-10 px-4 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/25 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <Button
+                      type="submit"
+                      disabled={stallFormBusy}
+                      className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold px-6"
+                    >
+                      <Store className="h-4 w-4" />
+                      {stallFormBusy ? 'Saving Stall...' : 'Save Stall'}
+                    </Button>
+                  </div>
+                </form>
+              </div>
+            ) : !selectedStall ? (
               <div className="py-12 text-center space-y-2">
                 <p className="text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
                   Select a Stall to View & Moderate
                 </p>
                 <p className="text-sm text-[#333333] dark:text-[#F5F5F5]">
-                  Vendors upload and manage their own stall pictures from Vendor Dashboard. Admin can approve/reject vendors and hide bad pictures or products.
+                  Vendors upload and manage their own stall pictures from Vendor Dashboard, or click &ldquo;Create Stall for Vendor&rdquo; above to create one for a vendor.
                 </p>
               </div>
             ) : (
@@ -5154,6 +5768,7 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
             )}
           </Card>
+          </div>
         </div>
       )}
 
@@ -5968,67 +6583,156 @@ export const AdminDashboardPage: React.FC = () => {
             )}
           </Card>
 
-          {/* Create Vendor Account by Phone + 4-digit PIN */}
-          <Card className="p-4 sm:p-6 space-y-4">
-            <div>
-              <h2 className="text-lg font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                Register Vendor Account (Phone + 4-digit PIN)
-              </h2>
-              <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
-                Quickly onboard a market vendor by creating their 11-digit phone login and starter 4-digit PIN.
-              </p>
-            </div>
-
-            <form onSubmit={handleCreateVendorSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end">
-              <div className="sm:col-span-4 space-y-1">
-                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  Brand Name
-                </label>
-                <Input
-                  required
-                  value={newVendorBrand}
-                  onChange={(e) => setNewVendorBrand(e.target.value)}
-                  placeholder="e.g. Jossy Cakes"
-                />
-              </div>
-              <div className="sm:col-span-3 space-y-1">
-                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  11-digit Phone
-                </label>
-                <Input
-                  required
-                  type="tel"
-                  inputMode="numeric"
-                  maxLength={11}
-                  value={newVendorPhone}
-                  onChange={(e) => setNewVendorPhone(cleanDigits(e.target.value).slice(0, 11))}
-                  placeholder="08012345678"
-                  className="font-mono"
-                />
-              </div>
-              <div className="sm:col-span-2 space-y-1">
-                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  4-digit PIN
-                </label>
-                <Input
-                  required
-                  type="password"
-                  inputMode="numeric"
-                  maxLength={4}
-                  value={newVendorPin}
-                  onChange={(e) => setNewVendorPin(cleanDigits(e.target.value).slice(0, 4))}
-                  placeholder="••••"
-                  className="font-mono tracking-widest"
-                />
-              </div>
-              <div className="sm:col-span-3">
-                <Button type="submit" disabled={vendorBusy} className="w-full h-11">
+          {/* Admin / Owner Assisted Vendor Creation */}
+          {(isAdmin || isAppOwner) && (
+            <Card className="p-4 sm:p-6 space-y-4 border border-[#D4AF37]/60">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                    <UserPlus className="h-5 w-5 text-[#D4AF37]" />
+                    Onboard Vendor Directly (Owner / Admin)
+                  </h2>
+                  <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                    Collect vendor details offline and create their profile + stall for market vendors who cannot use a smartphone themselves.
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setShowCreateVendorForm((prev) => !prev);
+                    setVendorError(null);
+                  }}
+                  className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold shrink-0"
+                >
                   <UserPlus className="h-4 w-4" />
-                  {vendorBusy ? 'Saving...' : 'Add Vendor'}
+                  {showCreateVendorForm ? 'Hide Create Vendor Form' : 'Create Vendor'}
                 </Button>
               </div>
-            </form>
-          </Card>
+
+              {createdVendorSummary && (
+                <div className="rounded-xl border border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1 text-xs">
+                    <p className="font-extrabold text-[#D4AF37]">
+                      Vendor Saved: {createdVendorSummary.fullName} — {createdVendorSummary.brandName}
+                    </p>
+                    <p className="font-mono text-[#F5F5F5]">
+                      Phone: {createdVendorSummary.phone} · Vendor ID: {createdVendorSummary.id}
+                      {createdVendorSummary.marketName ? ` · Market: ${createdVendorSummary.marketName}` : ''}
+                    </p>
+                    {createdVendorSummary.generatedPin && (
+                      <p className="font-mono font-bold text-[#D4AF37]">
+                        Auto-Generated Password / PIN: {createdVendorSummary.generatedPin}
+                      </p>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => openCreateStallForVendor(createdVendorSummary)}
+                    className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold shrink-0"
+                  >
+                    <Store className="h-4 w-4" />
+                    Create Stall for {createdVendorSummary.brandName}
+                  </Button>
+                </div>
+              )}
+
+              {showCreateVendorForm && (
+                <form
+                  onSubmit={handleCreateVendorSubmit}
+                  className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end pt-2 border-t border-[#F5F5F5] dark:border-[#333333]"
+                >
+                  <div className="sm:col-span-4 space-y-1">
+                    <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Full Name *
+                    </label>
+                    <Input
+                      required
+                      value={newVendorFullName}
+                      onChange={(e) => setNewVendorFullName(e.target.value)}
+                      placeholder="e.g. Glory Okafor"
+                    />
+                  </div>
+                  <div className="sm:col-span-4 space-y-1">
+                    <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Phone / WhatsApp *
+                    </label>
+                    <Input
+                      required
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={15}
+                      value={newVendorPhone}
+                      onChange={(e) => setNewVendorPhone(cleanDigits(e.target.value).slice(0, 15))}
+                      placeholder="08012345678"
+                      className="font-mono"
+                    />
+                  </div>
+                  <div className="sm:col-span-4 space-y-1">
+                    <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Market
+                    </label>
+                    <select
+                      value={newVendorMarketId}
+                      onChange={(e) => setNewVendorMarketId(e.target.value)}
+                      className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
+                    >
+                      <option value="">-- Select Market (Optional) --</option>
+                      {markets.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.name} ({m.state})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-5 space-y-1">
+                    <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Business Name *
+                    </label>
+                    <Input
+                      required
+                      value={newVendorBrand}
+                      onChange={(e) => setNewVendorBrand(e.target.value)}
+                      placeholder="e.g. GLORY'S FRESH SMOOTHIES"
+                    />
+                  </div>
+                  <div className="sm:col-span-4 space-y-1">
+                    <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Password (auto-generates if empty)
+                    </label>
+                    <div className="relative">
+                      <Input
+                        type={showNewVendorPin ? 'text' : 'password'}
+                        maxLength={64}
+                        value={newVendorPin}
+                        onChange={(e) => setNewVendorPin(e.target.value)}
+                        placeholder="Leave empty to auto-generate"
+                        className="font-mono pr-10"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewVendorPin((p) => !p)}
+                        aria-label={showNewVendorPin ? 'Hide password' : 'Show password'}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#333333] dark:text-[#F5F5F5] cursor-pointer"
+                      >
+                        {showNewVendorPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="sm:col-span-3">
+                    <Button
+                      type="submit"
+                      disabled={vendorBusy}
+                      className="w-full h-11 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold"
+                    >
+                      <UserPlus className="h-4 w-4" />
+                      {vendorBusy ? 'Saving...' : 'Save Vendor'}
+                    </Button>
+                  </div>
+                </form>
+              )}
+            </Card>
+          )}
 
           {/* Vendor Accounts & PIN Reset List */}
           <Card className="p-4 sm:p-6 space-y-4">
