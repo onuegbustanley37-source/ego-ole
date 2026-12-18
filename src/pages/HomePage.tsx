@@ -1061,11 +1061,9 @@ export const HomePage: React.FC = () => {
           @keyframes egoFloatAndGlow {
             0%, 100% {
               transform: translateY(0px);
-              filter: drop-shadow(0 0 15px rgba(212,175,55,0.45));
             }
             50% {
-              transform: translateY(-8px);
-              filter: drop-shadow(0 0 28px rgba(212,175,55,0.85));
+              transform: translateY(-6px);
             }
           }
           @keyframes egoRingRotate {
@@ -1137,7 +1135,6 @@ export const HomePage: React.FC = () => {
         <div className="rounded-2xl overflow-hidden p-2.5 sm:p-5 bg-[#0F0F0F] border-2 border-[#D4AF37] text-[#FFFFFF] shadow-xl flex flex-col items-center text-center">
           {/* Row 1: Logo with rotating ring and float animation */}
           <div className="relative flex items-center justify-center shrink-0 my-1">
-            <div className="absolute w-[130px] h-[130px] sm:w-[155px] sm:h-[155px] rounded-full border border-dashed border-[#D4AF37]/50 animate-ego-ring pointer-events-none" />
             <img
               src="/my-uploaded-logo.png"
               alt="EGO OLE"
@@ -1327,35 +1324,6 @@ export const HomePage: React.FC = () => {
             })}
           </div>
 
-          {/* Carousel Controls */}
-          <div className="absolute bottom-[12px] right-[12px] z-30 flex items-center gap-[8px]">
-            <button
-              type="button"
-              aria-label="Previous slide"
-              onClick={() => {
-                handleBannerInteractionStart();
-                setActiveSlide(
-                  (prev) => (prev - 1 + bannerSlides.length) % bannerSlides.length
-                );
-                handleBannerInteractionEnd();
-              }}
-              className="w-[32px] h-[32px] rounded-full bg-[rgba(0,0,0,0.5)] border border-[#FFFFFF]/30 text-[#FFFFFF] flex items-center justify-center hover:bg-[rgba(0,0,0,0.8)] cursor-pointer"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              aria-label="Next slide"
-              onClick={() => {
-                handleBannerInteractionStart();
-                setActiveSlide((prev) => (prev + 1) % bannerSlides.length);
-                handleBannerInteractionEnd();
-              }}
-              className="w-[32px] h-[32px] rounded-full bg-[rgba(0,0,0,0.5)] border border-[#FFFFFF]/30 text-[#FFFFFF] flex items-center justify-center hover:bg-[rgba(0,0,0,0.8)] cursor-pointer"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
           </div>
             </div>
           );
