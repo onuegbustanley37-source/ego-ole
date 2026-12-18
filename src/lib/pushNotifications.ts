@@ -1,3 +1,4 @@
+import OneSignal, { type IInitObject } from 'react-onesignal';
 import { buildPublicAppUrl } from './notifications';
 import { PushProviderMode } from '../types/market';
 import {
@@ -53,25 +54,12 @@ export interface SupabasePushSubscriptionRecord {
 
 declare global {
   interface Window {
-    OneSignalDeferred?: Array<(OneSignal: OneSignalInstance) => void | Promise<void>>;
     __egoOleOneSignalInitializedAppId?: string;
-    __egoOleOneSignalInstance?: OneSignalInstance;
+    __egoOleOneSignalInitPromise?: Promise<void>;
   }
 }
 
-interface OneSignalInstance {
-  init: (opts: Record<string, unknown>) => Promise<void>;
-  Notifications?: {
-    requestPermission?: () => Promise<void>;
-  };
-  User?: {
-    PushSubscription?: {
-      id?: string | null;
-      optIn?: () => Promise<void>;
-      optOut?: () => Promise<void>;
-    };
-  };
-}
+export const ONESIGNAL_APP_ID = '999470f4-2962-496c-b7d6-7bf3ccd5b6fc';
 
 let swRegistrationPromise: Promise<ServiceWorkerRegistration | null> | null = null;
 let cachedPublicPushConfig: PublicPushConfig | null = null;
@@ -117,6 +105,12 @@ export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistrati
   }
 
   swRegistrationPromise = (async () => {
+    if (window.__egoOleOneSignalInitPromise) {
+      await Promise.race([
+        window.__egoOleOneSignalInitPromise,
+        new Promise<void>((resolve) => window.setTimeout(resolve, 3000)),
+      ]);
+    }
     const scriptUrl = import.meta.env.PROD ? '/sw.js' : '/sw-push.js';
     try {
       const existing = await navigator.serviceWorker.getRegistration('/');
@@ -124,6 +118,7 @@ export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistrati
         const sw = existing.active || existing.waiting || existing.installing;
         const activeUrl = sw?.scriptURL || '';
         if (
+          activeUrl.includes('OneSignalSDKWorker') ||
           activeUrl.endsWith('/sw.js') ||
           activeUrl.includes('dev-sw.js') ||
           activeUrl.endsWith('/sw-push.js')
@@ -235,7 +230,7 @@ export function resolveConfiguredOneSignalAppId(override?: string): string {
   if (isUuidString(fromEnv)) return fromEnv;
   const fromCache = (cachedPublicPushConfig?.onesignalAppId || '').trim();
   if (isUuidString(fromCache)) return fromCache;
-  return fromOverride || fromEnv || fromCache || '999470f4-2962-496c-b7d6-7bf3ccd5b6fc';
+  return fromOverride || fromEnv || fromCache || ONESIGNAL_APP_ID;
 }
 
 export async function fetchSupabasePushSubscriptions(): Promise<SupabasePushSubscriptionRecord[]> {
@@ -356,50 +351,49 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
   }
 
   try {
-    if (!document.getElementById('ego-ole-onesignal-sdk')) {
-      const script = document.createElement('script');
-      script.id = 'ego-ole-onesignal-sdk';
-      script.src = 'https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
-      script.async = true;
-      script.defer = true;
-      document.head.appendChild(script);
+    if (window.__egoOleOneSignalInitPromise) {
+      await Promise.race([
+        window.__egoOleOneSignalInitPromise,
+        new Promise<void>((resolve) => window.setTimeout(resolve, 7000)),
+      ]);
+    }
+    if (!window.__egoOleOneSignalInitializedAppId) {
+      const initAttempt = OneSignal.init({
+        appId: cleanAppId,
+        allowLocalhostAsSecureOrigin: true,
+        notifyButton: { enable: true } as IInitObject['notifyButton'],
+      })
+        .then(() => {
+          window.__egoOleOneSignalInitializedAppId = cleanAppId;
+        })
+        .catch(() => undefined);
+      window.__egoOleOneSignalInitPromise = initAttempt;
+      await Promise.race([
+        initAttempt,
+        new Promise<void>((resolve) => window.setTimeout(resolve, 7000)),
+      ]);
     }
 
     let subId = '';
     for (let attempt = 1; attempt <= 2; attempt++) {
-      subId = await new Promise<string>((resolve) => {
-        const timeout = window.setTimeout(() => resolve(''), 7000);
-        window.OneSignalDeferred = window.OneSignalDeferred || [];
-        window.OneSignalDeferred.push(async (OneSignal) => {
-          try {
-            window.__egoOleOneSignalInstance = OneSignal;
-            if (window.__egoOleOneSignalInitializedAppId !== cleanAppId) {
-              window.__egoOleOneSignalInitializedAppId = cleanAppId;
-              await OneSignal.init({
-                appId: cleanAppId,
-                allowLocalhostAsSecureOrigin: true,
-                serviceWorkerPath: '/OneSignalSDKWorker.js',
-                serviceWorkerParam: { scope: '/' },
-              });
-            }
-            await OneSignal.Notifications?.requestPermission?.().catch(() => undefined);
-            await OneSignal.User?.PushSubscription?.optIn?.().catch(() => undefined);
+      await Promise.race([
+        (async () => {
+          await OneSignal.Notifications.requestPermission().catch(() => false);
+          await OneSignal.User.PushSubscription.optIn().catch(() => undefined);
+        })(),
+        new Promise<void>((resolve) => window.setTimeout(resolve, 5000)),
+      ]);
 
-            let resolvedId = OneSignal.User?.PushSubscription?.id || '';
-            // OneSignal v16 sometimes populates PushSubscription.id a moment after optIn()
-            for (let poll = 0; poll < 5 && !isRealOneSignalToken(resolvedId); poll++) {
-              await new Promise((r) => window.setTimeout(r, 350));
-              resolvedId = OneSignal.User?.PushSubscription?.id || '';
-            }
-            window.clearTimeout(timeout);
-            resolve(isRealOneSignalToken(resolvedId) ? resolvedId.trim() : '');
-          } catch {
-            window.clearTimeout(timeout);
-            resolve('');
-          }
-        });
-      });
-      if (isRealOneSignalToken(subId)) break;
+      let resolvedId = OneSignal.User.PushSubscription.id || '';
+      for (let poll = 0; poll < 6 && !isRealOneSignalToken(resolvedId); poll++) {
+        await new Promise((r) => window.setTimeout(r, 350));
+        resolvedId = OneSignal.User.PushSubscription.id || '';
+      }
+
+      if (isRealOneSignalToken(resolvedId)) {
+        subId = resolvedId.trim();
+        break;
+      }
       if (attempt === 1) {
         await new Promise((r) => window.setTimeout(r, 1200));
       }
@@ -603,7 +597,7 @@ export async function getThisDevicePushStatus(): Promise<{
     return { supported: false, permission: 'unsupported', hasSubscription: false };
   }
   const permission = Notification.permission;
-  const oneSignalId = window.__egoOleOneSignalInstance?.User?.PushSubscription?.id;
+  const oneSignalId = OneSignal.User?.PushSubscription?.id;
   if (permission === 'granted' && isRealOneSignalToken(oneSignalId)) {
     return {
       supported: true,

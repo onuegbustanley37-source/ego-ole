@@ -767,7 +767,7 @@ export interface PushSettingsConfig {
 export const DEFAULT_PUSH_SETTINGS_CONFIG: PushSettingsConfig = {
   pushEnabled: true,
   pushProvider: 'auto',
-  onesignalAppId: '',
+  onesignalAppId: '999470f4-2962-496c-b7d6-7bf3ccd5b6fc',
   fcmVapidKey: '',
 };
 

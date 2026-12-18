@@ -189,7 +189,6 @@ import {
   shouldShowNotificationInApp,
 } from '../lib/notifications';
 import {
-  ensurePushServiceWorker,
   fetchPublicPushConfig,
   saveAdminPushConfigToServer,
   sendServerPushNotification,
@@ -1402,10 +1401,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ...DEFAULT_ADMIN_NOTIFICATION_SETTINGS,
       ...readLocalJson<Partial<AdminNotificationSettings>>(LOCAL_ADMIN_NOTIF_SETTINGS_KEY, {}),
     }));
-  const [pushSettings, setPushSettings] = useState<PushSettingsConfig>(() => ({
-    ...DEFAULT_PUSH_SETTINGS_CONFIG,
-    ...readLocalJson<Partial<PushSettingsConfig>>(LOCAL_PUSH_SETTINGS_KEY, {}),
-  }));
+  const [pushSettings, setPushSettings] = useState<PushSettingsConfig>(() => {
+    const saved = readLocalJson<Partial<PushSettingsConfig>>(LOCAL_PUSH_SETTINGS_KEY, {});
+    return {
+      ...DEFAULT_PUSH_SETTINGS_CONFIG,
+      ...saved,
+      onesignalAppId:
+        (saved.onesignalAppId || '').trim() || DEFAULT_PUSH_SETTINGS_CONFIG.onesignalAppId,
+    };
+  });
   const [userNotificationPrefs, setUserNotificationPrefs] = useState<UserNotificationPreferences>(
     () => {
       try {
@@ -2934,7 +2938,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const next: PushSettingsConfig = {
         pushEnabled: Boolean(payload.pushEnabled),
         pushProvider: payload.pushProvider || 'auto',
-        onesignalAppId: (payload.onesignalAppId || '').trim(),
+        onesignalAppId:
+          (payload.onesignalAppId || '').trim() || DEFAULT_PUSH_SETTINGS_CONFIG.onesignalAppId,
         fcmVapidKey: (payload.fcmVapidKey || '').trim(),
         updatedBy: activeActorId || SUPER_ADMIN_EMAIL,
       };
@@ -2966,13 +2971,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const enablePushNotifications = useCallback(async (): Promise<boolean> => {
     const granted = await requestBrowserNotifications();
     if (!granted) return false;
-    await ensurePushServiceWorker();
     const res = await subscribeToWebPushAndSave({
       subscriberId: activeActorId || guestSubscriberId,
       ownerId: activeActorId || guestSubscriberId,
       role: isAdmin ? 'admin' : currentVendor ? 'vendor' : 'buyer',
       vendorId: currentVendor?.id,
-      overrideOneSignalAppId: pushSettings.onesignalAppId,
+      overrideOneSignalAppId:
+        (pushSettings.onesignalAppId || '').trim() || DEFAULT_PUSH_SETTINGS_CONFIG.onesignalAppId,
       overrideFcmVapidKey: pushSettings.fcmVapidKey,
     });
 
@@ -3006,7 +3011,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ownerId: activeActorId || guestSubscriberId,
         role: isAdmin ? 'admin' : currentVendor ? 'vendor' : 'buyer',
         vendorId: currentVendor?.id,
-        overrideOneSignalAppId: pushSettings.onesignalAppId,
+        overrideOneSignalAppId:
+          (pushSettings.onesignalAppId || '').trim() || DEFAULT_PUSH_SETTINGS_CONFIG.onesignalAppId,
         overrideFcmVapidKey: pushSettings.fcmVapidKey,
       }).then((res) => {
         if (res?.granted && res.subscriptionSaved && !userNotificationPrefs.pushOptIn) {

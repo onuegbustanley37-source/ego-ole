@@ -4,6 +4,7 @@
  */
 
 import { useEffect, useRef } from 'react';
+import OneSignal, { type IInitObject } from 'react-onesignal';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
@@ -71,7 +72,31 @@ function OwnerAutoRedirect() {
   return null;
 }
 
+const ONESIGNAL_APP_ID = '999470f4-2962-496c-b7d6-7bf3ccd5b6fc';
+let oneSignalInitPromise: Promise<void> | null = null;
+
 export default function App() {
+  useEffect(() => {
+    if (typeof window === 'undefined' || oneSignalInitPromise) return;
+
+    const initOptions: IInitObject = {
+      appId: ONESIGNAL_APP_ID,
+      allowLocalhostAsSecureOrigin: true,
+      notifyButton: {
+        enable: true,
+      } as IInitObject['notifyButton'],
+    };
+
+    oneSignalInitPromise = OneSignal.init(initOptions)
+      .then(() => {
+        window.__egoOleOneSignalInitializedAppId = ONESIGNAL_APP_ID;
+      })
+      .catch(() => {
+        // Non-fatal in unsupported browsers or restricted preview contexts
+      });
+    window.__egoOleOneSignalInitPromise = oneSignalInitPromise;
+  }, []);
+
   return (
     <ErrorBoundary>
       <MarketProvider>

@@ -64,7 +64,7 @@ export const AdminCustomPushSystem: React.FC = () => {
   }>({
     pushEnabled: true,
     pushProvider: 'onesignal',
-    onesignalAppId: '',
+    onesignalAppId: '999470f4-2962-496c-b7d6-7bf3ccd5b6fc',
     hasOneSignalRestApiKey: false,
     registeredCount: 0,
     webPushSubscriberCount: 0,
