@@ -131,14 +131,16 @@ export function getAdvertComputedStatus(
   if (advert.status === 'rejected') return 'Rejected';
   if (isAdvertExpired(advert, todayYmd)) return 'Expired';
   if (advert.status === 'paused') return 'Paused';
-  return 'Active';
+  if (advert.status === 'approved' || advert.status === 'active') return 'Active';
+  return 'Pending';
 }
 
 export function isAdvertCurrentlyActive(
-  advert: Pick<Advert, 'status' | 'startDate' | 'endDate'>,
+  advert: Pick<Advert, 'status' | 'startDate' | 'endDate'> & { imageUrl?: string },
   todayYmd: string = getLocalYmdDate()
 ): boolean {
-  if (advert.status !== 'active') return false;
+  if (advert.status !== 'approved') return false;
+  if (advert.imageUrl !== undefined && !advert.imageUrl.trim()) return false;
   if (advert.startDate && todayYmd < advert.startDate) return false;
   if (advert.endDate && todayYmd > advert.endDate) return false;
   return true;

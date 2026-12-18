@@ -61,7 +61,7 @@ import {
   formatUploadErrorMessage,
   processStallImageFile,
 } from '../lib/imageUpload';
-import { uploadProductImageToStorage } from '../lib/supabase';
+import { uploadProductImageToStorage, uploadStallImageToStorage } from '../lib/supabase';
 import {
   formatProductPriceDisplay,
   getEffectivePriceBounds,
@@ -479,7 +479,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [advertDurationMonths, setAdvertDurationMonths] = useState<number>(1);
   const [advertPriceInput, setAdvertPriceInput] = useState<string>(String(DEFAULT_ADVERT_MONTHLY_PRICE));
   const [advertPosition, setAdvertPosition] = useState<AdvertPosition>('hero_background');
-  const [advertStatus, setAdvertStatus] = useState<AdvertStatus>('active');
+  const [advertStatus, setAdvertStatus] = useState<AdvertStatus>('approved');
   const [carouselPreviewIndex, setCarouselPreviewIndex] = useState<number>(0);
   const [advertFilter, setAdvertFilter] = useState<'all' | 'pending' | 'active' | 'paused' | 'rejected' | 'expired'>('all');
   const [advertSubTab, setAdvertSubTab] = useState<'pending' | 'manage' | 'settings'>('manage');
@@ -901,7 +901,7 @@ export const AdminDashboardPage: React.FC = () => {
     setAdvertPriceInput(String(DEFAULT_ADVERT_MONTHLY_PRICE));
     setAdvertEndDate(addDaysToYmd(freshToday, ADVERT_DEFAULT_DURATION_DAYS));
     setAdvertPosition('hero_background');
-    setAdvertStatus('active');
+    setAdvertStatus('approved');
     setAdvertUploadStatus(null);
   };
 
@@ -934,11 +934,21 @@ export const AdminDashboardPage: React.FC = () => {
     setAdvertMsg(null);
     setAdvertUploadStatus('Preparing image... 10%');
     try {
-      const dataUrl = await processStallImageFile(file, 'advert', (pct, msg) => {
+      const compressed = await compressImageForStorageUpload(file, 'stall-cover', (pct, msg) => {
         setAdvertUploadStatus(`${msg} ${pct}%`);
       });
-      setAdvertImageUrl(dataUrl);
-      setAdvertUploadStatus('Image compressed and ready to save.');
+      setAdvertUploadStatus('Uploading to Supabase Storage...');
+      const entityKey = (advertBusinessName || advertName || 'admin_advert')
+        .trim()
+        .replace(/\s+/g, '_')
+        .slice(0, 40);
+      const publicUrl = await uploadStallImageToStorage(
+        compressed.blob,
+        `adv_${entityKey}`,
+        'flier'
+      );
+      setAdvertImageUrl(publicUrl);
+      setAdvertUploadStatus('Image uploaded to Supabase Storage and ready to save.');
     } catch (err) {
       setAdvertUploadStatus(null);
       setAdvertError(formatUploadErrorMessage(err));
@@ -1008,10 +1018,10 @@ export const AdminDashboardPage: React.FC = () => {
         endDate: advertEndDate,
         status: advertStatus,
         monthlyPrice: effectiveMonthlyRate,
-        amountPaid: advertStatus === 'active' ? parsedTotalPrice : 0,
+        amountPaid: advertStatus === 'approved' || advertStatus === 'active' ? parsedTotalPrice : 0,
       });
       setAdvertFilter('all');
-      if (advertStatus === 'active') {
+      if (advertStatus === 'approved' || advertStatus === 'active') {
         setCarouselPreviewIndex(0);
         setPaymentPromptAdvert(null);
         setAdvertMsg(
@@ -1174,11 +1184,12 @@ export const AdminDashboardPage: React.FC = () => {
     setAdvertError(null);
     setAdvertMsg(null);
     setAdvertBusy(true);
-    const nextStatus: AdvertStatus = ad.status === 'active' ? 'paused' : 'active';
+    const isCurrentlyLive = ad.status === 'approved' || ad.status === 'active';
+    const nextStatus: AdvertStatus = isCurrentlyLive ? 'paused' : 'approved';
     try {
       await toggleAdvertStatus(ad.id, nextStatus);
       setAdvertMsg(
-        nextStatus === 'active'
+        nextStatus === 'approved'
           ? `"${ad.advertiserName}" turned ON.`
           : `"${ad.advertiserName}" paused (turned OFF).`
       );
@@ -7575,7 +7586,7 @@ export const AdminDashboardPage: React.FC = () => {
                         onChange={(e) => setAdvertStatus(e.target.value as AdvertStatus)}
                         className="w-full h-11 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
                       >
-                        <option value="active">Active (Live immediately in carousel)</option>
+                        <option value="approved">Approved (Live immediately in carousel)</option>
                         <option value="pending">Pending (Waiting for payment confirmation)</option>
                         <option value="paused">Paused (OFF)</option>
                       </select>
@@ -8059,12 +8070,12 @@ export const AdminDashboardPage: React.FC = () => {
                                 disabled={advertBusy}
                                 onClick={() => handleToggleAdvertOnOff(ad)}
                                 className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50 ${
-                                  ad.status === 'active'
+                                  ad.status === 'approved' || ad.status === 'active'
                                     ? 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D4AF37]'
                                     : 'bg-[#D4AF37] text-[#0A0A0A]'
                                 }`}
                               >
-                                {ad.status === 'active' ? (
+                                {ad.status === 'approved' || ad.status === 'active' ? (
                                   <>
                                     <PauseCircle className="h-3.5 w-3.5" />
                                     Turn OFF

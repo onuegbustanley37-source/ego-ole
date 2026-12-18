@@ -10,7 +10,7 @@ import type {
   VendorAccount,
 } from '../types/market';
 import { resolveMarketTown } from '../data/igboMarkets';
-import { parseTimestampMs } from './utils';
+import { addDaysToYmd, getLocalYmdDate, parseTimestampMs } from './utils';
 
 function cleanEnv(value: string | undefined): string {
   if (typeof value !== 'string') return '';
@@ -274,7 +274,24 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
   orders: ['id', 'stall_id', 'buyer_id', 'buyer_phone', 'vendor_phone', 'total_amount', 'status', 'payload'],
   riders: ['id', 'name', 'phone', 'market_id', 'state', 'status'],
   deliveries: ['id', 'stall_id', 'buyer_id', 'buyer_phone', 'vendor_phone', 'total_amount', 'status', 'payload'],
-  adverts: ['id', 'title', 'image_url', 'link', 'status', 'payload'],
+  adverts: [
+    'id',
+    'full_name',
+    'name',
+    'phone',
+    'whatsapp',
+    'location',
+    'duration',
+    'amount',
+    'status',
+    'image_url',
+    'banner_url',
+    'proof_url',
+    'created_at',
+    'title',
+    'link',
+    'payload',
+  ],
   admins: ['id', 'full_name', 'phone', 'role', 'market'],
   site_settings: ['key', 'value', 'updated_at'],
   push_subscriptions: [
@@ -1484,131 +1501,217 @@ export function serializeProductRow(p: StallItem): Record<string, unknown> {
   return filterPayloadToKnownColumns('products', extended);
 }
 
+export const CORRUPT_EMPTY_ADVERT_ID = 'b738107b-d4ff-43c9-a7f4-1db9fb131fe7';
+
+export function isValidAdvertRow(rawRow: Record<string, unknown>): boolean {
+  if (!rawRow || typeof rawRow !== 'object') return false;
+  const rowId = str(rawRow.id).trim().toLowerCase();
+  if (rowId === CORRUPT_EMPTY_ADVERT_ID) return false;
+  const embedded =
+    rawRow.payload && typeof rawRow.payload === 'object' && !Array.isArray(rawRow.payload)
+      ? (rawRow.payload as Record<string, unknown>)
+      : {};
+  const row: Record<string, unknown> = { ...embedded, ...rawRow };
+  const hasName = Boolean(
+    str(row.full_name ?? row.name ?? row.businessName ?? row.business_name ?? row.advertiserName ?? row.advertiser_name ?? row.title).trim()
+  );
+  const hasPhone = Boolean(str(row.phone ?? row.contactPhone ?? row.contact_phone ?? row.whatsapp).trim());
+  const hasImage = Boolean(str(row.image_url ?? row.banner_url ?? row.imageUrl ?? row.image ?? row.photo).trim());
+  return hasName || hasPhone || hasImage;
+}
+
 export function normalizeAdvertRow(rawRow: Record<string, unknown>): Advert {
   const embedded =
     rawRow.payload && typeof rawRow.payload === 'object' && !Array.isArray(rawRow.payload)
       ? (rawRow.payload as Record<string, unknown>)
       : {};
   const row: Record<string, unknown> = { ...embedded, ...rawRow };
-  const rawStatus = str(row.status, 'active').toLowerCase();
+  const rawStatus = str(row.status, 'pending').toLowerCase().trim();
   const status: Advert['status'] =
-    rawStatus === 'pending' || rawStatus === 'paused' || rawStatus === 'rejected'
+    rawStatus === 'approved' ||
+    rawStatus === 'active' ||
+    rawStatus === 'paused' ||
+    rawStatus === 'rejected' ||
+    rawStatus === 'pending'
       ? rawStatus
-      : 'active';
+      : 'pending';
   const rawPosition = str(row.position, 'hero_background').toLowerCase();
   const position: Advert['position'] =
     rawPosition === 'featured_carousel' || rawPosition === 'sponsored_grid'
       ? rawPosition
       : 'hero_background';
+  const rawDuration = str(row.duration ?? row.sponsorDuration ?? row.sponsor_duration).trim();
+  let parsedMonthsFromDuration: number | undefined;
+  if (rawDuration) {
+    const moMatch = /(\d+)\s*mo/i.exec(rawDuration);
+    const dayMatch = /(\d+)\s*day/i.exec(rawDuration);
+    if (moMatch) {
+      parsedMonthsFromDuration = Math.max(1, Number(moMatch[1]));
+    } else if (dayMatch) {
+      parsedMonthsFromDuration = Math.max(1, Math.round(Number(dayMatch[1]) / 30));
+    }
+  }
   const planMonthsVal =
     row.planMonths != null || row.plan_months != null
       ? num(row.planMonths ?? row.plan_months, 1)
-      : undefined;
+      : parsedMonthsFromDuration ?? 1;
   const resolvedMonthlyPrice =
     row.monthlyPrice != null || row.monthly_price != null
       ? num(row.monthlyPrice ?? row.monthly_price, 5000)
       : 5000;
-  const fallbackTotal = resolvedMonthlyPrice * Math.max(1, planMonthsVal ?? 1);
+  const fallbackTotal = resolvedMonthlyPrice * Math.max(1, planMonthsVal);
+
+  const resolvedFullName = str(row.full_name ?? row.applicantName ?? row.applicant_name ?? row.fullName).trim();
+  const resolvedBusinessName = str(row.name ?? row.businessName ?? row.business_name ?? row.title).trim();
+  const resolvedAdvertiserName =
+    str(row.advertiserName ?? row.advertiser_name).trim() ||
+    resolvedBusinessName ||
+    resolvedFullName ||
+    'Sponsored Business';
+
+  const submittedAtMs =
+    row.submittedAtMs != null || row.submitted_at_ms != null
+      ? num(row.submittedAtMs ?? row.submitted_at_ms, 0) || undefined
+      : parseTimestampMs(row.created_at);
+
+  const defaultStart = submittedAtMs
+    ? getLocalYmdDate(new Date(submittedAtMs))
+    : getLocalYmdDate();
+  const startDate = str(row.startDate ?? row.start_date).trim() || defaultStart;
+  const endDate =
+    str(row.endDate ?? row.end_date).trim() ||
+    addDaysToYmd(startDate, Math.max(1, planMonthsVal) * 30);
+
+  const rawAmount = row.amount ?? row.amountPaid ?? row.amount_paid;
+  const resolvedAmount =
+    rawAmount != null && rawAmount !== ''
+      ? num(rawAmount, fallbackTotal)
+      : fallbackTotal;
+
   return {
     id: str(row.id) || `ad_${Date.now()}`,
-    advertiserName: str(row.advertiserName ?? row.advertiser_name ?? row.title ?? row.name) || 'Sponsored Business',
-    applicantName: str(row.applicantName ?? row.applicant_name ?? row.fullName ?? row.full_name) || undefined,
-    businessName: str(row.businessName ?? row.business_name) || undefined,
-    sponsorLocation: str(row.sponsorLocation ?? row.sponsor_location ?? row.location) || 'Awka, Anambra State',
-    sponsorDuration: str(row.sponsorDuration ?? row.sponsor_duration ?? row.duration) || `${planMonthsVal || 1} Mo`,
-    description: str(row.description ?? row.advert_description) || undefined,
-    contactPhone: str(row.contactPhone ?? row.contact_phone) || undefined,
+    advertiserName: resolvedAdvertiserName,
+    applicantName: resolvedFullName || undefined,
+    businessName: resolvedBusinessName || undefined,
+    sponsorLocation:
+      str(row.location ?? row.sponsorLocation ?? row.sponsor_location).trim() ||
+      'Awka, Anambra State',
+    sponsorDuration: rawDuration || `${planMonthsVal} Mo`,
+    description: str(row.description ?? row.advert_description).trim() || undefined,
+    contactPhone: str(row.phone ?? row.contactPhone ?? row.contact_phone).trim() || undefined,
     planMonths: planMonthsVal,
-    imageUrl: str(row.imageUrl ?? row.image_url ?? row.image ?? row.photo) || '',
-    proofOfPaymentUrl: str(row.proofOfPaymentUrl ?? row.proof_of_payment_url ?? row.paymentProofUrl ?? row.payment_proof_url ?? row.proofImage ?? row.proof_image) || undefined,
-    linkOrWhatsapp: str(row.linkOrWhatsapp ?? row.link_or_whatsapp ?? row.link ?? row.whatsapp) || '',
+    imageUrl: str(
+      row.image_url ?? row.banner_url ?? row.imageUrl ?? row.bannerUrl ?? row.image ?? row.photo
+    ).trim(),
+    proofOfPaymentUrl:
+      str(
+        row.proof_url ??
+          row.proofOfPaymentUrl ??
+          row.proof_of_payment_url ??
+          row.paymentProofUrl ??
+          row.payment_proof_url ??
+          row.proofImage ??
+          row.proof_image
+      ).trim() || undefined,
+    linkOrWhatsapp:
+      str(row.whatsapp ?? row.linkOrWhatsapp ?? row.link_or_whatsapp ?? row.link ?? row.phone).trim(),
     position,
-    startDate: str(row.startDate ?? row.start_date) || '2026-01-01',
-    endDate: str(row.endDate ?? row.end_date) || '2027-12-31',
+    startDate,
+    endDate,
     status,
     monthlyPrice: resolvedMonthlyPrice,
-    amountPaid:
-      row.amountPaid != null || row.amount_paid != null
-        ? num(row.amountPaid ?? row.amount_paid, fallbackTotal)
-        : fallbackTotal,
+    amountPaid: resolvedAmount,
     ownerId: str(row.ownerId ?? row.owner_id) || 'admin',
-    submittedAtMs:
-      row.submittedAtMs != null || row.submitted_at_ms != null
-        ? num(row.submittedAtMs ?? row.submitted_at_ms, 0) || undefined
-        : undefined,
+    submittedAtMs,
     updatedAtMs:
       row.updatedAtMs != null || row.updated_at_ms != null
         ? num(row.updatedAtMs ?? row.updated_at_ms, 0) || undefined
-        : undefined,
-    reviewedBy: str(row.reviewedBy ?? row.reviewed_by) || undefined,
+        : parseTimestampMs(row.updated_at) || submittedAtMs,
+    reviewedBy: str(row.reviewedBy ?? row.reviewed_by).trim() || undefined,
     reviewedAtMs:
       row.reviewedAtMs != null || row.reviewed_at_ms != null
         ? num(row.reviewedAtMs ?? row.reviewed_at_ms, 0) || undefined
         : undefined,
     rejectionReason:
-      str(row.rejectionReason ?? row.rejection_reason ?? row.rejectReason) || undefined,
+      str(row.rejectionReason ?? row.rejection_reason ?? row.rejectReason).trim() || undefined,
   };
 }
 
 export function serializeAdvertRow(ad: Advert): Record<string, unknown> {
+  const cleanSponsorName = (ad.applicantName || ad.advertiserName || ad.businessName || '').trim();
+  const cleanBusinessName = (ad.businessName || ad.advertiserName || cleanSponsorName).trim();
+  const cleanPhone = (ad.contactPhone || '').trim();
+  const cleanWhatsapp = (ad.linkOrWhatsapp || cleanPhone).trim();
+  const cleanLocation = (ad.sponsorLocation || 'Awka, Anambra State').trim();
+  const cleanDuration = (ad.sponsorDuration || `${ad.planMonths || 1} Mo`).trim();
+  const cleanAmount = Number.isFinite(Number(ad.amountPaid))
+    ? Math.round(Number(ad.amountPaid))
+    : Math.round(Number(ad.monthlyPrice ?? 5000));
+  const cleanImageUrl = (ad.imageUrl || '').trim();
+  const cleanProofUrl = (ad.proofOfPaymentUrl || '').trim();
+  const cleanStatus = ad.status || 'pending';
+  const createdAtIso = new Date(ad.submittedAtMs || Date.now()).toISOString();
+
   const payload = {
-    advertiserName: ad.advertiserName,
-    applicantName: ad.applicantName,
-    businessName: ad.businessName,
-    sponsorLocation: ad.sponsorLocation,
-    sponsorDuration: ad.sponsorDuration,
-    description: ad.description,
-    contactPhone: ad.contactPhone,
-    planMonths: ad.planMonths,
-    proofOfPaymentUrl: ad.proofOfPaymentUrl,
+    advertiserName: cleanSponsorName || cleanBusinessName,
+    applicantName: cleanSponsorName,
+    businessName: cleanBusinessName,
+    sponsorLocation: cleanLocation,
+    sponsorDuration: cleanDuration,
+    description: ad.description || '',
+    contactPhone: cleanPhone,
+    planMonths: ad.planMonths ?? 1,
+    proofOfPaymentUrl: cleanProofUrl,
     position: ad.position || 'hero_background',
     startDate: ad.startDate,
     endDate: ad.endDate,
     monthlyPrice: ad.monthlyPrice ?? 5000,
-    amountPaid: ad.amountPaid ?? ad.monthlyPrice ?? 5000,
-    submittedAtMs: ad.submittedAtMs,
-    updatedAtMs: ad.updatedAtMs,
+    amountPaid: cleanAmount,
+    submittedAtMs: ad.submittedAtMs || Date.now(),
+    updatedAtMs: ad.updatedAtMs || Date.now(),
     reviewedBy: ad.reviewedBy,
     reviewedAtMs: ad.reviewedAtMs,
     rejectionReason: ad.rejectionReason || '',
   };
   return {
     id: isUuidString(ad.id) ? ad.id : toDeterministicUuid(ad.id),
-    full_name: ad.applicantName || ad.advertiserName,
-    name: ad.businessName || ad.advertiserName,
-    phone: ad.contactPhone,
-    whatsapp: ad.linkOrWhatsapp,
-    location: ad.sponsorLocation,
-    duration: ad.sponsorDuration,
-    amount: ad.amountPaid ?? ad.monthlyPrice ?? 5000,
-    status: ad.status,
-    banner_url: ad.imageUrl,
-    proof_url: ad.proofOfPaymentUrl,
-    advertiserName: ad.advertiserName,
-    advertiser_name: ad.advertiserName,
-    applicantName: ad.applicantName,
-    applicant_name: ad.applicantName,
-    businessName: ad.businessName,
-    business_name: ad.businessName,
-    sponsorLocation: ad.sponsorLocation,
-    sponsor_location: ad.sponsorLocation,
-    sponsorDuration: ad.sponsorDuration,
-    sponsor_duration: ad.sponsorDuration,
+    full_name: cleanSponsorName || cleanBusinessName,
+    name: cleanBusinessName || cleanSponsorName,
+    phone: cleanPhone,
+    whatsapp: cleanWhatsapp,
+    location: cleanLocation,
+    duration: cleanDuration,
+    amount: cleanAmount,
+    status: cleanStatus,
+    image_url: cleanImageUrl,
+    banner_url: cleanImageUrl,
+    proof_url: cleanProofUrl || null,
+    created_at: createdAtIso,
+    advertiserName: cleanSponsorName || cleanBusinessName,
+    advertiser_name: cleanSponsorName || cleanBusinessName,
+    applicantName: cleanSponsorName,
+    applicant_name: cleanSponsorName,
+    businessName: cleanBusinessName,
+    business_name: cleanBusinessName,
+    sponsorLocation: cleanLocation,
+    sponsor_location: cleanLocation,
+    sponsorDuration: cleanDuration,
+    sponsor_duration: cleanDuration,
     description: ad.description || '',
-    contactPhone: ad.contactPhone,
-    contact_phone: ad.contactPhone,
-    planMonths: ad.planMonths,
-    plan_months: ad.planMonths,
-    title: ad.businessName || ad.advertiserName,
-    imageUrl: ad.imageUrl,
-    image_url: ad.imageUrl,
-    proofOfPaymentUrl: ad.proofOfPaymentUrl,
-    proof_of_payment_url: ad.proofOfPaymentUrl,
-    paymentProofUrl: ad.proofOfPaymentUrl,
-    payment_proof_url: ad.proofOfPaymentUrl,
-    linkOrWhatsapp: ad.linkOrWhatsapp,
-    link_or_whatsapp: ad.linkOrWhatsapp,
-    link: ad.linkOrWhatsapp,
+    contactPhone: cleanPhone,
+    contact_phone: cleanPhone,
+    planMonths: ad.planMonths ?? 1,
+    plan_months: ad.planMonths ?? 1,
+    title: cleanBusinessName || cleanSponsorName,
+    imageUrl: cleanImageUrl,
+    image_url_fallback: cleanImageUrl,
+    proofOfPaymentUrl: cleanProofUrl,
+    proof_of_payment_url: cleanProofUrl,
+    paymentProofUrl: cleanProofUrl,
+    payment_proof_url: cleanProofUrl,
+    linkOrWhatsapp: cleanWhatsapp,
+    link_or_whatsapp: cleanWhatsapp,
+    link: cleanWhatsapp,
     position: ad.position || 'hero_background',
     startDate: ad.startDate,
     start_date: ad.startDate,
@@ -1616,14 +1719,14 @@ export function serializeAdvertRow(ad: Advert): Record<string, unknown> {
     end_date: ad.endDate,
     monthlyPrice: ad.monthlyPrice ?? 5000,
     monthly_price: ad.monthlyPrice ?? 5000,
-    amountPaid: ad.amountPaid ?? ad.monthlyPrice ?? 5000,
-    amount_paid: ad.amountPaid ?? ad.monthlyPrice ?? 5000,
+    amountPaid: cleanAmount,
+    amount_paid: cleanAmount,
     ownerId: ad.ownerId || 'admin',
     owner_id: ad.ownerId || 'admin',
-    submittedAtMs: ad.submittedAtMs,
-    submitted_at_ms: ad.submittedAtMs,
-    updatedAtMs: ad.updatedAtMs,
-    updated_at_ms: ad.updatedAtMs,
+    submittedAtMs: ad.submittedAtMs || Date.now(),
+    submitted_at_ms: ad.submittedAtMs || Date.now(),
+    updatedAtMs: ad.updatedAtMs || Date.now(),
+    updated_at_ms: ad.updatedAtMs || Date.now(),
     reviewedBy: ad.reviewedBy,
     reviewed_by: ad.reviewedBy,
     reviewedAtMs: ad.reviewedAtMs,

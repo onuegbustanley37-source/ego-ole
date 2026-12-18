@@ -50,7 +50,7 @@ export const AdvertisePage: React.FC = () => {
   const startDateYmd = getLocalYmdDate();
   const autoEndDateYmd = addDaysToYmd(startDateYmd, selectedPlan.days);
 
-  const uploadOrCompressAdvertImage = async (
+  const uploadAdvertImageToStorage = async (
     file: File,
     slot: 'flier' | 'proof',
     onProgress: (msg: string) => void
@@ -59,17 +59,16 @@ export const AdvertisePage: React.FC = () => {
     const compressed = await compressImageForStorageUpload(file, 'stall-cover', (pct, stage) => {
       onProgress(`${stage} ${pct}%`);
     });
-    onProgress('Uploading image...');
-    try {
-      const entityKey = (businessName || advertiserName || phone || 'advert')
-        .trim()
-        .replace(/\s+/g, '_')
-        .slice(0, 40);
-      const url = await uploadStallImageToStorage(compressed.blob, `adv_${entityKey}`, slot);
-      return url;
-    } catch {
-      return compressed.dataUrl;
+    onProgress('Uploading to Supabase Storage...');
+    const entityKey = (businessName || advertiserName || phone || 'advert')
+      .trim()
+      .replace(/\s+/g, '_')
+      .slice(0, 40);
+    const url = await uploadStallImageToStorage(compressed.blob, `adv_${entityKey}`, slot);
+    if (!url || !/^https?:\/\//i.test(url)) {
+      throw new Error('Image upload did not return a public Supabase Storage URL.');
     }
+    return url;
   };
 
   const handleBannerSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -80,10 +79,11 @@ export const AdvertisePage: React.FC = () => {
     setBannerUploading(true);
     setBannerStatus('Preparing flier...');
     try {
-      const url = await uploadOrCompressAdvertImage(file, 'flier', setBannerStatus);
+      const url = await uploadAdvertImageToStorage(file, 'flier', setBannerStatus);
       setBannerImageUrl(url);
-      setBannerStatus('Banner image ready');
+      setBannerStatus('Banner uploaded to Storage');
     } catch (err) {
+      setBannerImageUrl('');
       setBannerStatus(null);
       setError(formatUploadErrorMessage(err));
     } finally {
@@ -99,10 +99,11 @@ export const AdvertisePage: React.FC = () => {
     setProofUploading(true);
     setProofStatus('Preparing receipt...');
     try {
-      const url = await uploadOrCompressAdvertImage(file, 'proof', setProofStatus);
+      const url = await uploadAdvertImageToStorage(file, 'proof', setProofStatus);
       setProofImageUrl(url);
-      setProofStatus('Proof of payment ready');
+      setProofStatus('Proof uploaded to Storage');
     } catch (err) {
+      setProofImageUrl('');
       setProofStatus(null);
       setError(formatUploadErrorMessage(err));
     } finally {
@@ -112,16 +113,23 @@ export const AdvertisePage: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!advertiserName.trim() || !businessName.trim() || !phone.trim()) {
+    const cleanFullName = advertiserName.trim();
+    const cleanBusinessName = businessName.trim();
+    const cleanLocation = businessLocation.trim() || 'Awka, Anambra State';
+    const cleanPhone = phone.trim();
+    const cleanBannerUrl = bannerImageUrl.trim();
+    const cleanProofUrl = proofImageUrl.trim();
+
+    if (!cleanFullName || !cleanBusinessName || !cleanPhone) {
       setError('Please enter your name, business name, and WhatsApp phone number.');
       return;
     }
-    if (!bannerImageUrl.trim()) {
-      setError('Please upload your Banner Image / Flier before submitting.');
+    if (!cleanBannerUrl || !/^https?:\/\//i.test(cleanBannerUrl)) {
+      setError('Please upload your Banner Image / Flier to Storage before submitting.');
       return;
     }
-    if (!proofImageUrl.trim()) {
-      setError('Please upload your Proof of Payment screenshot/receipt before submitting.');
+    if (!cleanProofUrl || !/^https?:\/\//i.test(cleanProofUrl)) {
+      setError('Please upload your Proof of Payment screenshot/receipt to Storage before submitting.');
       return;
     }
 
@@ -131,30 +139,47 @@ export const AdvertisePage: React.FC = () => {
       const today = getLocalYmdDate();
       const endDate = addDaysToYmd(today, selectedPlan.days);
 
-      const cleanDigits = phone.replace(/\D/g, '');
+      const cleanDigits = cleanPhone.replace(/\D/g, '');
       const waTarget = cleanDigits.startsWith('234')
         ? cleanDigits
         : `234${cleanDigits.replace(/^0+/, '').slice(-10)}`;
+      const waLink = `https://wa.me/${waTarget}?text=Hello%20${encodeURIComponent(cleanBusinessName || cleanFullName)}`;
 
-      const refId = await saveAdvert({
-        advertiserName: advertiserName.trim() || businessName.trim(),
-        applicantName: advertiserName.trim(),
-        businessName: businessName.trim(),
-        sponsorLocation: businessLocation.trim() || 'Awka, Anambra State',
+      const advertSubmission = {
+        advertiserName: cleanFullName,
+        applicantName: cleanFullName,
+        businessName: cleanBusinessName,
+        sponsorLocation: cleanLocation,
         sponsorDuration: selectedPlan.durationLabel,
-        contactPhone: phone.trim(),
+        contactPhone: cleanPhone,
         planMonths: selectedPlan.months,
-        imageUrl: bannerImageUrl.trim(),
-        proofOfPaymentUrl: proofImageUrl.trim(),
-        linkOrWhatsapp: `https://wa.me/${waTarget}?text=Hello%20${encodeURIComponent(businessName.trim() || advertiserName.trim())}`,
-        position: 'hero_background',
+        imageUrl: cleanBannerUrl,
+        proofOfPaymentUrl: cleanProofUrl,
+        linkOrWhatsapp: waLink,
+        position: 'hero_background' as const,
         startDate: today,
         endDate,
-        status: 'pending',
+        status: 'pending' as const,
         monthlyPrice: DEFAULT_ADVERT_MONTHLY_PRICE,
         amountPaid: calculatedAmount,
         submittedAtMs: Date.now(),
+      };
+
+      console.log('[AdvertisePage] Submitting advert form values:', {
+        full_name: cleanFullName,
+        name: cleanBusinessName,
+        phone: cleanPhone,
+        whatsapp: waLink,
+        location: cleanLocation,
+        duration: selectedPlan.durationLabel,
+        amount: calculatedAmount,
+        status: 'pending',
+        image_url: cleanBannerUrl,
+        banner_url: cleanBannerUrl,
+        proof_url: cleanProofUrl,
       });
+
+      const refId = await saveAdvert(advertSubmission);
 
       setSuccessRef(refId);
     } catch (err) {

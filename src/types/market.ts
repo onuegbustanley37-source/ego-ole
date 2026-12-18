@@ -514,7 +514,7 @@ export interface CartItem {
 }
 
 export type AdvertPosition = 'hero_background' | 'featured_carousel' | 'sponsored_grid';
-export type AdvertStatus = 'pending' | 'active' | 'paused' | 'rejected';
+export type AdvertStatus = 'pending' | 'approved' | 'active' | 'paused' | 'rejected';
 export type AdvertComputedStatus = 'Pending' | 'Active' | 'Paused' | 'Expired' | 'Rejected';
 
 export const DEFAULT_ADVERT_MONTHLY_PRICE = 5000;

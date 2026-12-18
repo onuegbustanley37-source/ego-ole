@@ -29,7 +29,8 @@ import {
   isAdvertCurrentlyActive,
 } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
-import { type SEState, type Stall, type StallLocationType } from '../types/market';
+import { isValidAdvertRow, normalizeAdvertRow, supabase } from '../lib/supabase';
+import { type Advert, type SEState, type Stall, type StallLocationType } from '../types/market';
 import { rankCheapestItems } from '../lib/cheapestEngine';
 import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
 import {
@@ -222,11 +223,37 @@ export const HomePage: React.FC = () => {
   const didSwipeRef = useRef(false);
   const bannerResumeTimerRef = useRef<NodeJS.Timeout | null>(null);
 
+  const [supabaseApprovedAdverts, setSupabaseApprovedAdverts] = useState<Advert[]>([]);
+  const [approvedFetchDone, setApprovedFetchDone] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const fetchApprovedHeroAdverts = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('adverts')
+          .select('*')
+          .eq('status', 'approved')
+          .order('created_at', { ascending: false });
+        if (error || !active) return;
+        const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
+        setSupabaseApprovedAdverts(rows.filter(isValidAdvertRow).map(normalizeAdvertRow));
+        setApprovedFetchDone(true);
+      } catch {
+        // fallback cleanly to Supabase-synced context adverts
+      }
+    };
+    void fetchApprovedHeroAdverts();
+    return () => {
+      active = false;
+    };
+  }, [adverts]);
+
   const todayYmd = getLocalYmdDate(now);
-  const activeHeroAdverts = useMemo(
-    () => adverts.filter((ad) => isAdvertCurrentlyActive(ad, todayYmd)),
-    [adverts, todayYmd]
-  );
+  const activeHeroAdverts = useMemo(() => {
+    const source = approvedFetchDone ? supabaseApprovedAdverts : adverts;
+    return source.filter((ad) => isAdvertCurrentlyActive(ad, todayYmd));
+  }, [approvedFetchDone, supabaseApprovedAdverts, adverts, todayYmd]);
 
 
   useEffect(() => {
