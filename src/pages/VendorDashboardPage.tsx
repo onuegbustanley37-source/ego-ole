@@ -121,6 +121,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     markets,
     pendingMarkets,
     vendorPlan,
+    vendorPlans,
+    vendors,
     planPayments,
     openPlanPaymentModal,
     items,
@@ -219,9 +221,28 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     (latestVendorRequest?.status === 'rejected' || myStall?.approvalStatus === 'rejected');
   const onboardingBlocked = onboardingPending || onboardingRejected;
 
+  const stallOwnerVendor = useMemo(() => {
+    if (myStall) {
+      const ownerId = myStall.vendorId || myStall.ownerId;
+      return vendors.find((v) => v.id === ownerId) || currentVendor;
+    }
+    return currentVendor;
+  }, [myStall, vendors, currentVendor]);
+
+  const stallOwnerPlanSub = useMemo(() => {
+    const targetId = stallOwnerVendor?.id || activeActorId;
+    return vendorPlans.find((p) => p.ownerId === targetId && p.status === 'active') || vendorPlan;
+  }, [stallOwnerVendor, activeActorId, vendorPlans, vendorPlan]);
+
   const planStatus = useMemo(
-    () => computeVendorPlanStatus(currentVendor, vendorPlan, Date.now(), vendorPlanDefinitions),
-    [currentVendor, vendorPlan, vendorPlanDefinitions]
+    () =>
+      computeVendorPlanStatus(
+        stallOwnerVendor || currentVendor,
+        stallOwnerPlanSub,
+        Date.now(),
+        vendorPlanDefinitions
+      ),
+    [stallOwnerVendor, currentVendor, stallOwnerPlanSub, vendorPlanDefinitions]
   );
 
   const topPhotoPlan = useMemo(
@@ -266,7 +287,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     [planPayments, activeActorId]
   );
   const latestPayment = myPlanPayments[0] || null;
-  const planExpired = !isAdmin && planStatus.isExpired;
+  const planExpired = planStatus.isExpired;
 
   // Stall Form State
   const [stallName, setStallName] = useState('');
@@ -926,13 +947,18 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     if (files.length === 0) return;
     setProductPhotoError(null);
 
-    const maxAllowed = isAdmin ? 10 : planStatus.maxPhotosPerProduct;
+    const maxAllowed = planStatus.maxPhotosPerProduct;
     const isReplacingExisting = slotIdx !== null && slotIdx < extraPhotos.length;
 
     // Replacing an existing slot keeps total count unchanged; adding new photos must respect plan limit
     if (!isReplacingExisting) {
       const currentTotal = (itemPhoto ? 1 : 0) + extraPhotos.length;
-      if (!isAdmin && currentTotal + files.length > maxAllowed) {
+      if (currentTotal + files.length > maxAllowed) {
+        setProductPhotoError(
+          maxAllowed === 1
+            ? 'Upgrade Plan to add more pictures. Your current plan allows only 1 picture per product.'
+            : `Upgrade Plan to add more pictures. Your current plan allows up to ${maxAllowed} pictures per product.`
+        );
         setPhotoLimitModalOpen(true);
         return;
       }
@@ -955,8 +981,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         });
       } else {
         const maxNewSlots = Math.max(0, maxAllowed - (itemPhoto ? 1 : 0) - extraPhotos.length);
-        const filesToProcess = isAdmin ? files.slice(0, Math.max(0, 9 - extraPhotos.length)) : files.slice(0, maxNewSlots);
+        const filesToProcess = files.slice(0, maxNewSlots);
         if (filesToProcess.length === 0) {
+          setProductPhotoError(
+            maxAllowed === 1
+              ? 'Upgrade Plan to add more pictures. Your current plan allows only 1 picture per product.'
+              : `Upgrade Plan to add more pictures. Your current plan allows up to ${maxAllowed} pictures per product.`
+          );
           setPhotoLimitModalOpen(true);
           return;
         }
@@ -1204,16 +1235,15 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   };
 
   const atStarterLimit =
-    !isAdmin &&
     !editingStallItemId &&
     planStatus.productLimit >= 0 &&
     myItems.length >= planStatus.productLimit;
   const productAddBlocked =
-    !isAdmin && !editingStallItemId && (onboardingBlocked || planExpired || atStarterLimit);
-  const maxPhotosAllowed = isAdmin ? 10 : planStatus.maxPhotosPerProduct;
+    !editingStallItemId && (onboardingBlocked || planExpired || atStarterLimit);
+  const maxPhotosAllowed = planStatus.maxPhotosPerProduct;
   const totalPhotosCount = (itemPhoto ? 1 : 0) + extraPhotos.length;
-  const atPhotoLimit = !isAdmin && totalPhotosCount >= maxPhotosAllowed;
-  const isOverDowngradedLimit = !isAdmin && totalPhotosCount > maxPhotosAllowed;
+  const atPhotoLimit = totalPhotosCount >= maxPhotosAllowed;
+  const isOverDowngradedLimit = totalPhotosCount > maxPhotosAllowed;
 
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3125,7 +3155,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     <span className="text-xs text-[#333333]">
                       {maxPhotosAllowed === 1
                         ? `${planStatus.plan.name} plan: 1 photo per product. Upgrade for up to ${topPhotoPlan.maxPhotosPerProduct} photos.`
-                        : `Your ${isAdmin ? 'Admin' : planStatus.plan.name} plan allows up to ${maxPhotosAllowed} photos per product.`}
+                        : `Your ${planStatus.plan.name} plan allows up to ${maxPhotosAllowed} photos per product.`}
                     </span>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -4693,11 +4723,12 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           </div>
           <div className="p-6 space-y-5 bg-[#FFFFFF] text-[#0A0A0A]">
             <p className="text-sm font-semibold text-[#0A0A0A] leading-relaxed">
-              {planStatus.plan.id === topPhotoPlan.id ||
-              maxPhotosAllowed >= topPhotoPlan.maxPhotosPerProduct ||
-              isAdmin
-                ? `Your ${planStatus.plan.name} plan allows up to ${maxPhotosAllowed} ${maxPhotosAllowed === 1 ? 'photo' : 'photos'} per product.`
-                : `Your plan allows only ${maxPhotosAllowed} ${maxPhotosAllowed === 1 ? 'photo' : 'photos'}. Upgrade to ${topPhotoPlan.name} to add up to ${topPhotoPlan.maxPhotosPerProduct} photos.`}
+              {maxPhotosAllowed === 1
+                ? `Upgrade Plan to add more pictures. Your ${planStatus.plan.name} plan allows only 1 picture per product.`
+                : planStatus.plan.id === topPhotoPlan.id ||
+                  maxPhotosAllowed >= topPhotoPlan.maxPhotosPerProduct
+                  ? `Your ${planStatus.plan.name} plan allows up to ${maxPhotosAllowed} photos per product.`
+                  : `Your ${planStatus.plan.name} plan allows only ${maxPhotosAllowed} photos. Upgrade to ${topPhotoPlan.name} to add up to ${topPhotoPlan.maxPhotosPerProduct} photos.`}
             </p>
             <div className="flex flex-wrap items-center justify-end gap-2.5">
               <Button
@@ -4709,8 +4740,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 Close
               </Button>
               {planStatus.plan.id !== topPhotoPlan.id &&
-                maxPhotosAllowed < topPhotoPlan.maxPhotosPerProduct &&
-                !isAdmin && (
+                maxPhotosAllowed < topPhotoPlan.maxPhotosPerProduct && (
                 <Button
                   type="button"
                   onClick={() => {
@@ -4719,7 +4749,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                   }}
                   className="bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] font-extrabold"
                 >
-                  Upgrade Now
+                  Upgrade Plan to add more pictures
                 </Button>
               )}
             </div>

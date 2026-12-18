@@ -417,9 +417,11 @@ export const AdminDashboardPage: React.FC = () => {
   const [vendorBusy, setVendorBusy] = useState(false);
   const [vendorMsg, setVendorMsg] = useState<string | null>(null);
   const [vendorError, setVendorError] = useState<string | null>(null);
+  const [newVendorPlanId, setNewVendorPlanId] = useState<string>('starter');
 
   // Admin Create Stall for Vendor State
   const [showCreateStallForm, setShowCreateStallForm] = useState(false);
+  const [selectedVendorPlanId, setSelectedVendorPlanId] = useState<string>('starter');
   const [stallTargetVendorId, setStallTargetVendorId] = useState('');
   const [stallFormName, setStallFormName] = useState('');
   const [stallFormVendorName, setStallFormVendorName] = useState('');
@@ -2124,6 +2126,10 @@ export const AdminDashboardPage: React.FC = () => {
       setStallFormVendorName(preselectedVendor.fullName || preselectedVendor.brandName || '');
       setStallFormPhone(preselectedVendor.phone || '');
       setStallFormMarketId(preselectedVendor.marketId || markets[0]?.id || 'mkt_eke_awka');
+      const matched = selectableVendors.find((v) => v.id === preselectedVendor.id);
+      if (matched?.currentPlan) {
+        setSelectedVendorPlanId(matched.currentPlan);
+      }
     } else {
       setStallTargetVendorId('');
       setStallFormName('');
@@ -2148,6 +2154,9 @@ export const AdminDashboardPage: React.FC = () => {
     setStallFormPhone((prev) => prev.trim() || picked.phone || '');
     if (picked.marketId) {
       setStallFormMarketId(picked.marketId);
+    }
+    if (picked.currentPlan) {
+      setSelectedVendorPlanId(picked.currentPlan);
     }
   };
 
@@ -2187,6 +2196,7 @@ export const AdminDashboardPage: React.FC = () => {
         whatsapp: cleanPhone,
         marketId: inlineVendorMarketId || stallFormMarketId || undefined,
         pin: cleanPassword || undefined,
+        planId: selectedVendorPlanId,
       });
 
       setStallTargetVendorId(created.id);
@@ -2268,6 +2278,7 @@ export const AdminDashboardPage: React.FC = () => {
           stallFormDescription.trim() ||
           `Fresh goods from ${cleanStallName} at ${markets.find((m) => m.id === chosenMarketId)?.name || 'Eke Awka Market'}.`,
         categories: [stallFormCategory || 'Foodstuff'],
+        planId: selectedVendorPlanId,
       });
 
       setSelectedStallId(createdStallId);
@@ -2332,6 +2343,7 @@ export const AdminDashboardPage: React.FC = () => {
         whatsapp: cleanPhone,
         marketId: newVendorMarketId || undefined,
         pin: cleanPin || undefined,
+        planId: newVendorPlanId,
       });
       setCreatedVendorSummary({
         id: created.id,
@@ -5396,6 +5408,32 @@ export const AdminDashboardPage: React.FC = () => {
                         placeholder="Fresh fruit smoothies, tiger nut milk & natural drinks..."
                       />
                     </div>
+                    <div className="space-y-1 sm:col-span-2">
+                      <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                        Assign Vendor Plan (Same Limits &amp; Rules) *
+                      </label>
+                      <select
+                        value={selectedVendorPlanId}
+                        onChange={(e) => setSelectedVendorPlanId(e.target.value)}
+                        className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        {vendorPlanDefinitions.filter((p) => p.isActive !== false).map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name} · {p.amountNaira === 0 ? 'FREE' : formatNaira(p.amountNaira)} ({p.durationHours >= 24 ? `${p.durationHours / 24} days` : `${p.durationHours} hours`})
+                          </option>
+                        ))}
+                      </select>
+                      {(() => {
+                        const p = getPlanFromCatalog(vendorPlanDefinitions, selectedVendorPlanId);
+                        const days = p.durationHours >= 24 ? `${Math.round(p.durationHours / 24)} days` : `${p.durationHours} hours`;
+                        const prodLimit = p.productLimit < 0 ? 'Unlimited products' : `${p.productLimit} products`;
+                        return (
+                          <p className="text-[11px] font-bold text-[#D4AF37] pt-1">
+                            This plan allows {p.maxPhotosPerProduct} {p.maxPhotosPerProduct === 1 ? 'picture' : 'pictures'}, {prodLimit}, {days}.
+                          </p>
+                        );
+                      })()}
+                    </div>
                   </div>
 
                   <div className="space-y-2">
@@ -6761,6 +6799,32 @@ export const AdminDashboardPage: React.FC = () => {
                         {showNewVendorPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                       </button>
                     </div>
+                  </div>
+                  <div className="sm:col-span-12 space-y-1">
+                    <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      Choose Plan (Single Source of Truth) *
+                    </label>
+                    <select
+                      value={newVendorPlanId}
+                      onChange={(e) => setNewVendorPlanId(e.target.value)}
+                      className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                    >
+                      {vendorPlanDefinitions.filter((p) => p.isActive !== false).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} · {p.amountNaira === 0 ? 'FREE' : formatNaira(p.amountNaira)} ({p.durationHours >= 24 ? `${p.durationHours / 24} days` : `${p.durationHours} hours`})
+                        </option>
+                      ))}
+                    </select>
+                    {(() => {
+                      const p = getPlanFromCatalog(vendorPlanDefinitions, newVendorPlanId);
+                      const days = p.durationHours >= 24 ? `${Math.round(p.durationHours / 24)} days` : `${p.durationHours} hours`;
+                      const prodLimit = p.productLimit < 0 ? 'Unlimited products' : `${p.productLimit} products`;
+                      return (
+                        <p className="text-[11px] font-bold text-[#D4AF37] pt-1">
+                          This plan allows {p.maxPhotosPerProduct} {p.maxPhotosPerProduct === 1 ? 'picture' : 'pictures'}, {prodLimit}, {days}.
+                        </p>
+                      );
+                    })()}
                   </div>
                   <div className="sm:col-span-3">
                     <Button

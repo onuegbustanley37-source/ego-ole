@@ -444,6 +444,7 @@ interface MarketContextValue {
     whatsapp?: string;
     marketId?: string;
     pin?: string;
+    planId?: string;
   }) => Promise<VendorAccount & { generatedPin?: string }>;
   adminSetVendorStatus: (vendorId: string, status: 'active' | 'suspended') => Promise<void>;
   adminSetVendorPlan: (
@@ -490,6 +491,7 @@ interface MarketContextValue {
     };
     description: string;
     categories: ItemCategory[];
+    planId?: string;
   }) => Promise<string>;
 
   approvePendingMarket: (
@@ -4310,6 +4312,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       whatsapp?: string;
       marketId?: string;
       pin?: string;
+      planId?: string;
     }): Promise<VendorAccount & { generatedPin?: string }> => {
       if (!isAdmin && !isAppOwner) {
         throw new Error('Only Owner or Admin can create vendor accounts.');
@@ -4340,6 +4343,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Password / PIN must be 4 to 64 characters.');
       }
 
+      const chosenPlanId = payload.planId || 'starter';
+      const planDef = getPlanFromCatalog(vendorPlanDefinitions, chosenPlanId);
+      const nextExpiresAt = Date.now() + planDef.durationHours * 3600000;
+
       const selectedMarket = payload.marketId
         ? markets.find((m) => m.id === payload.marketId)
         : undefined;
@@ -4363,6 +4370,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         status: 'active',
         ownerId: initialVendorId,
         pinResetCount: existingVendor?.pinResetCount ?? 0,
+        currentPlan: planDef.id,
+        planExpiresAt: nextExpiresAt,
+        productLimit: planDef.productLimit,
       };
 
       await ensureTableColumnsLoaded('vendors');
@@ -4401,7 +4411,23 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         role: 'vendor',
         status: 'active',
         ownerId: confirmedVendorId,
+        currentPlan: planDef.id,
+        planExpiresAt: nextExpiresAt,
+        productLimit: planDef.productLimit,
       };
+
+      const vendorPlanSub: VendorPlanSubscription = {
+        id: `sub_${confirmedVendorId}_${planDef.id}`,
+        planId: planDef.id,
+        planName: planDef.name,
+        planPrice: planDef.priceDisplay,
+        brandName: cleanName,
+        status: 'active',
+        planExpiresAt: nextExpiresAt,
+        productLimit: planDef.productLimit,
+        ownerId: confirmedVendorId,
+      };
+      setVendorPlans((prev) => [vendorPlanSub, ...prev.filter((p) => p.ownerId !== confirmedVendorId)]);
 
       const localAuth = readLocalJson<Record<string, StoredVendorAuth>>(LOCAL_VENDOR_AUTH_KEY, {});
       localAuth[confirmedVendorId] = {
@@ -4442,7 +4468,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? { ...confirmedVendor, generatedPin: cleanPin }
         : confirmedVendor;
     },
-    [isAdmin, isAppOwner, markets, vendors, activeActorId]
+    [isAdmin, isAppOwner, markets, vendors, activeActorId, vendorPlanDefinitions]
   );
 
   const adminSetVendorStatus = useCallback(
@@ -4605,6 +4631,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
       description: string;
       categories: ItemCategory[];
+      planId?: string;
     }): Promise<string> => {
       if (!activeActorId) throw new Error('Please log in first to save your stall.');
       if (isPureBuyerSession({ isAdmin, currentVendor, currentBuyer, activeActorId })) {
@@ -4687,6 +4714,38 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!confirmedVendorDbId) {
         throw new Error(
           'Selected vendor was not found in the Supabase vendors table. Please select or create the vendor first.'
+        );
+      }
+
+      if (payload.planId) {
+        const planDef = getPlanFromCatalog(vendorPlanDefinitions, payload.planId);
+        const nextExpiresAt = Date.now() + planDef.durationHours * 3600000;
+        await updateResilient('vendors', confirmedVendorDbId, {
+          currentPlan: planDef.id,
+          current_plan: planDef.id,
+          planExpiresAt: nextExpiresAt,
+          plan_expires_at: nextExpiresAt,
+          productLimit: planDef.productLimit,
+          product_limit: planDef.productLimit,
+        }).catch(() => {});
+        const stallSub: VendorPlanSubscription = {
+          id: `sub_${confirmedVendorDbId}_${planDef.id}`,
+          planId: planDef.id,
+          planName: planDef.name,
+          planPrice: planDef.priceDisplay,
+          brandName: payload.stallName || payload.vendorName,
+          status: 'active',
+          planExpiresAt: nextExpiresAt,
+          productLimit: planDef.productLimit,
+          ownerId: confirmedVendorDbId,
+        };
+        setVendorPlans((prev) => [stallSub, ...prev.filter((p) => p.ownerId !== confirmedVendorDbId)]);
+        setVendors((prev) =>
+          prev.map((v) =>
+            v.id === confirmedVendorDbId
+              ? { ...v, currentPlan: planDef.id, planExpiresAt: nextExpiresAt, productLimit: planDef.productLimit }
+              : v
+          )
         );
       }
 
@@ -4868,6 +4927,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       categoryDirectory,
       emitAppNotification,
       refreshStallsFromSupabase,
+      vendorPlanDefinitions,
     ]
   );
 
