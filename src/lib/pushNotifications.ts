@@ -350,6 +350,12 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
     throw new Error('Push not ready, check network');
   }
 
+  if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
+    throw new Error(
+      'Notification permission is blocked in your browser. Please allow notifications for egooleapp.com.ng and try again.'
+    );
+  }
+
   try {
     if (window.__egoOleOneSignalInitPromise) {
       await Promise.race([
@@ -361,12 +367,20 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
       const initAttempt = OneSignal.init({
         appId: cleanAppId,
         allowLocalhostAsSecureOrigin: true,
+        serviceWorkerPath: 'OneSignalSDKWorker.js',
+        serviceWorkerParam: { scope: '/push/onesignal/' },
+        serviceWorkerOverrideForTypical: true,
         notifyButton: { enable: true } as IInitObject['notifyButton'],
       })
         .then(() => {
           window.__egoOleOneSignalInitializedAppId = cleanAppId;
         })
-        .catch(() => undefined);
+        .catch((err) => {
+          const msg = err instanceof Error ? err.message : String(err || '');
+          if (/already initialized/i.test(msg)) {
+            window.__egoOleOneSignalInitializedAppId = cleanAppId;
+          }
+        });
       window.__egoOleOneSignalInitPromise = initAttempt;
       await Promise.race([
         initAttempt,
@@ -374,28 +388,60 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
       ]);
     }
 
-    let subId = '';
-    for (let attempt = 1; attempt <= 2; attempt++) {
-      await Promise.race([
-        (async () => {
-          await OneSignal.Notifications.requestPermission().catch(() => false);
-          await OneSignal.User.PushSubscription.optIn().catch(() => undefined);
-        })(),
-        new Promise<void>((resolve) => window.setTimeout(resolve, 5000)),
-      ]);
+    let subId = OneSignal.User?.PushSubscription?.id || '';
+    if (isRealOneSignalToken(subId) && OneSignal.User?.PushSubscription?.optedIn !== false) {
+      return subId.trim();
+    }
 
-      let resolvedId = OneSignal.User.PushSubscription.id || '';
-      for (let poll = 0; poll < 6 && !isRealOneSignalToken(resolvedId); poll++) {
-        await new Promise((r) => window.setTimeout(r, 350));
-        resolvedId = OneSignal.User.PushSubscription.id || '';
+    let capturedChangeId = '';
+    const handleSubChange = (change: { current?: { id?: string | null } }) => {
+      const nextId = change?.current?.id;
+      if (isRealOneSignalToken(nextId)) {
+        capturedChangeId = nextId.trim();
       }
+    };
 
-      if (isRealOneSignalToken(resolvedId)) {
-        subId = resolvedId.trim();
-        break;
+    try {
+      OneSignal.User.PushSubscription.addEventListener('change', handleSubChange);
+    } catch {
+      // ignore if listener cannot attach yet
+    }
+
+    try {
+      for (let attempt = 1; attempt <= 2; attempt++) {
+        await Promise.race([
+          (async () => {
+            await OneSignal.Notifications.requestPermission().catch(() => false);
+            await OneSignal.User.PushSubscription.optIn().catch(() => undefined);
+          })(),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 5000)),
+        ]);
+
+        if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
+          throw new Error(
+            'Notification permission is blocked in your browser. Please allow notifications for egooleapp.com.ng and try again.'
+          );
+        }
+
+        let resolvedId = capturedChangeId || OneSignal.User?.PushSubscription?.id || '';
+        for (let poll = 0; poll < 14 && !isRealOneSignalToken(resolvedId); poll++) {
+          await new Promise((r) => window.setTimeout(r, 300));
+          resolvedId = capturedChangeId || OneSignal.User?.PushSubscription?.id || '';
+        }
+
+        if (isRealOneSignalToken(resolvedId)) {
+          subId = resolvedId.trim();
+          break;
+        }
+        if (attempt === 1) {
+          await new Promise((r) => window.setTimeout(r, 1000));
+        }
       }
-      if (attempt === 1) {
-        await new Promise((r) => window.setTimeout(r, 1200));
+    } finally {
+      try {
+        OneSignal.User.PushSubscription.removeEventListener('change', handleSubChange);
+      } catch {
+        // ignore cleanup error
       }
     }
 
@@ -405,7 +451,10 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
     return subId.trim();
   } catch (err) {
     const clean = sanitizePushErrorMessage(err);
-    throw new Error(clean === 'Push not ready, check network' ? clean : 'Push not ready, check network');
+    if (/permission is blocked/i.test(clean)) {
+      throw new Error(clean);
+    }
+    throw new Error('Push not ready, check network');
   }
 }
 
@@ -509,6 +558,15 @@ async function obtainAndRegisterBrowserPushSubscription(
     return null;
   }
 
+  try {
+    OneSignal.User.addTags({
+      role: params.role || 'buyer',
+      ...(params.state ? { state: params.state } : {}),
+    });
+  } catch {
+    // Non-blocking tagging
+  }
+
   const totalCount = await saveOneSignalSubscriptionToSupabase({
     onesignalId: oneSignalToken,
     subscriberId: params.subscriberId,
@@ -596,9 +654,16 @@ export async function getThisDevicePushStatus(): Promise<{
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return { supported: false, permission: 'unsupported', hasSubscription: false };
   }
+  if (window.__egoOleOneSignalInitPromise) {
+    await Promise.race([
+      window.__egoOleOneSignalInitPromise,
+      new Promise<void>((resolve) => window.setTimeout(resolve, 2500)),
+    ]);
+  }
   const permission = Notification.permission;
   const oneSignalId = OneSignal.User?.PushSubscription?.id;
-  if (permission === 'granted' && isRealOneSignalToken(oneSignalId)) {
+  const optedIn = OneSignal.User?.PushSubscription?.optedIn;
+  if (permission === 'granted' && isRealOneSignalToken(oneSignalId) && optedIn !== false) {
     return {
       supported: true,
       permission,
@@ -606,21 +671,13 @@ export async function getThisDevicePushStatus(): Promise<{
       endpoint: oneSignalId,
     };
   }
-  if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-    return { supported: false, permission, hasSubscription: false };
-  }
-  try {
-    const reg = await ensurePushServiceWorker();
-    const sub = reg?.pushManager ? await reg.pushManager.getSubscription() : null;
-    return {
-      supported: true,
-      permission,
-      hasSubscription: Boolean(sub?.endpoint && permission === 'granted'),
-      endpoint: sub?.endpoint,
-    };
-  } catch {
-    return { supported: true, permission, hasSubscription: false };
-  }
+  const pushSupported =
+    'serviceWorker' in navigator && ('PushManager' in window || OneSignal.Notifications.isPushSupported());
+  return {
+    supported: pushSupported,
+    permission,
+    hasSubscription: false,
+  };
 }
 
 export async function togglePushSubscriptionEnabled(params: {

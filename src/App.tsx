@@ -82,6 +82,9 @@ export default function App() {
     const initOptions: IInitObject = {
       appId: ONESIGNAL_APP_ID,
       allowLocalhostAsSecureOrigin: true,
+      serviceWorkerPath: 'OneSignalSDKWorker.js',
+      serviceWorkerParam: { scope: '/push/onesignal/' },
+      serviceWorkerOverrideForTypical: true,
       notifyButton: {
         enable: true,
       } as IInitObject['notifyButton'],
@@ -91,7 +94,11 @@ export default function App() {
       .then(() => {
         window.__egoOleOneSignalInitializedAppId = ONESIGNAL_APP_ID;
       })
-      .catch(() => {
+      .catch((err) => {
+        const msg = err instanceof Error ? err.message : String(err || '');
+        if (/already initialized/i.test(msg)) {
+          window.__egoOleOneSignalInitializedAppId = ONESIGNAL_APP_ID;
+        }
         // Non-fatal in unsupported browsers or restricted preview contexts
       });
     window.__egoOleOneSignalInitPromise = oneSignalInitPromise;

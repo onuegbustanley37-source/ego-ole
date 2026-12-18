@@ -127,11 +127,17 @@ export const AdminPushSettingsCard: React.FC = () => {
         </div>
         <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] bg-[#F8F8F8] dark:bg-[#121212] p-3">
           <p className="text-[11px] font-bold uppercase text-[#555555] dark:text-[#AAAAAA]">
-            Built-in PWA VAPID Push
+            OneSignal Web SDK
           </p>
           <p className="text-sm font-extrabold text-[#16A34A] dark:text-[#25D366] mt-1 flex items-center gap-1.5">
             <ShieldCheck className="h-4 w-4" />
-            <span>{serverInfo?.vapidPublicKey ? 'Active & Ready' : 'Initializing...'}</span>
+            <span>
+              {serverInfo?.onesignalAppId
+                ? 'Active & Ready'
+                : serverInfo?.vapidPublicKey
+                ? 'Active & Ready'
+                : 'Initializing...'}
+            </span>
           </p>
         </div>
         <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] bg-[#F8F8F8] dark:bg-[#121212] p-3">

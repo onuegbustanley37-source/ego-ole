@@ -172,7 +172,7 @@ export const AdminCustomPushSystem: React.FC = () => {
         setDeviceSubStatus((prev) => ({ ...prev, permission: 'granted', hasSubscription: true }));
         setStatusMessage({
           type: 'success',
-          text: 'This device is now subscribed to real Web Push alerts!',
+          text: 'This device is now subscribed via OneSignal and saved to Supabase!',
         });
       } else {
         setStatusMessage({
@@ -521,7 +521,9 @@ export const AdminCustomPushSystem: React.FC = () => {
               </span>
             </span>
 
-            {deviceSubStatus.supported && !deviceSubStatus.hasSubscription ? (
+            {deviceSubStatus.supported &&
+            (!deviceSubStatus.hasSubscription ||
+              (serverConfig.webPushSubscriberCount ?? serverConfig.registeredCount ?? 0) === 0) ? (
               <button
                 type="button"
                 disabled={subscribingDevice}
