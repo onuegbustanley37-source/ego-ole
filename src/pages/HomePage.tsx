@@ -20,7 +20,6 @@ import {
   getMarketScheduleSummary,
   getOrderedMarketDaysTodayFirst,
   isMarketOpenOnDay,
-  MARKET_DAYS,
 } from '../lib/igboCalendar';
 import {
   formatAdvertHref,
@@ -32,7 +31,7 @@ import {
 } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
 import { isValidAdvertRow, normalizeAdvertRow, supabase } from '../lib/supabase';
-import { type Advert, type MarketDay, type SEState, type Stall, type StallLocationType } from '../types/market';
+import { type Advert, type SEState, type Stall, type StallLocationType } from '../types/market';
 import { rankCheapestItems } from '../lib/cheapestEngine';
 import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
 import {
@@ -211,7 +210,6 @@ export const HomePage: React.FC = () => {
   } = useMarket();
 
   const [selectedMarketId, setSelectedMarketId] = useState<string>('All');
-  const [selectedMarketDayFilter, setSelectedMarketDayFilter] = useState<MarketDay | null>(null);
   const [stallLocationFilter, setStallLocationFilter] = useState<'all' | StallLocationType>('all');
   const [now, setNow] = useState(() => new Date());
   const [activeSlide, setActiveSlide] = useState(0);
@@ -283,42 +281,9 @@ export const HomePage: React.FC = () => {
   }, [markets.length, stallItems.length, prices.length, stalls.length]);
 
   const lagosToday = useMemo(() => getLagosTodayParts(now), [now]);
-  const activeTodayMarketDay = lagosToday.marketDay;
-
-  const marketMatchesDay = (marketDayValue: string | undefined, targetDay: MarketDay): boolean =>
-    String(marketDayValue || '').trim().toLowerCase() === targetDay.toLowerCase();
-
-  const todayPrimaryOpenMarkets = useMemo(() => {
-    const active = markets.filter(
-      (m) => m.status === 'active' && marketMatchesDay(m.marketDay, activeTodayMarketDay)
-    );
-    if (selectedCity !== 'All SE') {
-      return active.filter((m) => resolveMarketCity(m) === selectedCity);
-    }
-    if (selectedState !== 'All') {
-      return active.filter((m) => m.state === selectedState);
-    }
-    return active;
-  }, [markets, activeTodayMarketDay, selectedCity, selectedState]);
-
-  const todayOpenMarketsSummary = useMemo(() => {
-    if (todayPrimaryOpenMarkets.length === 0) {
-      return 'Check all active markets below';
-    }
-    const cleanNames = todayPrimaryOpenMarkets.map((m) =>
-      String(m.name || '').replace(/\s+Market$/i, '').trim()
-    );
-    const maxShown = 3;
-    const shown = cleanNames.slice(0, maxShown).join(', ');
-    const remaining = cleanNames.length - maxShown;
-    return remaining > 0 ? `${shown} +${remaining} more` : shown;
-  }, [todayPrimaryOpenMarkets]);
 
   const availableMarketsForDropdown = useMemo(() => {
-    let active = markets.filter((m) => m.status === 'active');
-    if (selectedMarketDayFilter) {
-      active = active.filter((m) => marketMatchesDay(m.marketDay, selectedMarketDayFilter));
-    }
+    const active = markets.filter((m) => m.status === 'active');
     if (selectedState !== 'All') {
       return active.filter((m) => m.state === selectedState);
     }
@@ -326,13 +291,10 @@ export const HomePage: React.FC = () => {
       return active.filter((m) => resolveMarketCity(m) === selectedCity);
     }
     return active;
-  }, [markets, selectedMarketDayFilter, selectedState, selectedCity]);
+  }, [markets, selectedState, selectedCity]);
 
   const cityMarkets = useMemo(() => {
-    let active = markets.filter((m) => m.status === 'active');
-    if (selectedMarketDayFilter) {
-      active = active.filter((m) => marketMatchesDay(m.marketDay, selectedMarketDayFilter));
-    }
+    const active = markets.filter((m) => m.status === 'active');
     if (selectedMarketId !== 'All') {
       return active.filter((m) => m.id === selectedMarketId);
     }
@@ -348,16 +310,7 @@ export const HomePage: React.FC = () => {
       return active.filter((m) => m.state === selectedState);
     }
     return active;
-  }, [markets, selectedMarketDayFilter, selectedMarketId, selectedCity, selectedState, selectedLga]);
-
-  const dayFilteredMarketIds = useMemo(() => {
-    if (!selectedMarketDayFilter) return null;
-    return new Set(
-      markets
-        .filter((m) => m.status === 'active' && marketMatchesDay(m.marketDay, selectedMarketDayFilter))
-        .map((m) => m.id)
-    );
-  }, [markets, selectedMarketDayFilter]);
+  }, [markets, selectedMarketId, selectedCity, selectedState, selectedLga]);
 
   const openMarketsInfo = useMemo(() => {
     const activeToday = markets.filter(
@@ -463,9 +416,6 @@ export const HomePage: React.FC = () => {
         ) {
           return false;
         }
-        if (dayFilteredMarketIds && !dayFilteredMarketIds.has(si.marketId)) {
-          return false;
-        }
         if (selectedMarketId !== 'All' && si.marketId !== selectedMarketId) {
           return false;
         }
@@ -555,7 +505,7 @@ export const HomePage: React.FC = () => {
     const secondary = secondaryRaw ? formatDropEntry(secondaryRaw) : null;
 
     return { trendingDrop: primary, secondaryTrendingDrop: secondary };
-  }, [stallItems, stalls, rankedForRegion, rankedAll, selectedCity, selectedState, selectedMarketId, dayFilteredMarketIds]);
+  }, [stallItems, stalls, rankedForRegion, rankedAll, selectedCity, selectedState, selectedMarketId]);
 
   const visibleStalls = useMemo(
     () =>
@@ -570,7 +520,6 @@ export const HomePage: React.FC = () => {
 
   const cityVisibleStalls = useMemo(() => {
     return visibleStalls.filter((s) => {
-      if (dayFilteredMarketIds && !dayFilteredMarketIds.has(s.marketId)) return false;
       if (selectedMarketId !== 'All' && s.marketId !== selectedMarketId) return false;
       if (selectedState !== 'All' && s.state !== selectedState) return false;
       if (selectedCity !== 'All SE') {
@@ -586,7 +535,7 @@ export const HomePage: React.FC = () => {
       }
       return true;
     });
-  }, [visibleStalls, selectedCity, selectedState, selectedMarketId, dayFilteredMarketIds]);
+  }, [visibleStalls, selectedCity, selectedState, selectedMarketId]);
 
   // Dynamic Price Drops Today: pulls directly from all vendor stall items with a price drop and rotates every 5 minutes
   const carouselPriceDeals = useMemo(() => {
@@ -1186,6 +1135,14 @@ export const HomePage: React.FC = () => {
           .animate-ego-browse-pulse {
             animation: egoButtonPulse 4s ease-in-out infinite;
           }
+          .font-ego-playfair {
+            font-family: 'Playfair Display', Georgia, serif;
+            font-style: italic;
+          }
+          .font-ego-poppins {
+            font-family: 'Poppins', system-ui, sans-serif;
+            font-style: italic;
+          }
         `}</style>
 
         <div className="rounded-2xl overflow-hidden p-3 sm:p-5 bg-[#0F0F0F] border-2 border-[#D4AF37] text-[#FFFFFF] shadow-xl flex flex-col items-center text-center">
@@ -1198,96 +1155,47 @@ export const HomePage: React.FC = () => {
             />
           </div>
 
-          {/* Row 2: Tagline */}
-          <p className="text-xs sm:text-sm font-extrabold text-[#D4AF37] tracking-wide mt-1 animate-ego-tagline">
-            Know Before You Buy
+          {/* Row 2: Enlarged BEFORE YOU BUY message */}
+          <p className="text-sm sm:text-base md:text-lg font-black text-[#D4AF37] tracking-wide leading-snug max-w-2xl mx-auto mt-1 uppercase animate-ego-tagline">
+            BEFORE YOU BUY, COMPARE PRICES, AVOID FAKE PRODUCTS &amp; SHOP WITH TRUSTED LOCAL VENDORS
           </p>
 
-          {/* Row 3: Live Market Prices */}
+          {/* Row 3: Live Market Prices (unchanged) */}
           <p className="text-xs sm:text-sm font-semibold text-[#FFFFFF] mt-1 animate-ego-desc">
             Live Market Prices Across All Markets in South East
           </p>
 
-          {/* Row 4: Interactive 4 Igbo market day badges (auto-highlights today, clickable filter) */}
-          <div className="w-full max-w-sm mt-3">
-            <div className="grid grid-cols-4 gap-1.5 sm:gap-2" role="group" aria-label="Igbo Market Days">
-              {MARKET_DAYS.map((day) => {
-                const isToday = day === activeTodayMarketDay;
-                const isFilterActive = selectedMarketDayFilter === day;
-                return (
-                  <button
-                    key={day}
-                    type="button"
-                    aria-pressed={isFilterActive}
-                    onClick={() => {
-                      setSelectedMarketDayFilter((prev) => (prev === day ? null : day));
-                      setSelectedMarketId('All');
-                    }}
-                    title={
-                      isFilterActive
-                        ? `Tap again to clear ${day.toUpperCase()} filter`
-                        : `Show only ${day.toUpperCase()} markets`
-                    }
-                    className={`relative min-w-0 pt-2.5 pb-1.5 px-1 rounded-xl border text-[11px] sm:text-xs font-black tracking-wider uppercase transition-all cursor-pointer select-none whitespace-nowrap ${
-                      isToday
-                        ? isFilterActive
-                          ? 'bg-[#FACC15] text-[#0A0A0A] border-[#FFFFFF] ring-2 ring-[#FACC15] shadow-[0_0_16px_rgba(250,204,21,0.55)]'
-                          : 'bg-[#FACC15] text-[#0A0A0A] border-[#FDE047] shadow-[0_0_12px_rgba(250,204,21,0.38)] hover:brightness-105'
-                        : isFilterActive
-                          ? 'bg-[#3A3A3A] text-[#FACC15] border-[#FACC15] ring-2 ring-[#FACC15]/70 shadow-[0_0_10px_rgba(250,204,21,0.3)]'
-                          : 'bg-[#262626] text-[#FFFFFF]/85 border-[#404040] hover:bg-[#333333] hover:text-[#FFFFFF]'
-                    }`}
-                  >
-                    {isToday && (
-                      <span className="absolute -top-2 left-1/2 -translate-x-1/2 px-1.5 py-[1px] rounded bg-[#0A0A0A] border border-[#FACC15] text-[#FACC15] text-[8px] sm:text-[9px] font-black leading-tight tracking-widest whitespace-nowrap">
-                        TODAY
-                      </span>
-                    )}
-                    {day.toUpperCase()}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="mt-2.5 space-y-0.5 text-center">
-              <p className="text-xs sm:text-sm font-extrabold text-[#FACC15] tracking-wide">
-                Today na {activeTodayMarketDay.toUpperCase()} - {lagosToday.dayOfMonth} {lagosToday.monthShort}
-              </p>
-              <p className="text-[11px] sm:text-xs font-medium text-[#E5E5E5] leading-snug px-1">
-                <span className="font-semibold text-[#FFFFFF]/90">Markets open today: </span>
-                {todayOpenMarketsSummary}
-              </p>
-            </div>
-
-            {selectedMarketDayFilter && (
-              <div className="mt-2 flex items-center justify-center gap-2 text-[11px]">
-                <span className="inline-flex items-center rounded-full bg-[#FACC15]/15 border border-[#FACC15]/60 px-2.5 py-0.5 font-bold text-[#FACC15]">
-                  Filtering: {selectedMarketDayFilter.toUpperCase()} ({cityMarkets.length})
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedMarketDayFilter(null)}
-                  className="rounded-full bg-[#262626] hover:bg-[#383838] border border-[#525252] px-2 py-0.5 font-bold text-[#FFFFFF] cursor-pointer"
-                >
-                  Show All
-                </button>
-              </div>
-            )}
+          {/* Row 4: 4 Igbo market day badges (compact equal soft gold yellow pills) */}
+          <div className="flex items-center justify-center gap-1.5 mt-2 flex-nowrap">
+            {['EKE', 'ORIE', 'AFOR', 'NKWO'].map((day) => (
+              <span
+                key={day}
+                className="px-2 py-0.5 rounded-full bg-[#FFD84D] text-[#0A0A0A] text-[9px] sm:text-[10px] font-bold leading-tight tracking-wider uppercase whitespace-nowrap"
+              >
+                {day}
+              </span>
+            ))}
           </div>
 
-          {/* Row 5: Bold white shop safe text */}
-          <p className="text-xs sm:text-sm font-black text-[#FFFFFF] tracking-wider uppercase mt-2 animate-ego-slogan">
-            SHOP SAFE, SHOP EGO OLE
+          {/* Row 5: Split colours & Playfair Display Italic for SHOP EGO OLE */}
+          <p className="text-xs sm:text-sm tracking-wider uppercase mt-2 animate-ego-slogan">
+            <span className="font-black text-[#FFFFFF]">SHOP SAFE, </span>
+            <span className="font-ego-playfair font-bold text-sm sm:text-base text-[#D4AF37] tracking-normal">
+              SHOP EGO OLE
+            </span>
           </p>
 
-          {/* Row 6: Short description */}
-          <p className="text-[11px] sm:text-xs font-medium text-[#E5E5E5] leading-snug max-w-md mx-auto mt-1">
+          {/* Row 6: Short description in Poppins Italic (distinct from Playfair Display Italic) */}
+          <p className="font-ego-poppins text-[11px] sm:text-xs font-normal text-[#FFFFFF] leading-snug max-w-md mx-auto mt-1">
             Shop everything from real vendors. Foodstuff, fashion, electronics, household &amp; more.
           </p>
 
-          {/* Row 7: Buttons with fade-in and gentle pulse on Browse Markets */}
-          <div className="w-full mt-2.5 pt-2 border-t border-[#262626] flex items-center justify-end gap-2 text-xs animate-ego-footer">
-            <div className="flex items-center gap-2 shrink-0">
+          {/* Row 7: Live daily date on bottom-left + action buttons on bottom-right */}
+          <div className="w-full mt-2.5 pt-2 border-t border-[#262626] flex flex-wrap items-center justify-between gap-2 text-xs animate-ego-footer">
+            <span className="text-[10px] sm:text-xs font-semibold text-[#D4AF37]/90 whitespace-nowrap">
+              {lagosToday.formattedDate}
+            </span>
+            <div className="flex items-center gap-2 shrink-0 ml-auto">
               <Link
                 to="/advertise"
                 className="inline-flex items-center gap-1 rounded bg-[#1A1A1A] hover:bg-[#262626] border border-[#333333] px-2.5 py-0.5 text-[10px] font-semibold text-[#D4AF37]"
@@ -1606,7 +1514,7 @@ export const HomePage: React.FC = () => {
           </select>
         </div>
 
-        {(selectedCity !== 'All SE' || selectedMarketDayFilter !== null) && cityMarkets.length > 0 && (
+        {selectedCity !== 'All SE' && cityMarkets.length > 0 && (
           <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
             {cityMarkets.map((mkt) => (
               <Link
