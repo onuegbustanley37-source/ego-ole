@@ -297,8 +297,8 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
     'payload',
   ],
   admins: ['id', 'full_name', 'phone', 'role', 'market'],
-  app_settings: ['id', 'key', 'value', 'updated_at', 'payment_settings', 'payment_mode'],
-  site_settings: ['id', 'key', 'value', 'updated_at', 'payment_settings', 'payment_mode'],
+  app_settings: ['id', 'key', 'value', 'updated_at', 'payment_settings', 'payment_mode', 'checkout_payment_mode', 'show_vendor_account', 'show_vendor_account_to_buyer', 'allow_direct_pay', 'payment_messages', 'payment_messages_enabled', 'plan_lock_enabled', 'plan_lock'],
+  site_settings: ['id', 'key', 'value', 'updated_at', 'payment_settings', 'payment_mode', 'checkout_payment_mode', 'show_vendor_account', 'show_vendor_account_to_buyer', 'allow_direct_pay', 'payment_messages', 'payment_messages_enabled', 'plan_lock_enabled', 'plan_lock'],
   push_subscriptions: [
     'id',
     'subscriber_id',
@@ -2071,6 +2071,7 @@ export function parsePaymentSettingsFromRows(
       (r) =>
         r.payment_settings !== undefined ||
         r.paymentSettings !== undefined ||
+        r.checkout_payment_mode !== undefined ||
         r.payment_mode !== undefined ||
         r.paymentMode !== undefined
     ) ||
@@ -2085,7 +2086,12 @@ export function parsePaymentSettingsFromRows(
     parseJsonObjectSafe(targetRow.settings) ||
     {};
 
-  const flatMode = targetRow.payment_mode ?? targetRow.paymentMode;
+  const flatMode = targetRow.checkout_payment_mode ?? targetRow.payment_mode ?? targetRow.paymentMode;
+  const flatShowVendor = targetRow.show_vendor_account ?? targetRow.show_vendor_account_to_buyer ?? targetRow.showVendorAccountToBuyer;
+  const flatAllowDirect = targetRow.allow_direct_pay ?? targetRow.allowDirectPay;
+  const flatPaymentMessages = targetRow.payment_messages ?? targetRow.payment_messages_enabled ?? targetRow.paymentMessagesEnabled;
+  const flatPlanLock = targetRow.plan_lock_enabled ?? targetRow.plan_lock ?? targetRow.planLockEnabled;
+
   const rawVersion = Number(
     embedded.version ?? targetRow.version ?? Date.parse(String(targetRow.updated_at ?? targetRow.updatedAt ?? ''))
   );
@@ -2096,6 +2102,10 @@ export function parsePaymentSettingsFromRows(
   return resolvePaymentSettings({
     ...(embedded as Partial<PaymentSettings>),
     ...(typeof flatMode === 'string' && flatMode ? { paymentMode: flatMode as PaymentSettings['paymentMode'] } : {}),
+    ...(flatShowVendor !== undefined ? { showVendorAccountToBuyer: Boolean(flatShowVendor) } : {}),
+    ...(flatAllowDirect !== undefined ? { allowDirectPay: Boolean(flatAllowDirect) } : {}),
+    ...(flatPaymentMessages !== undefined ? { paymentMessagesEnabled: flatPaymentMessages !== false } : {}),
+    ...(flatPlanLock !== undefined ? { planLockEnabled: Boolean(flatPlanLock) } : {}),
     ...(targetRow.bank_name || targetRow.bankName ? { bankName: str(targetRow.bank_name ?? targetRow.bankName) } : {}),
     ...(targetRow.account_name || targetRow.accountName ? { accountName: str(targetRow.account_name ?? targetRow.accountName) } : {}),
     ...(targetRow.account_number || targetRow.accountNumber ? { accountNumber: str(targetRow.account_number ?? targetRow.accountNumber) } : {}),
@@ -2139,8 +2149,20 @@ async function writePaymentSettingsRow(
     payment_settings:
       colTypes?.get('payment_settings') === 'string' ? jsonValueAsString : stamped,
     paymentSettings: stamped,
+    checkout_payment_mode: stamped.paymentMode,
     payment_mode: stamped.paymentMode,
     paymentMode: stamped.paymentMode,
+    show_vendor_account: stamped.showVendorAccountToBuyer,
+    show_vendor_account_to_buyer: stamped.showVendorAccountToBuyer,
+    showVendorAccountToBuyer: stamped.showVendorAccountToBuyer,
+    allow_direct_pay: stamped.allowDirectPay,
+    allowDirectPay: stamped.allowDirectPay,
+    payment_messages: stamped.paymentMessagesEnabled,
+    payment_messages_enabled: stamped.paymentMessagesEnabled,
+    paymentMessagesEnabled: stamped.paymentMessagesEnabled,
+    plan_lock_enabled: stamped.planLockEnabled,
+    plan_lock: stamped.planLockEnabled,
+    planLockEnabled: stamped.planLockEnabled,
     bank_name: stamped.bankName,
     account_name: stamped.accountName,
     account_number: stamped.accountNumber,
