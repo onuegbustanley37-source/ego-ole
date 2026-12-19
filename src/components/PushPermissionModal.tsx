@@ -1,13 +1,47 @@
-import React, { useEffect, useState } from 'react';
-import { BellRing, CheckCircle2, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { BellRing, CheckCircle2, Loader2, X } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { BrandLogo } from './BrandLogo';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 
 const PUSH_PROMPT_SEEN_KEY = 'ego_ole_push_prompt_seen_v1';
+const PUSH_PROMPT_DISMISSED_UNTIL_KEY = 'ego_ole_push_prompt_dismissed_until';
+const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
+
+function isDismissedWithin7Days(): boolean {
+  try {
+    const untilStr = localStorage.getItem(PUSH_PROMPT_DISMISSED_UNTIL_KEY);
+    if (untilStr) {
+      const until = Number(untilStr);
+      if (!isNaN(until)) {
+        return Date.now() < until;
+      }
+    }
+    const legacySeen = localStorage.getItem(PUSH_PROMPT_SEEN_KEY);
+    if (legacySeen === '1') {
+      saveDismissedFor7Days();
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+function saveDismissedFor7Days(): void {
+  try {
+    const nextAllowed = Date.now() + SEVEN_DAYS_MS;
+    localStorage.setItem(PUSH_PROMPT_DISMISSED_UNTIL_KEY, String(nextAllowed));
+    localStorage.setItem(PUSH_PROMPT_SEEN_KEY, '1');
+  } catch {
+    // ignore
+  }
+}
 
 export const PushPermissionModal: React.FC = () => {
+  const navigate = useNavigate();
   const {
     activeActorId,
     authModalOpen,
@@ -18,10 +52,15 @@ export const PushPermissionModal: React.FC = () => {
 
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [clicked, setClicked] = useState(false);
+  const timeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     if (notificationPermission !== 'default' || userNotificationPrefs.pushOptIn) {
+      return;
+    }
+    if (isDismissedWithin7Days()) {
       return;
     }
 
@@ -30,7 +69,7 @@ export const PushPermissionModal: React.FC = () => {
       (window.navigator as unknown as { standalone?: boolean }).standalone === true;
 
     const handleInstalled = () => {
-      if (Notification.permission === 'default') {
+      if (Notification.permission === 'default' && !isDismissedWithin7Days()) {
         setOpen(true);
       }
     };
@@ -39,17 +78,11 @@ export const PushPermissionModal: React.FC = () => {
     let timer: number | undefined;
     const shouldAutoPrompt = Boolean((activeActorId && !authModalOpen) || isStandalone);
     if (shouldAutoPrompt) {
-      let seen = false;
-      try {
-        seen = localStorage.getItem(PUSH_PROMPT_SEEN_KEY) === '1';
-      } catch {
-        // ignore
-      }
-      if (!seen) {
-        timer = window.setTimeout(() => {
+      timer = window.setTimeout(() => {
+        if (!isDismissedWithin7Days()) {
           setOpen(true);
-        }, 900);
-      }
+        }
+      }, 900);
     }
 
     return () => {
@@ -57,34 +90,71 @@ export const PushPermissionModal: React.FC = () => {
       if (timer !== undefined) {
         window.clearTimeout(timer);
       }
+      if (timeoutRef.current !== null) {
+        window.clearTimeout(timeoutRef.current);
+      }
     };
   }, [activeActorId, authModalOpen, notificationPermission, userNotificationPrefs.pushOptIn]);
 
-  const markPromptSeen = () => {
-    try {
-      localStorage.setItem(PUSH_PROMPT_SEEN_KEY, '1');
-    } catch {
-      // ignore
+  const handleNotNow = () => {
+    if (timeoutRef.current !== null) {
+      window.clearTimeout(timeoutRef.current);
+      timeoutRef.current = null;
     }
+    saveDismissedFor7Days();
+    setBusy(false);
+    setClicked(false);
+    setOpen(false);
+    navigate('/');
   };
 
   const handleAllow = async () => {
+    if (busy || clicked) return;
+    setClicked(true);
     setBusy(true);
-    try {
-      await enablePushNotifications();
-      markPromptSeen();
-      setOpen(false);
-    } catch {
-      markPromptSeen();
-      setOpen(false);
-    } finally {
-      setBusy(false);
-    }
-  };
 
-  const handleNotNow = () => {
-    markPromptSeen();
-    setOpen(false);
+    let finished = false;
+    const finish = () => {
+      if (finished) return;
+      finished = true;
+      if (timeoutRef.current !== null) {
+        window.clearTimeout(timeoutRef.current);
+        timeoutRef.current = null;
+      }
+      saveDismissedFor7Days();
+      setOpen(false);
+      setBusy(false);
+      setClicked(false);
+      navigate('/');
+    };
+
+    // Absolute MAX 5 seconds loading timer - ALWAYS closes popup and goes to home page
+    timeoutRef.current = window.setTimeout(() => {
+      finish();
+    }, 5000);
+
+    try {
+      // Race permission & push setup against a 4.5s deadline
+      const task = (async () => {
+        try {
+          if ('Notification' in window && Notification.permission === 'default') {
+            await Notification.requestPermission();
+          }
+          await enablePushNotifications();
+        } catch (innerErr) {
+          console.warn('[PriceAlerts] Permission setup handled safely:', innerErr);
+        }
+      })();
+
+      await Promise.race([
+        task,
+        new Promise<void>((resolve) => window.setTimeout(resolve, 4500)),
+      ]);
+    } catch (err) {
+      console.warn('[PriceAlerts] Push notification error caught:', err);
+    } finally {
+      finish();
+    }
   };
 
   return (
@@ -146,7 +216,6 @@ export const PushPermissionModal: React.FC = () => {
             type="button"
             variant="outline"
             onClick={handleNotNow}
-            disabled={busy}
             className="min-h-[44px] font-bold"
           >
             Not Now
@@ -154,11 +223,20 @@ export const PushPermissionModal: React.FC = () => {
           <Button
             type="button"
             onClick={handleAllow}
-            disabled={busy}
-            className="min-h-[44px] bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold px-6"
+            disabled={busy || clicked}
+            className="min-h-[44px] bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold px-6 disabled:opacity-70 disabled:cursor-not-allowed"
           >
-            <BellRing className="h-4 w-4" />
-            <span>{busy ? 'Enabling...' : 'Allow'}</span>
+            {busy ? (
+              <span className="flex items-center gap-2">
+                <Loader2 className="h-4 w-4 animate-spin text-[#0A0A0A]" />
+                <span>Enabling...</span>
+              </span>
+            ) : (
+              <span className="flex items-center gap-2">
+                <BellRing className="h-4 w-4" />
+                <span>Allow</span>
+              </span>
+            )}
           </Button>
         </div>
       </DialogContent>

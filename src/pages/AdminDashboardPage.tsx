@@ -3927,10 +3927,11 @@ export const AdminDashboardPage: React.FC = () => {
               onClick={async () => {
                 try {
                   const nextVal = !paymentSettings.planLockEnabled;
-                  await updatePaymentSettings({
+                  const saved = await updatePaymentSettings({
                     ...paymentSettings,
                     planLockEnabled: nextVal,
                   });
+                  setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
                 } catch (err) {
                   setSettingsError(err instanceof Error ? err.message : 'Unable to toggle plan lock.');
                 }
