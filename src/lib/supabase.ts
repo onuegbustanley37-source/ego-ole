@@ -1,6 +1,7 @@
 import { createClient, type SupabaseClient, type User as SupabaseUser } from '@supabase/supabase-js';
 import type {
   Advert,
+  AppInstallRecord,
   Market,
   MarketDay,
   Order,
@@ -118,7 +119,9 @@ export type SupabaseTableName =
   | 'site_settings'
   | 'push_subscriptions'
   | 'push_messages'
-  | 'push_logs';
+  | 'push_logs'
+  | 'analytics_events'
+  | 'app_installs';
 
 const tableColumnsCache = new Map<SupabaseTableName, Set<string>>();
 const tableColumnTypesCache = new Map<SupabaseTableName, Map<string, string>>();
@@ -190,6 +193,8 @@ const KNOWN_TABLES: SupabaseTableName[] = [
   'push_subscriptions',
   'push_messages',
   'push_logs',
+  'analytics_events',
+  'app_installs',
 ];
 
 async function discoverColumnsFromOpenApi(): Promise<void> {
@@ -357,6 +362,41 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
     'open_rate',
     'trigger_key',
     'error',
+    'payload',
+    'created_at',
+  ],
+  analytics_events: [
+    'id',
+    'type',
+    'event_type',
+    'title',
+    'device',
+    'platform',
+    'location',
+    'source',
+    'user_id',
+    'target_name',
+    'market_name',
+    'market_day',
+    'status',
+    'user_agent',
+    'payload',
+    'timestamp',
+    'created_at',
+  ],
+  app_installs: [
+    'id',
+    'type',
+    'event_type',
+    'device',
+    'platform',
+    'location',
+    'source',
+    'user_id',
+    'user_agent',
+    'date',
+    'time',
+    'timestamp',
     'payload',
     'created_at',
   ],
@@ -2339,5 +2379,249 @@ export async function savePaymentSettingsToSupabase(
     `Failed to save payment_settings to Supabase app_settings: ${appRes.error || 'Check table permissions/RLS policy.'}`
   );
 }
+
+// =========================================================================
+// ANALYTICS: REAL APP INSTALLS & DOWNLOAD BUTTON CLICKS (Supabase)
+// =========================================================================
+
+function getWatDateStrings(ts: number): { date: string; time: string } {
+  const lagosOffsetMs = 60 * 60 * 1000; // WAT (UTC+1)
+  const lagosTime = new Date(ts + lagosOffsetMs);
+  const y = lagosTime.getUTCFullYear();
+  const m = String(lagosTime.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(lagosTime.getUTCDate()).padStart(2, '0');
+  const hh = String(lagosTime.getUTCHours()).padStart(2, '0');
+  const mm = String(lagosTime.getUTCMinutes()).padStart(2, '0');
+  const ss = String(lagosTime.getUTCSeconds()).padStart(2, '0');
+  return { date: `${y}-${m}-${d}`, time: `${hh}:${mm}:${ss}` };
+}
+
+function normalizeInstallPlatform(
+  raw: unknown
+): AppInstallRecord['platform'] {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'android') return 'Android';
+  if (val === 'ios' || val === 'iphone' || val === 'ipad') return 'iOS';
+  if (val === 'windows') return 'Windows';
+  if (val === 'mac' || val === 'macos') return 'Mac';
+  if (val === 'desktop') return 'Desktop';
+  if (val === 'mobile') return 'Mobile';
+  return 'Other';
+}
+
+function normalizeInstallSource(
+  raw: unknown
+): AppInstallRecord['source'] {
+  const val = String(raw || '').trim().toLowerCase();
+  if (val === 'pwa_prompt') return 'pwa_prompt';
+  if (val === 'install_button') return 'install_button';
+  if (val === 'appinstalled') return 'appinstalled';
+  if (val === 'ios_guide') return 'ios_guide';
+  return 'manual';
+}
+
+export async function saveAppAnalyticsEventToSupabase(params: {
+  id: string;
+  type: 'app_install' | 'download_click';
+  device: string;
+  platform: AppInstallRecord['platform'];
+  location: string;
+  source: AppInstallRecord['source'];
+  userId?: string;
+  userAgent?: string;
+  timestamp: number;
+}): Promise<{ ok: boolean; table?: 'analytics_events' | 'app_installs'; error?: string }> {
+  if (!supabaseConfigured) {
+    return { ok: false, error: 'Supabase is not configured.' };
+  }
+
+  const createdAtIso = new Date(params.timestamp).toISOString();
+  const { date, time } = getWatDateStrings(params.timestamp);
+  const title =
+    params.type === 'app_install'
+      ? `EGO OLE App Installed (${params.platform})`
+      : `Download/Install App Clicked (${params.platform})`;
+
+  const sharedPayload: Record<string, unknown> = {
+    type: params.type,
+    event_type: params.type,
+    title,
+    device: params.device,
+    platform: params.platform,
+    location: params.location,
+    source: params.source,
+    user_id: params.userId || null,
+    target_name: params.device,
+    market_name: params.location,
+    status: params.source,
+    user_agent: (params.userAgent || '').slice(0, 250),
+    date,
+    time,
+    timestamp: params.timestamp,
+    created_at: createdAtIso,
+  };
+
+  const rowToInsert: Record<string, unknown> = {
+    id: isUuidString(params.id) ? params.id : toDeterministicUuid(params.id),
+    ...sharedPayload,
+    payload: sharedPayload,
+  };
+
+  // Write to both tables when available so whichever table the dashboard/admin queries stays accurate.
+  const tablesToTry: Array<'app_installs' | 'analytics_events'> =
+    params.type === 'app_install'
+      ? ['app_installs', 'analytics_events']
+      : ['analytics_events', 'app_installs'];
+
+  let savedTable: 'analytics_events' | 'app_installs' | undefined;
+  let lastError = '';
+
+  for (const table of tablesToTry) {
+    try {
+      await upsertResilient(table, rowToInsert);
+      if (!savedTable) savedTable = table;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lastError = msg;
+      const lower = msg.toLowerCase();
+      const missingTable =
+        lower.includes('could not find the table') ||
+        lower.includes('does not exist') ||
+        lower.includes('42p01') ||
+        lower.includes('pgrst205');
+      if (!missingTable) {
+        console.warn(`[Analytics] Failed saving ${params.type} to ${table}:`, msg);
+      }
+    }
+  }
+
+  if (savedTable) {
+    return { ok: true, table: savedTable };
+  }
+  return { ok: false, error: lastError || 'No analytics_events or app_installs table available.' };
+}
+
+function rowToAppInstallRecord(
+  row: Record<string, unknown>,
+  sourceTable: 'app_installs' | 'analytics_events'
+): AppInstallRecord | null {
+  const payload =
+    row.payload && typeof row.payload === 'object' && !Array.isArray(row.payload)
+      ? (row.payload as Record<string, unknown>)
+      : {};
+
+  const rawType = String(row.type ?? row.event_type ?? payload.type ?? payload.event_type ?? '')
+    .trim()
+    .toLowerCase();
+
+  let eventType: 'app_install' | 'download_click';
+  if (rawType === 'download_click') {
+    eventType = 'download_click';
+  } else if (rawType === 'app_install') {
+    eventType = 'app_install';
+  } else if (sourceTable === 'app_installs' && !rawType) {
+    // Rows directly inside app_installs table without an explicit type column are real installs
+    eventType = 'app_install';
+  } else {
+    // Ignore normal website visits, stall views, price clicks, etc.
+    return null;
+  }
+
+  const rawTs =
+    row.timestamp ??
+    payload.timestamp ??
+    row.created_at ??
+    row.createdAt ??
+    payload.created_at;
+
+  let ts = 0;
+  if (typeof rawTs === 'number' && Number.isFinite(rawTs)) {
+    ts = rawTs < 1e12 ? rawTs * 1000 : rawTs;
+  } else if (typeof rawTs === 'string' && rawTs.trim()) {
+    const parsedNum = Number(rawTs);
+    if (Number.isFinite(parsedNum) && parsedNum > 0) {
+      ts = parsedNum < 1e12 ? parsedNum * 1000 : parsedNum;
+    } else {
+      const parsedDate = Date.parse(rawTs);
+      if (Number.isFinite(parsedDate) && parsedDate > 0) {
+        ts = parsedDate;
+      }
+    }
+  }
+  if (!ts) ts = Date.now();
+
+  const { date, time } = getWatDateStrings(ts);
+  const rawId = str(row.id) || `${eventType}_${ts}`;
+  const rawDevice = str(row.device ?? row.target_name ?? payload.device ?? payload.target_name) || 'Unknown Device';
+  const rawPlatform = row.platform ?? payload.platform ?? rawDevice;
+  const rawLocation = str(row.location ?? row.market_name ?? payload.location ?? payload.market_name) || 'Nigeria';
+  const rawSource = row.source ?? row.status ?? payload.source ?? payload.status;
+  const rawUserId = str(row.user_id ?? row.userId ?? payload.user_id);
+
+  return {
+    id: rawId,
+    timestamp: ts,
+    date: str(row.date ?? payload.date) || date,
+    time: str(row.time ?? payload.time) || time,
+    device: rawDevice,
+    platform: normalizeInstallPlatform(rawPlatform),
+    location: rawLocation,
+    source: normalizeInstallSource(rawSource),
+    type: eventType,
+    ...(rawUserId ? { userId: rawUserId } : {}),
+    userAgent: str(row.user_agent ?? payload.user_agent) || undefined,
+  };
+}
+
+export async function fetchAppInstallEventsFromSupabase(): Promise<{
+  installs: AppInstallRecord[];
+  downloadClicks: AppInstallRecord[];
+  hasRemoteTable: boolean;
+}> {
+  if (!supabaseConfigured) {
+    return { installs: [], downloadClicks: [], hasRemoteTable: false };
+  }
+
+  const [installsTableRes, eventsTableRes] = await Promise.all([
+    fetchTableRows('app_installs'),
+    fetchTableRows('analytics_events'),
+  ]);
+
+  const hasRemoteTable = !installsTableRes.missingTable || !eventsTableRes.missingTable;
+  const installsMap = new Map<string, AppInstallRecord>();
+  const clicksMap = new Map<string, AppInstallRecord>();
+
+  const processRows = (
+    rows: Record<string, unknown>[],
+    table: 'app_installs' | 'analytics_events'
+  ) => {
+    for (const row of rows) {
+      const parsed = rowToAppInstallRecord(row, table);
+      if (!parsed) continue;
+      if (parsed.type === 'download_click') {
+        if (!clicksMap.has(parsed.id)) {
+          clicksMap.set(parsed.id, parsed);
+        }
+      } else {
+        if (!installsMap.has(parsed.id)) {
+          installsMap.set(parsed.id, parsed);
+        }
+      }
+    }
+  };
+
+  if (!installsTableRes.missingTable) {
+    processRows(installsTableRes.rows, 'app_installs');
+  }
+  if (!eventsTableRes.missingTable) {
+    processRows(eventsTableRes.rows, 'analytics_events');
+  }
+
+  const installs = Array.from(installsMap.values()).sort((a, b) => b.timestamp - a.timestamp);
+  const downloadClicks = Array.from(clicksMap.values()).sort((a, b) => b.timestamp - a.timestamp);
+
+  return { installs, downloadClicks, hasRemoteTable };
+}
+
 
 

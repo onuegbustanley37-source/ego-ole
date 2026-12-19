@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { Smartphone } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { useMarket } from '../context/MarketContext';
 import { InstallInstructionsModal } from './InstallAppSection';
 import { Button } from './ui/button';
 
 export const PWAInstallButton: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, triggerInstallPrompt } = usePWAInstall();
+  const { recordDownloadClick } = useMarket();
   const [showGuide, setShowGuide] = useState(false);
 
   // Never show install prompt when already running in standalone PWA mode
@@ -19,6 +21,7 @@ export const PWAInstallButton: React.FC = () => {
   }
 
   const handleClick = async () => {
+    void recordDownloadClick({ source: 'install_button' });
     const result = await triggerInstallPrompt();
     if (result === 'unavailable') {
       setShowGuide(true);

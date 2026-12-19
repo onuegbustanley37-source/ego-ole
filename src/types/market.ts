@@ -648,7 +648,8 @@ export type AnalyticsEventType =
   | 'stall_view'
   | 'whatsapp_click'
   | 'market_day_view'
-  | 'app_install';
+  | 'app_install'
+  | 'download_click';
 
 export interface AnalyticsEvent {
   id: string;
@@ -660,6 +661,9 @@ export interface AnalyticsEvent {
   price?: number;
   ownerName?: string;
   status?: string;
+  userId?: string;
+  device?: string;
+  createdAt?: string;
   timestamp: number; // ms
 }
 
@@ -672,6 +676,8 @@ export interface AppInstallRecord {
   platform: 'Android' | 'iOS' | 'Windows' | 'Mac' | 'Desktop' | 'Mobile' | 'Other';
   location: string; // e.g. "Awka, Anambra", "Enugu, Nigeria"
   source: 'pwa_prompt' | 'install_button' | 'appinstalled' | 'ios_guide' | 'manual';
+  type?: 'app_install' | 'download_click';
+  userId?: string;
   ip?: string;
   userAgent?: string;
 }

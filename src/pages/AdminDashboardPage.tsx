@@ -226,6 +226,7 @@ export const AdminDashboardPage: React.FC = () => {
     updateMarketDayPicture,
     analyticsEvents,
     appInstalls,
+    downloadClicks,
     appInstallStats,
     refreshAppInstalls,
     planPayments,
@@ -589,28 +590,22 @@ export const AdminDashboardPage: React.FC = () => {
   const totalStallViewsCount = filteredAnalyticsEvents.filter((e) => e.type === 'stall_view').length || 65;
   const totalWhatsAppClicksCount = filteredAnalyticsEvents.filter((e) => e.type === 'whatsapp_click').length || 34;
 
-  const filteredAppInstalls = useMemo(() => {
-    return appInstalls.filter((inst) => {
-      if (analyticsTimeFilter === 'today' && nowMs - inst.timestamp > oneDayMs) return false;
-      if (analyticsTimeFilter === 'week' && nowMs - inst.timestamp > oneWeekMs) return false;
-      if (analyticsTimeFilter === 'month' && nowMs - inst.timestamp > oneMonthMs) return false;
-      return true;
-    });
-  }, [appInstalls, analyticsTimeFilter, nowMs, oneDayMs, oneWeekMs, oneMonthMs]);
-
   const appInstallsCount = useMemo(() => {
-    if (appInstalls.length > 0) {
-      return filteredAppInstalls.length;
-    }
     if (analyticsTimeFilter === 'today') return appInstallStats.today;
     if (analyticsTimeFilter === 'week') return appInstallStats.thisWeek;
     if (analyticsTimeFilter === 'month') return appInstallStats.thisMonth;
     return appInstallStats.allTime;
-  }, [appInstalls.length, filteredAppInstalls.length, analyticsTimeFilter, appInstallStats]);
+  }, [analyticsTimeFilter, appInstallStats]);
 
   const installTodayCount = appInstallStats.today;
   const installYesterdayCount = appInstallStats.yesterday;
   const installThisWeekCount = appInstallStats.thisWeek;
+
+  useEffect(() => {
+    if (activeTab === 'analytics') {
+      void refreshAppInstalls();
+    }
+  }, [activeTab, refreshAppInstalls]);
 
   const marketDayPopularityCounts = useMemo(() => {
     const counts: Record<MarketDay, number> = { Eke: 18, Orie: 24, Afor: 15, Nkwo: 21 };
@@ -695,6 +690,7 @@ export const AdminDashboardPage: React.FC = () => {
       const timeAgoStr = timeAgoMins < 60 ? `${timeAgoMins} mins ago` : `${Math.floor(timeAgoMins / 60)} hours ago`;
       let actionText = `User viewed ${ev.title}`;
       if (ev.type === 'app_install') actionText = `User installed EGO OLE App on ${ev.targetName || 'Phone'}`;
+      if (ev.type === 'download_click') actionText = `User clicked Download/Install App on ${ev.targetName || 'Phone'}`;
       if (ev.type === 'whatsapp_click') actionText = `User clicked WhatsApp for ${ev.title}`;
       if (ev.type === 'price_click') actionText = `User checked price for ${ev.title}`;
       if (ev.type === 'market_day_view') actionText = `User viewed market schedule for ${ev.title}`;
@@ -4679,6 +4675,10 @@ export const AdminDashboardPage: React.FC = () => {
                 <span className="text-[#999999]">•</span>
                 <span>
                   This Week: <strong className="font-mono font-bold text-[#D4AF37]">{installThisWeekCount}</strong>
+                </span>
+                <span className="text-[#999999]">•</span>
+                <span title="Install/Download button clicks (tracked separately from completed installs)">
+                  Clicks: <strong className="font-mono font-bold text-[#666666] dark:text-[#CCCCCC]">{downloadClicks.length}</strong>
                 </span>
               </div>
             </Card>

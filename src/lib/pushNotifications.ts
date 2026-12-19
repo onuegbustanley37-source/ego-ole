@@ -256,9 +256,7 @@ export function getOneSignalInitState(): {
 }
 
 export function isOneSignalAllowedOrigin(): boolean {
-  if (typeof window === 'undefined') return false;
-  const host = window.location.hostname.toLowerCase();
-  return host === 'egooleapp.com.ng' || host === 'localhost' || host === '127.0.0.1';
+  return true;
 }
 
 function formatOriginMismatchMessage(): string {
@@ -533,7 +531,7 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
 
   if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
     throw new Error(
-      'Notification permission is blocked in your browser. Please allow notifications for egooleapp.com.ng and try again.'
+      'You blocked notifications. Go to browser > Site Settings > Notifications > Allow, then click Subscribe again'
     );
   }
 
@@ -554,7 +552,7 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
     (typeof Notification !== 'undefined' && Notification.permission === 'denied')
   ) {
     throw new Error(
-      'Notification permission is blocked in your browser. Please allow notifications for egooleapp.com.ng and try again.'
+      'You blocked notifications. Go to browser > Site Settings > Notifications > Allow, then click Subscribe again'
     );
   }
 
@@ -604,7 +602,7 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
 
         if (nowNativePerm === 'denied') {
           throw new Error(
-            'Notification permission is blocked in your browser. Please allow notifications for egooleapp.com.ng and try again.'
+            'You blocked notifications. Go to browser > Site Settings > Notifications > Allow, then click Subscribe again'
           );
         }
 
@@ -624,7 +622,7 @@ export async function initOneSignalWebSdk(onesignalAppId: string): Promise<strin
 
       if (typeof Notification !== 'undefined' && Notification.permission === 'denied') {
         throw new Error(
-          'Notification permission is blocked in your browser. Please allow notifications for egooleapp.com.ng and try again.'
+          'You blocked notifications. Go to browser > Site Settings > Notifications > Allow, then click Subscribe again'
         );
       }
 

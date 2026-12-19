@@ -99,7 +99,14 @@ import {
   SUPER_ADMIN_EMAIL,
 } from '../lib/utils';
 import { getEffectivePriceBounds, normalizeVariants } from '../lib/pricingUtils';
-import { fetchAppInstallsApi, recordAppInstallApi } from '../lib/appInstalls';
+import {
+  computeAppInstallStats,
+  detectClientDeviceAndPlatform,
+  fetchAppInstallsApi,
+  isInstallAlreadyTrackedRecently,
+  recordAppInstallApi,
+  recordDownloadClickApi,
+} from '../lib/appInstalls';
 import {
   AdminCredentialSession,
   AdminEmailInfo,
@@ -547,6 +554,7 @@ interface MarketContextValue {
   analyticsEvents: AnalyticsEvent[];
   recordAnalyticsEvent: (event: Omit<AnalyticsEvent, 'id' | 'timestamp'>) => void;
   appInstalls: AppInstallRecord[];
+  downloadClicks: AppInstallRecord[];
   appInstallStats: AppInstallStats;
   recordAppInstall: (meta?: {
     device?: string;
@@ -554,6 +562,12 @@ interface MarketContextValue {
     location?: string;
     source?: 'pwa_prompt' | 'install_button' | 'appinstalled' | 'ios_guide' | 'manual';
   }) => Promise<{ ok: boolean; install?: AppInstallRecord }>;
+  recordDownloadClick: (meta?: {
+    device?: string;
+    platform?: string;
+    location?: string;
+    source?: 'install_button' | 'ios_guide' | 'manual';
+  }) => Promise<{ ok: boolean; record: AppInstallRecord }>;
   refreshAppInstalls: () => Promise<void>;
   planPricingOverrides: Partial<PlanPricingOverrides> | null;
   vendorPlanDefinitions: VendorPlanDefinition[];
@@ -849,15 +863,8 @@ const LOCAL_MARKET_DAY_PICTURES_KEY = 'ego_ole_market_day_pictures_v1';
 const LOCAL_VENDOR_PAYOUT_BANKS_KEY = 'ego_ole_vendor_payout_banks_v1';
 const LOCAL_ANALYTICS_KEY = 'ego_ole_analytics_events_v2';
 const LOCAL_APP_INSTALLS_KEY = 'ego_ole_app_installs_v1';
+const LOCAL_DOWNLOAD_CLICKS_KEY = 'ego_ole_download_clicks_v1';
 const LOCAL_APP_INSTALL_STATS_KEY = 'ego_ole_app_install_stats_v1';
-const DEFAULT_APP_INSTALL_STATS: AppInstallStats = {
-  today: 0,
-  yesterday: 0,
-  thisWeek: 0,
-  thisMonth: 0,
-  allTime: 0,
-  dailyBreakdown: [],
-};
 const LOCAL_VENDOR_KYC_KEY = 'ego_ole_vendor_kyc_v1';
 const LOCAL_PARTNER_INQUIRIES_KEY = 'ego_ole_bank_partner_inquiries_v1';
 const LOCAL_VENDOR_LOANS_KEY = 'ego_ole_vendor_loan_applications_v1';
@@ -1250,11 +1257,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     const list = readLocalJson<AnalyticsEvent[]>(LOCAL_ANALYTICS_KEY, []);
     return Array.isArray(list) && list.length > 0 ? list : DEFAULT_SEED_ANALYTICS;
   });
-  const [appInstalls, setAppInstalls] = useState<AppInstallRecord[]>(() =>
-    readLocalJson<AppInstallRecord[]>(LOCAL_APP_INSTALLS_KEY, [])
-  );
-  const [appInstallStats, setAppInstallStats] = useState<AppInstallStats>(() =>
-    readLocalJson<AppInstallStats>(LOCAL_APP_INSTALL_STATS_KEY, DEFAULT_APP_INSTALL_STATS)
+  const [appInstalls, setAppInstalls] = useState<AppInstallRecord[]>(() => {
+    const list = readLocalJson<AppInstallRecord[]>(LOCAL_APP_INSTALLS_KEY, []);
+    if (!Array.isArray(list)) return [];
+    // Never keep fake seed rows or download clicks inside real installs
+    return list.filter((i) => i && !i.id?.startsWith('inst_seed_') && i.type !== 'download_click');
+  });
+  const [downloadClicks, setDownloadClicks] = useState<AppInstallRecord[]>(() => {
+    const list = readLocalJson<AppInstallRecord[]>(LOCAL_DOWNLOAD_CLICKS_KEY, []);
+    return Array.isArray(list) ? list : [];
+  });
+  const appInstallStats = useMemo<AppInstallStats>(
+    () => computeAppInstallStats(appInstalls),
+    [appInstalls]
   );
   const [vendorPlanDefinitions, setVendorPlanDefinitions] = useState<VendorPlanDefinition[]>(() => {
     try {
@@ -1439,6 +1454,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => writeLocalJson(LOCAL_MARKET_DAY_PICTURES_KEY, marketDayPictures), [marketDayPictures]);
   useEffect(() => writeLocalJson(LOCAL_ANALYTICS_KEY, analyticsEvents.slice(0, 500)), [analyticsEvents]);
   useEffect(() => writeLocalJson(LOCAL_APP_INSTALLS_KEY, appInstalls.slice(0, 500)), [appInstalls]);
+  useEffect(() => writeLocalJson(LOCAL_DOWNLOAD_CLICKS_KEY, downloadClicks.slice(0, 500)), [downloadClicks]);
   useEffect(() => writeLocalJson(LOCAL_APP_INSTALL_STATS_KEY, appInstallStats), [appInstallStats]);
   useEffect(() => writeLocalJson(LOCAL_NOTIFICATIONS_KEY, localNotifications), [localNotifications]);
   useEffect(() => writeLocalJson(LOCAL_VENDOR_KYC_KEY, vendorKycRecords), [vendorKycRecords]);
@@ -2153,6 +2169,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     await refreshAllSupabaseTables(false);
   }, [refreshAllSupabaseTables]);
 
+  const refreshAppInstallsRef = useRef<(() => Promise<void>) | null>(null);
+
   useEffect(() => {
     if (!authReady) return;
     const shouldSeed = !seedAttemptedRef.current;
@@ -2182,6 +2200,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       .on('postgres_changes', { event: '*', schema: 'public', table: 'admins' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'site_settings' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_installs' }, () => {
+        void refreshAppInstallsRef.current?.();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'analytics_events' }, () => {
+        void refreshAppInstallsRef.current?.();
+      })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           void refreshAllSupabaseTables(false);
@@ -2433,18 +2457,30 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setAnalyticsEvents((prev) => [newEv, ...prev].slice(0, 500));
   }, []);
 
-  // App Installs Tracking
+  // App Installs & Download Clicks Tracking (Supabase primary source of truth)
   const refreshAppInstalls = useCallback(async () => {
     const res = await fetchAppInstallsApi();
     if (res && res.ok) {
-      if (Array.isArray(res.installs)) {
-        setAppInstalls(res.installs);
-      }
-      if (res.stats) {
-        setAppInstallStats(res.stats);
+      if (res.hasRemoteTable) {
+        setAppInstalls(
+          res.installs.filter((i) => !i.id.startsWith('inst_seed_') && i.type !== 'download_click')
+        );
+        setDownloadClicks(res.downloadClicks || []);
+      } else if (res.installs.length > 0) {
+        setAppInstalls((prev) => {
+          const map = new Map<string, AppInstallRecord>();
+          for (const item of [...res.installs, ...prev]) {
+            if (item && !item.id.startsWith('inst_seed_') && item.type !== 'download_click') {
+              map.set(item.id, item);
+            }
+          }
+          return Array.from(map.values()).sort((a, b) => b.timestamp - a.timestamp);
+        });
       }
     }
   }, []);
+
+  refreshAppInstallsRef.current = refreshAppInstalls;
 
   const recordAppInstall = useCallback(
     async (meta?: {
@@ -2453,39 +2489,114 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       location?: string;
       source?: 'pwa_prompt' | 'install_button' | 'appinstalled' | 'ios_guide' | 'manual';
     }) => {
-      const res = await recordAppInstallApi(meta || {});
-      if (res && res.ok && res.install) {
+      const detected = detectClientDeviceAndPlatform();
+      const res = await recordAppInstallApi({
+        device: meta?.device || detected.device,
+        platform: (meta?.platform as AppInstallRecord['platform']) || detected.platform,
+        location: meta?.location || 'Nigeria',
+        source: meta?.source || 'appinstalled',
+        userId: activeActorId || undefined,
+      });
+      const installRecord = res.install;
+      if (installRecord) {
         setAppInstalls((prev) => {
-          if (prev.some((x) => x.id === res.install!.id)) return prev;
-          return [res.install!, ...prev];
+          const next = [installRecord, ...prev.filter((x) => x.id !== installRecord.id)];
+          writeLocalJson(LOCAL_APP_INSTALLS_KEY, next);
+          return next;
         });
-        if (res.stats) {
-          setAppInstallStats(res.stats);
-        }
+
         recordAnalyticsEvent({
           type: 'app_install',
-          title: `EGO OLE App Installed (${res.install.platform})`,
-          targetName: res.install.device,
-          marketName: res.install.location,
-          status: res.install.source,
+          title: `EGO OLE App Installed (${installRecord.platform})`,
+          targetName: installRecord.device,
+          marketName: installRecord.location,
+          status: installRecord.source,
+          userId: installRecord.userId,
+          device: installRecord.device,
+          createdAt: new Date(installRecord.timestamp).toISOString(),
         });
-        return { ok: true, install: res.install };
+        return { ok: true, install: installRecord };
       }
       return { ok: false };
     },
-    [recordAnalyticsEvent]
+    [activeActorId, recordAnalyticsEvent]
+  );
+
+  const recordDownloadClick = useCallback(
+    async (meta?: {
+      device?: string;
+      platform?: string;
+      location?: string;
+      source?: 'install_button' | 'ios_guide' | 'manual';
+    }) => {
+      const detected = detectClientDeviceAndPlatform();
+      const res = await recordDownloadClickApi({
+        device: meta?.device || detected.device,
+        platform: (meta?.platform as AppInstallRecord['platform']) || detected.platform,
+        location: meta?.location || 'Nigeria',
+        source: meta?.source || 'install_button',
+        userId: activeActorId || undefined,
+      });
+
+      setDownloadClicks((prev) => {
+        const next = [res.record, ...prev.filter((x) => x.id !== res.record.id)];
+        writeLocalJson(LOCAL_DOWNLOAD_CLICKS_KEY, next);
+        return next;
+      });
+
+      recordAnalyticsEvent({
+        type: 'download_click',
+        title: `Download/Install App Clicked (${res.record.platform})`,
+        targetName: res.record.device,
+        marketName: res.record.location,
+        status: res.record.source,
+        userId: res.record.userId,
+        device: res.record.device,
+        createdAt: new Date(res.record.timestamp).toISOString(),
+      });
+
+      return res;
+    },
+    [activeActorId, recordAnalyticsEvent]
   );
 
   useEffect(() => {
     void refreshAppInstalls();
-    const handleInstalled = () => {
+    const handleCustomInstalled = (e: Event) => {
+      const detail = (e as CustomEvent<AppInstallRecord | undefined>).detail;
+      if (detail && detail.id && detail.type !== 'download_click') {
+        setAppInstalls((prev) => {
+          if (prev.some((x) => x.id === detail.id)) return prev;
+          const next = [detail, ...prev];
+          writeLocalJson(LOCAL_APP_INSTALLS_KEY, next);
+          return next;
+        });
+      }
       void refreshAppInstalls();
     };
-    window.addEventListener('ego-ole-app-installed', handleInstalled);
-    return () => {
-      window.removeEventListener('ego-ole-app-installed', handleInstalled);
+    const handleNativeAppInstalled = () => {
+      if (!isInstallAlreadyTrackedRecently()) {
+        void recordAppInstall({ source: 'appinstalled' });
+      }
     };
-  }, [refreshAppInstalls]);
+    const handleDownloadClickEvent = (e: Event) => {
+      const detail = (e as CustomEvent<AppInstallRecord | undefined>).detail;
+      if (detail && detail.id) {
+        setDownloadClicks((prev) => {
+          if (prev.some((x) => x.id === detail.id)) return prev;
+          return [detail, ...prev];
+        });
+      }
+    };
+    window.addEventListener('ego-ole-app-installed', handleCustomInstalled);
+    window.addEventListener('appinstalled', handleNativeAppInstalled);
+    window.addEventListener('ego-ole-download-click', handleDownloadClickEvent);
+    return () => {
+      window.removeEventListener('ego-ole-app-installed', handleCustomInstalled);
+      window.removeEventListener('appinstalled', handleNativeAppInstalled);
+      window.removeEventListener('ego-ole-download-click', handleDownloadClickEvent);
+    };
+  }, [refreshAppInstalls, recordAppInstall]);
 
   // Orders combined
   const orders = useMemo(() => {
@@ -7456,8 +7567,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       analyticsEvents,
       recordAnalyticsEvent,
       appInstalls,
+      downloadClicks,
       appInstallStats,
       recordAppInstall,
+      recordDownloadClick,
       refreshAppInstalls,
       planPricingOverrides: null,
       vendorPlanDefinitions,
@@ -7656,8 +7769,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       analyticsEvents,
       recordAnalyticsEvent,
       appInstalls,
+      downloadClicks,
       appInstallStats,
       recordAppInstall,
+      recordDownloadClick,
       refreshAppInstalls,
       vendorPlanDefinitions,
       saveVendorPlanDefinition,

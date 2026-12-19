@@ -11,6 +11,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { useMarket } from '../context/MarketContext';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 
@@ -111,9 +112,11 @@ interface InstallAppButtonProps {
 
 export const InstallAppPrimaryButton: React.FC<InstallAppButtonProps> = ({ className = '' }) => {
   const { isInstalled, isIOS, triggerInstallPrompt } = usePWAInstall();
+  const { recordDownloadClick } = useMarket();
   const [guideOpen, setGuideOpen] = useState(false);
 
   const handleInstallClick = async () => {
+    void recordDownloadClick({ source: isIOS ? 'ios_guide' : 'install_button' });
     const result = await triggerInstallPrompt();
     if (result === 'unavailable') {
       setGuideOpen(true);

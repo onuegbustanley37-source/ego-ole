@@ -54,9 +54,14 @@ export function usePWAInstall() {
       setDeferredPrompt(null);
       window.__egoOleDeferredPrompt = null;
       if (!isInstallAlreadyTrackedRecently()) {
-        void recordAppInstallApi({ source: 'appinstalled' });
+        void recordAppInstallApi({ source: 'appinstalled' }).then((res) => {
+          window.dispatchEvent(
+            new CustomEvent('ego-ole-app-installed', { detail: res?.install })
+          );
+        });
+      } else {
+        window.dispatchEvent(new CustomEvent('ego-ole-app-installed'));
       }
-      window.dispatchEvent(new CustomEvent('ego-ole-app-installed'));
     };
 
     mediaQuery.addEventListener?.('change', handleDisplayModeChange);
@@ -81,9 +86,14 @@ export function usePWAInstall() {
         setDeferredPrompt(null);
         window.__egoOleDeferredPrompt = null;
         if (!isInstallAlreadyTrackedRecently()) {
-          void recordAppInstallApi({ source: 'pwa_prompt' });
+          void recordAppInstallApi({ source: 'pwa_prompt' }).then((res) => {
+            window.dispatchEvent(
+              new CustomEvent('ego-ole-app-installed', { detail: res?.install })
+            );
+          });
+        } else {
+          window.dispatchEvent(new CustomEvent('ego-ole-app-installed'));
         }
-        window.dispatchEvent(new CustomEvent('ego-ole-app-installed'));
         return 'installed';
       }
       return 'dismissed';
