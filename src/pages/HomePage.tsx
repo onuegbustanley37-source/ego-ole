@@ -41,7 +41,6 @@ import {
   isVendorUploadedPhoto,
 } from '../lib/trendingMedia';
 import { MarketCoverVisual, MarketImage } from '../components/MarketImage';
-import { OfflinePricesBadge } from '../components/OfflineIndicator';
 import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
 import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import { Button } from '../components/ui/button';
@@ -1061,9 +1060,11 @@ export const HomePage: React.FC = () => {
           @keyframes egoFloatAndGlow {
             0%, 100% {
               transform: translateY(0px);
+              filter: drop-shadow(0 0 12px rgba(212,175,55,0.45));
             }
             50% {
-              transform: translateY(-6px);
+              transform: translateY(-4px);
+              filter: drop-shadow(0 0 20px rgba(212,175,55,0.65));
             }
           }
           @keyframes egoRingRotate {
@@ -1094,6 +1095,7 @@ export const HomePage: React.FC = () => {
           }
           .animate-ego-logo {
             animation: egoZoomInBounce 0.9s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards, egoFloatAndGlow 4s ease-in-out 0.9s infinite;
+            filter: drop-shadow(0 0 14px rgba(212,175,55,0.45));
           }
           .animate-ego-ring {
             animation: egoRingRotate 14s linear infinite;
@@ -1132,36 +1134,50 @@ export const HomePage: React.FC = () => {
           }
         `}</style>
 
-        <div className="rounded-2xl overflow-hidden p-2.5 sm:p-5 bg-[#0F0F0F] border-2 border-[#D4AF37] text-[#FFFFFF] shadow-xl flex flex-col items-center text-center">
-          {/* Row 1: Logo with rotating ring and float animation */}
+        <div className="rounded-2xl overflow-hidden p-3 sm:p-5 bg-[#0F0F0F] border-2 border-[#D4AF37] text-[#FFFFFF] shadow-xl flex flex-col items-center text-center">
+          {/* Row 1: Centered Logo with soft gold glow */}
           <div className="relative flex items-center justify-center shrink-0 my-1">
             <img
               src="/my-uploaded-logo.png"
               alt="EGO OLE"
-              className="w-[110px] sm:w-[130px] h-auto object-contain animate-ego-logo"
+              className="w-[120px] h-[120px] object-contain animate-ego-logo"
             />
           </div>
 
-
-
-          {/* Row 3: Tagline */}
-          <p className="text-xs sm:text-sm font-extrabold text-[#D4AF37] tracking-wide mt-0.5 animate-ego-tagline">
+          {/* Row 2: Tagline */}
+          <p className="text-xs sm:text-sm font-extrabold text-[#D4AF37] tracking-wide mt-1 animate-ego-tagline">
             Know Before You Buy
           </p>
 
-          {/* Row 4: Paragraph */}
-          <p className="text-[10px] sm:text-xs font-medium text-[#E5E5E5] leading-snug max-w-xl mx-auto mt-1 animate-ego-desc">
-            Live market prices for Eke, Orie, Afor, Nkwo across Awka, Onitsha, Enugu, Owerri, Aba, Abakaliki, Umuahia &amp; all South East.
+          {/* Row 3: Live Market Prices */}
+          <p className="text-xs sm:text-sm font-semibold text-[#FFFFFF] mt-1 animate-ego-desc">
+            Live Market Prices Across All Markets in South East
           </p>
 
-          {/* Row 5: Slogan */}
-          <p className="text-[11px] sm:text-xs font-bold text-[#D4AF37] mt-1 animate-ego-slogan" style={{ fontFamily: 'Tahoma, sans-serif' }}>
-            Shop Safe. Shop Ego Ole.
-          </p>
-          <OfflinePricesBadge className="mt-1.5" />
+          {/* Row 4: 4 Igbo market day badges */}
+          <div className="flex items-center justify-center gap-1.5 sm:gap-2 mt-2">
+            {['EKE', 'ORIE', 'AFOR', 'NKWO'].map((day) => (
+              <span
+                key={day}
+                className="px-2.5 py-0.5 rounded-full border border-[#D4AF37] bg-[#D4AF37]/15 text-[#D4AF37] text-[10px] sm:text-xs font-black tracking-wider uppercase shadow-sm"
+              >
+                {day}
+              </span>
+            ))}
+          </div>
 
-          {/* Row 6: Buttons with fade-in and gentle pulse on Browse Markets */}
-          <div className="w-full mt-2 pt-2 border-t border-[#262626] flex items-center justify-end gap-2 text-xs animate-ego-footer">
+          {/* Row 5: Bold white shop safe text */}
+          <p className="text-xs sm:text-sm font-black text-[#FFFFFF] tracking-wider uppercase mt-2 animate-ego-slogan">
+            SHOP SAFE, SHOP EGO OLE
+          </p>
+
+          {/* Row 6: Short description */}
+          <p className="text-[11px] sm:text-xs font-medium text-[#E5E5E5] leading-snug max-w-md mx-auto mt-1">
+            Shop everything from real vendors. Foodstuff, fashion, electronics, household &amp; more.
+          </p>
+
+          {/* Row 7: Buttons with fade-in and gentle pulse on Browse Markets */}
+          <div className="w-full mt-2.5 pt-2 border-t border-[#262626] flex items-center justify-end gap-2 text-xs animate-ego-footer">
             <div className="flex items-center gap-2 shrink-0">
               <Link
                 to="/advertise"
