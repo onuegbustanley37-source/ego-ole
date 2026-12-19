@@ -1155,9 +1155,9 @@ export const HomePage: React.FC = () => {
             />
           </div>
 
-          {/* Row 2: Enlarged BEFORE YOU BUY message */}
-          <p className="text-sm sm:text-base md:text-lg font-black text-[#D4AF37] tracking-wide leading-snug max-w-2xl mx-auto mt-1 uppercase animate-ego-tagline">
-            BEFORE YOU BUY, COMPARE PRICES, AVOID FAKE PRODUCTS &amp; SHOP WITH TRUSTED LOCAL VENDORS
+          {/* Row 2: Short gold/yellow tagline */}
+          <p className="text-xs sm:text-sm font-extrabold text-[#D4AF37] tracking-wide mt-1 uppercase animate-ego-tagline">
+            KNOW BEFORE YOU BUY
           </p>
 
           {/* Row 3: Live Market Prices (unchanged) */}
