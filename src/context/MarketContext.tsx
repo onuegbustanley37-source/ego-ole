@@ -5709,7 +5709,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         image: payload.stallImage || '/src/assets/images/stall_foodstuff_grains_1796057905689.jpg',
         description: cleanWhat,
         categories: payload.categories && payload.categories.length > 0 ? payload.categories : ['Foodstuff'],
-        approvalStatus: 'approved',
+        approvalStatus: paymentSettings.planLockEnabled ? 'pending' : 'approved',
         status: 'active',
         ownerId: vendorId,
       };
@@ -6689,11 +6689,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isAdmin && !isAppOwner) {
         throw new Error('Admin access required to update payment settings.');
       }
-      const cleanBank = (payload.bankName || '').trim().slice(0, 100);
-      const cleanAccName = (payload.accountName || '').trim().slice(0, 100);
-      const cleanAccNo = (payload.accountNumber || '').trim().slice(0, 24);
-      const cleanPaystack = (payload.paystackPublicKey || '').trim().slice(0, 160);
-      const resolvedControls = resolvePaymentSettings(payload);
+      const merged = { ...paymentSettings, ...payload };
+      const cleanBank = (merged.bankName || '').trim().slice(0, 100);
+      const cleanAccName = (merged.accountName || '').trim().slice(0, 100);
+      const cleanAccNo = (merged.accountNumber || '').trim().slice(0, 24);
+      const cleanPaystack = (merged.paystackPublicKey || '').trim().slice(0, 160);
+      const resolvedControls = resolvePaymentSettings(merged);
 
       if (cleanBank.length < 2) throw new Error('Bank Name must be at least 2 characters.');
       if (cleanAccName.length < 2) throw new Error('Account Name must be at least 2 characters.');
@@ -6722,7 +6723,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setPaymentSettings(persisted);
       return persisted;
     },
-    [isAdmin, isAppOwner]
+    [isAdmin, isAppOwner, paymentSettings]
   );
 
   const updateTrendingHero = useCallback(
