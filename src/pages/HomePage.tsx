@@ -1145,9 +1145,14 @@ export const HomePage: React.FC = () => {
           }
         `}</style>
 
-        <div className="rounded-2xl overflow-hidden p-3 sm:p-5 bg-[#0F0F0F] border-2 border-[#D4AF37] text-[#FFFFFF] shadow-xl flex flex-col items-center text-center">
-          {/* Row 1: Centered Logo with soft gold glow */}
-          <div className="relative flex items-center justify-center shrink-0 my-1">
+        {/* Small daily date bar above hero box (outside hero) */}
+        <div className="mb-1.5 flex items-center justify-start px-1 text-[10px] sm:text-xs font-semibold text-[#666666] dark:text-[#D4AF37]/85">
+          <span className="whitespace-nowrap">{lagosToday.formattedDate}</span>
+        </div>
+
+        <div className="rounded-2xl overflow-hidden py-5 px-4 sm:py-6 sm:px-6 bg-[#0F0F0F] border-2 border-[#D4AF37] text-[#FFFFFF] shadow-xl flex flex-col items-center text-center">
+          {/* 1. Big EGO OLE Logo (unchanged size) */}
+          <div className="relative flex items-center justify-center shrink-0">
             <img
               src="/my-uploaded-logo.png"
               alt="EGO OLE"
@@ -1155,18 +1160,13 @@ export const HomePage: React.FC = () => {
             />
           </div>
 
-          {/* Row 2: Short gold/yellow tagline */}
-          <p className="text-xs sm:text-sm font-extrabold text-[#D4AF37] tracking-wide mt-1 uppercase animate-ego-tagline">
-            KNOW BEFORE YOU BUY
-          </p>
-
-          {/* Row 3: Live Market Prices (unchanged) */}
-          <p className="text-xs sm:text-sm font-semibold text-[#FFFFFF] mt-1 animate-ego-desc">
+          {/* 2. Main white headline */}
+          <p className="text-xs sm:text-sm font-semibold text-[#FFFFFF] mt-2 animate-ego-desc">
             Live Market Prices Across All Markets in South East
           </p>
 
-          {/* Row 4: 4 Igbo market day badges (compact equal soft gold yellow pills) */}
-          <div className="flex items-center justify-center gap-1.5 mt-2 flex-nowrap">
+          {/* 3. Small compact equal yellow pills (#FFD84D + black bold text) */}
+          <div className="flex items-center justify-center gap-1.5 mt-2.5 flex-nowrap">
             {['EKE', 'ORIE', 'AFOR', 'NKWO'].map((day) => (
               <span
                 key={day}
@@ -1177,37 +1177,21 @@ export const HomePage: React.FC = () => {
             ))}
           </div>
 
-          {/* Row 5: Split colours & Playfair Display Italic for SHOP EGO OLE */}
-          <p className="text-xs sm:text-sm tracking-wider uppercase mt-2 animate-ego-slogan">
-            <span className="font-black text-[#FFFFFF]">SHOP SAFE, </span>
-            <span className="font-ego-playfair font-bold text-sm sm:text-base text-[#D4AF37] tracking-normal">
-              SHOP EGO OLE
-            </span>
-          </p>
+          {/* 4. Single clear button */}
+          <Button
+            asChild
+            size="sm"
+            className="mt-3.5 h-9 px-5 rounded-full bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#FFD84D] font-extrabold text-xs sm:text-sm tracking-wide shadow-md animate-ego-browse-pulse"
+          >
+            <Link to="/markets">Browse Markets →</Link>
+          </Button>
+        </div>
 
-          {/* Row 6: Short description in Poppins Italic (distinct from Playfair Display Italic) */}
-          <p className="font-ego-poppins text-[11px] sm:text-xs font-normal text-[#FFFFFF] leading-snug max-w-md mx-auto mt-1">
-            Shop everything from real vendors. Foodstuff, fashion, electronics, household &amp; more.
-          </p>
-
-          {/* Row 7: Live daily date on bottom-left + action buttons on bottom-right */}
-          <div className="w-full mt-2.5 pt-2 border-t border-[#262626] flex flex-wrap items-center justify-between gap-2 text-xs animate-ego-footer">
-            <span className="text-[10px] sm:text-xs font-semibold text-[#D4AF37]/90 whitespace-nowrap">
-              {lagosToday.formattedDate}
-            </span>
-            <div className="flex items-center gap-2 shrink-0 ml-auto">
-              <Link
-                to="/advertise"
-                className="inline-flex items-center gap-1 rounded bg-[#1A1A1A] hover:bg-[#262626] border border-[#333333] px-2.5 py-0.5 text-[10px] font-semibold text-[#D4AF37]"
-              >
-                <span>Advertise Here</span>
-                <ExternalLink className="h-2.5 w-2.5 text-[#D4AF37]" />
-              </Link>
-              <Button asChild size="sm" className="h-7 px-3 rounded-lg bg-[#222222] text-[#D4AF37] hover:bg-[#333333] border border-[#D4AF37]/40 font-bold text-xs animate-ego-browse-pulse">
-                <Link to="/markets">Browse Markets →</Link>
-              </Button>
-            </div>
-          </div>
+        {/* Small Gold trust tag relocated below hero */}
+        <div className="mt-2.5 flex items-center justify-center">
+          <span className="inline-flex items-center rounded-full border border-[#D4AF37]/40 bg-[#0F0F0F] px-3 py-0.5 text-[10px] sm:text-[11px] font-bold tracking-widest uppercase text-[#D4AF37]">
+            KNOW BEFORE YOU BUY
+          </span>
         </div>
       </section>
 
@@ -1530,6 +1514,16 @@ export const HomePage: React.FC = () => {
             ))}
           </div>
         )}
+        {/* Advertise Here link relocated below categories/filters */}
+        <div className="flex items-center justify-end pt-0.5">
+          <Link
+            to="/advertise"
+            className="inline-flex items-center gap-1 rounded bg-[#1A1A1A] hover:bg-[#262626] border border-[#333333] px-2.5 py-1 text-[10px] font-semibold text-[#D4AF37]"
+          >
+            <span>Advertise Here</span>
+            <ExternalLink className="h-2.5 w-2.5 text-[#D4AF37]" />
+          </Link>
+        </div>
       </section>
 
       {/* 2. Markets: Today's Market Day FIRST + 4-Day Cycle */}
