@@ -3897,7 +3897,7 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* PLAN LOCK CONTROL CARD (Front of Admin Dashboard Home) */}
+       {/* PLAN LOCK CONTROL CARD (Front of Admin Dashboard Home) */}
       <Card className="p-5 sm:p-6 border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] shadow-xl space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -3918,7 +3918,7 @@ export const AdminDashboardPage: React.FC = () => {
                 Current Status
               </span>
               <span className={`text-sm sm:text-base font-extrabold font-mono ${paymentSettings.planLockEnabled ? 'text-[#DC2626]' : 'text-[#16A34A]'}`}>
-                {paymentSettings.planLockEnabled ? 'LOCK MODE (Locked)' : 'FREE MODE (Unlocked)'}
+                {paymentSettings.planLockEnabled ? 'LOCKED MODE' : 'FREE MODE (Unlocked)'}
               </span>
             </div>
 
@@ -3933,11 +3933,12 @@ export const AdminDashboardPage: React.FC = () => {
                   });
                   setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
                 } catch (err) {
-                  setSettingsError(err instanceof Error ? err.message : 'Unable to toggle plan lock.');
+                  const msg = err instanceof Error ? err.message : String(err);
+                  setSettingsError(msg);
                 }
               }}
               className={`relative inline-flex h-10 w-20 shrink-0 cursor-pointer rounded-full border-2 border-[#D4AF37] transition-colors duration-200 ease-in-out focus:outline-none ${
-                paymentSettings.planLockEnabled ? 'bg-[#DC2626]' : 'bg-[#16A34A]'
+                paymentSettings.planLockEnabled ? 'bg-[#16A34A]' : 'bg-[#333333]'
               }`}
             >
               <span
