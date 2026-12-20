@@ -15,6 +15,9 @@ import { getDefaultCategoryImage, isVendorUploadedPhoto } from '../lib/trendingM
 import {
   formatNaira,
   getEffectiveStallLocationType,
+  getStallDisplayLocation,
+  getStallLocationBadgeText,
+  isOnlineStall,
 } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
 import { ItemCategory, MarketDay, StallLocationType } from '../types/market';
@@ -406,9 +409,20 @@ export const StallsPage: React.FC = () => {
                       <h2 className="text-xs sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-1 leading-snug">
                         {stall.stallName}
                       </h2>
-                      <p className="text-[10px] sm:text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
-                        {stall.marketName} · {stall.lga}, {stall.state}
-                      </p>
+                      {isOnlineStall(stall) ? (
+                        <div className="space-y-0.5">
+                          <span className="inline-block rounded bg-[#D4AF37] px-1.5 py-0.5 text-[9px] sm:text-[10px] font-extrabold text-[#0A0A0A]">
+                            {getStallLocationBadgeText(stall)}
+                          </span>
+                          <p className="text-[10px] sm:text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
+                            {getStallDisplayLocation(stall)}
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="text-[10px] sm:text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
+                          {stall.marketName} · {stall.lga}, {stall.state}
+                        </p>
+                      )}
 
                       <div className="pt-0.5">
                         {lowest !== null ? (

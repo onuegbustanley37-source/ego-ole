@@ -106,6 +106,9 @@ export interface Stall {
   showExactLocation?: boolean;
   isHomeBased?: boolean;
   locationType?: StallLocationType;
+  stallLocationType?: 'online' | 'other' | 'physical';
+  shopType?: string;
+  customLocation?: string;
   description: string;
   categories: ItemCategory[];
   approvalStatus?: 'pending' | 'approved' | 'rejected';
@@ -259,7 +262,10 @@ export interface ManagedAdminItem {
 export interface VendorAccount {
   id: string;
   fullName?: string;
+  displayName?: string;
   brandName: string;
+  email?: string;
+  needsNameFix?: boolean;
   phone: string;
   whatsapp?: string;
   marketId?: string;

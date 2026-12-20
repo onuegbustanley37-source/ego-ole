@@ -100,6 +100,8 @@ import {
   getAdvertComputedStatus,
   getAdvertDaysRemaining,
   getLocalYmdDate,
+  getSafeVendorDisplayName,
+  isEmailLikeString,
   makeSafeId,
   SUPER_ADMIN_EMAIL,
 } from '../lib/utils';
@@ -205,6 +207,7 @@ export const AdminDashboardPage: React.FC = () => {
     adminResetVendorPin,
     adminBulkResetVendorPins,
     adminCreateVendorAccount,
+    adminUpdateVendorDetails,
     adminSetVendorStatus,
     adminSetVendorPlan,
     adminDeleteVendor,
@@ -428,10 +431,16 @@ export const AdminDashboardPage: React.FC = () => {
   const [stallFormVendorName, setStallFormVendorName] = useState('');
   const [stallFormPhone, setStallFormPhone] = useState('');
   const [stallFormMarketId, setStallFormMarketId] = useState('');
+  const [stallFormShopType, setStallFormShopType] = useState('');
+  const [stallFormCustomLocation, setStallFormCustomLocation] = useState('');
   const [stallFormCategory, setStallFormCategory] = useState('Foodstuff');
   const [stallFormDescription, setStallFormDescription] = useState('');
   const [stallFormCoverImage, setStallFormCoverImage] = useState('');
   const [stallFormProfileImage, setStallFormProfileImage] = useState('');
+  const [editingVendorId, setEditingVendorId] = useState<string | null>(null);
+  const [editVendorFullName, setEditVendorFullName] = useState('');
+  const [editVendorBrandName, setEditVendorBrandName] = useState('');
+  const [editVendorPhone, setEditVendorPhone] = useState('');
   const [stallFormBusy, setStallFormBusy] = useState(false);
   const [stallFormError, setStallFormError] = useState<string | null>(null);
   const [showInlineCreateVendor, setShowInlineCreateVendor] = useState(false);
@@ -2117,9 +2126,15 @@ export const AdminDashboardPage: React.FC = () => {
     setModError(null);
 
     if (preselectedVendor && preselectedVendor.id) {
+      const safeFull = getSafeVendorDisplayName(preselectedVendor);
+      const safeBrand =
+        !isEmailLikeString(preselectedVendor.brandName) &&
+        !preselectedVendor.brandName.startsWith('Unnamed Vendor')
+          ? preselectedVendor.brandName
+          : '';
       setStallTargetVendorId(preselectedVendor.id);
-      setStallFormName(preselectedVendor.brandName || '');
-      setStallFormVendorName(preselectedVendor.fullName || preselectedVendor.brandName || '');
+      setStallFormName(safeBrand);
+      setStallFormVendorName(safeFull === 'Unnamed Vendor' ? '' : safeFull);
       setStallFormPhone(preselectedVendor.phone || '');
       setStallFormMarketId(preselectedVendor.marketId || markets[0]?.id || 'mkt_eke_awka');
       const matched = selectableVendors.find((v) => v.id === preselectedVendor.id);
@@ -2133,6 +2148,8 @@ export const AdminDashboardPage: React.FC = () => {
       setStallFormPhone('');
       setStallFormMarketId(markets[0]?.id || 'mkt_eke_awka');
     }
+    setStallFormShopType('');
+    setStallFormCustomLocation('');
     setStallFormCategory(allCategories[0] || 'Foodstuff');
     setStallFormDescription('');
     setStallFormCoverImage('');
@@ -2145,8 +2162,23 @@ export const AdminDashboardPage: React.FC = () => {
     if (!selectedId) return;
     const picked = selectableVendors.find((v) => v.id === selectedId);
     if (!picked) return;
-    setStallFormVendorName((prev) => prev.trim() || picked.fullName || picked.brandName || '');
-    setStallFormName((prev) => prev.trim() || picked.brandName || '');
+    const safePersonName = getSafeVendorDisplayName({
+      fullName: picked.fullName,
+      displayName: picked.displayName,
+      email: picked.email,
+      phone: picked.phone,
+    });
+    const safeBusinessName =
+      !isEmailLikeString(picked.brandName) &&
+      !picked.brandName.startsWith('Unnamed Vendor') &&
+      picked.brandName !== picked.email
+        ? picked.brandName
+        : '';
+    // NEVER auto-fill email into Vendor Display Name or Stall Name
+    setStallFormVendorName((prev) =>
+      prev.trim() || (safePersonName !== 'Unnamed Vendor' ? safePersonName : '')
+    );
+    setStallFormName((prev) => prev.trim() || safeBusinessName);
     setStallFormPhone((prev) => prev.trim() || picked.phone || '');
     if (picked.marketId) {
       setStallFormMarketId(picked.marketId);
@@ -2167,7 +2199,15 @@ export const AdminDashboardPage: React.FC = () => {
     const cleanPassword = inlineVendorPassword.trim();
 
     if (cleanFullName.length < 2) {
-      setInlineVendorError('Full Name must be at least 2 characters.');
+      setInlineVendorError('Full Name is required (at least 2 characters).');
+      return;
+    }
+    if (isEmailLikeString(cleanFullName)) {
+      setInlineVendorError('Full Name cannot be an email address. Enter the vendor\'s real name (e.g. Glory).');
+      return;
+    }
+    if (isEmailLikeString(cleanBusiness)) {
+      setInlineVendorError('Business Name cannot be an email address.');
       return;
     }
     if (cleanBusiness.length < 2) {
@@ -2243,22 +2283,54 @@ export const AdminDashboardPage: React.FC = () => {
     }
 
     const cleanStallName = stallFormName.trim();
-    const cleanVendorName = (stallFormVendorName || chosenVendor.fullName || chosenVendor.brandName).trim();
+    const fallbackVendorDisplay = getSafeVendorDisplayName(chosenVendor);
+    const cleanVendorName = (
+      stallFormVendorName.trim() ||
+      (fallbackVendorDisplay !== 'Unnamed Vendor' ? fallbackVendorDisplay : '')
+    ).trim();
     const cleanPhone = normalizeVendorPhone(stallFormPhone || chosenVendor.phone);
-    const chosenMarketId = stallFormMarketId || chosenVendor.marketId || markets[0]?.id || 'mkt_eke_awka';
+    const isOnlineStallSelection = stallFormMarketId === '__online_stall__';
+    const isOtherMarketSelection = stallFormMarketId === '__other_market__';
+    const cleanCustomLocation = stallFormCustomLocation.trim();
+    const chosenMarketId =
+      isOnlineStallSelection || isOtherMarketSelection
+        ? ''
+        : stallFormMarketId || chosenVendor.marketId || markets[0]?.id || '';
 
     if (cleanStallName.length < 2) {
       setStallFormError('Stall Name must be at least 2 characters.');
       return;
     }
+    if (isEmailLikeString(cleanStallName)) {
+      setStallFormError('Stall Name must be a Business Name (e.g. GLORYS SMOOTHIES), not an email.');
+      return;
+    }
     if (cleanVendorName.length < 2) {
-      setStallFormError('Vendor Name must be at least 2 characters.');
+      setStallFormError('Vendor Display Name must be at least 2 characters.');
+      return;
+    }
+    if (isEmailLikeString(cleanVendorName)) {
+      setStallFormError('Vendor Display Name cannot be an email address (e.g. Glory).');
       return;
     }
     if (!isValidTenPlusPhone(cleanPhone)) {
       setStallFormError('Enter a valid 10-15 digit Phone / WhatsApp number.');
       return;
     }
+    if ((isOnlineStallSelection || isOtherMarketSelection) && cleanCustomLocation.length < 3) {
+      setStallFormError('Custom Location is required when Online Stall or Other Market is selected.');
+      return;
+    }
+    if (!isOnlineStallSelection && !isOtherMarketSelection && !chosenMarketId) {
+      setStallFormError('Please select a physical market, Online Stall, or Other Market.');
+      return;
+    }
+
+    const marketLabelForDesc = isOnlineStallSelection
+      ? cleanCustomLocation
+      : isOtherMarketSelection
+        ? cleanCustomLocation
+        : markets.find((m) => m.id === chosenMarketId)?.name || 'Eke Awka Market';
 
     setStallFormBusy(true);
     try {
@@ -2268,11 +2340,26 @@ export const AdminDashboardPage: React.FC = () => {
         stallName: cleanStallName,
         phone: cleanPhone,
         marketId: chosenMarketId,
+        stallLocationType: isOnlineStallSelection
+          ? 'online'
+          : isOtherMarketSelection
+            ? 'other'
+            : 'physical',
+        locationType: isOnlineStallSelection
+          ? 'online_only'
+          : stallFormShopType === 'Home-Based'
+            ? 'home_shop'
+            : 'in_market',
+        shopType: stallFormShopType || (isOnlineStallSelection ? 'Online Vendor' : undefined),
+        customLocation: isOnlineStallSelection || isOtherMarketSelection ? cleanCustomLocation : undefined,
+        areaName: isOnlineStallSelection || isOtherMarketSelection ? cleanCustomLocation : undefined,
         image: stallFormCoverImage.trim(),
         profileImage: stallFormProfileImage.trim() || undefined,
         description:
           stallFormDescription.trim() ||
-          `Fresh goods from ${cleanStallName} at ${markets.find((m) => m.id === chosenMarketId)?.name || 'Eke Awka Market'}.`,
+          (isOnlineStallSelection
+            ? `${cleanStallName} — Online Stall (${cleanCustomLocation}).`
+            : `Fresh goods from ${cleanStallName} at ${marketLabelForDesc}.`),
         categories: [stallFormCategory || 'Foodstuff'],
         planId: selectedVendorPlanId,
       });
@@ -2280,12 +2367,16 @@ export const AdminDashboardPage: React.FC = () => {
       setSelectedStallId(createdStallId);
       setShowCreateStallForm(false);
       setModMsg(
-        `Stall "${cleanStallName}" created for ${chosenVendor.fullName || chosenVendor.brandName} (${chosenVendor.phone}) and saved to Supabase.`
+        `Stall "${cleanStallName}" created for ${cleanVendorName} (${chosenVendor.phone})${
+          isOnlineStallSelection ? ' as Online Stall' : ''
+        } and saved to Supabase.`
       );
       setStallTargetVendorId('');
       setStallFormName('');
       setStallFormVendorName('');
       setStallFormPhone('');
+      setStallFormShopType('');
+      setStallFormCustomLocation('');
       setStallFormDescription('');
       setStallFormCoverImage('');
       setStallFormProfileImage('');
@@ -2314,7 +2405,15 @@ export const AdminDashboardPage: React.FC = () => {
     const cleanPin = newVendorPin.trim();
 
     if (cleanFullName.length < 2) {
-      setVendorError('Full Name must be at least 2 characters.');
+      setVendorError('Full Name is required (at least 2 characters).');
+      return;
+    }
+    if (isEmailLikeString(cleanFullName)) {
+      setVendorError('Full Name cannot be an email address. Enter the vendor\'s real name (e.g. Glory).');
+      return;
+    }
+    if (isEmailLikeString(cleanBusinessName)) {
+      setVendorError('Business Name cannot be an email address.');
       return;
     }
     if (cleanBusinessName.length < 2) {
@@ -5206,10 +5305,7 @@ export const AdminDashboardPage: React.FC = () => {
                       const existingStallForVendor = stalls.find(
                         (s) => s.vendorId === v.id || s.ownerId === v.id
                       );
-                      const displayVendorName =
-                        v.fullName && v.fullName !== v.brandName
-                          ? `${v.fullName} (${v.brandName})`
-                          : v.brandName;
+                      const displayVendorName = getSafeVendorDisplayName(v);
                       const stallLabel = existingStallForVendor?.stallName || 'No stall yet';
                       return (
                         <option key={v.id} value={v.id}>
@@ -5377,6 +5473,12 @@ export const AdminDashboardPage: React.FC = () => {
                         onChange={(e) => setStallFormMarketId(e.target.value)}
                         className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
                       >
+                        <option value="__online_stall__">
+                          Online Stall (No Physical Market) - Home / Delivery Only
+                        </option>
+                        <option value="__other_market__">
+                          Other Market / Location (Type Your Own)
+                        </option>
                         {markets.map((m) => (
                           <option key={m.id} value={m.id}>
                             {m.name} ({m.state})
@@ -5384,6 +5486,42 @@ export const AdminDashboardPage: React.FC = () => {
                         ))}
                       </select>
                     </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        Shop Type (Optional)
+                      </label>
+                      <select
+                        value={stallFormShopType}
+                        onChange={(e) => setStallFormShopType(e.target.value)}
+                        className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      >
+                        <option value="">-- Select Shop Type (Optional) --</option>
+                        <option value="Online Vendor">Online Vendor</option>
+                        <option value="Home-Based">Home-Based</option>
+                        <option value="Physical Stall">Physical Stall</option>
+                        <option value="Shop">Shop</option>
+                        <option value="Event Vendor">Event Vendor</option>
+                        <option value="Delivery Only">Delivery Only</option>
+                      </select>
+                    </div>
+                    {(stallFormMarketId === '__online_stall__' || stallFormMarketId === '__other_market__') && (
+                      <div className="space-y-1 sm:col-span-2">
+                        <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Custom Location *
+                        </label>
+                        <Input
+                          required
+                          value={stallFormCustomLocation}
+                          onChange={(e) => setStallFormCustomLocation(e.target.value)}
+                          placeholder="e.g. Ifite Awka, Home-Based, Delivery to Awka & Environs"
+                        />
+                        <p className="text-[11px] font-semibold text-[#D4AF37]">
+                          {stallFormMarketId === '__online_stall__'
+                            ? 'Saved as Online Stall (no physical market assigned).'
+                            : 'Used as the market/location name for buyers.'}
+                        </p>
+                      </div>
+                    )}
                     <div className="space-y-1">
                       <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
                         Primary Category
@@ -6963,8 +7101,13 @@ export const AdminDashboardPage: React.FC = () => {
                           <div className="space-y-0.5 min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                               <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                                {v.brandName}
+                                {getSafeVendorDisplayName(v, true)}
                               </p>
+                              {v.needsNameFix && (
+                                <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#F59E0B] text-[#0A0A0A]">
+                                  NEEDS NAME FIX
+                                </span>
+                              )}
                             <span
                               className={`rounded px-2 py-0.5 text-[10px] font-extrabold ${
                                 v.role === 'admin'
@@ -7083,6 +7226,83 @@ export const AdminDashboardPage: React.FC = () => {
                             </div>
                           ) : (
                             <>
+                              {editingVendorId === v.id ? (
+                                <div className="w-full sm:w-auto flex flex-wrap items-center gap-2 rounded-lg border border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#141414] p-2.5">
+                                  <Input
+                                    value={editVendorFullName}
+                                    onChange={(e) => setEditVendorFullName(e.target.value)}
+                                    placeholder="Full Name (e.g. Glory)"
+                                    className="h-8 w-40 text-xs"
+                                  />
+                                  <Input
+                                    value={editVendorBrandName}
+                                    onChange={(e) => setEditVendorBrandName(e.target.value)}
+                                    placeholder="Business Name"
+                                    className="h-8 w-40 text-xs"
+                                  />
+                                  <Input
+                                    value={editVendorPhone}
+                                    onChange={(e) => setEditVendorPhone(cleanDigits(e.target.value).slice(0, 15))}
+                                    placeholder="Phone"
+                                    className="h-8 w-32 text-xs font-mono"
+                                  />
+                                  <Button
+                                    size="sm"
+                                    disabled={vendorBusy}
+                                    onClick={async () => {
+                                      setVendorError(null);
+                                      setVendorMsg(null);
+                                      setVendorBusy(true);
+                                      try {
+                                        await adminUpdateVendorDetails({
+                                          vendorId: v.id,
+                                          fullName: editVendorFullName,
+                                          brandName: editVendorBrandName,
+                                          phone: editVendorPhone,
+                                        });
+                                        setVendorMsg(`Updated vendor name to "${editVendorFullName.trim()}" across dropdown, vendor list, and stalls.`);
+                                        setEditingVendorId(null);
+                                      } catch (err) {
+                                        setVendorError(err instanceof Error ? err.message : 'Unable to update vendor.');
+                                      } finally {
+                                        setVendorBusy(false);
+                                      }
+                                    }}
+                                    className="h-8 text-xs font-bold bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90"
+                                  >
+                                    Save Name
+                                  </Button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingVendorId(null)}
+                                    className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5] cursor-pointer px-1"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={vendorBusy}
+                                  onClick={() => {
+                                    setEditingVendorId(v.id);
+                                    const safeFull = getSafeVendorDisplayName(v);
+                                    setEditVendorFullName(safeFull === 'Unnamed Vendor' ? '' : safeFull);
+                                    setEditVendorBrandName(
+                                      !isEmailLikeString(v.brandName) && !v.brandName.startsWith('Unnamed Vendor')
+                                        ? v.brandName
+                                        : ''
+                                    );
+                                    setEditVendorPhone(v.phone || '');
+                                    setVendorError(null);
+                                    setVendorMsg(null);
+                                  }}
+                                  className="inline-flex items-center gap-1 h-9 px-3 rounded-lg border border-[#D4AF37] text-xs font-bold text-[#0A0A0A] dark:text-[#D4AF37] hover:bg-[#D4AF37]/10 cursor-pointer disabled:opacity-50"
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                  Edit Vendor
+                                </button>
+                              )}
                               <Button
                                 size="sm"
                                 disabled={vendorBusy}

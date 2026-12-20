@@ -27,7 +27,10 @@ import {
   formatNaira,
   getEffectiveStallLocationType,
   getLocalYmdDate,
+  getStallDisplayLocation,
+  getStallLocationBadgeText,
   isAdvertCurrentlyActive,
+  isOnlineStall,
 } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
 import { isValidAdvertRow, normalizeAdvertRow, supabase } from '../lib/supabase';
@@ -1868,9 +1871,20 @@ export const HomePage: React.FC = () => {
                       <h3 className="text-xs sm:text-sm font-extrabold leading-snug line-clamp-1 text-[#0A0A0A] dark:text-[#FFFFFF] group-hover:text-[#D4AF37] transition-colors">
                         {stall.stallName}
                       </h3>
-                      <p className="text-[10px] sm:text-xs text-[#444444] dark:text-[#CCCCCC] truncate">
-                        {stall.marketName} · {stall.state}
-                      </p>
+                      {isOnlineStall(stall) ? (
+                        <div className="space-y-0.5">
+                          <span className="inline-block rounded bg-[#D4AF37] px-1.5 py-0.5 text-[9px] font-extrabold text-[#0A0A0A]">
+                            {getStallLocationBadgeText(stall)}
+                          </span>
+                          <p className="text-[10px] sm:text-xs text-[#444444] dark:text-[#CCCCCC] truncate">
+                            {getStallDisplayLocation(stall)}
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="text-[10px] sm:text-xs text-[#444444] dark:text-[#CCCCCC] truncate">
+                          {stall.marketName} · {stall.state}
+                        </p>
+                      )}
                       <p className="text-xs sm:text-sm font-black font-mono text-[#D4AF37] truncate tabular-nums">
                         {startingPrice !== null
                           ? `From ${formatNaira(startingPrice)}`

@@ -67,7 +67,15 @@ import {
   getPriceItemImage,
   resolveProductImage,
 } from '../lib/trendingMedia';
-import { formatLastUpdatedTime, formatNaira, formatWhatsAppUrl, getStallLocationBadgeText, makeStallSlug } from '../lib/utils';
+import {
+  formatLastUpdatedTime,
+  formatNaira,
+  formatWhatsAppUrl,
+  getStallDisplayLocation,
+  getStallLocationBadgeText,
+  isOnlineStall,
+  makeStallSlug,
+} from '../lib/utils';
 import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
 import type { ProductPricingMode, StallItem } from '../types/market';
@@ -351,11 +359,15 @@ export const StallDetailPage: React.FC = () => {
     longitude: rawLng,
     showExactLocation: stall.showExactLocation,
   });
-  const displayArea = stall.areaName || stall.lga || stall.marketName;
+  const stallIsOnline = isOnlineStall(stall);
+  const displayLocationText = getStallDisplayLocation(stall);
+  const displayArea = stallIsOnline ? displayLocationText : stall.areaName || stall.lga || stall.marketName;
   const stallTypeLabel = getStallLocationBadgeText(stall);
-  const mapQueryFallback = [displayArea, stall.landmark, stall.marketName, stall.state, 'Nigeria']
-    .filter(Boolean)
-    .join(', ');
+  const mapQueryFallback = stallIsOnline
+    ? [displayLocationText, stall.state, 'Nigeria'].filter(Boolean).join(', ')
+    : [displayArea, stall.landmark, stall.marketName, stall.state, 'Nigeria']
+        .filter(Boolean)
+        .join(', ');
   const viewOnMapUrl = getGoogleMapsViewUrl({
     lat: displayCoords?.lat,
     lng: displayCoords?.lng,
@@ -650,15 +662,29 @@ export const StallDetailPage: React.FC = () => {
                 )}
 
                 <div className="flex flex-wrap items-center gap-4 text-sm text-[#FFFFFF]/90">
-                  <span className="inline-flex items-center gap-1.5 font-semibold text-[#FFFFFF]">
-                    <span>
-                      📍 {getEffectiveVendorTown(stall)} • {stallTypeLabel}
-                    </span>
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <MapPin className="h-4 w-4 text-[#D4AF37]" />
-                    {stall.marketName}, {stall.lga}, {stall.state} State
-                  </span>
+                  {stallIsOnline ? (
+                    <>
+                      <span className="inline-flex items-center rounded-full bg-[#D4AF37] px-3 py-0.5 text-xs font-extrabold text-[#0A0A0A]">
+                        {stallTypeLabel}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPin className="h-4 w-4 text-[#D4AF37]" />
+                        {displayLocationText}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[#FFFFFF]">
+                        <span>
+                          📍 {getEffectiveVendorTown(stall)} • {stallTypeLabel}
+                        </span>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <MapPin className="h-4 w-4 text-[#D4AF37]" />
+                        {stall.marketName}, {stall.lga}, {stall.state} State
+                      </span>
+                    </>
+                  )}
                   <span className="inline-flex items-center gap-1.5">
                     <Calendar className="h-4 w-4 text-[#D4AF37]" />
                     Vendor: {stall.vendorName}
@@ -1867,7 +1893,9 @@ export const StallDetailPage: React.FC = () => {
                         </p>
                         <p>
                           <strong className="text-[#0A0A0A]">Vendor Location:</strong>{' '}
-                          {getEffectiveVendorTown(stall)} · {stall.marketName}, {stall.state} State
+                          {stallIsOnline
+                            ? `Online Stall - Delivery / Events · ${displayLocationText}`
+                            : `${getEffectiveVendorTown(stall)} · ${stall.marketName}, ${stall.state} State`}
                         </p>
                         <p>
                           <strong className="text-[#0A0A0A]">Pickup &amp; Delivery:</strong>{' '}

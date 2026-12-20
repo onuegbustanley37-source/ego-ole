@@ -61,23 +61,90 @@ export function makeStallSlug(name: string, fallbackId?: string): string {
     .slice(0, 96);
 }
 
-export function getEffectiveStallLocationType(stall: Pick<Stall, 'locationType' | 'isHomeBased' | 'marketId' | 'marketName'>): StallLocationType {
-  if (stall.locationType) return stall.locationType;
-  const nameLower = (stall.marketName || '').toLowerCase();
-  if (stall.marketId === 'mkt_online_only' || nameLower.includes('online only')) {
+export function isEmailLikeString(value?: string | null): boolean {
+  const s = (value || '').trim();
+  if (!s) return false;
+  return s.includes('@') && /^[^\s@]+@[^\s@]+/.test(s) || s.includes('@');
+}
+
+export function getSafeVendorDisplayName(vendor: {
+  fullName?: string | null;
+  displayName?: string | null;
+  brandName?: string | null;
+  phone?: string | null;
+  email?: string | null;
+}, includePhoneFallback = false): string {
+  const emailLower = (vendor.email || '').trim().toLowerCase();
+  const pick = (candidate?: string | null): string => {
+    const clean = (candidate || '').trim();
+    if (!clean) return '';
+    if (isEmailLikeString(clean)) return '';
+    if (emailLower && clean.toLowerCase() === emailLower) return '';
+    return clean;
+  };
+  const resolved = pick(vendor.fullName) || pick(vendor.displayName) || pick(vendor.brandName);
+  if (resolved) return resolved;
+  const phone = (vendor.phone || '').trim();
+  return includePhoneFallback && phone ? `Unnamed Vendor - ${phone}` : 'Unnamed Vendor';
+}
+
+export function getEffectiveStallLocationType(
+  stall: Pick<Stall, 'locationType' | 'stallLocationType' | 'isHomeBased' | 'marketId' | 'marketName'>
+): StallLocationType {
+  if (stall.stallLocationType === 'online' || stall.locationType === 'online_only') {
     return 'online_only';
   }
-  if (stall.isHomeBased || stall.marketId === 'mkt_home_shop' || nameLower.includes('home shop')) {
+  if (stall.locationType === 'home_shop' || stall.isHomeBased) {
+    return 'home_shop';
+  }
+  const nameLower = (stall.marketName || '').toLowerCase();
+  if (
+    stall.marketId === 'mkt_online_only' ||
+    nameLower.includes('online only') ||
+    nameLower.includes('online stall')
+  ) {
+    return 'online_only';
+  }
+  if (stall.marketId === 'mkt_home_shop' || nameLower.includes('home shop')) {
     return 'home_shop';
   }
   return 'in_market';
 }
 
-export function getStallLocationBadgeText(stall: Pick<Stall, 'locationType' | 'isHomeBased' | 'marketId' | 'marketName'>): string {
+export function isOnlineStall(
+  stall: Pick<Stall, 'locationType' | 'stallLocationType' | 'isHomeBased' | 'marketId' | 'marketName'>
+): boolean {
+  return getEffectiveStallLocationType(stall) === 'online_only';
+}
+
+export function getStallLocationBadgeText(
+  stall: Pick<Stall, 'locationType' | 'stallLocationType' | 'isHomeBased' | 'marketId' | 'marketName'>
+): string {
   const locType = getEffectiveStallLocationType(stall);
+  if (locType === 'online_only') return 'Online Stall - Delivery / Events';
   if (locType === 'home_shop') return 'Home Shop';
-  if (locType === 'online_only') return 'Online Only';
   return 'In Market';
+}
+
+export function getStallDisplayLocation(
+  stall: Pick<
+    Stall,
+    'locationType' | 'stallLocationType' | 'isHomeBased' | 'marketId' | 'marketName' | 'customLocation' | 'areaName' | 'townOrMarket' | 'lga' | 'state'
+  >
+): string {
+  if (isOnlineStall(stall)) {
+    const custom = (stall.customLocation || '').trim();
+    if (custom) return custom;
+    const area = (stall.areaName || '').trim();
+    if (area && !/eke awka|physical market|online stall/i.test(area)) return area;
+    const town = (stall.townOrMarket || '').trim();
+    if (town && !/eke awka|online only store/i.test(town)) return town;
+    return 'Delivery & Events Only';
+  }
+  if (stall.stallLocationType === 'other' && (stall.customLocation || '').trim()) {
+    return (stall.customLocation || '').trim();
+  }
+  return stall.marketName;
 }
 
 export function getLocalYmdDate(date: Date = new Date()): string {

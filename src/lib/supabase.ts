@@ -1179,11 +1179,38 @@ export function normalizeVendorRow(row: Record<string, unknown>): VendorAccount 
       : bool(row.kycVerified ?? row.kyc_verified, false)
         ? 'verified'
         : undefined;
+  const rawEmail = str(row.email).trim();
+  const rawPhone = str(row.phone ?? row.phone_number ?? row.whatsapp) || '';
+  const isBadName = (val: string) => {
+    const clean = val.trim();
+    if (!clean) return true;
+    if (clean.includes('@')) return true;
+    if (rawEmail && clean.toLowerCase() === rawEmail.toLowerCase()) return true;
+    return false;
+  };
+  const rawFullCandidate = str(row.fullName ?? row.full_name ?? row.displayName ?? row.display_name).trim();
+  const rawBrandCandidate = str(row.brandName ?? row.brand_name ?? row.name).trim();
+  const hadEmailAsName =
+    (Boolean(rawFullCandidate) && isBadName(rawFullCandidate)) ||
+    (Boolean(rawBrandCandidate) && isBadName(rawBrandCandidate));
+  const safeFallbackName = rawPhone ? `Unnamed Vendor - ${rawPhone}` : 'Unnamed Vendor';
+  const resolvedFullName = !isBadName(rawFullCandidate) ? rawFullCandidate : undefined;
+  const resolvedBrandName = !isBadName(rawBrandCandidate)
+    ? rawBrandCandidate
+    : resolvedFullName || safeFallbackName;
+  const needsNameFix =
+    bool(row.needsNameFix ?? row.needs_name_fix, false) ||
+    hadEmailAsName ||
+    (!resolvedFullName && resolvedBrandName.startsWith('Unnamed Vendor'));
+
   return {
     id: str(row.id) || `vnd_${Date.now()}`,
-    fullName: str(row.fullName ?? row.full_name) || undefined,
-    brandName: str(row.brandName ?? row.brand_name ?? row.name ?? row.full_name) || 'Market Vendor',
-    phone: str(row.phone ?? row.phone_number ?? row.whatsapp) || '',
+    fullName: resolvedFullName,
+    displayName: resolvedFullName || resolvedBrandName,
+    brandName: resolvedBrandName,
+    email: rawEmail || undefined,
+    needsNameFix: needsNameFix || undefined,
+    phone: rawPhone,
     whatsapp: str(row.whatsapp ?? row.whatsapp_number ?? row.phone) || undefined,
     marketId: str(row.marketId ?? row.market_id) || undefined,
     marketName: str(row.market ?? row.marketName ?? row.market_name) || undefined,
@@ -1228,6 +1255,8 @@ export function serializeVendorRow(
     brandName: v.brandName,
     name: v.brandName,
     ...(v.fullName ? { fullName: v.fullName, full_name: v.fullName } : {}),
+    ...(v.displayName || v.fullName ? { displayName: v.displayName || v.fullName, display_name: v.displayName || v.fullName } : {}),
+    ...(v.needsNameFix !== undefined ? { needsNameFix: Boolean(v.needsNameFix), needs_name_fix: Boolean(v.needsNameFix) } : {}),
     ...(v.whatsapp ? { whatsapp: v.whatsapp, whatsapp_number: v.whatsapp } : {}),
     ...(v.marketId ? { marketId: v.marketId, market_id: v.marketId } : {}),
     ...(v.marketName ? { market: v.marketName, marketName: v.marketName, market_name: v.marketName } : {}),
@@ -1345,10 +1374,31 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
       .find(Boolean) || undefined;
 
   const resolvedLocation = str(
-    row.location ?? row.townOrMarket ?? row.town_or_market ?? row.areaName ?? row.area_name
+    row.customLocation ?? row.custom_location ?? row.location ?? row.townOrMarket ?? row.town_or_market ?? row.areaName ?? row.area_name
   );
-  const resolvedMarketName =
-    str(row.market ?? row.marketName ?? row.market_name) || resolvedLocation || 'Southeast Market';
+  const rawStallLocType = str(row.stallLocationType ?? row.stall_location_type).toLowerCase();
+  const rawLocType = str(row.locationType ?? row.location_type).toLowerCase();
+  const rawMarketId = str(row.marketId ?? row.market_id);
+  const rawMarketName = str(row.market ?? row.marketName ?? row.market_name);
+  const detectedOnline =
+    rawStallLocType === 'online' ||
+    rawLocType === 'online_only' ||
+    rawMarketId === 'mkt_online_only' ||
+    rawMarketName.toLowerCase().includes('online stall') ||
+    rawMarketName.toLowerCase().includes('online only');
+  const stallLocationType: Stall['stallLocationType'] = detectedOnline
+    ? 'online'
+    : rawStallLocType === 'other'
+      ? 'other'
+      : 'physical';
+  const effectiveLocationType: Stall['locationType'] = detectedOnline
+    ? 'online_only'
+    : (rawLocType as Stall['locationType']) || (bool(row.isHomeBased ?? row.is_home_based, false) ? 'home_shop' : 'in_market');
+  const resolvedMarketName = detectedOnline
+    ? resolvedLocation || 'Online Stall - Delivery / Events'
+    : rawMarketName || resolvedLocation || 'Southeast Market';
+  const rawOwnerName = str(row.owner_name ?? row.vendorName ?? row.vendor_name).trim();
+  const safeOwnerName = rawOwnerName && !rawOwnerName.includes('@') ? rawOwnerName : 'Unnamed Vendor';
 
   const rawKyc = str(row.kycStatus ?? row.kyc_status, '').toLowerCase();
   const kycStatus: Stall['kycStatus'] =
@@ -1362,23 +1412,26 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     id: str(row.id) || `stall_${Date.now()}`,
     slug: str(row.slug) || undefined,
     vendorId: str(row.vendorId ?? row.vendor_id) || undefined,
-    vendorName: str(row.owner_name ?? row.vendorName ?? row.vendor_name) || 'Verified Vendor',
-    stallName: str(row.stall_name ?? row.stallName ?? row.name ?? row.owner_name) || 'Market Stall',
+    vendorName: safeOwnerName,
+    stallName: str(row.stall_name ?? row.stallName ?? row.name ?? safeOwnerName) || 'Market Stall',
     phone: str(row.owner_phone ?? row.phone ?? row.whatsapp) || '',
-    marketId: str(row.marketId ?? row.market_id) || '',
+    marketId: detectedOnline ? '' : rawMarketId,
     marketName: resolvedMarketName,
     state: normalizeState(row.state),
-    lga: str(row.lga) || 'Awka South',
+    lga: str(row.lga) || (detectedOnline ? '' : 'Awka South'),
     marketDay: normalizeMarketDay(row.marketDay ?? row.market_day),
     image: resolvedCover,
     profileImage: resolvedProfile,
-    areaName: str(row.areaName ?? row.area_name ?? row.location) || undefined,
+    areaName: str(row.areaName ?? row.area_name ?? row.custom_location ?? row.location) || undefined,
     landmark: str(row.landmark) || undefined,
     latitude: row.latitude != null ? num(row.latitude) : undefined,
     longitude: row.longitude != null ? num(row.longitude) : undefined,
     showExactLocation: bool(row.showExactLocation ?? row.show_exact_location, false),
-    isHomeBased: bool(row.isHomeBased ?? row.is_home_based, false),
-    locationType: (str(row.locationType ?? row.location_type) || 'in_market') as Stall['locationType'],
+    isHomeBased: bool(row.isHomeBased ?? row.is_home_based, false) || effectiveLocationType === 'home_shop',
+    locationType: effectiveLocationType,
+    stallLocationType,
+    shopType: str(row.shopType ?? row.shop_type) || undefined,
+    customLocation: str(row.customLocation ?? row.custom_location) || (detectedOnline || stallLocationType === 'other' ? resolvedLocation : undefined),
     description: str(row.description) || '',
     categories: strArray(row.items ?? row.categories, ['Foodstuff']),
     approvalStatus,
@@ -1412,8 +1465,22 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
 export function serializeStallRow(s: Stall): Record<string, unknown> {
   const coverUrl = (s.image || '').trim();
   const profileUrl = (s.profileImage || '').trim();
-  const locationText = (s.townOrMarket || s.areaName || s.marketName || '').trim();
   const itemsList = Array.isArray(s.categories) && s.categories.length > 0 ? s.categories : ['Foodstuff'];
+
+  const isOnline = s.stallLocationType === 'online' || s.locationType === 'online_only';
+  const isOther = s.stallLocationType === 'other';
+  const effectiveLocationText = (
+    s.customLocation ||
+    s.townOrMarket ||
+    s.areaName ||
+    s.marketName ||
+    (isOnline ? 'Delivery / Events' : '')
+  ).trim();
+  const marketLabel = isOnline
+    ? effectiveLocationText || 'Online Stall - Delivery / Events'
+    : isOther
+      ? effectiveLocationText || s.marketName
+      : s.marketName;
 
   const base: Record<string, unknown> = {
     id: s.id,
@@ -1421,8 +1488,8 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     owner_name: s.vendorName,
     owner_phone: s.phone,
     stall_name: s.stallName,
-    location: locationText,
-    market: s.marketName,
+    location: effectiveLocationText,
+    market: marketLabel,
     items: itemsList.join(', '),
     description: s.description || '',
     cover_image_url: coverUrl,
@@ -1446,10 +1513,10 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     stallName: s.stallName,
     name: s.stallName,
     phone: s.phone,
-    marketId: s.marketId,
-    market_id: s.marketId,
-    marketName: s.marketName,
-    market_name: s.marketName,
+    marketId: isOnline || isOther ? null : s.marketId || null,
+    market_id: isOnline || isOther ? null : s.marketId || null,
+    marketName: marketLabel,
+    market_name: marketLabel,
     state: s.state,
     lga: s.lga,
     marketDay: s.marketDay,
@@ -1459,15 +1526,19 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     coverImage: coverUrl,
     profileImage: profileUrl,
     profile_image: profileUrl,
-    areaName: s.areaName || '',
-    area_name: s.areaName || '',
+    areaName: s.customLocation || s.areaName || '',
+    area_name: s.customLocation || s.areaName || '',
     landmark: s.landmark || '',
     showExactLocation: Boolean(s.showExactLocation),
     show_exact_location: Boolean(s.showExactLocation),
     isHomeBased: Boolean(s.isHomeBased),
     is_home_based: Boolean(s.isHomeBased),
-    locationType: s.locationType || 'in_market',
-    location_type: s.locationType || 'in_market',
+    locationType: isOnline ? 'online_only' : s.locationType || 'in_market',
+    location_type: isOnline ? 'online_only' : s.locationType || 'in_market',
+    stallLocationType: isOnline ? 'online' : isOther ? 'other' : s.stallLocationType || 'physical',
+    stall_location_type: isOnline ? 'online' : isOther ? 'other' : s.stallLocationType || 'physical',
+    ...(s.shopType ? { shopType: s.shopType, shop_type: s.shopType } : {}),
+    ...(s.customLocation ? { customLocation: s.customLocation, custom_location: s.customLocation } : {}),
     categories: itemsList,
     approvalStatus: s.approvalStatus || 'approved',
     approval_status: s.approvalStatus || 'approved',
