@@ -632,6 +632,7 @@ interface MarketContextValue {
     description?: string;
     availableDays: MarketDay[];
     aiRedesigned?: boolean;
+    hiddenByAdmin?: boolean;
   }) => Promise<void>;
 
   deleteVendorStallItem: (stallItemId: string) => Promise<void>;
@@ -5428,6 +5429,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       description?: string;
       availableDays: MarketDay[];
       aiRedesigned?: boolean;
+      hiddenByAdmin?: boolean;
     }) => {
       if (!activeActorId) throw new Error('Please log in first to add or edit products.');
       if (isPureBuyerSession({ isAdmin, currentVendor, currentBuyer, activeActorId })) {
@@ -5504,10 +5506,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         extraPhotos: payload.extraPhotos ?? existing?.extraPhotos,
         tags: payload.tags ?? existing?.tags,
         description: payload.description?.trim() ?? existing?.description,
-        hiddenByAdmin: existing?.hiddenByAdmin || false,
+        hiddenByAdmin:
+          isAdmin && typeof payload.hiddenByAdmin === 'boolean'
+            ? payload.hiddenByAdmin
+            : existing?.hiddenByAdmin || false,
         aiRedesigned: Boolean(payload.aiRedesigned ?? existing?.aiRedesigned),
-        marketId: targetStall.marketId,
-        marketName: targetStall.marketName,
+        marketId: targetStall.marketId || '',
+        marketName: targetStall.marketName || 'Online Stall',
         state: targetStall.state,
         availableDays:
           Array.isArray(payload.availableDays) && payload.availableDays.length > 0

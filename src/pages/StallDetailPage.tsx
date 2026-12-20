@@ -17,6 +17,7 @@ import {
   MessageCircle,
   Minus,
   Navigation,
+  Package,
   Pencil,
   Phone,
   Plus,
@@ -584,13 +585,24 @@ export const StallDetailPage: React.FC = () => {
       {/* LOCKED BLACK HEADER */}
       <header className="bg-[#0A0A0A] text-[#FFFFFF] border-b-2 border-[#D4AF37]">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 py-6 sm:py-8 space-y-6">
-          <Link
-            to="/stalls"
-            className="inline-flex items-center gap-2 text-xs font-semibold text-[#FFFFFF]/80 hover:text-[#D4AF37]"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            All Online Stalls
-          </Link>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Link
+              to="/stalls"
+              className="inline-flex items-center gap-2 text-xs font-semibold text-[#FFFFFF]/80 hover:text-[#D4AF37]"
+            >
+              <ArrowLeft className="h-4 w-4" />
+              All Online Stalls
+            </Link>
+            {isAdmin && (
+              <Link
+                to={`/admin?tab=stalls&stallId=${encodeURIComponent(stall.id)}&manageProducts=1`}
+                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold transition-colors shrink-0"
+              >
+                <Package className="h-4 w-4" />
+                Manage Products
+              </Link>
+            )}
+          </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
             <div className="relative lg:col-span-5 rounded-2xl overflow-hidden border border-[#D4AF37]/40 aspect-[4/3] lg:aspect-auto min-h-[240px] bg-[#0A0A0A]">
@@ -1029,8 +1041,17 @@ export const StallDetailPage: React.FC = () => {
           </div>
 
           {items.length === 0 ? (
-            <div className="rounded-xl border border-[#0A0A0A]/15 bg-[#FFFFFF] p-6 text-center text-sm text-[#333333]">
-              No matching products listed in this stall yet.
+            <div className="rounded-xl border border-[#0A0A0A]/15 bg-[#FFFFFF] p-6 text-center text-sm text-[#333333] space-y-3">
+              <p>No matching products listed in this stall yet.</p>
+              {isAdmin && (
+                <Link
+                  to={`/admin?tab=stalls&stallId=${encodeURIComponent(stall.id)}&manageProducts=1`}
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold transition-colors"
+                >
+                  <Package className="h-4 w-4" />
+                  Manage Products
+                </Link>
+              )}
             </div>
           ) : (
             <div className="space-y-4">
