@@ -72,7 +72,7 @@ export const MarketImage: React.FC<MarketImageProps> = ({
           setFailedFallback(true);
         }
       }}
-      className={cn('object-cover', className)}
+      className={cn('object-contain object-center', className)}
     />
   );
 };

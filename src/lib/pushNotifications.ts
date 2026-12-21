@@ -11,16 +11,24 @@ import {
 } from './supabase';
 import {
   audienceToStateLabel,
+  type AutoPushSettings,
+  DEFAULT_AUTO_PUSH_SETTINGS,
   getPushTemplateByNumber,
+  matchesTimePeriodCategory,
+  NIGHT_ORDER_VENDOR_TEMPLATE,
+  normalizeMarketTypeLabel,
   PRELOADED_PUSH_TEMPLATES,
   PushAudience,
   PushCategoryKey,
   PushNotificationTemplate,
   PushRepeatFrequency,
   renderPushTemplateText,
+  resolveTargetAudienceForEvent,
   resolveVendorBrandName,
   ScheduledPushRecord,
   ScheduledPushStatus,
+  TIME_BASED_PUSH_TEMPLATES,
+  type TimeBasedPushPeriod,
 } from '../data/pushTemplates';
 
 export interface PublicPushConfig {
@@ -1173,13 +1181,21 @@ export async function fetchAndSeedPushMessages(): Promise<PushNotificationTempla
   }
 
   const normMap = new Map(normalizedRows.map((t) => [t.id, t]));
+  const hasClosingPhrase = (text?: string) =>
+    /market dey close|market don close|before e close|buy before e close/i.test(text || '');
+
   return PRELOADED_PUSH_TEMPLATES.map((base) => {
     const saved = normMap.get(base.id);
     if (!saved) return base;
+    const staleClosing = hasClosingPhrase(saved.title) || hasClosingPhrase(saved.message);
+    if (staleClosing) {
+      // Automatically upgrade legacy closing text to 24/7 wording
+      void upsertResilient('push_messages', serializeTemplateToPushMessageRow({ ...base, enabled: saved.enabled })).catch(() => undefined);
+    }
     return {
       ...base,
-      title: saved.title || base.title,
-      message: saved.message || base.message,
+      title: staleClosing ? base.title : saved.title || base.title,
+      message: staleClosing ? base.message : saved.message || base.message,
       defaultAudience: saved.defaultAudience || base.defaultAudience,
       enabled: typeof saved.enabled === 'boolean' ? saved.enabled : base.enabled,
       imageUrl: saved.imageUrl || base.imageUrl,
@@ -1226,7 +1242,7 @@ function normalizePushLogRow(row: Record<string, unknown>, index: number): PushL
 
   return {
     id: cleanStr(row.id) || `log_${index}_${Date.now()}`,
-    templateId: cleanStr(row.message_id ?? row.template_id ?? payload.template_id) || undefined,
+    templateId: cleanStr(row.template_id ?? payload.template_id ?? row.message_id) || undefined,
     title: cleanStr(row.title ?? payload.title) || 'EGO OLE? - Push Alert',
     message: cleanStr(row.message ?? row.body ?? payload.message) || '',
     audience,
@@ -1263,17 +1279,147 @@ export async function fetchPushLogs(): Promise<PushLogRecordNormalized[]> {
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
+const resolvedPushMessageIdCache = new Map<string, string>();
+
+function isForeignKeyConstraintError(err: unknown): boolean {
+  if (!err) return false;
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+  return (
+    code === '23503' ||
+    msg.includes('foreign key constraint') ||
+    msg.includes('push_logs_message_id_fkey')
+  );
+}
+
+function findMatchingPushMessageId(
+  rows: Record<string, unknown>[],
+  templateId: string
+): string | null {
+  const uuidCandidate = isUuidString(templateId)
+    ? templateId.toLowerCase()
+    : toDeterministicUuid(templateId);
+
+  for (const r of rows) {
+    const payload =
+      r.payload && typeof r.payload === 'object' ? (r.payload as Record<string, unknown>) : {};
+    const rowId = cleanStr(r.id);
+    const rowTemplateId = cleanStr(r.template_id ?? payload.template_id);
+    if (
+      rowId === templateId ||
+      rowId.toLowerCase() === uuidCandidate ||
+      rowTemplateId === templateId ||
+      rowTemplateId.toLowerCase() === uuidCandidate
+    ) {
+      return rowId || null;
+    }
+  }
+  return null;
+}
+
+async function ensurePushMessageExists(
+  templateId: string,
+  fallback: {
+    title: string;
+    message: string;
+    audience: PushAudience;
+    imageUrl?: string;
+    targetUrl?: string;
+  }
+): Promise<string | null> {
+  const cleanId = templateId.trim();
+  if (!cleanId) return null;
+
+  const cached = resolvedPushMessageIdCache.get(cleanId);
+  if (cached) return cached;
+
+  // 1. Check if the template already exists in push_messages (works for both text & uuid PKs)
+  try {
+    const existingRes = await fetchTableRows('push_messages');
+    if (!existingRes.error && existingRes.rows.length > 0) {
+      const existingId = findMatchingPushMessageId(existingRes.rows, cleanId);
+      if (existingId) {
+        resolvedPushMessageIdCache.set(cleanId, existingId);
+        return existingId;
+      }
+    }
+  } catch {
+    // Proceed to upsert attempt
+  }
+
+  // 2. Option 2: Insert the template into push_messages first before writing push_logs
+  const uuidCandidate = isUuidString(cleanId)
+    ? cleanId.toLowerCase()
+    : toDeterministicUuid(cleanId);
+  const matchedTemplate = PRELOADED_PUSH_TEMPLATES.find(
+    (t) => t.id === cleanId || toDeterministicUuid(t.id) === uuidCandidate
+  );
+  const templateToInsert: PushNotificationTemplate = matchedTemplate || {
+    id: cleanId,
+    number: 0,
+    category: 'services_system',
+    categoryLabel: 'D. SERVICES & SYSTEM',
+    title: fallback.title || 'EGO OLE? - Push Alert',
+    message: fallback.message || '',
+    defaultAudience: fallback.audience || 'all',
+    triggerType: 'manual',
+    triggerLabel: 'Manual Sender',
+    scheduleDescription: '',
+    enabled: true,
+    imageUrl: fallback.imageUrl,
+  };
+
+  try {
+    const savedRows = await upsertResilient(
+      'push_messages',
+      serializeTemplateToPushMessageRow(templateToInsert)
+    );
+    const savedId = cleanStr(savedRows[0]?.id);
+    if (savedId) {
+      resolvedPushMessageIdCache.set(cleanId, savedId);
+      return savedId;
+    }
+
+    // Re-read once in case RLS hid the returning row
+    const recheck = await fetchTableRows('push_messages');
+    if (!recheck.error && recheck.rows.length > 0) {
+      const foundId = findMatchingPushMessageId(recheck.rows, cleanId);
+      if (foundId) {
+        resolvedPushMessageIdCache.set(cleanId, foundId);
+        return foundId;
+      }
+    }
+  } catch (err) {
+    console.warn(
+      '[push_messages ensure skipped]',
+      sanitizePushErrorMessage(err)
+    );
+  }
+
+  return null;
+}
+
 async function savePushLogToSupabase(record: PushLogRecordNormalized): Promise<void> {
   const dbId = isUuidString(record.id) ? record.id.toLowerCase() : toDeterministicUuid(record.id);
-  const templateDbId = record.templateId
-    ? isUuidString(record.templateId)
-      ? record.templateId.toLowerCase()
-      : toDeterministicUuid(record.templateId)
-    : undefined;
 
-  await upsertResilient('push_logs', {
+  // Ensure parent template row exists in push_messages first and use its exact DB id (or null)
+  let resolvedMessageId: string | null = null;
+  if (record.templateId) {
+    resolvedMessageId = await ensurePushMessageExists(record.templateId, {
+      title: record.title,
+      message: record.message,
+      audience: record.audience,
+      imageUrl: record.imageUrl,
+      targetUrl: record.targetUrl,
+    });
+  }
+
+  const basePayload: Record<string, unknown> = {
     id: dbId,
-    message_id: templateDbId || record.templateId || null,
+    message_id: resolvedMessageId,
     template_id: record.templateId || null,
     title: record.title,
     message: record.message,
@@ -1287,7 +1433,9 @@ async function savePushLogToSupabase(record: PushLogRecordNormalized): Promise<v
     delivered_count: record.deliveredCount ?? 0,
     onesignal_sent: record.onesignalSent ?? 0,
     web_push_sent: record.webPushSent ?? 0,
-    open_rate: record.openRate || (record.status === 'Scheduled' ? 'Scheduled' : `${record.deliveredCount ?? 0} sent`),
+    open_rate:
+      record.openRate ||
+      (record.status === 'Scheduled' ? 'Scheduled' : `${record.deliveredCount ?? 0} sent`),
     trigger_key: record.triggerKey || null,
     error: record.error || null,
     created_at: record.createdAt,
@@ -1311,7 +1459,27 @@ async function savePushLogToSupabase(record: PushLogRecordNormalized): Promise<v
       error: record.error,
       created_at: record.createdAt,
     },
-  });
+  };
+
+  try {
+    await upsertResilient('push_logs', basePayload);
+  } catch (err) {
+    // Safe fallback if push_logs_message_id_fkey points to a different table (e.g. messages) or stale cache
+    if (isForeignKeyConstraintError(err)) {
+      if (record.templateId) {
+        resolvedPushMessageIdCache.delete(record.templateId.trim());
+      }
+      console.warn(
+        '[push_logs FK fallback] Retrying log insert with message_id=null while preserving template_id.'
+      );
+      await upsertResilient('push_logs', {
+        ...basePayload,
+        message_id: null,
+      });
+      return;
+    }
+    throw err;
+  }
 }
 
 function matchSubscriptionAudience(
@@ -1823,16 +1991,161 @@ export async function cancelScheduledPushApi(recordId: string): Promise<{
   }
 }
 
+// ============================================================================
+// AUTO PUSH SETTINGS (Supabase `auto_push_settings` + server store fallback)
+// ============================================================================
+function normalizeAutoPushSettingsRow(row?: Record<string, unknown> | null): AutoPushSettings {
+  if (!row) return { ...DEFAULT_AUTO_PUSH_SETTINGS };
+  const validTime = (val: unknown, fallback: string) => {
+    const s = cleanStr(val, fallback);
+    return /^\d{2}:\d{2}$/.test(s) ? s : fallback;
+  };
+  return {
+    id: cleanStr(row.id, 'default'),
+    masterEnabled: asBool(row.master_enabled ?? row.masterEnabled, true),
+    newVendorEnabled: asBool(row.new_vendor_enabled ?? row.newVendorEnabled, true),
+    newProductEnabled: asBool(row.new_product_enabled ?? row.newProductEnabled, true),
+    priceDropEnabled: asBool(row.price_drop_enabled ?? row.priceDropEnabled, true),
+    newStallEnabled: asBool(row.new_stall_enabled ?? row.newStallEnabled, true),
+    vendorPromoEnabled: asBool(row.vendor_promo_enabled ?? row.vendorPromoEnabled, true),
+    newServiceEnabled: asBool(row.new_service_enabled ?? row.newServiceEnabled, true),
+    morningEnabled: asBool(row.morning_enabled ?? row.morningEnabled, true),
+    morningTime: validTime(row.morning_time ?? row.morningTime, '07:00'),
+    afternoonEnabled: asBool(row.afternoon_enabled ?? row.afternoonEnabled, true),
+    afternoonTime: validTime(row.afternoon_time ?? row.afternoonTime, '13:00'),
+    nightEnabled: asBool(row.night_enabled ?? row.nightEnabled, true),
+    nightTime: validTime(row.night_time ?? row.nightTime, '19:00'),
+    updatedAt: cleanStr(row.updated_at ?? row.updatedAt) || undefined,
+  };
+}
+
+let cachedAutoPushSettings: AutoPushSettings | null = null;
+
+export async function fetchAutoPushSettings(): Promise<AutoPushSettings> {
+  try {
+    const res = await fetchTableRows('auto_push_settings');
+    if (!res.missingTable && !res.error && res.rows.length > 0) {
+      const target = res.rows.find((r) => cleanStr(r.id) === 'default') || res.rows[0];
+      const normalized = normalizeAutoPushSettingsRow(target);
+      cachedAutoPushSettings = normalized;
+      return normalized;
+    }
+  } catch {
+    // Fallback to server store endpoint below
+  }
+
+  try {
+    const resp = await fetch('/api/push/auto-settings', {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    const data = await safeParsePushJson<{ ok?: boolean; settings?: Record<string, unknown> } | null>(
+      resp,
+      null
+    );
+    if (data?.settings) {
+      const normalized = normalizeAutoPushSettingsRow(data.settings);
+      cachedAutoPushSettings = normalized;
+      return normalized;
+    }
+  } catch {
+    // Keep defaults
+  }
+
+  return cachedAutoPushSettings || { ...DEFAULT_AUTO_PUSH_SETTINGS };
+}
+
+export async function saveAutoPushSettings(
+  next: AutoPushSettings
+): Promise<{ ok: boolean; settings: AutoPushSettings; storedIn: 'supabase' | 'server'; error?: string }> {
+  const nowIso = new Date().toISOString();
+  const cleanSettings: AutoPushSettings = {
+    ...DEFAULT_AUTO_PUSH_SETTINGS,
+    ...next,
+    id: 'default',
+    updatedAt: nowIso,
+  };
+  cachedAutoPushSettings = cleanSettings;
+
+  let savedSupabase = false;
+  try {
+    await upsertResilient('auto_push_settings', {
+      id: 'default',
+      master_enabled: cleanSettings.masterEnabled,
+      new_vendor_enabled: cleanSettings.newVendorEnabled,
+      new_product_enabled: cleanSettings.newProductEnabled,
+      price_drop_enabled: cleanSettings.priceDropEnabled,
+      new_stall_enabled: cleanSettings.newStallEnabled,
+      vendor_promo_enabled: cleanSettings.vendorPromoEnabled,
+      new_service_enabled: cleanSettings.newServiceEnabled,
+      morning_enabled: cleanSettings.morningEnabled,
+      morning_time: cleanSettings.morningTime,
+      afternoon_enabled: cleanSettings.afternoonEnabled,
+      afternoon_time: cleanSettings.afternoonTime,
+      night_enabled: cleanSettings.nightEnabled,
+      night_time: cleanSettings.nightTime,
+      updated_at: nowIso,
+    });
+    savedSupabase = true;
+  } catch (err) {
+    console.warn('[auto_push_settings Supabase save fallback]', sanitizePushErrorMessage(err));
+  }
+
+  // Always sync with server.ts 1-minute scheduler too
+  try {
+    await fetch('/api/push/auto-settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(cleanSettings),
+    });
+  } catch {
+    // Non-blocking if offline
+  }
+
+  return {
+    ok: true,
+    settings: cleanSettings,
+    storedIn: savedSupabase ? 'supabase' : 'server',
+  };
+}
+
+function isTemplateEventAllowed(
+  settings: AutoPushSettings,
+  templateNumber: 3 | 4 | 5 | 9 | 12 | 19
+): boolean {
+  if (!settings.masterEnabled) return false;
+  switch (templateNumber) {
+    case 3:
+      return settings.newProductEnabled;
+    case 4:
+      return settings.priceDropEnabled;
+    case 5:
+      return settings.newStallEnabled;
+    case 9:
+      return settings.vendorPromoEnabled;
+    case 12:
+      return settings.newVendorEnabled;
+    case 19:
+      return settings.newServiceEnabled;
+    default:
+      return true;
+  }
+}
+
 // Strict in-memory + DB deduplication so 1 vendor action = 1 push notification
 const dispatchedAutomatedKeys = new Set<string>();
 
 export async function sendAutomatedTemplatePush(params: {
-  templateNumber: 3 | 4 | 5 | 9 | 12;
+  templateNumber: 3 | 4 | 5 | 9 | 12 | 19;
   state?: string | null;
   stallName?: string | null;
   brandName?: string | null;
   businessName?: string | null;
   productName?: string | null;
+  marketName?: string | null;
+  marketType?: string | null;
+  marketLocation?: string | null;
+  price?: number | string | null;
   url?: string;
   dedupeKey: string;
 }): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
@@ -1842,15 +2155,20 @@ export async function sendAutomatedTemplatePush(params: {
     }
     dispatchedAutomatedKeys.add(params.dedupeKey);
 
+    const [settings, templates, logs] = await Promise.all([
+      fetchAutoPushSettings().catch(() => ({ ...DEFAULT_AUTO_PUSH_SETTINGS })),
+      fetchAndSeedPushMessages().catch(() => PRELOADED_PUSH_TEMPLATES),
+      fetchPushLogs().catch(() => [] as PushLogRecordNormalized[]),
+    ]);
+
+    if (!isTemplateEventAllowed(settings, params.templateNumber)) {
+      return { ok: true, skipped: true };
+    }
+
     const baseTemplate = getPushTemplateByNumber(params.templateNumber);
     if (!baseTemplate) {
       return { ok: false, error: `Template #${params.templateNumber} not found.` };
     }
-
-    const [templates, logs] = await Promise.all([
-      fetchAndSeedPushMessages().catch(() => PRELOADED_PUSH_TEMPLATES),
-      fetchPushLogs().catch(() => [] as PushLogRecordNormalized[]),
-    ]);
 
     if (logs.some((l) => l.triggerKey === params.dedupeKey)) {
       return { ok: true, skipped: true };
@@ -1862,26 +2180,31 @@ export async function sendAutomatedTemplatePush(params: {
     }
 
     const stateLabel = (params.state || '').trim() || 'South East';
+    const marketTypeLabel = normalizeMarketTypeLabel(params.marketType);
     const safeBrandName = resolveVendorBrandName({
       stallName: params.stallName,
       brandName: params.brandName,
       businessName: params.businessName,
       state: stateLabel,
     });
-
-    const renderedTitle = renderPushTemplateText(activeTmpl.title, {
+    const templateVars = {
       state: stateLabel,
       vendorName: safeBrandName,
       productName: params.productName,
-    });
-    const renderedMessage = renderPushTemplateText(activeTmpl.message, {
-      state: stateLabel,
-      vendorName: safeBrandName,
-      productName: params.productName,
-    });
+      marketName: params.marketName,
+      marketType: marketTypeLabel,
+      marketLocation: params.marketLocation,
+      price: params.price,
+    };
 
-    // Template 12 (New Vendor Joined) goes to vendor's state + all South East users in ONE send
-    const targetAudience: PushAudience = 'all';
+    const renderedTitle = renderPushTemplateText(activeTmpl.title, templateVars);
+    const renderedMessage = renderPushTemplateText(activeTmpl.message, templateVars);
+
+    // State + Online rule: Online -> All South East, Physical Market -> Vendor's state
+    const targetAudience: PushAudience = resolveTargetAudienceForEvent({
+      state: stateLabel,
+      marketType: marketTypeLabel,
+    });
 
     const res = await dispatchViaApiAndLog({
       title: renderedTitle,
@@ -1897,6 +2220,35 @@ export async function sendAutomatedTemplatePush(params: {
   } catch (err) {
     return { ok: false, error: sanitizePushErrorMessage(err) };
   }
+}
+
+export async function sendNightOrderVendorAlert(params: {
+  vendorId?: string;
+  productName: string;
+  state?: string | null;
+  url?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const stateLabel = (params.state || '').trim() || 'South East';
+  const renderedTitle = renderPushTemplateText(NIGHT_ORDER_VENDOR_TEMPLATE.title, {
+    state: stateLabel,
+    productName: params.productName,
+  });
+  const renderedMessage = renderPushTemplateText(NIGHT_ORDER_VENDOR_TEMPLATE.message, {
+    state: stateLabel,
+    productName: params.productName,
+  });
+
+  const res = await dispatchViaApiAndLog({
+    title: renderedTitle,
+    message: renderedMessage,
+    audience: 'vendors',
+    recipientVendorId: params.vendorId,
+    recipientRole: 'vendor',
+    url: params.url || '/vendor/dashboard',
+    requireActiveSubscription: false,
+  });
+
+  return { ok: res.ok, error: res.ok ? undefined : res.error };
 }
 
 export async function updatePushTemplateApi(params: {
@@ -2145,38 +2497,154 @@ export async function triggerPushCronCheckApi(): Promise<{
       if (res.ok) dispatchedCount += 1;
     };
 
-    // Template 1: Daily Market Opening (7:00 AM WAT)
-    if (watHour === 7 && watMinute >= 0 && watMinute <= 20) {
-      await triggerAutomatedTemplate('tpl_01', `daily_opening_${todayYmd}`, '/markets');
-    }
+    // Template 1: Daily 24/7 Market Opening + Morning/Afternoon/Night Time-Based Auto Push
+    const autoSettings = await fetchAutoPushSettings().catch(() => ({ ...DEFAULT_AUTO_PUSH_SETTINGS }));
 
-    // Template 6: Market Day Reminder (6:00 AM WAT)
-    if (watHour === 6 && watMinute >= 0 && watMinute <= 15) {
-      await triggerAutomatedTemplate('tpl_06', `market_day_${todayYmd}`, '/markets');
-    }
-
-    // Template 7: Weekend Market Special (Friday 6:00 PM WAT)
-    if (dayOfWeek === 5 && watHour === 18 && watMinute <= 20) {
-      await triggerAutomatedTemplate('tpl_07', `weekend_special_${todayYmd}`, '/markets');
-    }
-
-    // Christmas & New Year Festive annual check at 8:00 AM WAT (Templates 22-26)
-    const festiveMonth = watNow.getUTCMonth() + 1;
-    const festiveDate = watNow.getUTCDate();
-    const festiveMapping: Record<string, string> = {
-      '12-24': 'tpl_22',
-      '12-25': 'tpl_23',
-      '12-26': 'tpl_24',
-      '12-31': 'tpl_25',
-      '1-1': 'tpl_26',
+    const parseHhMm = (hhmm: string, fallbackH: number, fallbackM: number) => {
+      const m = /^(\d{2}):(\d{2})$/.exec((hhmm || '').trim());
+      if (!m) return { h: fallbackH, min: fallbackM };
+      return { h: Math.min(23, Number(m[1])), min: Math.min(59, Number(m[2])) };
     };
-    const festiveTemplateId = festiveMapping[`${festiveMonth}-${festiveDate}`];
-    if (festiveTemplateId && watHour === 8 && watMinute <= 25) {
-      await triggerAutomatedTemplate(
-        festiveTemplateId,
-        `festive_${festiveTemplateId}_${todayYmd}`,
-        '/markets'
-      );
+
+    const runTimeBasedPeriodPush = async (
+      period: TimeBasedPushPeriod,
+      enabled: boolean,
+      timeStr: string
+    ) => {
+      if (!autoSettings.masterEnabled || !enabled) return;
+      const triggerKey = `time_${period}_${todayYmd}`;
+      if (alreadyTriggeredToday.has(triggerKey)) return;
+
+      const { h, min } = parseHhMm(timeStr, period === 'morning' ? 7 : period === 'afternoon' ? 13 : 19, 0);
+      const nowTotal = watHour * 60 + watMinute;
+      const targetTotal = h * 60 + min;
+      if (nowTotal < targetTotal || nowTotal > targetTotal + 20) return;
+
+      alreadyTriggeredToday.add(triggerKey);
+
+      const periodDef = TIME_BASED_PUSH_TEMPLATES[period];
+      let matchedProduct: Record<string, unknown> | null = null;
+      let matchedStall: Record<string, unknown> | null = null;
+
+      try {
+        const [prodRes, stallRes] = await Promise.all([
+          fetchTableRows('products'),
+          fetchTableRows('stalls'),
+        ]);
+        const stallList = !stallRes.error ? stallRes.rows : [];
+        const prodList = !prodRes.error ? prodRes.rows : [];
+        const stallById = new Map<string, Record<string, unknown>>();
+        for (const st of stallList) {
+          const sid = cleanStr(st.id);
+          if (sid) stallById.set(sid, st);
+        }
+
+        const candidates = prodList.filter((p) => {
+          if (p.hidden_by_admin === true || p.is_published === false) return false;
+          const haystack = [
+            cleanStr(p.name),
+            cleanStr(p.item_name),
+            cleanStr(p.category),
+            cleanStr(p.description),
+            cleanStr(p.tags),
+          ].join(' ');
+          return matchesTimePeriodCategory(period, haystack);
+        });
+
+        if (candidates.length > 0) {
+          const chosen = candidates[Math.floor(Math.random() * candidates.length)];
+          matchedProduct = chosen;
+          const sid = cleanStr(chosen.stall_id ?? chosen.stallId);
+          matchedStall = stallById.get(sid) || null;
+        }
+      } catch {
+        // Use general 24/7 fallback message
+      }
+
+      if (matchedProduct) {
+        const stateLabel = cleanStr(matchedStall?.state ?? matchedProduct.state) || 'South East';
+        const marketTypeLabel = normalizeMarketTypeLabel(
+          cleanStr(matchedStall?.stall_location_type ?? matchedStall?.market_type ?? matchedStall?.shop_type)
+        );
+        const brandName = resolveVendorBrandName({
+          stallName: cleanStr(matchedStall?.stall_name ?? matchedStall?.name),
+          brandName: cleanStr(matchedStall?.brand_name),
+          state: stateLabel,
+        });
+        const marketName =
+          cleanStr(matchedStall?.market_name) ||
+          (marketTypeLabel === 'Online' ? 'Online Stall' : `${stateLabel} Market`);
+        const productName =
+          cleanStr(matchedProduct.item_name ?? matchedProduct.name) || 'Fresh Market Item';
+        const audience = resolveTargetAudienceForEvent({
+          state: stateLabel,
+          marketType: marketTypeLabel,
+        });
+        const vars = {
+          state: stateLabel,
+          vendorName: brandName,
+          productName,
+          marketName,
+          marketType: marketTypeLabel,
+        };
+        const res = await dispatchViaApiAndLog({
+          title: renderPushTemplateText(periodDef.title, vars),
+          message: renderPushTemplateText(periodDef.message, vars),
+          audience,
+          templateId: period === 'morning' ? 'tpl_01' : period === 'afternoon' ? 'tpl_13' : 'tpl_02',
+          triggerKey,
+          url: '/markets',
+          preloadedSubscriptions: subscriptions,
+        });
+        if (res.ok) dispatchedCount += 1;
+      } else {
+        const vars = { state: 'South East', marketName: 'All South East Markets' };
+        const res = await dispatchViaApiAndLog({
+          title: renderPushTemplateText(periodDef.title, vars),
+          message: renderPushTemplateText(periodDef.fallbackMessage, vars),
+          audience: 'all',
+          templateId: period === 'morning' ? 'tpl_01' : period === 'afternoon' ? 'tpl_13' : 'tpl_02',
+          triggerKey,
+          url: '/markets',
+          preloadedSubscriptions: subscriptions,
+        });
+        if (res.ok) dispatchedCount += 1;
+      }
+    };
+
+    if (autoSettings.masterEnabled) {
+      await runTimeBasedPeriodPush('morning', autoSettings.morningEnabled, autoSettings.morningTime);
+      await runTimeBasedPeriodPush('afternoon', autoSettings.afternoonEnabled, autoSettings.afternoonTime);
+      await runTimeBasedPeriodPush('night', autoSettings.nightEnabled, autoSettings.nightTime);
+
+      // Template 6: Market Day Reminder (6:00 AM WAT)
+      if (watHour === 6 && watMinute >= 0 && watMinute <= 15) {
+        await triggerAutomatedTemplate('tpl_06', `market_day_${todayYmd}`, '/markets');
+      }
+
+      // Template 7: Weekend Market Special (Friday 6:00 PM WAT)
+      if (dayOfWeek === 5 && watHour === 18 && watMinute <= 20) {
+        await triggerAutomatedTemplate('tpl_07', `weekend_special_${todayYmd}`, '/markets');
+      }
+
+      // Christmas & New Year Festive annual check at 8:00 AM WAT (Templates 22-26)
+      const festiveMonth = watNow.getUTCMonth() + 1;
+      const festiveDate = watNow.getUTCDate();
+      const festiveMapping: Record<string, string> = {
+        '12-24': 'tpl_22',
+        '12-25': 'tpl_23',
+        '12-26': 'tpl_24',
+        '12-31': 'tpl_25',
+        '1-1': 'tpl_26',
+      };
+      const festiveTemplateId = festiveMapping[`${festiveMonth}-${festiveDate}`];
+      if (festiveTemplateId && watHour === 8 && watMinute <= 25) {
+        await triggerAutomatedTemplate(
+          festiveTemplateId,
+          `festive_${festiveTemplateId}_${todayYmd}`,
+          '/markets'
+        );
+      }
     }
 
     const updatedLogs = await fetchPushLogs();

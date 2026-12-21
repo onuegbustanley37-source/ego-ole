@@ -4180,6 +4180,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         templateNumber: 12,
         state: 'South East',
         brandName: vendor.brandName,
+        marketName: 'Online Stall',
+        marketType: 'Online',
         url: '/stalls',
         dedupeKey: `vendor_join_${vendor.id}`,
       });
@@ -5232,6 +5234,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           templateNumber: 5,
           state: confirmedStall.state,
           stallName: confirmedStall.stallName,
+          marketName: confirmedStall.marketName,
+          marketType:
+            confirmedStall.stallLocationType === 'online' ? 'Online' : 'Physical Market',
+          marketLocation: confirmedStall.customLocation || confirmedStall.marketName,
           url: confirmedStall.slug ? `/stall/${confirmedStall.slug}` : '/stalls',
           dedupeKey: `stall_open_${confirmedStall.id}`,
         });
@@ -5613,6 +5619,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             state: targetStall.state,
             stallName: targetStall.stallName,
             productName: newRecord.itemName,
+            marketName: targetStall.marketName,
+            marketType:
+              targetStall.stallLocationType === 'online' ? 'Online' : 'Physical Market',
+            marketLocation: targetStall.customLocation || targetStall.marketName,
+            price: newRecord.price,
             url: targetStall.slug ? `/stall/${targetStall.slug}` : '/markets',
             dedupeKey: `product_add_${newRecord.id}`,
           });
@@ -5645,6 +5656,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             state: targetStall.state,
             stallName: targetStall.stallName,
             productName: newRecord.itemName,
+            marketName: targetStall.marketName,
+            marketType:
+              targetStall.stallLocationType === 'online' ? 'Online' : 'Physical Market',
+            marketLocation: targetStall.customLocation || targetStall.marketName,
+            price: newRecord.price,
             url: targetStall.slug ? `/stall/${targetStall.slug}` : '/prices',
             dedupeKey: `price_drop_${newRecord.id}_${newRecord.price}`,
           });
@@ -6099,6 +6115,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         state: confirmedStall.state,
         stallName: confirmedStall.stallName,
         brandName: vendor.brandName,
+        marketName: confirmedStall.marketName,
+        marketType:
+          confirmedStall.stallLocationType === 'online' ? 'Online' : 'Physical Market',
+        marketLocation: confirmedStall.customLocation || confirmedStall.marketName,
         url: confirmedStall.slug ? `/stall/${confirmedStall.slug}` : '/stalls',
         dedupeKey: `vendor_join_${vendorId}`,
       });

@@ -82,6 +82,7 @@ export const AdminNotificationsTab: React.FC = () => {
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [previewNotifId, setPreviewNotifId] = useState<string | null>(null);
   const [activeSubTab, setActiveSubTab] = useState<'onesignal_push' | 'whatsapp_broadcasts'>('onesignal_push');
+  const [pushLogsCount, setPushLogsCount] = useState<number>(0);
 
   const totals = useMemo(() => {
     let appSent = 0;
@@ -91,11 +92,11 @@ export const AdminNotificationsTab: React.FC = () => {
       waSent += Number(n.whatsappSentCount) || 0;
     }
     return {
-      totalNotifications: notifications.length,
+      totalNotifications: notifications.length + pushLogsCount,
       appSent,
       waSent,
     };
-  }, [notifications]);
+  }, [notifications, pushLogsCount]);
 
   const targetMarket = markets.find((m) => m.id === selectedMarketId);
   const targetStall = stalls.find((s) => s.id === selectedStallId);
@@ -239,7 +240,7 @@ export const AdminNotificationsTab: React.FC = () => {
           }`}
         >
           <Smartphone className="h-4 w-4" />
-          <span>OneSignal Push System (Manual &amp; 21 Automated)</span>
+          <span>OneSignal Push System (31 Templates &amp; 24/7 Auto Push)</span>
         </button>
 
         <button
@@ -256,7 +257,9 @@ export const AdminNotificationsTab: React.FC = () => {
         </button>
       </div>
 
-      {activeSubTab === 'onesignal_push' && <AdminCustomPushSystem />}
+      {activeSubTab === 'onesignal_push' && (
+        <AdminCustomPushSystem onHistoryCountChange={setPushLogsCount} />
+      )}
 
       {activeSubTab === 'whatsapp_broadcasts' && (
         <div className="space-y-6">

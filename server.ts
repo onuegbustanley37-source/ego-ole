@@ -7,13 +7,17 @@ import { createRequire } from 'node:module';
 import { GoogleGenAI, Type } from '@google/genai';
 import {
   audienceToStateLabel,
+  DEFAULT_AUTO_PUSH_SETTINGS,
   normalizeStateToAudience,
   PRELOADED_PUSH_TEMPLATES,
   renderPushTemplateText,
+  TIME_BASED_PUSH_TEMPLATES,
+  type AutoPushSettings,
   type PushAudience,
   type PushNotificationTemplate,
   type PushRepeatFrequency,
   type ScheduledPushStatus,
+  type TimeBasedPushPeriod,
 } from './src/data/pushTemplates.ts';
 
 const require = createRequire(import.meta.url);
@@ -319,6 +323,7 @@ interface PushSystemStore {
   scheduled: ScheduledPushItem[];
   history: ScheduledPushItem[];
   sentTriggerKeys: string[];
+  autoSettings?: AutoPushSettings;
 }
 
 const pushStore: PushSystemStore = {
@@ -331,6 +336,7 @@ const pushStore: PushSystemStore = {
   },
   templates: [...DEFAULT_SERVER_TEMPLATES],
   scheduled: [],
+  autoSettings: { ...DEFAULT_AUTO_PUSH_SETTINGS },
   history: [
     {
       id: 'hist_launch_init',
@@ -375,14 +381,27 @@ function loadPushStore() {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
         if (Array.isArray(parsed.templates) && parsed.templates.length > 0) {
-          // Keep only the 31 new EGO OLE? templates (tpl_01..tpl_31), preserving enabled toggles
+          // Keep only the 31 new 24/7 EGO OLE? templates (tpl_01..tpl_31), preserving enabled toggles
           const savedMap = new Map<string, PushTemplateItem>(
             parsed.templates.map((t: PushTemplateItem) => [t.id, t])
           );
+          const hasClosingPhrase = (txt?: string) =>
+            /market dey close|market don close|before e close|buy before e close/i.test(txt || '');
           pushStore.templates = DEFAULT_SERVER_TEMPLATES.map((base) => {
             const saved = savedMap.get(base.id);
-            return saved ? { ...base, ...saved } : base;
+            if (!saved) return base;
+            const stale = hasClosingPhrase(saved.title) || hasClosingPhrase(saved.message);
+            return stale
+              ? { ...base, enabled: typeof saved.enabled === 'boolean' ? saved.enabled : base.enabled }
+              : { ...base, ...saved };
           });
+        }
+        if (parsed.autoSettings && typeof parsed.autoSettings === 'object') {
+          pushStore.autoSettings = {
+            ...DEFAULT_AUTO_PUSH_SETTINGS,
+            ...parsed.autoSettings,
+            id: 'default',
+          };
         }
         if (Array.isArray(parsed.scheduled)) pushStore.scheduled = parsed.scheduled;
         if (Array.isArray(parsed.history)) pushStore.history = parsed.history;
@@ -715,34 +734,33 @@ async function checkAndSendDuePushes() {
       changed = true;
     };
 
-    // Template 1: Daily Market Opening (7:00 AM WAT)
-    if (lagosHour === 7 && lagosMinute >= 0 && lagosMinute <= 20) {
-      await runAutoTemplate('tpl_01', `daily_opening_${todayYmd}`, '/markets');
-    }
+    // Automated Scheduled Categories respect Master ON/OFF switch
+    const autoCfg = pushStore.autoSettings || DEFAULT_AUTO_PUSH_SETTINGS;
+    if (autoCfg.masterEnabled) {
+      // Template 6: Market Day Reminder (6:00 AM WAT)
+      if (lagosHour === 6 && lagosMinute >= 0 && lagosMinute <= 15) {
+        await runAutoTemplate('tpl_06', `market_day_${todayYmd}`, '/markets');
+      }
 
-    // Template 6: Market Day Reminder (6:00 AM WAT)
-    if (lagosHour === 6 && lagosMinute >= 0 && lagosMinute <= 15) {
-      await runAutoTemplate('tpl_06', `market_day_${todayYmd}`, '/markets');
-    }
+      // Template 7: Weekend Market Special (Friday 6:00 PM WAT)
+      if (dayOfWeek === 5 && lagosHour === 18 && lagosMinute <= 20) {
+        await runAutoTemplate('tpl_07', `weekend_special_${todayYmd}`, '/markets');
+      }
 
-    // Template 7: Weekend Market Special (Friday 6:00 PM WAT)
-    if (dayOfWeek === 5 && lagosHour === 18 && lagosMinute <= 20) {
-      await runAutoTemplate('tpl_07', `weekend_special_${todayYmd}`, '/markets');
-    }
-
-    // Festive & Christmas check (Templates 22-26 at 8:00 AM WAT)
-    const festiveMonth = watNow.getUTCMonth() + 1;
-    const festiveDate = watNow.getUTCDate();
-    const festiveMapping: Record<string, string> = {
-      '12-24': 'tpl_22',
-      '12-25': 'tpl_23',
-      '12-26': 'tpl_24',
-      '12-31': 'tpl_25',
-      '1-1': 'tpl_26',
-    };
-    const festiveTemplateId = festiveMapping[`${festiveMonth}-${festiveDate}`];
-    if (festiveTemplateId && lagosHour === 8 && lagosMinute <= 25) {
-      await runAutoTemplate(festiveTemplateId, `festive_${festiveTemplateId}_${todayYmd}`, '/markets');
+      // Festive & Christmas check (Templates 22-26 at 8:00 AM WAT)
+      const festiveMonth = watNow.getUTCMonth() + 1;
+      const festiveDate = watNow.getUTCDate();
+      const festiveMapping: Record<string, string> = {
+        '12-24': 'tpl_22',
+        '12-25': 'tpl_23',
+        '12-26': 'tpl_24',
+        '12-31': 'tpl_25',
+        '1-1': 'tpl_26',
+      };
+      const festiveTemplateId = festiveMapping[`${festiveMonth}-${festiveDate}`];
+      if (festiveTemplateId && lagosHour === 8 && lagosMinute <= 25) {
+        await runAutoTemplate(festiveTemplateId, `festive_${festiveTemplateId}_${todayYmd}`, '/markets');
+      }
     }
 
     if (changed) {
@@ -750,6 +768,79 @@ async function checkAndSendDuePushes() {
     }
   } finally {
     isCheckingDuePushes = false;
+  }
+}
+
+let isCheckingTimeBased = false;
+
+async function checkTimeBasedAutoPushes() {
+  if (!serverPushConfig.pushEnabled || isCheckingTimeBased) return;
+  const autoCfg = pushStore.autoSettings || DEFAULT_AUTO_PUSH_SETTINGS;
+  if (!autoCfg.masterEnabled) return;
+
+  isCheckingTimeBased = true;
+  try {
+    const now = new Date();
+    const watNow = new Date(now.getTime() + 60 * 60 * 1000);
+    const watHour = watNow.getUTCHours();
+    const watMinute = watNow.getUTCMinutes();
+    const todayYmd = watNow.toISOString().slice(0, 10);
+    const nowTotal = watHour * 60 + watMinute;
+    let changed = false;
+
+    const parseTime = (val: string, fallbackH: number) => {
+      const m = /^(\d{2}):(\d{2})$/.exec((val || '').trim());
+      if (!m) return fallbackH * 60;
+      return Math.min(23, Number(m[1])) * 60 + Math.min(59, Number(m[2]));
+    };
+
+    const periods: Array<{ period: TimeBasedPushPeriod; enabled: boolean; targetMin: number }> = [
+      { period: 'morning', enabled: autoCfg.morningEnabled, targetMin: parseTime(autoCfg.morningTime, 7) },
+      { period: 'afternoon', enabled: autoCfg.afternoonEnabled, targetMin: parseTime(autoCfg.afternoonTime, 13) },
+      { period: 'night', enabled: autoCfg.nightEnabled, targetMin: parseTime(autoCfg.nightTime, 19) },
+    ];
+
+    for (const p of periods) {
+      if (!p.enabled) continue;
+      if (nowTotal !== p.targetMin) continue;
+      const triggerKey = `time_${p.period}_${todayYmd}`;
+      if (pushStore.sentTriggerKeys.includes(triggerKey)) continue;
+      pushStore.sentTriggerKeys.push(triggerKey);
+
+      const def = TIME_BASED_PUSH_TEMPLATES[p.period];
+      const vars = { state: 'South East', marketName: 'All South East Markets' };
+      const renderedTitle = renderPushTemplateText(def.title, vars);
+      const renderedMessage = renderPushTemplateText(def.fallbackMessage, vars);
+      const res = await dispatchPushToAudience({
+        title: renderedTitle,
+        message: renderedMessage,
+        audience: 'all',
+        url: '/markets',
+      });
+      const totalDelivered = (res.onesignalSent || 0) + (res.webPushSent || 0);
+      pushStore.history.unshift({
+        id: `time_${Date.now()}_${p.period}`,
+        templateId: p.period === 'morning' ? 'tpl_01' : p.period === 'afternoon' ? 'tpl_13' : 'tpl_02',
+        title: renderedTitle,
+        message: renderedMessage,
+        audience: 'all',
+        targetState: 'South East',
+        targetUrl: '/markets',
+        status: 'Sent',
+        scheduledFor: now.toISOString(),
+        createdAt: now.toISOString(),
+        sentAt: now.toISOString(),
+        openRate: totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent',
+        deliveredCount: totalDelivered,
+        onesignalSent: res.onesignalSent,
+        webPushSent: res.webPushSent,
+      });
+      changed = true;
+    }
+
+    if (changed) savePushStore();
+  } finally {
+    isCheckingTimeBased = false;
   }
 }
 
@@ -764,6 +855,10 @@ function startPushCronJob() {
   setInterval(() => {
     void checkAndSendDuePushes();
   }, 15 * 1000);
+  // Time-based Morning / Afternoon / Night auto push check runs every 1 minute
+  setInterval(() => {
+    void checkTimeBasedAutoPushes();
+  }, 60 * 1000);
 }
 
 async function runWithRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T> {
@@ -1750,6 +1845,55 @@ async function startServer() {
     } catch (err) {
       console.error('Failed to schedule push:', err);
       res.status(500).json({ error: 'Unable to schedule push notification.' });
+    }
+  });
+
+  app.get('/api/push/auto-settings', (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      settings: pushStore.autoSettings || DEFAULT_AUTO_PUSH_SETTINGS,
+    });
+  });
+
+  app.post('/api/push/auto-settings', (req: Request, res: Response) => {
+    try {
+      const b = (req.body || {}) as Record<string, unknown>;
+      const validTime = (val: unknown, fallback: string) => {
+        const s = typeof val === 'string' ? val.trim() : fallback;
+        return /^\d{2}:\d{2}$/.test(s) ? s : fallback;
+      };
+      const prev = pushStore.autoSettings || DEFAULT_AUTO_PUSH_SETTINGS;
+      const next: AutoPushSettings = {
+        id: 'default',
+        masterEnabled: typeof b.masterEnabled === 'boolean' ? b.masterEnabled : prev.masterEnabled,
+        newVendorEnabled:
+          typeof b.newVendorEnabled === 'boolean' ? b.newVendorEnabled : prev.newVendorEnabled,
+        newProductEnabled:
+          typeof b.newProductEnabled === 'boolean' ? b.newProductEnabled : prev.newProductEnabled,
+        priceDropEnabled:
+          typeof b.priceDropEnabled === 'boolean' ? b.priceDropEnabled : prev.priceDropEnabled,
+        newStallEnabled:
+          typeof b.newStallEnabled === 'boolean' ? b.newStallEnabled : prev.newStallEnabled,
+        vendorPromoEnabled:
+          typeof b.vendorPromoEnabled === 'boolean' ? b.vendorPromoEnabled : prev.vendorPromoEnabled,
+        newServiceEnabled:
+          typeof b.newServiceEnabled === 'boolean' ? b.newServiceEnabled : prev.newServiceEnabled,
+        morningEnabled:
+          typeof b.morningEnabled === 'boolean' ? b.morningEnabled : prev.morningEnabled,
+        morningTime: validTime(b.morningTime, prev.morningTime),
+        afternoonEnabled:
+          typeof b.afternoonEnabled === 'boolean' ? b.afternoonEnabled : prev.afternoonEnabled,
+        afternoonTime: validTime(b.afternoonTime, prev.afternoonTime),
+        nightEnabled: typeof b.nightEnabled === 'boolean' ? b.nightEnabled : prev.nightEnabled,
+        nightTime: validTime(b.nightTime, prev.nightTime),
+        updatedAt: new Date().toISOString(),
+      };
+      pushStore.autoSettings = next;
+      savePushStore();
+      res.json({ ok: true, settings: next });
+    } catch (err) {
+      console.error('Failed to save auto push settings:', err);
+      res.status(500).json({ error: 'Unable to save auto push settings.' });
     }
   });
 

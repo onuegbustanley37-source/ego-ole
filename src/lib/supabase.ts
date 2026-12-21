@@ -120,6 +120,7 @@ export type SupabaseTableName =
   | 'push_subscriptions'
   | 'push_messages'
   | 'push_logs'
+  | 'auto_push_settings'
   | 'analytics_events'
   | 'app_installs';
 
@@ -193,6 +194,7 @@ const KNOWN_TABLES: SupabaseTableName[] = [
   'push_subscriptions',
   'push_messages',
   'push_logs',
+  'auto_push_settings',
   'analytics_events',
   'app_installs',
 ];
@@ -364,6 +366,23 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
     'error',
     'payload',
     'created_at',
+  ],
+  auto_push_settings: [
+    'id',
+    'master_enabled',
+    'new_vendor_enabled',
+    'new_product_enabled',
+    'price_drop_enabled',
+    'new_stall_enabled',
+    'vendor_promo_enabled',
+    'new_service_enabled',
+    'morning_enabled',
+    'morning_time',
+    'afternoon_enabled',
+    'afternoon_time',
+    'night_enabled',
+    'night_time',
+    'updated_at',
   ],
   analytics_events: [
     'id',

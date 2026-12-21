@@ -12,6 +12,7 @@ import {
   Store,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { SEHighlightsCarousel } from '../components/SEHighlightsCarousel';
 import { resolveMarketCity, resolveMarketTown, SE_CITY_FILTERS, SE_STATES } from '../data/igboMarkets';
 import {
   formatInDaysLabel,
@@ -552,7 +553,7 @@ export const HomePage: React.FC = () => {
       free: 1,
     };
 
-    const buildDropEntries = (stallMap: Map<string, Stall>) =>
+    const buildProductEntries = (stallMap: Map<string, Stall>, onlyDrops: boolean) =>
       stallItems
         .filter((si) => {
           if (si.status !== 'active' || si.hiddenByAdmin || si.inStock === false) return false;
@@ -563,10 +564,13 @@ export const HomePage: React.FC = () => {
               /sponsored|advert/i.test(si.category) ||
               /^\[?sponsored\b/i.test(si.itemName.trim())
           );
-          if (isTagSponsored) return Boolean(si.photo || si.extraPhotos?.[0]);
+          if (isTagSponsored) return false;
           const bounds = getEffectivePriceBounds(si);
           if (!bounds.hasValidPrice) return false;
-          return si.previousPrice > bounds.minPrice && si.previousPrice > 0;
+          if (onlyDrops) {
+            return si.previousPrice > bounds.minPrice && si.previousPrice > 0;
+          }
+          return true;
         })
         .map((si) => {
           const stall = stallMap.get(si.stallId)!;
@@ -635,47 +639,22 @@ export const HomePage: React.FC = () => {
             trustLine: trust.trustLine,
           };
         })
-        .filter((e) => e.isSponsored || (e.hasDrop && e.dropPct > 0));
+        .filter((e) => !e.isSponsored);
 
-    const cityDrops = buildDropEntries(activeStallMap);
-    const actualDrops = (cityDrops.length > 0 ? cityDrops : buildDropEntries(allStallMap)).sort((a, b) => {
+    const cityDrops = buildProductEntries(activeStallMap, true);
+    const cityAllProducts = cityDrops.length > 0 ? cityDrops : buildProductEntries(activeStallMap, false);
+    const chosenList =
+      cityAllProducts.length > 0
+        ? cityAllProducts
+        : buildProductEntries(allStallMap, false);
+    const actualDrops = chosenList.sort((a, b) => {
       const recentDiff = b.updatedAtMs - a.updatedAtMs;
       if (Math.abs(recentDiff) > 60000) return recentDiff;
       if (b.dropPct !== a.dropPct) return b.dropPct - a.dropPct;
       return b.tierWeight - a.tierWeight;
     });
 
-    const sponsoredEntries = activeHeroAdverts.map((ad, idx) => ({
-      key: `grid-sponsored-${ad.id}-${idx}`,
-      isSponsored: true,
-      sponsorName: ad.businessName || ad.advertiserName,
-      sponsorLocation: ad.sponsorLocation || 'Awka, Anambra State',
-      sponsorDuration: ad.sponsorDuration || `${ad.planMonths || 1} Mo`,
-      externalHref: formatAdvertHref(ad.linkOrWhatsapp),
-      itemName: ad.advertiserName,
-      category: 'Sponsored',
-      unit: '',
-      stallId: `advert_${ad.id}`,
-      stallSlug: '',
-      stallName: ad.advertiserName,
-      vendorName: ad.advertiserName,
-      photo: ad.imageUrl,
-      priceDisplay: formatProductPriceDisplay({ price: 0, previousPrice: 0, unit: '' }),
-      previousPrice: 0,
-      minPrice: 0,
-      pctChange: 0,
-      hasDrop: false,
-      dropPct: 0,
-      marketName: '',
-      tier: 'platinum' as VendorPlanTier,
-      tierWeight: tierPriority.platinum,
-      stallPhone: ad.contactPhone || '',
-      updatedAtMs: 0,
-      isVerifiedVendor: false,
-      trustLine: '',
-    }));
-
-    if (actualDrops.length === 0 && sponsoredEntries.length === 0) return [];
+    if (actualDrops.length === 0) return [];
 
     // Interleave by stallId so discounted products from different vendor stalls circulate evenly
     const interleaveByStall = <T extends { stallId: string }>(list: T[]): T[] => {
@@ -725,26 +704,8 @@ export const HomePage: React.FC = () => {
       }
     }
 
-    if (sponsoredEntries.length === 0) return orderedDrops;
-    if (orderedDrops.length === 0) return rotateArray(sponsoredEntries, priceRotationTick);
-
-    // Interleave active approved Sponsored Ads cleanly into the 4-column grid
-    const rotatedAds = rotateArray(sponsoredEntries, priceRotationTick);
-    const combined: typeof actualDrops = [];
-    let adIdx = 0;
-    orderedDrops.forEach((entry, idx) => {
-      combined.push(entry);
-      if ((idx + 1) % 3 === 0 && adIdx < rotatedAds.length) {
-        combined.push(rotatedAds[adIdx]);
-        adIdx += 1;
-      }
-    });
-    while (adIdx < rotatedAds.length) {
-      combined.push(rotatedAds[adIdx]);
-      adIdx += 1;
-    }
-
-    return combined;
+    // Live Market Prices shows ONLY products — Sponsored adverts live exclusively in Top Header Advert Banner
+    return orderedDrops.filter((d) => !d.isSponsored);
   }, [
     cityVisibleStalls,
     visibleStalls,
@@ -753,7 +714,6 @@ export const HomePage: React.FC = () => {
     vendorKycRecords,
     orders,
     priceRotationTick,
-    activeHeroAdverts,
   ]);
 
   const newVendorsThisWeek = useMemo(() => {
@@ -1059,7 +1019,7 @@ export const HomePage: React.FC = () => {
   };
 
   return (
-    <div className="space-y-4 sm:space-y-6 pt-2 pb-16 sm:pb-20">
+    <div className="w-full max-w-full overflow-x-hidden box-border space-y-4 sm:space-y-6 pt-2 pb-16 sm:pb-20">
       {/* Part 1: TOP HEADER - Compact Pronounced Big Logo Hero Showcase with Smooth Animations */}
       <section className="ego-hero-container mx-auto max-w-7xl px-2.5 sm:px-6">
         <style>{`
@@ -1858,12 +1818,12 @@ export const HomePage: React.FC = () => {
                   className="w-full overflow-hidden flex flex-col justify-between border-2 border-[#D4AF37]/35 hover:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111] shadow-md transition-colors"
                 >
                   <Link to={`/stall/${stall.slug || stall.id}`} className="block group">
-                    <div className="relative h-24 sm:h-28 md:h-32 w-full overflow-hidden bg-[#0A0A0A]">
+                    <div className="relative w-full overflow-hidden bg-[#F5F5F5] dark:bg-[#1A1A1A] flex items-center justify-center min-h-[110px]">
                       <MarketImage
                         src={safeCover}
                         alt={stall.stallName}
                         fallbackLabel="No Picture Yet"
-                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        className="w-full h-auto max-h-[360px] object-contain object-center"
                       />
                     </div>
 
@@ -1909,8 +1869,11 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
-      {/* 4. Live Market Prices: 4-Column Big Cards Grid on All Devices, Auto-Rotates Every 5 Mins from Vendor Stalls */}
-      <section className="mx-auto max-w-7xl px-3 sm:px-6 space-y-3">
+      {/* SE Highlights — Rotational Product Carousel Across ALL 5 South East States (Ignores Location Filter) */}
+      <SEHighlightsCarousel stalls={visibleStalls} stallItems={stallItems} />
+
+      {/* 4. Live Market Prices: Products ONLY (No Sponsored Ads), Matched Grid to Featured Stalls, Zero Mobile Overflow */}
+      <section className="mx-auto w-full max-w-7xl px-3 sm:px-6 space-y-3 overflow-x-hidden box-border">
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -1926,7 +1889,7 @@ export const HomePage: React.FC = () => {
             to="/prices"
             className="text-xs font-extrabold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
           >
-            View All ({carouselPriceDeals.filter((d) => !d.isSponsored).length}) →
+            View All ({carouselPriceDeals.length}) →
           </Link>
         </div>
 
@@ -1935,121 +1898,69 @@ export const HomePage: React.FC = () => {
             No live market prices available for this filter yet.
           </Card>
         ) : (
-          <div className="space-y-3">
-            <div className="w-full overflow-x-auto pb-2">
-              <div className="grid grid-cols-4 gap-2.5 sm:gap-4 min-w-[680px] md:min-w-0">
-                {(showAllPriceDrops ? carouselPriceDeals : carouselPriceDeals.slice(0, 12)).map((prod, index) => {
-                  if (prod.isSponsored) {
-                    const adSponsorName = (prod as any).sponsorName || prod.itemName;
-                    const adSponsorLocation = (prod as any).sponsorLocation || 'Awka, Anambra State';
-                    const adInner = (
-                      <Card className="w-full h-full min-h-[250px] sm:min-h-[290px] md:min-h-[320px] overflow-hidden border-2 border-[#D4AF37]/60 hover:border-[#D4AF37] bg-[#0A0A0A] transition-colors shadow-md flex flex-col">
-                        <div className="w-full bg-[#0A0A0A] border-b border-[#333333] px-2.5 py-1.5 flex items-center gap-1 text-[10px] font-bold text-[#FFFFFF] shrink-0">
-                          <span className="uppercase tracking-wider font-extrabold text-[#D4AF37] shrink-0">
-                            SPONSORED
-                          </span>
-                          <span className="text-[#FFFFFF]/70 shrink-0">•</span>
-                          <span className="truncate text-[#FFFFFF]">{adSponsorName}</span>
-                          <span className="text-[#FFFFFF]/70 shrink-0">•</span>
-                          <span className="truncate text-[#FFFFFF]/85 font-medium">{adSponsorLocation}</span>
-                        </div>
-                        <div className="flex-1 min-h-0 w-full bg-[#0A0A0A] overflow-hidden">
-                          <img
-                            src={prod.photo || ''}
-                            alt={adSponsorName}
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-contain bg-[#0A0A0A]"
-                          />
-                        </div>
-                      </Card>
-                    );
+          <div className="space-y-3 w-full box-border">
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-2.5 sm:gap-4 w-full box-border">
+              {(showAllPriceDrops ? carouselPriceDeals : carouselPriceDeals.slice(0, 12)).map((prod, index) => {
+                const stallLink = prod.stallSlug
+                  ? `/stall/${prod.stallSlug}`
+                  : `/stall/${prod.stallId}`;
 
-                    if (prod.externalHref) {
-                      return (
-                        <a
-                          key={`home-deal-${prod.key || index}`}
-                          href={prod.externalHref}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="block h-full group"
-                        >
-                          {adInner}
-                        </a>
-                      );
-                    }
-
-                    return (
-                      <Link
-                        key={`home-deal-${prod.key || index}`}
-                        to={prod.stallId && !prod.stallId.startsWith('advert_') ? `/stall/${prod.stallSlug || prod.stallId}` : '/advertise'}
-                        className="block h-full group"
-                      >
-                        {adInner}
-                      </Link>
-                    );
-                  }
-
-                  const stallLink = prod.stallSlug
-                    ? `/stall/${prod.stallSlug}`
-                    : `/stall/${prod.stallId}`;
-
-                  return (
-                    <Card
-                      key={`home-deal-${prod.key || index}`}
-                      className="w-full h-full overflow-hidden flex flex-col justify-between border-2 border-[#333333]/25 dark:border-[#333333] hover:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111] transition-colors shadow-md"
-                    >
-                      <Link to={stallLink} className="group flex-1 flex flex-col">
-                        <div className="relative h-28 sm:h-32 md:h-36 w-full overflow-hidden bg-[#0A0A0A]">
-                          <MarketImage
-                            src={prod.photo || ''}
-                            fallbackSrc={getDefaultCategoryImage(prod.category)}
-                            alt={prod.itemName}
-                            fallbackLabel={prod.category}
-                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                          />
-                        </div>
-
-                        <div className="p-2.5 sm:p-3.5 flex-1 flex flex-col justify-between gap-2 min-w-0">
-                          <div className="space-y-1 min-w-0">
-                            <h3 className="text-xs sm:text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] leading-snug line-clamp-2 group-hover:text-[#D4AF37] transition-colors">
-                              {prod.itemName.split(' (')[0]}
-                            </h3>
-                            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                              <p className="font-mono tabular-nums text-sm sm:text-base font-black text-[#D4AF37] truncate">
-                                {prod.priceDisplay.headline}
-                              </p>
-                              {prod.unit && (
-                                <span className="text-[10px] sm:text-xs font-semibold text-[#555555] dark:text-[#CCCCCC] truncate">
-                                  / {prod.unit}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="pt-1.5 border-t border-[#333333]/15 dark:border-[#333333] min-w-0 space-y-0.5">
-                            <p className="text-[10px] sm:text-[11px] font-semibold text-[#333333] dark:text-[#E5E5E5] truncate">
-                              {prod.marketName}
-                            </p>
-                            <p className="text-[10px] font-mono text-[#666666] dark:text-[#9CA3AF] truncate">
-                              Updated: {formatLastUpdatedTime(prod.updatedAtMs)}
-                            </p>
-                          </div>
-                        </div>
-                      </Link>
-
-                      <div className="px-2.5 pb-2.5 sm:px-3.5 sm:pb-3.5">
-                        <Button
-                          asChild
-                          size="sm"
-                          className="h-8 w-full text-[11px] sm:text-xs font-extrabold bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 rounded-lg"
-                        >
-                          <Link to={stallLink}>Visit Stall →</Link>
-                        </Button>
+                return (
+                  <Card
+                    key={`home-deal-${prod.key || index}`}
+                    className="w-full h-full overflow-hidden flex flex-col justify-between border-2 border-[#333333]/25 dark:border-[#333333] hover:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111] transition-colors shadow-md box-border"
+                  >
+                    <Link to={stallLink} className="group flex-1 flex flex-col min-w-0">
+                      <div className="relative h-36 sm:h-40 md:h-44 w-full overflow-hidden bg-[#F5F5F5] dark:bg-[#1A1A1A] flex items-center justify-center p-1">
+                        <MarketImage
+                          src={prod.photo || ''}
+                          fallbackSrc={getDefaultCategoryImage(prod.category)}
+                          alt={prod.itemName}
+                          fallbackLabel={prod.category}
+                          className="w-full h-full object-contain object-center"
+                        />
                       </div>
-                    </Card>
-                  );
-                })}
-              </div>
+
+                      <div className="p-2.5 sm:p-3.5 flex-1 flex flex-col justify-between gap-2 min-w-0">
+                        <div className="space-y-1 min-w-0">
+                          <h3 className="text-xs sm:text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] leading-snug line-clamp-2 group-hover:text-[#D4AF37] transition-colors">
+                            {prod.itemName.split(' (')[0]}
+                          </h3>
+                          <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+                            <p className="font-mono tabular-nums text-sm sm:text-base font-black text-[#D4AF37] truncate">
+                              {prod.priceDisplay.headline}
+                            </p>
+                            {prod.unit && (
+                              <span className="text-[10px] sm:text-xs font-semibold text-[#555555] dark:text-[#CCCCCC] truncate">
+                                / {prod.unit}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="pt-1.5 border-t border-[#333333]/15 dark:border-[#333333] min-w-0 space-y-0.5">
+                          <p className="text-[10px] sm:text-[11px] font-semibold text-[#333333] dark:text-[#E5E5E5] truncate">
+                            {prod.marketName}
+                          </p>
+                          <p className="text-[10px] font-mono text-[#666666] dark:text-[#9CA3AF] truncate">
+                            Updated: {formatLastUpdatedTime(prod.updatedAtMs)}
+                          </p>
+                        </div>
+                      </div>
+                    </Link>
+
+                    <div className="px-2.5 pb-2.5 sm:px-3.5 sm:pb-3.5">
+                      <Button
+                        asChild
+                        size="sm"
+                        className="h-8 w-full text-[11px] sm:text-xs font-extrabold bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 rounded-lg"
+                      >
+                        <Link to={stallLink}>Visit Stall →</Link>
+                      </Button>
+                    </div>
+                  </Card>
+                );
+              })}
             </div>
 
             {carouselPriceDeals.length > 12 && (

@@ -605,12 +605,12 @@ export const StallDetailPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="relative lg:col-span-5 rounded-2xl overflow-hidden border border-[#D4AF37]/40 aspect-[4/3] lg:aspect-auto min-h-[240px] bg-[#0A0A0A]">
+            <div className="relative lg:col-span-5 rounded-2xl overflow-hidden border border-[#D4AF37]/40 bg-[#F5F5F5] dark:bg-[#1A1A1A] flex items-center justify-center min-h-[200px]">
               <MarketImage
                 src={stall.pictureHidden ? '' : stall.image}
                 alt={stall.stallName}
                 fallbackLabel="No Picture Yet"
-                className="w-full h-full"
+                className="w-full h-auto max-h-[460px] object-contain object-center"
               />
               {!stall.pictureHidden && stall.profileImage && (
                 <div className="absolute bottom-3 left-3">
@@ -1136,7 +1136,7 @@ export const StallDetailPage: React.FC = () => {
                   >
                     <div>
                       <div
-                        className="relative h-28 sm:h-40 w-full bg-[#0A0A0A] overflow-hidden touch-pan-y select-none"
+                        className="relative h-36 sm:h-44 w-full bg-[#F5F5F5] dark:bg-[#1A1A1A] overflow-hidden touch-pan-y select-none flex items-center justify-center p-1"
                         onTouchStart={(e) => {
                           if (galleryPhotos.length <= 1) return;
                           cardTouchStartXRef.current[item.id] = e.touches[0].clientX;
@@ -1166,7 +1166,7 @@ export const StallDetailPage: React.FC = () => {
                           fallbackSrc={getDefaultCategoryImage(displayCat)}
                           alt={item.itemName}
                           fallbackLabel={displayCat}
-                          className="w-full h-full group-hover:scale-[1.02] transition-transform duration-200"
+                          className="w-full h-full object-contain object-center"
                         />
                         {galleryPhotos.length > 1 && (
                           <>
@@ -1710,7 +1710,7 @@ export const StallDetailPage: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-start">
                     <div className="sm:col-span-6 space-y-2.5">
                       <div
-                        className="relative aspect-[4/3] w-full rounded-xl overflow-hidden bg-[#0A0A0A] border border-[#0A0A0A]/15 touch-pan-y select-none"
+                        className="relative min-h-[220px] max-h-[420px] w-full rounded-xl overflow-hidden bg-[#F5F5F5] border border-[#0A0A0A]/15 touch-pan-y select-none flex items-center justify-center p-1"
                         onTouchStart={(e) => {
                           if (detailPhotos.length <= 1) return;
                           detailTouchStartXRef.current = e.touches[0].clientX;
@@ -1735,7 +1735,7 @@ export const StallDetailPage: React.FC = () => {
                           fallbackSrc={getDefaultCategoryImage(detailCategory)}
                           alt={selectedProduct.itemName}
                           fallbackLabel={detailCategory}
-                          className="w-full h-full"
+                          className="w-full h-auto max-h-[400px] object-contain object-center"
                         />
                         {detailPhotos.length > 1 && (
                           <>

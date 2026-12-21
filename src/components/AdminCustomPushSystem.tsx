@@ -9,12 +9,16 @@ import {
   Image as ImageIcon,
   Layers,
   Megaphone,
+  Moon,
   Pencil,
   Play,
+  Power,
   RefreshCw,
   Repeat,
   Send,
   Smartphone,
+  Sun,
+  Sunset,
   Trash2,
   Users,
   Wifi,
@@ -22,6 +26,8 @@ import {
 } from 'lucide-react';
 import {
   audienceToStateLabel,
+  type AutoPushSettings,
+  DEFAULT_AUTO_PUSH_SETTINGS,
   PUSH_AUDIENCE_OPTIONS,
   PUSH_REPEAT_OPTIONS,
   PUSH_TARGET_STATE_OPTIONS,
@@ -34,11 +40,13 @@ import {
 } from '../data/pushTemplates';
 import {
   cancelScheduledPushApi,
+  fetchAutoPushSettings,
   fetchPushSystemData,
   getOneSignalInitState,
   getThisDevicePushStatus,
   historyPushActionApi,
   sanitizePushErrorMessage,
+  saveAutoPushSettings,
   schedulePushNotification,
   sendCustomPushNotification,
   triggerPushCronCheckApi,
@@ -82,11 +90,21 @@ function isoToLocalDateTimeParts(isoStr?: string): { date: string; time: string 
   return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
 }
 
-export const AdminCustomPushSystem: React.FC = () => {
+export interface AdminCustomPushSystemProps {
+  onHistoryCountChange?: (count: number) => void;
+}
+
+export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
+  onHistoryCountChange,
+}) => {
   const { enablePushNotifications } = useMarket();
   const [templates, setTemplates] = useState<PushNotificationTemplate[]>([]);
   const [scheduled, setScheduled] = useState<ScheduledPushRecord[]>([]);
   const [history, setHistory] = useState<ScheduledPushRecord[]>([]);
+
+  useEffect(() => {
+    onHistoryCountChange?.(history.length);
+  }, [history.length, onHistoryCountChange]);
   const [serverConfig, setServerConfig] = useState<{
     pushEnabled: boolean;
     pushProvider: string;
@@ -118,8 +136,19 @@ export const AdminCustomPushSystem: React.FC = () => {
   const [audience, setAudience] = useState<PushAudience>('all');
   const [varVendorName, setVarVendorName] = useState<string>('');
   const [varProductName, setVarProductName] = useState<string>('');
+  const [varMarketName, setVarMarketName] = useState<string>('');
+  const [varMarketType, setVarMarketType] = useState<'Online' | 'Physical Market'>('Online');
+  const [varMarketLocation, setVarMarketLocation] = useState<string>('');
+  const [varPrice, setVarPrice] = useState<string>('');
   const [targetUrl, setTargetUrl] = useState<string>('/markets');
   const [imageUrl, setImageUrl] = useState<string>('');
+
+  // Auto Push Control Panel State (Part 5)
+  const [autoSettings, setAutoSettings] = useState<AutoPushSettings>({
+    ...DEFAULT_AUTO_PUSH_SETTINGS,
+  });
+  const [savingAutoSettings, setSavingAutoSettings] = useState<boolean>(false);
+  const [autoSettingsSavedMsg, setAutoSettingsSavedMsg] = useState<string | null>(null);
 
   // Dedicated Scheduled Push Form State (Part 3 + Part 4)
   const initialDt = useMemo(() => getDefaultDateTimeParts(), []);
@@ -156,10 +185,14 @@ export const AdminCustomPushSystem: React.FC = () => {
   const loadSystemData = async () => {
     setLoading(true);
     try {
-      const [data, devStatus] = await Promise.all([
+      const [data, devStatus, savedAuto] = await Promise.all([
         fetchPushSystemData(),
         getThisDevicePushStatus(),
+        fetchAutoPushSettings().catch(() => ({ ...DEFAULT_AUTO_PUSH_SETTINGS })),
       ]);
+      if (savedAuto) {
+        setAutoSettings(savedAuto);
+      }
       if (devStatus) {
         setDeviceSubStatus({
           supported: devStatus.supported,
@@ -224,8 +257,12 @@ export const AdminCustomPushSystem: React.FC = () => {
         state: manualStateLabel,
         vendorName: varVendorName,
         productName: varProductName,
+        marketName: varMarketName,
+        marketType: varMarketType,
+        marketLocation: varMarketLocation,
+        price: varPrice,
       }),
-    [title, manualStateLabel, varVendorName, varProductName]
+    [title, manualStateLabel, varVendorName, varProductName, varMarketName, varMarketType, varMarketLocation, varPrice]
   );
   const renderedManualMessage = useMemo(
     () =>
@@ -233,9 +270,32 @@ export const AdminCustomPushSystem: React.FC = () => {
         state: manualStateLabel,
         vendorName: varVendorName,
         productName: varProductName,
+        marketName: varMarketName,
+        marketType: varMarketType,
+        marketLocation: varMarketLocation,
+        price: varPrice,
       }),
-    [message, manualStateLabel, varVendorName, varProductName]
+    [message, manualStateLabel, varVendorName, varProductName, varMarketName, varMarketType, varMarketLocation, varPrice]
   );
+
+  const handleSaveAutoSettingPatch = async (patch: Partial<AutoPushSettings>) => {
+    const next = { ...autoSettings, ...patch };
+    setAutoSettings(next);
+    setSavingAutoSettings(true);
+    setAutoSettingsSavedMsg(null);
+    try {
+      const res = await saveAutoPushSettings(next);
+      setAutoSettings(res.settings);
+      setAutoSettingsSavedMsg(
+        res.storedIn === 'supabase'
+          ? 'Saved to auto_push_settings (Supabase) & 1-min scheduler.'
+          : 'Saved to live 1-min scheduler (run migrations/auto_push_settings.sql to sync in Supabase).'
+      );
+      setTimeout(() => setAutoSettingsSavedMsg(null), 4000);
+    } finally {
+      setSavingAutoSettings(false);
+    }
+  };
 
   // Rendered preview for Scheduler
   const schedStateLabel = audienceToStateLabel(schedAudience);
@@ -721,6 +781,201 @@ export const AdminCustomPushSystem: React.FC = () => {
       )}
 
       {/* =========================================================================
+          PART 5: EGO OLE? AUTO PUSH CONTROL (MASTER + 6 EVENTS + TIME-BASED 24/7)
+          ========================================================================= */}
+      <Card
+        id="card-auto-push-control"
+        className="p-4 sm:p-6 space-y-5 border-2 border-[#0A0A0A] dark:border-[#D4AF37]/60 bg-[#FFFFFF] dark:bg-[#0A0A0A] shadow-md"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E5E5E5] dark:border-[#262626]">
+          <div>
+            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#15803D]/15 text-[#15803D] dark:text-[#25D366] mb-1">
+              <Power className="h-3 w-3" />
+              <span>24/7 Automation · Never Closes</span>
+            </div>
+            <h2 className="text-xl font-black text-[#0A0A0A] dark:text-[#FFFFFF]">
+              EGO OLE? Auto Push Control
+            </h2>
+            <p className="text-xs text-[#555555] dark:text-[#CCCCCC] mt-0.5">
+              Master switch, event auto pushes (15s check), and Morning / Afternoon / Night time-based pushes (1-min check). Online stalls target All South East; Physical markets target their state.
+            </p>
+          </div>
+
+          <button
+            type="button"
+            disabled={savingAutoSettings}
+            onClick={() =>
+              void handleSaveAutoSettingPatch({ masterEnabled: !autoSettings.masterEnabled })
+            }
+            className={`h-11 px-5 rounded-xl text-xs font-black flex items-center gap-2 cursor-pointer transition-all shrink-0 ${
+              autoSettings.masterEnabled
+                ? 'bg-[#15803D] text-[#FFFFFF] hover:bg-[#166534] shadow-md'
+                : 'bg-[#DC2626] text-[#FFFFFF] hover:bg-[#B91C1C]'
+            }`}
+          >
+            <Power className="h-4 w-4" />
+            <span>
+              Auto Push System: {autoSettings.masterEnabled ? 'ON' : 'OFF'}
+            </span>
+          </button>
+        </div>
+
+        {!autoSettings.masterEnabled && (
+          <div className="p-3 rounded-lg bg-[#FEF2F2] dark:bg-[#2A1010] border border-[#DC2626]/40 text-xs font-bold text-[#991B1B] dark:text-[#FCA5A5]">
+            Master Switch is OFF — No automated event or Morning/Afternoon/Night push notifications will send until turned back ON.
+          </div>
+        )}
+
+        {autoSettingsSavedMsg && (
+          <div className="p-2.5 rounded-lg bg-[#15803D]/10 border border-[#15803D]/30 text-[11px] font-bold text-[#15803D] dark:text-[#25D366] flex items-center gap-2">
+            <Check className="h-3.5 w-3.5 shrink-0" />
+            <span>{autoSettingsSavedMsg}</span>
+          </div>
+        )}
+
+        <div className={`grid grid-cols-1 lg:grid-cols-2 gap-5 ${!autoSettings.masterEnabled ? 'opacity-60' : ''}`}>
+          {/* Left: 6 Individual Event Toggles */}
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-black uppercase tracking-wider text-[#555555] dark:text-[#CCCCCC]">
+              Individual Auto Push Toggles
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              {(
+                [
+                  { key: 'newVendorEnabled', label: 'New Vendor Joined Auto Push', hint: 'Template #12' },
+                  { key: 'newProductEnabled', label: 'New Product Added Auto Push', hint: 'Template #3' },
+                  { key: 'priceDropEnabled', label: 'Price Drop Auto Push', hint: 'Template #4' },
+                  { key: 'newStallEnabled', label: 'New Stall Opened Auto Push', hint: 'Template #5' },
+                  { key: 'vendorPromoEnabled', label: 'Vendor Promo Auto Push', hint: 'Template #9' },
+                  { key: 'newServiceEnabled', label: 'New Service Added Auto Push', hint: 'Template #19' },
+                ] as const
+              ).map((item) => {
+                const isOn = Boolean(autoSettings[item.key]);
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    disabled={savingAutoSettings}
+                    onClick={() =>
+                      void handleSaveAutoSettingPatch({ [item.key]: !isOn })
+                    }
+                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                      isOn
+                        ? 'border-[#15803D]/50 bg-[#15803D]/5 dark:bg-[#15803D]/15'
+                        : 'border-[#E5E5E5] dark:border-[#262626] bg-[#F9F9F9] dark:bg-[#141414]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-[11px] font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                        {item.label}
+                      </div>
+                      <div className="text-[10px] text-[#777777] dark:text-[#AAAAAA]">
+                        {item.hint}
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-black shrink-0 ${
+                        isOn
+                          ? 'bg-[#15803D] text-[#FFFFFF]'
+                          : 'bg-[#D4D4D4] dark:bg-[#333333] text-[#444444] dark:text-[#BBBBBB]'
+                      }`}
+                    >
+                      {isOn ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Right: Morning / Afternoon / Night Time-Based Auto Push + Time Picker */}
+          <div className="space-y-2.5">
+            <h3 className="text-xs font-black uppercase tracking-wider text-[#555555] dark:text-[#CCCCCC]">
+              Time-Based Auto Push (Daily · WAT)
+            </h3>
+            <div className="space-y-2">
+              {(
+                [
+                  {
+                    enabledKey: 'morningEnabled' as const,
+                    timeKey: 'morningTime' as const,
+                    label: 'Morning Auto Push',
+                    desc: 'Fresh Produce, Breakfast, Farm Food, Morning Delivery of Night Orders',
+                    Icon: Sun,
+                    tint: 'text-[#D97706]',
+                  },
+                  {
+                    enabledKey: 'afternoonEnabled' as const,
+                    timeKey: 'afternoonTime' as const,
+                    label: 'Afternoon Auto Push',
+                    desc: 'Lunch, Delivery, Promo, Price Drop',
+                    Icon: Sunset,
+                    tint: 'text-[#EA580C]',
+                  },
+                  {
+                    enabledKey: 'nightEnabled' as const,
+                    timeKey: 'nightTime' as const,
+                    label: 'Night Auto Push (24/7)',
+                    desc: 'Dinner, Night Order, Order Tonight Deliver Morning — Never Closes',
+                    Icon: Moon,
+                    tint: 'text-[#4F46E5] dark:text-[#818CF8]',
+                  },
+                ]
+              ).map(({ enabledKey, timeKey, label, desc, Icon, tint }) => {
+                const isOn = Boolean(autoSettings[enabledKey]);
+                return (
+                  <div
+                    key={enabledKey}
+                    className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+                      isOn
+                        ? 'border-[#D4AF37]/60 bg-[#FFFDF7] dark:bg-[#17140D]'
+                        : 'border-[#E5E5E5] dark:border-[#262626] bg-[#F9F9F9] dark:bg-[#141414]'
+                    }`}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <Icon className={`h-4 w-4 mt-0.5 shrink-0 ${tint}`} />
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          {label}
+                        </div>
+                        <div className="text-[10px] text-[#666666] dark:text-[#AAAAAA]">
+                          {desc}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <input
+                        type="time"
+                        value={autoSettings[timeKey]}
+                        onChange={(e) =>
+                          void handleSaveAutoSettingPatch({ [timeKey]: e.target.value })
+                        }
+                        className="h-8 px-2 rounded-md border border-[#D4AF37]/50 bg-[#FFFFFF] dark:bg-[#0A0A0A] text-xs font-mono font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                      />
+                      <button
+                        type="button"
+                        disabled={savingAutoSettings}
+                        onClick={() =>
+                          void handleSaveAutoSettingPatch({ [enabledKey]: !isOn })
+                        }
+                        className={`h-8 px-3 rounded-md text-[10px] font-black cursor-pointer ${
+                          isOn
+                            ? 'bg-[#15803D] text-[#FFFFFF]'
+                            : 'bg-[#D4D4D4] dark:bg-[#333333] text-[#444444] dark:text-[#BBBBBB]'
+                        }`}
+                      >
+                        {isOn ? 'ON' : 'OFF'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      </Card>
+
+      {/* =========================================================================
           PART 1: MANUAL PUSH DISPATCHER + LIVE PHONE PREVIEW
           ========================================================================= */}
       <Card
@@ -815,6 +1070,58 @@ export const AdminCustomPushSystem: React.FC = () => {
                   value={varProductName}
                   onChange={(e) => setVarProductName(e.target.value)}
                   placeholder="e.g. Fresh Smoothie"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  {'{{market_name}}'}
+                </label>
+                <Input
+                  value={varMarketName}
+                  onChange={(e) => setVarMarketName(e.target.value)}
+                  placeholder="e.g. Onitsha Main Market / Online Stall"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    {'{{market_type}}'}
+                  </label>
+                  <select
+                    value={varMarketType}
+                    onChange={(e) =>
+                      setVarMarketType(
+                        e.target.value === 'Physical Market' ? 'Physical Market' : 'Online'
+                      )
+                    }
+                    className="w-full h-9 px-2 rounded-md border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                  >
+                    <option value="Online">Online</option>
+                    <option value="Physical Market">Physical Market</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    {'{{price}}'} (₦)
+                  </label>
+                  <Input
+                    value={varPrice}
+                    onChange={(e) => setVarPrice(e.target.value)}
+                    placeholder="4000"
+                    className="h-9 text-xs"
+                  />
+                </div>
+              </div>
+              <div className="space-y-1 sm:col-span-2">
+                <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  {'{{market_location}}'} (Optional)
+                </label>
+                <Input
+                  value={varMarketLocation}
+                  onChange={(e) => setVarMarketLocation(e.target.value)}
+                  placeholder="e.g. Zik Avenue, Awka / Home Delivery"
                   className="h-9 text-xs"
                 />
               </div>

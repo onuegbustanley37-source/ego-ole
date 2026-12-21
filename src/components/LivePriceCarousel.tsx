@@ -370,13 +370,13 @@ export const LivePriceCarousel: React.FC<LivePriceCarouselProps> = ({
               >
                 <Card className="h-full overflow-hidden flex flex-col justify-between border-2 border-[#333333]/30 dark:border-[#333333] hover:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111] transition-all shadow-md group">
                   {/* Card Media Header */}
-                  <div className="relative h-36 sm:h-44 w-full overflow-hidden bg-[#0A0A0A]">
+                  <div className="relative h-40 sm:h-48 w-full overflow-hidden bg-[#F5F5F5] dark:bg-[#1A1A1A] flex items-center justify-center p-1">
                     <MarketImage
                       src={prod.photo || ''}
                       fallbackSrc={getDefaultCategoryImage(prod.category)}
                       alt={prod.itemName}
                       fallbackLabel={prod.category}
-                      className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                      className="w-full h-full object-contain object-center"
                     />
                   </div>
 
