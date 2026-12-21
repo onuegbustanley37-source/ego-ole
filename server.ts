@@ -5,6 +5,16 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { GoogleGenAI, Type } from '@google/genai';
+import {
+  audienceToStateLabel,
+  normalizeStateToAudience,
+  PRELOADED_PUSH_TEMPLATES,
+  renderPushTemplateText,
+  type PushAudience,
+  type PushNotificationTemplate,
+  type PushRepeatFrequency,
+  type ScheduledPushStatus,
+} from './src/data/pushTemplates.ts';
 
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
@@ -274,9 +284,11 @@ export interface ScheduledPushItem {
   title: string;
   message: string;
   audience: string;
+  targetState?: string;
+  repeat?: PushRepeatFrequency;
   imageUrl?: string;
   targetUrl?: string;
-  status: 'Sent' | 'Scheduled' | 'Failed';
+  status: ScheduledPushStatus;
   scheduledFor: string;
   createdAt: string;
   sentAt?: string;
@@ -288,321 +300,10 @@ export interface ScheduledPushItem {
   error?: string;
 }
 
-export interface PushTemplateItem {
-  id: string;
-  number: number;
-  category: 'launch' | 'welcome' | 'price_market' | 'festive';
-  categoryLabel: string;
-  title: string;
-  message: string;
-  defaultAudience: string;
-  triggerType: 'manual' | 'auto_schedule' | 'auto_event';
-  triggerLabel: string;
-  scheduleDescription: string;
-  enabled: boolean;
-  imageUrl?: string;
-}
+export type PushTemplateItem = PushNotificationTemplate;
 
-const DEFAULT_SERVER_TEMPLATES: PushTemplateItem[] = [
-  // A. LAUNCH
-  {
-    id: 'launch_01',
-    number: 1,
-    category: 'launch',
-    categoryLabel: 'A. LAUNCH',
-    title: 'EGO OLE Has Arrived! 📱',
-    message:
-      'The South East Market Don Enter Your Phone! Real prices, compare before you buy, sell 24/7. Download EGO OLE FREE now: www.egooleapp.com.ng — Know Before You Buy!',
-    defaultAudience: 'all',
-    triggerType: 'manual',
-    triggerLabel: 'Manual Sender',
-    scheduleDescription: 'Send on demand to announce EGO OLE launch',
-    enabled: true,
-  },
-  {
-    id: 'launch_02',
-    number: 2,
-    category: 'launch',
-    categoryLabel: 'A. LAUNCH',
-    title: 'New Market Don Join EGO OLE!',
-    message:
-      'Good news! [Market Name] don join EGO OLE. You fit now check real prices from that market before you buy. Open app now!',
-    defaultAudience: 'all',
-    triggerType: 'auto_event',
-    triggerLabel: 'Auto when market added',
-    scheduleDescription: 'Auto-dispatched immediately when new market joins',
-    enabled: true,
-  },
-  {
-    id: 'launch_03',
-    number: 3,
-    category: 'launch',
-    categoryLabel: 'A. LAUNCH',
-    title: 'EGO OLE Just Got Better!',
-    message:
-      'We don add new feature for you! Update your EGO OLE app now to enjoy faster prices, more markets, and better experience. Price Is Everything!',
-    defaultAudience: 'all',
-    triggerType: 'manual',
-    triggerLabel: 'Manual / On Update',
-    scheduleDescription: 'Manual broadcast when new app features roll out',
-    enabled: true,
-  },
-  // B. WELCOME & ENGAGEMENT
-  {
-    id: 'welcome_04',
-    number: 4,
-    category: 'welcome',
-    categoryLabel: 'B. WELCOME & ENGAGEMENT',
-    title: 'Welcome To EGO OLE! 👋',
-    message:
-      'Welcome Nwanne! You don join the smart buyers of South East. Check real market prices before you buy. Start now!',
-    defaultAudience: 'buyers',
-    triggerType: 'auto_event',
-    triggerLabel: 'Auto 10 mins after signup',
-    scheduleDescription: 'Automatically sent 10 minutes following new buyer registration',
-    enabled: true,
-  },
-  {
-    id: 'welcome_05',
-    number: 5,
-    category: 'welcome',
-    categoryLabel: 'B. WELCOME & ENGAGEMENT',
-    title: 'We Miss You, Nwanne!',
-    message:
-      "You never check EGO OLE for 7 days. Prices don change o! Come check today's real price before you buy. Price Is Everything!",
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto after 7 days inactivity',
-    scheduleDescription: 'Auto re-engagement sent after 7 days of inactivity',
-    enabled: true,
-  },
-  {
-    id: 'welcome_06',
-    number: 6,
-    category: 'welcome',
-    categoryLabel: 'B. WELCOME & ENGAGEMENT',
-    title: 'EGO OLE Still Dey For You!',
-    message:
-      'Long time! Markets don change plenty. Come back and see new prices, new markets, new vendors. Your money go thank you. Open EGO OLE now!',
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto after 30 days inactivity',
-    scheduleDescription: 'Auto re-engagement sent after 30 days of inactivity',
-    enabled: true,
-  },
-  // C. PRICE & MARKET
-  {
-    id: 'price_07',
-    number: 7,
-    category: 'price_market',
-    categoryLabel: 'C. PRICE & MARKET',
-    title: 'Price Don Drop! 📉',
-    message:
-      'Good news! [Product Name] don drop to [New Price] for [Market Name]. Check EGO OLE now before e go up again!',
-    defaultAudience: 'all',
-    triggerType: 'auto_event',
-    triggerLabel: 'Auto when drop >10%',
-    scheduleDescription: 'Auto-dispatched immediately when item drops by more than 10%',
-    enabled: true,
-  },
-  {
-    id: 'price_08',
-    number: 8,
-    category: 'price_market',
-    categoryLabel: 'C. PRICE & MARKET',
-    title: 'Price Don Rise! 📈',
-    message:
-      'Heads up! [Product Name] don rise to [New Price] for [Market Name]. Check EGO OLE to compare prices for other markets before you buy!',
-    defaultAudience: 'all',
-    triggerType: 'auto_event',
-    triggerLabel: 'Auto when rise >15%',
-    scheduleDescription: 'Auto alert when major commodity rises >15% across markets',
-    enabled: true,
-  },
-  {
-    id: 'price_09',
-    number: 9,
-    category: 'price_market',
-    categoryLabel: 'C. PRICE & MARKET',
-    title: "Good Morning! Today's Market Prices ☀️",
-    message:
-      "Good morning! Garri don drop for Onitsha, Rice don rise small for Enugu. Open EGO OLE now to see today's real prices in your state!",
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto Daily 6:30 AM',
-    scheduleDescription: 'Dispatched automatically every morning at 6:30 AM',
-    enabled: true,
-  },
-  {
-    id: 'price_10',
-    number: 10,
-    category: 'price_market',
-    categoryLabel: 'C. PRICE & MARKET',
-    title: 'Happy Afor / Eke / Nkwo / Orie Market Day!',
-    message:
-      'Market Day don come! Before you enter market today, check EGO OLE for real prices across the South East. Know Before You Buy!',
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto 6:00 AM on Market Days',
-    scheduleDescription: 'Auto morning alert at 6:00 AM synchronized with Igbo 4-day market cycle',
-    enabled: true,
-  },
-  {
-    id: 'price_11',
-    number: 11,
-    category: 'price_market',
-    categoryLabel: 'C. PRICE & MARKET',
-    title: 'Good Morning Vendor! Your Shop Is Open',
-    message:
-      "New week, new sales! Your stall on EGO OLE is open 24/7. Update your prices today to get more buyers. Let's sell!",
-    defaultAudience: 'vendors',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto Every Monday 8 AM',
-    scheduleDescription: 'Weekly vendor encouragement dispatched every Monday morning at 8:00 AM',
-    enabled: true,
-  },
-  // D. FESTIVE - ALL AUTO AT 7:00 AM YEARLY
-  {
-    id: 'festive_12',
-    number: 12,
-    category: 'festive',
-    categoryLabel: 'D. FESTIVE',
-    title: 'Happy New Year 2027! 🎉',
-    message:
-      'Happy New Year from EGO OLE! This year, no more blind buying. Check price, compare, save money. Price Is Everything!',
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto Jan 1 @ 7:00 AM',
-    scheduleDescription: 'Annual festive greeting dispatched automatically on January 1 at 7:00 AM',
-    enabled: true,
-  },
-  {
-    id: 'festive_13',
-    number: 13,
-    category: 'festive',
-    categoryLabel: 'D. FESTIVE',
-    title: "Happy Valentine's Day From EGO OLE ❤️",
-    message:
-      'Happy Valentine\'s Day! Love is sweet, but overpaying no sweet. Before you buy gift or food today, check EGO OLE for real prices!',
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto Feb 14 @ 7:00 AM',
-    scheduleDescription: 'Annual Valentine greeting dispatched automatically on February 14 at 7:00 AM',
-    enabled: true,
-  },
-  {
-    id: 'festive_14',
-    number: 14,
-    category: 'festive',
-    categoryLabel: 'D. FESTIVE',
-    title: 'Happy Easter From EGO OLE 🕊️',
-    message:
-      'Happy Easter! As you prepare for celebration, check EGO OLE for real market prices near you. Know Before You Buy!',
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto Easter Sunday @ 7:00 AM',
-    scheduleDescription: 'Annual Easter Sunday alert dispatched automatically at 7:00 AM',
-    enabled: true,
-  },
-  {
-    id: 'festive_15',
-    number: 15,
-    category: 'festive',
-    categoryLabel: 'D. FESTIVE',
-    title: 'Happy Workers Day! 💪',
-    message:
-      'Happy Workers Day to all our hardworking buyers and vendors across the South East. Your hustle deserves fair prices. EGO OLE dey for you!',
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto May 1 @ 7:00 AM',
-    scheduleDescription: "Annual Workers' Day salute dispatched automatically on May 1 at 7:00 AM",
-    enabled: true,
-  },
-  {
-    id: 'festive_16',
-    number: 16,
-    category: 'festive',
-    categoryLabel: 'D. FESTIVE',
-    title: 'Happy Children\'s Day! 👧🏾👦🏾',
-    message:
-      'Happy Children\'s Day! As you buy for our children today, check EGO OLE first. Save money, buy more for them!',
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto May 27 @ 7:00 AM',
-    scheduleDescription: 'Annual Children\'s Day celebration dispatched automatically on May 27 at 7:00 AM',
-    enabled: true,
-  },
-  {
-    id: 'festive_17',
-    number: 17,
-    category: 'festive',
-    categoryLabel: 'D. FESTIVE',
-    title: 'Happy Democracy Day Nigeria 🇳🇬',
-    message:
-      'Happy Democracy Day! True freedom na to know the real price before you buy. EGO OLE gives you that power!',
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto Jun 12 @ 7:00 AM',
-    scheduleDescription: 'Annual Democracy Day alert dispatched automatically on June 12 at 7:00 AM',
-    enabled: true,
-  },
-  {
-    id: 'festive_18',
-    number: 18,
-    category: 'festive',
-    categoryLabel: 'D. FESTIVE',
-    title: 'Happy Independence Day Nigeria 🇳🇬',
-    message:
-      'Happy Independence Day from EGO OLE! Freedom also means freedom from overpaying. Check real prices before you buy today!',
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto Oct 1 @ 7:00 AM',
-    scheduleDescription: 'Annual Independence Day celebration dispatched automatically on October 1 at 7:00 AM',
-    enabled: true,
-  },
-  {
-    id: 'festive_19',
-    number: 19,
-    category: 'festive',
-    categoryLabel: 'D. FESTIVE',
-    title: 'Merry Christmas From EGO OLE 🎄',
-    message:
-      'Merry Christmas Nwanne! Before you buy for Christmas rice, check EGO OLE first. Real prices across the South East. Enjoy the season, no overspend!',
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto Dec 25 @ 7:00 AM',
-    scheduleDescription: 'Annual Christmas morning greeting dispatched automatically on December 25 at 7:00 AM',
-    enabled: true,
-  },
-  {
-    id: 'festive_20',
-    number: 20,
-    category: 'festive',
-    categoryLabel: 'D. FESTIVE',
-    title: 'Happy Boxing Day From EGO OLE 🎁',
-    message:
-      'Happy Boxing Day! Market still dey open. Check EGO OLE for today\'s real prices before you go out. Know Before You Buy!',
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto Dec 26 @ 7:00 AM',
-    scheduleDescription: 'Annual Boxing Day alert dispatched automatically on December 26 at 7:00 AM',
-    enabled: true,
-  },
-  {
-    id: 'festive_21',
-    number: 21,
-    category: 'festive',
-    categoryLabel: 'D. FESTIVE',
-    title: 'Happy New Year In Advance From EGO OLE ✨',
-    message:
-      'Thank you for growing with EGO OLE this year! As we enter new year, we promise more markets, better prices, more savings. See you in the New Year!',
-    defaultAudience: 'all',
-    triggerType: 'auto_schedule',
-    triggerLabel: 'Auto Dec 31 @ 7:00 AM',
-    scheduleDescription: 'Annual New Year\'s Eve thank-you message dispatched automatically on December 31 at 7:00 AM',
-    enabled: true,
-  },
-];
+const DEFAULT_SERVER_TEMPLATES: PushTemplateItem[] = [...PRELOADED_PUSH_TEMPLATES];
+// Template definitions loaded directly from ./src/data/pushTemplates.ts (single source of truth)
 
 const PUSH_STORE_PATH = path.resolve(__dirname, 'data', 'scheduled_pushes.json');
 
@@ -674,12 +375,14 @@ function loadPushStore() {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
         if (Array.isArray(parsed.templates) && parsed.templates.length > 0) {
-          // Merge to ensure all 21 templates exist
-          const existingIds = new Set(parsed.templates.map((t: PushTemplateItem) => t.id));
-          pushStore.templates = [
-            ...parsed.templates,
-            ...DEFAULT_SERVER_TEMPLATES.filter((t) => !existingIds.has(t.id)),
-          ];
+          // Keep only the 31 new EGO OLE? templates (tpl_01..tpl_31), preserving enabled toggles
+          const savedMap = new Map<string, PushTemplateItem>(
+            parsed.templates.map((t: PushTemplateItem) => [t.id, t])
+          );
+          pushStore.templates = DEFAULT_SERVER_TEMPLATES.map((base) => {
+            const saved = savedMap.get(base.id);
+            return saved ? { ...base, ...saved } : base;
+          });
         }
         if (Array.isArray(parsed.scheduled)) pushStore.scheduled = parsed.scheduled;
         if (Array.isArray(parsed.history)) pushStore.history = parsed.history;
@@ -906,18 +609,23 @@ async function checkAndSendDuePushes() {
         processingScheduledIds.add(item.id);
         try {
           const targetPath = resolvePushTargetPath(item.targetUrl, item.templateId, item.title);
+          const stateLabel = item.targetState || audienceToStateLabel(item.audience);
+          const renderedTitle = renderPushTemplateText(item.title, { state: stateLabel });
+          const renderedMessage = renderPushTemplateText(item.message, { state: stateLabel });
           console.log(
-            `[Push Scheduler] Auto-sending scheduled push "${item.title}" (${targetPath}) to ${item.audience}...`
+            `[Push Scheduler] Auto-sending scheduled push "${renderedTitle}" (${targetPath}) to ${item.audience}...`
           );
           const res = await dispatchPushToAudience({
-            title: item.title,
-            message: item.message,
+            title: renderedTitle,
+            message: renderedMessage,
             audience: item.audience,
             imageUrl: item.imageUrl,
             url: targetPath,
           });
 
           const totalDelivered = (res.onesignalSent || 0) + (res.webPushSent || 0);
+          item.title = renderedTitle;
+          item.message = renderedMessage;
           item.status =
             totalDelivered > 0 || res.eligibleWebPush === 0 || !res.error ? 'Sent' : 'Failed';
           item.sentAt = new Date().toISOString();
@@ -937,6 +645,28 @@ async function checkAndSendDuePushes() {
           } else {
             pushStore.history.unshift({ ...item });
           }
+
+          // Re-queue next run if repeat is daily or weekly
+          if (item.repeat === 'daily' || item.repeat === 'weekly') {
+            const stepMs = item.repeat === 'daily' ? 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+            let nextDueMs = new Date(item.scheduledFor).getTime() + stepMs;
+            while (nextDueMs <= now.getTime()) nextDueMs += stepMs;
+            const nextItem: ScheduledPushItem = {
+              ...item,
+              id: `push_rep_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              status: 'Scheduled',
+              scheduledFor: new Date(nextDueMs).toISOString(),
+              createdAt: new Date().toISOString(),
+              sentAt: undefined,
+              openRate: `Scheduled (${item.repeat})`,
+              deliveredCount: 0,
+              onesignalSent: 0,
+              webPushSent: 0,
+              error: undefined,
+            };
+            pushStore.scheduled.unshift(nextItem);
+            pushStore.history.unshift({ ...nextItem });
+          }
           changed = true;
         } finally {
           processingScheduledIds.delete(item.id);
@@ -944,158 +674,75 @@ async function checkAndSendDuePushes() {
       }
     }
 
-    // 2. Automated Scheduled Categories (Daily 6:30 AM, Market Day 6:00 AM, Vendor Weekly Mon 8:00 AM, Festive 7:00 AM)
-    const lagosHour = (now.getUTCHours() + 1) % 24; // WAT is UTC+1
-    const lagosMinute = now.getUTCMinutes();
-    const todayYmd = now.toISOString().slice(0, 10);
-    const dayOfWeek = now.getUTCDay(); // 1 = Monday
+    // 2. Automated Scheduled Categories (WAT UTC+1)
+    const watNow = new Date(now.getTime() + 60 * 60 * 1000);
+    const lagosHour = watNow.getUTCHours();
+    const lagosMinute = watNow.getUTCMinutes();
+    const todayYmd = watNow.toISOString().slice(0, 10);
+    const dayOfWeek = watNow.getUTCDay(); // 5 = Friday
 
-    // Daily Summary (6:30 AM WAT)
-    const dailySummaryTmpl = pushStore.templates.find((t) => t.id === 'price_09');
-    if (dailySummaryTmpl?.enabled && lagosHour === 6 && lagosMinute >= 20 && lagosMinute <= 40) {
-      const key = `daily_summary_${todayYmd}`;
-      if (!pushStore.sentTriggerKeys.includes(key)) {
-        pushStore.sentTriggerKeys.push(key);
-        const res = await dispatchPushToAudience({
-          title: dailySummaryTmpl.title,
-          message: dailySummaryTmpl.message,
-          audience: dailySummaryTmpl.defaultAudience,
-          url: '/markets',
-        });
-        const totalDelivered = (res.onesignalSent || 0) + (res.webPushSent || 0);
-        pushStore.history.unshift({
-          id: `auto_${Date.now()}_daily`,
-          templateId: dailySummaryTmpl.id,
-          title: dailySummaryTmpl.title,
-          message: dailySummaryTmpl.message,
-          audience: dailySummaryTmpl.defaultAudience,
-          targetUrl: '/markets',
-          status: 'Sent',
-          scheduledFor: now.toISOString(),
-          createdAt: now.toISOString(),
-          sentAt: now.toISOString(),
-          openRate: totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent',
-          deliveredCount: totalDelivered,
-          onesignalSent: res.onesignalSent,
-          webPushSent: res.webPushSent,
-        });
-        changed = true;
-      }
+    const runAutoTemplate = async (templateId: string, key: string, url: string) => {
+      const tmpl = pushStore.templates.find((t) => t.id === templateId);
+      if (!tmpl?.enabled || pushStore.sentTriggerKeys.includes(key)) return;
+      pushStore.sentTriggerKeys.push(key);
+      const stateLabel = audienceToStateLabel(tmpl.defaultAudience);
+      const renderedTitle = renderPushTemplateText(tmpl.title, { state: stateLabel });
+      const renderedMessage = renderPushTemplateText(tmpl.message, { state: stateLabel });
+      const res = await dispatchPushToAudience({
+        title: renderedTitle,
+        message: renderedMessage,
+        audience: tmpl.defaultAudience,
+        url,
+      });
+      const totalDelivered = (res.onesignalSent || 0) + (res.webPushSent || 0);
+      pushStore.history.unshift({
+        id: `auto_${Date.now()}_${templateId}`,
+        templateId: tmpl.id,
+        title: renderedTitle,
+        message: renderedMessage,
+        audience: tmpl.defaultAudience,
+        targetState: stateLabel,
+        targetUrl: url,
+        status: 'Sent',
+        scheduledFor: now.toISOString(),
+        createdAt: now.toISOString(),
+        sentAt: now.toISOString(),
+        openRate: totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent',
+        deliveredCount: totalDelivered,
+        onesignalSent: res.onesignalSent,
+        webPushSent: res.webPushSent,
+      });
+      changed = true;
+    };
+
+    // Template 1: Daily Market Opening (7:00 AM WAT)
+    if (lagosHour === 7 && lagosMinute >= 0 && lagosMinute <= 20) {
+      await runAutoTemplate('tpl_01', `daily_opening_${todayYmd}`, '/markets');
     }
 
-    // Market Day 6:00 AM WAT
-    const marketDayTmpl = pushStore.templates.find((t) => t.id === 'price_10');
-    if (marketDayTmpl?.enabled && lagosHour === 6 && lagosMinute >= 0 && lagosMinute <= 15) {
-      const key = `market_day_${todayYmd}`;
-      if (!pushStore.sentTriggerKeys.includes(key)) {
-        pushStore.sentTriggerKeys.push(key);
-        const res = await dispatchPushToAudience({
-          title: marketDayTmpl.title,
-          message: marketDayTmpl.message,
-          audience: marketDayTmpl.defaultAudience,
-          url: '/markets',
-        });
-        const totalDelivered = (res.onesignalSent || 0) + (res.webPushSent || 0);
-        pushStore.history.unshift({
-          id: `auto_${Date.now()}_mday`,
-          templateId: marketDayTmpl.id,
-          title: marketDayTmpl.title,
-          message: marketDayTmpl.message,
-          audience: marketDayTmpl.defaultAudience,
-          targetUrl: '/markets',
-          status: 'Sent',
-          scheduledFor: now.toISOString(),
-          createdAt: now.toISOString(),
-          sentAt: now.toISOString(),
-          openRate: totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent',
-          deliveredCount: totalDelivered,
-          onesignalSent: res.onesignalSent,
-          webPushSent: res.webPushSent,
-        });
-        changed = true;
-      }
+    // Template 6: Market Day Reminder (6:00 AM WAT)
+    if (lagosHour === 6 && lagosMinute >= 0 && lagosMinute <= 15) {
+      await runAutoTemplate('tpl_06', `market_day_${todayYmd}`, '/markets');
     }
 
-    // Vendor Weekly (Monday 8:00 AM WAT)
-    const vendorWeeklyTmpl = pushStore.templates.find((t) => t.id === 'price_11');
-    if (vendorWeeklyTmpl?.enabled && dayOfWeek === 1 && lagosHour === 8 && lagosMinute <= 20) {
-      const key = `vendor_weekly_${todayYmd}`;
-      if (!pushStore.sentTriggerKeys.includes(key)) {
-        pushStore.sentTriggerKeys.push(key);
-        const res = await dispatchPushToAudience({
-          title: vendorWeeklyTmpl.title,
-          message: vendorWeeklyTmpl.message,
-          audience: vendorWeeklyTmpl.defaultAudience,
-          url: '/vendor/dashboard',
-        });
-        const totalDelivered = (res.onesignalSent || 0) + (res.webPushSent || 0);
-        pushStore.history.unshift({
-          id: `auto_${Date.now()}_vweekly`,
-          templateId: vendorWeeklyTmpl.id,
-          title: vendorWeeklyTmpl.title,
-          message: vendorWeeklyTmpl.message,
-          audience: vendorWeeklyTmpl.defaultAudience,
-          targetUrl: '/vendor/dashboard',
-          status: 'Sent',
-          scheduledFor: now.toISOString(),
-          createdAt: now.toISOString(),
-          sentAt: now.toISOString(),
-          openRate: totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent',
-          deliveredCount: totalDelivered,
-          onesignalSent: res.onesignalSent,
-          webPushSent: res.webPushSent,
-        });
-        changed = true;
-      }
+    // Template 7: Weekend Market Special (Friday 6:00 PM WAT)
+    if (dayOfWeek === 5 && lagosHour === 18 && lagosMinute <= 20) {
+      await runAutoTemplate('tpl_07', `weekend_special_${todayYmd}`, '/markets');
     }
 
-    // Festive check (Yearly at 7:00 AM WAT)
-    const festiveMonth = now.getUTCMonth() + 1;
-    const festiveDate = now.getUTCDate();
+    // Festive & Christmas check (Templates 22-26 at 8:00 AM WAT)
+    const festiveMonth = watNow.getUTCMonth() + 1;
+    const festiveDate = watNow.getUTCDate();
     const festiveMapping: Record<string, string> = {
-      '1-1': 'festive_12',
-      '2-14': 'festive_13',
-      '5-1': 'festive_15',
-      '5-27': 'festive_16',
-      '6-12': 'festive_17',
-      '10-1': 'festive_18',
-      '12-25': 'festive_19',
-      '12-26': 'festive_20',
-      '12-31': 'festive_21',
+      '12-24': 'tpl_22',
+      '12-25': 'tpl_23',
+      '12-26': 'tpl_24',
+      '12-31': 'tpl_25',
+      '1-1': 'tpl_26',
     };
     const festiveTemplateId = festiveMapping[`${festiveMonth}-${festiveDate}`];
-    if (festiveTemplateId && lagosHour === 7 && lagosMinute <= 25) {
-      const festiveTmpl = pushStore.templates.find((t) => t.id === festiveTemplateId);
-      if (festiveTmpl?.enabled) {
-        const key = `festive_${festiveTemplateId}_${todayYmd}`;
-        if (!pushStore.sentTriggerKeys.includes(key)) {
-          pushStore.sentTriggerKeys.push(key);
-          const res = await dispatchPushToAudience({
-            title: festiveTmpl.title,
-            message: festiveTmpl.message,
-            audience: festiveTmpl.defaultAudience,
-            url: '/markets',
-          });
-          const totalDelivered = (res.onesignalSent || 0) + (res.webPushSent || 0);
-          pushStore.history.unshift({
-            id: `auto_${Date.now()}_${festiveTemplateId}`,
-            templateId: festiveTmpl.id,
-            title: festiveTmpl.title,
-            message: festiveTmpl.message,
-            audience: festiveTmpl.defaultAudience,
-            targetUrl: '/markets',
-            status: 'Sent',
-            scheduledFor: now.toISOString(),
-            createdAt: now.toISOString(),
-            sentAt: now.toISOString(),
-            openRate: totalDelivered > 0 ? `${totalDelivered} sent` : '0 sent',
-            deliveredCount: totalDelivered,
-            onesignalSent: res.onesignalSent,
-            webPushSent: res.webPushSent,
-          });
-          changed = true;
-        }
-      }
+    if (festiveTemplateId && lagosHour === 8 && lagosMinute <= 25) {
+      await runAutoTemplate(festiveTemplateId, `festive_${festiveTemplateId}_${todayYmd}`, '/markets');
     }
 
     if (changed) {
@@ -2035,18 +1682,28 @@ async function startServer() {
         return;
       }
 
+      const rawRepeat = typeof body.repeat === 'string' ? body.repeat.trim().toLowerCase() : 'once';
+      const repeat: PushRepeatFrequency =
+        rawRepeat === 'daily' || rawRepeat === 'weekly' ? rawRepeat : 'once';
+      const targetState =
+        typeof body.targetState === 'string' && body.targetState.trim()
+          ? body.targetState.trim()
+          : audienceToStateLabel(audience);
+
       const scheduledItem: ScheduledPushItem = {
         id: `push_sch_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
         templateId,
         title,
         message,
         audience,
+        targetState,
+        repeat,
         imageUrl,
         targetUrl: targetPath,
         status: 'Scheduled',
         scheduledFor: new Date(dueMs).toISOString(),
         createdAt: new Date().toISOString(),
-        openRate: 'Scheduled',
+        openRate: repeat === 'once' ? 'Scheduled' : `Scheduled (${repeat})`,
         deliveredCount: 0,
       };
 
@@ -2121,7 +1778,11 @@ async function startServer() {
             enabled: typeof body.enabled === 'boolean' ? body.enabled : prev.enabled,
             defaultAudience:
               typeof body.defaultAudience === 'string' && body.defaultAudience.trim()
-                ? body.defaultAudience.trim()
+                ? ['all', 'buyers', 'vendors', 'anambra', 'imo', 'enugu', 'abia', 'ebonyi'].includes(
+                    body.defaultAudience.trim().toLowerCase()
+                  )
+                  ? (body.defaultAudience.trim().toLowerCase() as PushAudience)
+                  : normalizeStateToAudience(body.defaultAudience)
                 : prev.defaultAudience,
           };
         }

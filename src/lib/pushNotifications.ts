@@ -10,11 +10,17 @@ import {
   upsertResilient,
 } from './supabase';
 import {
+  audienceToStateLabel,
+  getPushTemplateByNumber,
   PRELOADED_PUSH_TEMPLATES,
   PushAudience,
   PushCategoryKey,
   PushNotificationTemplate,
+  PushRepeatFrequency,
+  renderPushTemplateText,
+  resolveVendorBrandName,
   ScheduledPushRecord,
+  ScheduledPushStatus,
 } from '../data/pushTemplates';
 
 export interface PublicPushConfig {
@@ -969,18 +975,31 @@ export async function showServiceWorkerNotificationPreview(params: {
 }
 
 // ---------------------------------------------------------------------------
-// Supabase Push Messages (21 Preloaded Messages) + Push Logs Helpers
+// Supabase Push Messages (31 Preloaded Messages) + Push Logs Helpers
 // ---------------------------------------------------------------------------
 
 function normalizeCategoryKey(raw: unknown): PushCategoryKey {
   const s = cleanStr(raw).toLowerCase();
-  if (s === 'launch' || s === 'welcome' || s === 'price_market' || s === 'festive') {
+  if (
+    s === 'launch_daily' ||
+    s === 'products_prices' ||
+    s === 'delivery_orders' ||
+    s === 'services_system' ||
+    s === 'christmas_seasonal'
+  ) {
     return s;
   }
-  if (s.includes('welcome')) return 'welcome';
-  if (s.includes('price') || s.includes('market')) return 'price_market';
-  if (s.includes('festive')) return 'festive';
-  return 'launch';
+  if (s.includes('product') || s.includes('price') || s.includes('market')) {
+    return 'products_prices';
+  }
+  if (s.includes('deliver') || s.includes('order')) return 'delivery_orders';
+  if (s.includes('service') || s.includes('system') || s.includes('welcome')) {
+    return 'services_system';
+  }
+  if (s.includes('christ') || s.includes('season') || s.includes('festive')) {
+    return 'christmas_seasonal';
+  }
+  return 'launch_daily';
 }
 
 function normalizeAudience(raw: unknown): PushAudience {
@@ -1000,6 +1019,12 @@ function normalizeAudience(raw: unknown): PushAudience {
   return 'all';
 }
 
+function normalizeRepeatFrequency(raw: unknown): PushRepeatFrequency {
+  const s = cleanStr(raw, 'once').toLowerCase();
+  if (s === 'daily' || s === 'weekly') return s;
+  return 'once';
+}
+
 function normalizeTriggerType(raw: unknown): PushNotificationTemplate['triggerType'] {
   const s = cleanStr(raw).toLowerCase();
   if (s === 'auto_schedule' || s === 'auto_event') return s;
@@ -1008,14 +1033,16 @@ function normalizeTriggerType(raw: unknown): PushNotificationTemplate['triggerTy
 
 function categoryDefaultLabel(cat: PushCategoryKey): string {
   switch (cat) {
-    case 'launch':
-      return 'A. LAUNCH';
-    case 'welcome':
-      return 'B. WELCOME & ENGAGEMENT';
-    case 'price_market':
-      return 'C. PRICE & MARKET';
-    case 'festive':
-      return 'D. FESTIVE';
+    case 'launch_daily':
+      return 'A. LAUNCH / DAILY';
+    case 'products_prices':
+      return 'B. PRODUCTS & PRICES';
+    case 'delivery_orders':
+      return 'C. DELIVERY & ORDERS';
+    case 'services_system':
+      return 'D. SERVICES & SYSTEM';
+    case 'christmas_seasonal':
+      return 'E. CHRISTMAS & SEASONAL';
   }
 }
 
@@ -1115,24 +1142,56 @@ export async function fetchAndSeedPushMessages(): Promise<PushNotificationTempla
   }
 
   let rows = res.rows;
-  if (rows.length === 0) {
-    const seedPayloads = PRELOADED_PUSH_TEMPLATES.map(serializeTemplateToPushMessageRow);
-    await upsertResilient('push_messages', seedPayloads);
-    const recheck = await fetchTableRows('push_messages');
-    if (recheck.error) {
-      throw new Error(sanitizePushErrorMessage(recheck.error));
-    }
-    rows = recheck.rows;
+  const existingById = new Map<string, Record<string, unknown>>();
+  for (const r of rows) {
+    const payload =
+      r.payload && typeof r.payload === 'object' ? (r.payload as Record<string, unknown>) : {};
+    const tid = cleanStr(r.template_id ?? payload.template_id ?? r.id);
+    if (tid) existingById.set(tid, r);
   }
 
-  return rows
+  const missingTemplates = PRELOADED_PUSH_TEMPLATES.filter((t) => !existingById.has(t.id));
+  if (rows.length === 0 || missingTemplates.length > 0) {
+    const seedPayloads = (rows.length === 0 ? PRELOADED_PUSH_TEMPLATES : missingTemplates).map(
+      serializeTemplateToPushMessageRow
+    );
+    await upsertResilient('push_messages', seedPayloads).catch(() => undefined);
+    const recheck = await fetchTableRows('push_messages');
+    if (!recheck.error && recheck.rows.length > 0) {
+      rows = recheck.rows;
+    }
+  }
+
+  // Merge strictly onto the 31 new EGO OLE? templates (tpl_01..tpl_31) so legacy rows never crowd UI
+  const validIds = new Set(PRELOADED_PUSH_TEMPLATES.map((t) => t.id));
+  const normalizedRows = rows
     .map((r, i) => normalizePushMessageRow(r, i))
-    .sort((a, b) => a.number - b.number);
+    .filter((t) => validIds.has(t.id));
+
+  if (normalizedRows.length === 0) {
+    return [...PRELOADED_PUSH_TEMPLATES];
+  }
+
+  const normMap = new Map(normalizedRows.map((t) => [t.id, t]));
+  return PRELOADED_PUSH_TEMPLATES.map((base) => {
+    const saved = normMap.get(base.id);
+    if (!saved) return base;
+    return {
+      ...base,
+      title: saved.title || base.title,
+      message: saved.message || base.message,
+      defaultAudience: saved.defaultAudience || base.defaultAudience,
+      enabled: typeof saved.enabled === 'boolean' ? saved.enabled : base.enabled,
+      imageUrl: saved.imageUrl || base.imageUrl,
+    };
+  }).sort((a, b) => a.number - b.number);
 }
 
 export interface PushLogRecordNormalized extends ScheduledPushRecord {
   targetUrl?: string;
   triggerKey?: string;
+  repeat?: PushRepeatFrequency;
+  targetState?: string;
 }
 
 function normalizePushLogRow(row: Record<string, unknown>, index: number): PushLogRecordNormalized {
@@ -1141,8 +1200,14 @@ function normalizePushLogRow(row: Record<string, unknown>, index: number): PushL
       ? (row.payload as Record<string, unknown>)
       : {};
   const rawStatus = cleanStr(row.status ?? payload.status, 'Sent').toLowerCase();
-  const status: ScheduledPushRecord['status'] =
-    rawStatus === 'scheduled' ? 'Scheduled' : rawStatus === 'failed' ? 'Failed' : 'Sent';
+  const status: ScheduledPushStatus =
+    rawStatus === 'scheduled'
+      ? 'Scheduled'
+      : rawStatus === 'cancelled' || rawStatus === 'canceled'
+      ? 'Cancelled'
+      : rawStatus === 'failed'
+      ? 'Failed'
+      : 'Sent';
 
   const deliveredCount = Number(row.delivered_count ?? payload.delivered_count ?? 0) || 0;
   const onesignalSent = Number(row.onesignal_sent ?? payload.onesignal_sent ?? deliveredCount) || 0;
@@ -1151,14 +1216,22 @@ function normalizePushLogRow(row: Record<string, unknown>, index: number): PushL
     cleanStr(row.created_at ?? payload.created_at) || new Date().toISOString();
   const scheduledFor =
     cleanStr(row.scheduled_for ?? payload.scheduled_for) || createdAt;
-  const sentAt = cleanStr(row.sent_at ?? payload.sent_at) || (status !== 'Scheduled' ? createdAt : undefined);
+  const sentAt =
+    cleanStr(row.sent_at ?? payload.sent_at) ||
+    (status !== 'Scheduled' && status !== 'Cancelled' ? createdAt : undefined);
+  const audience = normalizeAudience(row.audience ?? payload.audience);
+  const repeat = normalizeRepeatFrequency(row.repeat ?? payload.repeat);
+  const targetState =
+    cleanStr(row.target_state ?? payload.target_state) || audienceToStateLabel(audience);
 
   return {
     id: cleanStr(row.id) || `log_${index}_${Date.now()}`,
     templateId: cleanStr(row.message_id ?? row.template_id ?? payload.template_id) || undefined,
-    title: cleanStr(row.title ?? payload.title) || 'EGO OLE Push',
+    title: cleanStr(row.title ?? payload.title) || 'EGO OLE? - Push Alert',
     message: cleanStr(row.message ?? row.body ?? payload.message) || '',
-    audience: normalizeAudience(row.audience ?? payload.audience),
+    audience,
+    targetState,
+    repeat,
     imageUrl: cleanStr(row.image_url ?? payload.image_url) || undefined,
     targetUrl: cleanStr(row.target_url ?? payload.target_url) || undefined,
     status,
@@ -1167,7 +1240,11 @@ function normalizePushLogRow(row: Record<string, unknown>, index: number): PushL
     sentAt,
     openRate:
       cleanStr(row.open_rate ?? payload.open_rate) ||
-      (status === 'Scheduled' ? 'Scheduled' : `${deliveredCount} sent`),
+      (status === 'Scheduled'
+        ? 'Scheduled'
+        : status === 'Cancelled'
+        ? 'Cancelled'
+        : `${deliveredCount} sent`),
     deliveredCount,
     onesignalSent,
     webPushSent,
@@ -1219,6 +1296,8 @@ async function savePushLogToSupabase(record: PushLogRecordNormalized): Promise<v
       title: record.title,
       message: record.message,
       audience: record.audience,
+      target_state: record.targetState || audienceToStateLabel(record.audience),
+      repeat: record.repeat || 'once',
       image_url: record.imageUrl,
       target_url: record.targetUrl,
       status: record.status,
@@ -1608,6 +1687,8 @@ export async function schedulePushNotification(params: {
   message: string;
   audience: string;
   scheduledFor: string;
+  repeat?: PushRepeatFrequency;
+  targetState?: string;
   imageUrl?: string;
   templateId?: string;
   url?: string;
@@ -1618,20 +1699,26 @@ export async function schedulePushNotification(params: {
       return { ok: false, error: 'A valid schedule date and time is required.' };
     }
 
+    const audience = normalizeAudience(params.audience);
+    const repeat = normalizeRepeatFrequency(params.repeat);
+    const targetState = params.targetState?.trim() || audienceToStateLabel(audience);
     const recordId = `push_sch_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
     if (dueMs - Date.now() <= 5000) {
+      const renderedTitle = renderPushTemplateText(params.title, { state: targetState });
+      const renderedMessage = renderPushTemplateText(params.message, { state: targetState });
       const sent = await dispatchViaApiAndLog({
         id: recordId,
-        title: params.title,
-        message: params.message,
-        audience: params.audience,
+        title: renderedTitle,
+        message: renderedMessage,
+        audience,
         imageUrl: params.imageUrl,
         templateId: params.templateId,
         url: params.url || '/markets',
       });
       return {
         ok: sent.ok,
-        record: sent.record,
+        record: { ...sent.record, repeat, targetState },
         error: sent.ok ? undefined : sent.error,
       };
     }
@@ -1642,13 +1729,15 @@ export async function schedulePushNotification(params: {
       templateId: params.templateId,
       title: params.title,
       message: params.message,
-      audience: normalizeAudience(params.audience),
+      audience,
+      targetState,
+      repeat,
       imageUrl: params.imageUrl,
       targetUrl: params.url || '/markets',
       status: 'Scheduled',
       scheduledFor: new Date(dueMs).toISOString(),
       createdAt: nowIso,
-      openRate: 'Scheduled',
+      openRate: repeat === 'once' ? 'Scheduled' : `Scheduled (${repeat})`,
       deliveredCount: 0,
       onesignalSent: 0,
       webPushSent: 0,
@@ -1656,6 +1745,155 @@ export async function schedulePushNotification(params: {
 
     await savePushLogToSupabase(record);
     return { ok: true, record };
+  } catch (err) {
+    return { ok: false, error: sanitizePushErrorMessage(err) };
+  }
+}
+
+export async function updateScheduledPushApi(params: {
+  recordId: string;
+  templateId?: string;
+  title: string;
+  message: string;
+  audience: string;
+  scheduledFor: string;
+  repeat: PushRepeatFrequency;
+  url?: string;
+  imageUrl?: string;
+}): Promise<{ ok: boolean; record?: PushLogRecordNormalized; error?: string }> {
+  try {
+    const dueMs = new Date(params.scheduledFor).getTime();
+    if (!params.scheduledFor || Number.isNaN(dueMs)) {
+      return { ok: false, error: 'Please select a valid date and time.' };
+    }
+    const logs = await fetchPushLogs();
+    const target = logs.find(
+      (l) => l.id === params.recordId || toDeterministicUuid(l.id) === params.recordId
+    );
+    if (!target) {
+      return { ok: false, error: 'Scheduled push record not found.' };
+    }
+    if (target.status !== 'Scheduled') {
+      return { ok: false, error: 'Only Scheduled messages can be edited before sending.' };
+    }
+    const audience = normalizeAudience(params.audience);
+    const repeat = normalizeRepeatFrequency(params.repeat);
+    const targetState = audienceToStateLabel(audience);
+    const updated: PushLogRecordNormalized = {
+      ...target,
+      templateId: params.templateId ?? target.templateId,
+      title: params.title.trim() || target.title,
+      message: params.message.trim() || target.message,
+      audience,
+      targetState,
+      repeat,
+      scheduledFor: new Date(dueMs).toISOString(),
+      targetUrl: params.url || target.targetUrl || '/markets',
+      imageUrl: params.imageUrl !== undefined ? params.imageUrl : target.imageUrl,
+      openRate: repeat === 'once' ? 'Scheduled' : `Scheduled (${repeat})`,
+    };
+    await savePushLogToSupabase(updated);
+    return { ok: true, record: updated };
+  } catch (err) {
+    return { ok: false, error: sanitizePushErrorMessage(err) };
+  }
+}
+
+export async function cancelScheduledPushApi(recordId: string): Promise<{
+  ok: boolean;
+  error?: string;
+}> {
+  try {
+    const logs = await fetchPushLogs();
+    const target = logs.find(
+      (l) => l.id === recordId || toDeterministicUuid(l.id) === recordId
+    );
+    if (!target) {
+      return { ok: false, error: 'Scheduled push record not found.' };
+    }
+    const cancelled: PushLogRecordNormalized = {
+      ...target,
+      status: 'Cancelled',
+      openRate: 'Cancelled',
+    };
+    await savePushLogToSupabase(cancelled);
+    return { ok: true };
+  } catch (err) {
+    return { ok: false, error: sanitizePushErrorMessage(err) };
+  }
+}
+
+// Strict in-memory + DB deduplication so 1 vendor action = 1 push notification
+const dispatchedAutomatedKeys = new Set<string>();
+
+export async function sendAutomatedTemplatePush(params: {
+  templateNumber: 3 | 4 | 5 | 9 | 12;
+  state?: string | null;
+  stallName?: string | null;
+  brandName?: string | null;
+  businessName?: string | null;
+  productName?: string | null;
+  url?: string;
+  dedupeKey: string;
+}): Promise<{ ok: boolean; skipped?: boolean; error?: string }> {
+  try {
+    if (!params.dedupeKey || dispatchedAutomatedKeys.has(params.dedupeKey)) {
+      return { ok: true, skipped: true };
+    }
+    dispatchedAutomatedKeys.add(params.dedupeKey);
+
+    const baseTemplate = getPushTemplateByNumber(params.templateNumber);
+    if (!baseTemplate) {
+      return { ok: false, error: `Template #${params.templateNumber} not found.` };
+    }
+
+    const [templates, logs] = await Promise.all([
+      fetchAndSeedPushMessages().catch(() => PRELOADED_PUSH_TEMPLATES),
+      fetchPushLogs().catch(() => [] as PushLogRecordNormalized[]),
+    ]);
+
+    if (logs.some((l) => l.triggerKey === params.dedupeKey)) {
+      return { ok: true, skipped: true };
+    }
+
+    const activeTmpl = templates.find((t) => t.id === baseTemplate.id) || baseTemplate;
+    if (!activeTmpl.enabled) {
+      return { ok: true, skipped: true };
+    }
+
+    const stateLabel = (params.state || '').trim() || 'South East';
+    const safeBrandName = resolveVendorBrandName({
+      stallName: params.stallName,
+      brandName: params.brandName,
+      businessName: params.businessName,
+      state: stateLabel,
+    });
+
+    const renderedTitle = renderPushTemplateText(activeTmpl.title, {
+      state: stateLabel,
+      vendorName: safeBrandName,
+      productName: params.productName,
+    });
+    const renderedMessage = renderPushTemplateText(activeTmpl.message, {
+      state: stateLabel,
+      vendorName: safeBrandName,
+      productName: params.productName,
+    });
+
+    // Template 12 (New Vendor Joined) goes to vendor's state + all South East users in ONE send
+    const targetAudience: PushAudience = 'all';
+
+    const res = await dispatchViaApiAndLog({
+      title: renderedTitle,
+      message: renderedMessage,
+      audience: targetAudience,
+      templateId: activeTmpl.id,
+      triggerKey: params.dedupeKey,
+      url: params.url || '/markets',
+      requireActiveSubscription: false,
+    });
+
+    return { ok: res.ok, error: res.ok ? undefined : res.error };
   } catch (err) {
     return { ok: false, error: sanitizePushErrorMessage(err) };
   }
@@ -1815,12 +2053,16 @@ export async function triggerPushCronCheckApi(): Promise<{
     let dispatchedCount = 0;
 
     // 1. Dispatch any explicit scheduled logs in push_logs whose scheduledFor time has arrived
+    // Never dispatch Cancelled or already-Sent messages twice!
     for (const item of logs) {
       if (item.status === 'Scheduled' && new Date(item.scheduledFor).getTime() <= nowMs) {
+        const stateLabel = item.targetState || audienceToStateLabel(item.audience);
+        const renderedTitle = renderPushTemplateText(item.title, { state: stateLabel });
+        const renderedMessage = renderPushTemplateText(item.message, { state: stateLabel });
         const res = await dispatchViaApiAndLog({
           id: item.id,
-          title: item.title,
-          message: item.message,
+          title: renderedTitle,
+          message: renderedMessage,
           audience: item.audience,
           imageUrl: item.imageUrl,
           templateId: item.templateId,
@@ -1828,6 +2070,34 @@ export async function triggerPushCronCheckApi(): Promise<{
           preloadedSubscriptions: subscriptions,
         });
         if (res.ok) dispatchedCount += 1;
+
+        // Schedule next occurrence if repeat is daily or weekly
+        if (item.repeat === 'daily' || item.repeat === 'weekly') {
+          const prevDueMs = new Date(item.scheduledFor).getTime();
+          const stepMs = item.repeat === 'daily' ? 24 * 60 * 60 * 1000 : 7 * 24 * 60 * 60 * 1000;
+          let nextDueMs = prevDueMs + stepMs;
+          while (nextDueMs <= nowMs) nextDueMs += stepMs;
+          const nextDueIso = new Date(nextDueMs).toISOString();
+          const nextId = `push_rep_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+          await savePushLogToSupabase({
+            id: nextId,
+            templateId: item.templateId,
+            title: item.title,
+            message: item.message,
+            audience: item.audience,
+            targetState: stateLabel,
+            repeat: item.repeat,
+            imageUrl: item.imageUrl,
+            targetUrl: item.targetUrl || '/markets',
+            status: 'Scheduled',
+            scheduledFor: nextDueIso,
+            createdAt: new Date().toISOString(),
+            openRate: `Scheduled (${item.repeat})`,
+            deliveredCount: 0,
+            onesignalSent: 0,
+            webPushSent: 0,
+          });
+        }
       }
     }
 
@@ -1836,7 +2106,7 @@ export async function triggerPushCronCheckApi(): Promise<{
     const watHour = watNow.getUTCHours();
     const watMinute = watNow.getUTCMinutes();
     const todayYmd = watNow.toISOString().slice(0, 10);
-    const dayOfWeek = watNow.getUTCDay(); // 1 = Monday
+    const dayOfWeek = watNow.getUTCDay(); // 5 = Friday
 
     const alreadyTriggeredToday = new Set<string>();
     for (const log of logs) {
@@ -1851,16 +2121,20 @@ export async function triggerPushCronCheckApi(): Promise<{
       triggerKey: string,
       url: string
     ) => {
-      if (alreadyTriggeredToday.has(triggerKey) || alreadyTriggeredToday.has(`${templateId}_${todayYmd}`)) {
+      if (
+        alreadyTriggeredToday.has(triggerKey) ||
+        alreadyTriggeredToday.has(`${templateId}_${todayYmd}`)
+      ) {
         return;
       }
       const tmpl = templates.find((t) => t.id === templateId);
       if (!tmpl || !tmpl.enabled) return;
 
       alreadyTriggeredToday.add(triggerKey);
+      const stateLabel = audienceToStateLabel(tmpl.defaultAudience);
       const res = await dispatchViaApiAndLog({
-        title: tmpl.title,
-        message: tmpl.message,
+        title: renderPushTemplateText(tmpl.title, { state: stateLabel }),
+        message: renderPushTemplateText(tmpl.message, { state: stateLabel }),
         audience: tmpl.defaultAudience,
         imageUrl: tmpl.imageUrl,
         templateId: tmpl.id,
@@ -1871,37 +2145,33 @@ export async function triggerPushCronCheckApi(): Promise<{
       if (res.ok) dispatchedCount += 1;
     };
 
-    // Daily Summary (6:30 AM WAT)
-    if (watHour === 6 && watMinute >= 20 && watMinute <= 40) {
-      await triggerAutomatedTemplate('price_09', `daily_summary_${todayYmd}`, '/markets');
+    // Template 1: Daily Market Opening (7:00 AM WAT)
+    if (watHour === 7 && watMinute >= 0 && watMinute <= 20) {
+      await triggerAutomatedTemplate('tpl_01', `daily_opening_${todayYmd}`, '/markets');
     }
 
-    // Market Day 6:00 AM WAT
+    // Template 6: Market Day Reminder (6:00 AM WAT)
     if (watHour === 6 && watMinute >= 0 && watMinute <= 15) {
-      await triggerAutomatedTemplate('price_10', `market_day_${todayYmd}`, '/markets');
+      await triggerAutomatedTemplate('tpl_06', `market_day_${todayYmd}`, '/markets');
     }
 
-    // Vendor Weekly Monday 8:00 AM WAT
-    if (dayOfWeek === 1 && watHour === 8 && watMinute <= 20) {
-      await triggerAutomatedTemplate('price_11', `vendor_weekly_${todayYmd}`, '/vendor/dashboard');
+    // Template 7: Weekend Market Special (Friday 6:00 PM WAT)
+    if (dayOfWeek === 5 && watHour === 18 && watMinute <= 20) {
+      await triggerAutomatedTemplate('tpl_07', `weekend_special_${todayYmd}`, '/markets');
     }
 
-    // Festive annual check at 7:00 AM WAT
+    // Christmas & New Year Festive annual check at 8:00 AM WAT (Templates 22-26)
     const festiveMonth = watNow.getUTCMonth() + 1;
     const festiveDate = watNow.getUTCDate();
     const festiveMapping: Record<string, string> = {
-      '1-1': 'festive_12',
-      '2-14': 'festive_13',
-      '5-1': 'festive_15',
-      '5-27': 'festive_16',
-      '6-12': 'festive_17',
-      '10-1': 'festive_18',
-      '12-25': 'festive_19',
-      '12-26': 'festive_20',
-      '12-31': 'festive_21',
+      '12-24': 'tpl_22',
+      '12-25': 'tpl_23',
+      '12-26': 'tpl_24',
+      '12-31': 'tpl_25',
+      '1-1': 'tpl_26',
     };
     const festiveTemplateId = festiveMapping[`${festiveMonth}-${festiveDate}`];
-    if (festiveTemplateId && watHour === 7 && watMinute <= 25) {
+    if (festiveTemplateId && watHour === 8 && watMinute <= 25) {
       await triggerAutomatedTemplate(
         festiveTemplateId,
         `festive_${festiveTemplateId}_${todayYmd}`,

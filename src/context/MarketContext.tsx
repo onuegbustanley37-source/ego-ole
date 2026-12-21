@@ -209,6 +209,7 @@ import {
   optOutOneSignalPush,
   resolveConfiguredOneSignalAppId,
   saveAdminPushConfigToServer,
+  sendAutomatedTemplatePush,
   sendServerPushNotification,
   subscribeToWebPushAndSave,
   syncExistingPushSubscriptionToServer,
@@ -4174,6 +4175,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         name: vendor.brandName,
         actorId: vendor.id,
       });
+      // Template 12: Auto-send New Vendor Joined (Brand Name only, never personal name or phone)
+      void sendAutomatedTemplatePush({
+        templateNumber: 12,
+        state: 'South East',
+        brandName: vendor.brandName,
+        url: '/stalls',
+        dedupeKey: `vendor_join_${vendor.id}`,
+      });
       return vendor;
     },
     []
@@ -5218,6 +5227,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           marketName: confirmedStall.marketName,
           marketDay: confirmedStall.marketDay,
         });
+        // Template 5: Auto-send New Stall Opened (Stall/Brand Name only)
+        void sendAutomatedTemplatePush({
+          templateNumber: 5,
+          state: confirmedStall.state,
+          stallName: confirmedStall.stallName,
+          url: confirmedStall.slug ? `/stall/${confirmedStall.slug}` : '/stalls',
+          dedupeKey: `stall_open_${confirmedStall.id}`,
+        });
       }
 
       return confirmedStall.id;
@@ -5589,6 +5606,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           oldPrice: newRecord.previousPrice,
           newPrice: newRecord.price,
         });
+        // Template 3: Auto-send New Product Alert (only if published)
+        if (!newRecord.hiddenByAdmin) {
+          void sendAutomatedTemplatePush({
+            templateNumber: 3,
+            state: targetStall.state,
+            stallName: targetStall.stallName,
+            productName: newRecord.itemName,
+            url: targetStall.slug ? `/stall/${targetStall.slug}` : '/markets',
+            dedupeKey: `product_add_${newRecord.id}`,
+          });
+        }
       } else if (newRecord.price < existing.price) {
         emitAppNotification({
           type: 'price_drop',
@@ -5610,6 +5638,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           oldPrice: existing.price,
           newPrice: newRecord.price,
         });
+        // Template 4: Auto-send Price Drop Alert (only if published)
+        if (!newRecord.hiddenByAdmin) {
+          void sendAutomatedTemplatePush({
+            templateNumber: 4,
+            state: targetStall.state,
+            stallName: targetStall.stallName,
+            productName: newRecord.itemName,
+            url: targetStall.slug ? `/stall/${targetStall.slug}` : '/prices',
+            dedupeKey: `price_drop_${newRecord.id}_${newRecord.price}`,
+          });
+        }
       }
     },
     [activeActorId, stalls, currentVendor, currentBuyer, isAdmin, categoryDirectory, stallItems, emitAppNotification, refreshProductsFromSupabase]
@@ -5965,10 +6004,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const cleanName = (payload.name || '').trim().slice(0, 80);
       const cleanPhone = normalizeVendorPhone(payload.phone);
       const pinUsed = (payload.pin || '').trim() || cleanPhone.slice(-4) || '1234';
-      const cleanStallName = (payload.stallName || payload.marketOrStall || cleanName).trim().slice(0, 100);
+      const cleanStallName = (payload.stallName || payload.marketOrStall || '').trim().slice(0, 100);
       const cleanWhat = (payload.whatTheySell || 'General Market Goods').trim().slice(0, 240);
 
       if (cleanName.length < 2) throw new Error('Full Name must be at least 2 characters.');
+      if (cleanStallName.length < 2) {
+        throw new Error('Stall / Brand Name is required (at least 2 characters).');
+      }
+      if (cleanStallName.includes('@')) {
+        throw new Error('Stall / Brand Name cannot be an email address.');
+      }
       if (!isValidTenPlusPhone(cleanPhone)) throw new Error('Please enter a valid 10-15 digit phone number.');
       if (!isValidPin(pinUsed)) throw new Error('PIN must be 4 digits.');
 
@@ -6047,6 +6092,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createdAt: Date.now(),
       };
       setVendorRequests((prev) => [req, ...prev]);
+
+      // Template 12: Auto-send New Vendor Joined (Brand/Stall Name ONLY, never personal name)
+      void sendAutomatedTemplatePush({
+        templateNumber: 12,
+        state: confirmedStall.state,
+        stallName: confirmedStall.stallName,
+        brandName: vendor.brandName,
+        url: confirmedStall.slug ? `/stall/${confirmedStall.slug}` : '/stalls',
+        dedupeKey: `vendor_join_${vendorId}`,
+      });
 
       return { request: req, vendor, stall: confirmedStall, pinUsed, autoCreatedAccount: true };
     },

@@ -6,10 +6,10 @@ import {
   Clock,
   Copy,
   ExternalLink,
-  Eye,
   Image as ImageIcon,
   Layers,
   Megaphone,
+  Pencil,
   Play,
   RefreshCw,
   Repeat,
@@ -18,15 +18,22 @@ import {
   Trash2,
   Users,
   Wifi,
+  XCircle,
 } from 'lucide-react';
 import {
+  audienceToStateLabel,
   PUSH_AUDIENCE_OPTIONS,
+  PUSH_REPEAT_OPTIONS,
+  PUSH_TARGET_STATE_OPTIONS,
   PushAudience,
   PushCategoryKey,
   PushNotificationTemplate,
+  PushRepeatFrequency,
+  renderPushTemplateText,
   ScheduledPushRecord,
 } from '../data/pushTemplates';
 import {
+  cancelScheduledPushApi,
   fetchPushSystemData,
   getOneSignalInitState,
   getThisDevicePushStatus,
@@ -36,6 +43,7 @@ import {
   sendCustomPushNotification,
   triggerPushCronCheckApi,
   updatePushTemplateApi,
+  updateScheduledPushApi,
 } from '../lib/pushNotifications';
 import { useMarket } from '../context/MarketContext';
 import { Button } from './ui/button';
@@ -46,8 +54,33 @@ const PUSH_TARGET_PAGE_OPTIONS = [
   { value: '/markets', label: 'Markets Page (/markets)' },
   { value: '/prices', label: 'Market Prices (/prices)' },
   { value: '/stalls', label: 'Verified Stalls (/stalls)' },
+  { value: '/vendor/dashboard', label: 'Vendor Dashboard (/vendor/dashboard)' },
   { value: '/', label: 'Home Page (/)' },
 ];
+
+const CATEGORY_TABS: Array<{ id: 'all' | PushCategoryKey; label: string }> = [
+  { id: 'all', label: 'All (31)' },
+  { id: 'launch_daily', label: 'A. Launch / Daily (2)' },
+  { id: 'products_prices', label: 'B. Products & Prices (10)' },
+  { id: 'delivery_orders', label: 'C. Delivery & Orders (6)' },
+  { id: 'services_system', label: 'D. Services & System (3)' },
+  { id: 'christmas_seasonal', label: 'E. Christmas & Seasonal (10)' },
+];
+
+function getDefaultDateTimeParts(): { date: string; time: string } {
+  const d = new Date(Date.now() + 60 * 60 * 1000);
+  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+  const iso = local.toISOString();
+  return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
+}
+
+function isoToLocalDateTimeParts(isoStr?: string): { date: string; time: string } {
+  const d = isoStr ? new Date(isoStr) : new Date(Date.now() + 60 * 60 * 1000);
+  if (Number.isNaN(d.getTime())) return getDefaultDateTimeParts();
+  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+  const iso = local.toISOString();
+  return { date: iso.slice(0, 10), time: iso.slice(11, 16) };
+}
 
 export const AdminCustomPushSystem: React.FC = () => {
   const { enablePushNotifications } = useMarket();
@@ -83,13 +116,25 @@ export const AdminCustomPushSystem: React.FC = () => {
   const [title, setTitle] = useState<string>('');
   const [message, setMessage] = useState<string>('');
   const [audience, setAudience] = useState<PushAudience>('all');
+  const [varVendorName, setVarVendorName] = useState<string>('');
+  const [varProductName, setVarProductName] = useState<string>('');
   const [targetUrl, setTargetUrl] = useState<string>('/markets');
   const [imageUrl, setImageUrl] = useState<string>('');
-  const [scheduleForLater, setScheduleForLater] = useState<boolean>(false);
-  const [scheduleDateTime, setScheduleDateTime] = useState<string>(() => {
-    const d = new Date(Date.now() + 60 * 60 * 1000);
-    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  });
+
+  // Dedicated Scheduled Push Form State (Part 3 + Part 4)
+  const initialDt = useMemo(() => getDefaultDateTimeParts(), []);
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
+  const [schedTemplateId, setSchedTemplateId] = useState<string>('tpl_01');
+  const [schedTitle, setSchedTitle] = useState<string>('');
+  const [schedMessage, setSchedMessage] = useState<string>('');
+  const [schedAudience, setSchedAudience] = useState<PushAudience>('all');
+  const [schedVendorName, setSchedVendorName] = useState<string>('');
+  const [schedProductName, setSchedProductName] = useState<string>('');
+  const [schedDate, setSchedDate] = useState<string>(initialDt.date);
+  const [schedTime, setSchedTime] = useState<string>(initialDt.time);
+  const [schedRepeat, setSchedRepeat] = useState<PushRepeatFrequency>('once');
+  const [schedTargetUrl, setSchedTargetUrl] = useState<string>('/markets');
+  const [schedBusy, setSchedBusy] = useState<boolean>(false);
 
   // UI state
   const [loading, setLoading] = useState<boolean>(false);
@@ -108,7 +153,6 @@ export const AdminCustomPushSystem: React.FC = () => {
   const [editAudience, setEditAudience] = useState<PushAudience>('all');
   const [updatingTemplate, setUpdatingTemplate] = useState<boolean>(false);
 
-  // Load push system state from Supabase
   const loadSystemData = async () => {
     setLoading(true);
     try {
@@ -127,12 +171,21 @@ export const AdminCustomPushSystem: React.FC = () => {
         if (Array.isArray(data.templates)) {
           setTemplates(data.templates);
           if (data.templates.length > 0 && !selectedTemplateId && !title && !message) {
-            const first = data.templates.find((t) => t.id === 'launch_01') || data.templates[0];
+            const first = data.templates.find((t) => t.id === 'tpl_01') || data.templates[0];
             if (first) {
               setSelectedTemplateId(first.id);
               setTitle(first.title);
               setMessage(first.message);
               setAudience(first.defaultAudience);
+            }
+          }
+          if (data.templates.length > 0 && !schedTitle && !schedMessage) {
+            const firstSch =
+              data.templates.find((t) => t.id === schedTemplateId) || data.templates[0];
+            if (firstSch) {
+              setSchedTemplateId(firstSch.id);
+              setSchedTitle(firstSch.title);
+              setSchedMessage(firstSch.message);
             }
           }
         }
@@ -162,6 +215,48 @@ export const AdminCustomPushSystem: React.FC = () => {
   useEffect(() => {
     void loadSystemData();
   }, []);
+
+  // Rendered preview for Manual Sender
+  const manualStateLabel = audienceToStateLabel(audience);
+  const renderedManualTitle = useMemo(
+    () =>
+      renderPushTemplateText(title, {
+        state: manualStateLabel,
+        vendorName: varVendorName,
+        productName: varProductName,
+      }),
+    [title, manualStateLabel, varVendorName, varProductName]
+  );
+  const renderedManualMessage = useMemo(
+    () =>
+      renderPushTemplateText(message, {
+        state: manualStateLabel,
+        vendorName: varVendorName,
+        productName: varProductName,
+      }),
+    [message, manualStateLabel, varVendorName, varProductName]
+  );
+
+  // Rendered preview for Scheduler
+  const schedStateLabel = audienceToStateLabel(schedAudience);
+  const renderedSchedTitle = useMemo(
+    () =>
+      renderPushTemplateText(schedTitle, {
+        state: schedStateLabel,
+        vendorName: schedVendorName,
+        productName: schedProductName,
+      }),
+    [schedTitle, schedStateLabel, schedVendorName, schedProductName]
+  );
+  const renderedSchedMessage = useMemo(
+    () =>
+      renderPushTemplateText(schedMessage, {
+        state: schedStateLabel,
+        vendorName: schedVendorName,
+        productName: schedProductName,
+      }),
+    [schedMessage, schedStateLabel, schedVendorName, schedProductName]
+  );
 
   const handleSubscribeThisDevice = async () => {
     setSubscribingDevice(true);
@@ -194,7 +289,6 @@ export const AdminCustomPushSystem: React.FC = () => {
     }
   };
 
-  // Handle template selection in dropdown
   const handleTemplateSelect = (tmplId: string) => {
     setSelectedTemplateId(tmplId);
     if (!tmplId) {
@@ -209,23 +303,28 @@ export const AdminCustomPushSystem: React.FC = () => {
       setTitle(found.title);
       setMessage(found.message);
       setAudience(found.defaultAudience);
-      setTargetUrl(
-        found.id === 'price_11'
-          ? '/vendor/dashboard'
-          : found.id === 'launch_01' || found.category === 'price_market' || found.id === 'launch_02'
-          ? '/markets'
-          : '/markets'
-      );
+      setTargetUrl(found.category === 'delivery_orders' ? '/prices' : '/markets');
       if (found.imageUrl) {
         setImageUrl(found.imageUrl);
       }
     }
   };
 
-  // Immediate send
+  const handleSchedTemplateSelect = (tmplId: string) => {
+    setSchedTemplateId(tmplId);
+    const found = templates.find((t) => t.id === tmplId);
+    if (found) {
+      setSchedTitle(found.title);
+      setSchedMessage(found.message);
+      if (found.id === 'tpl_01') setSchedRepeat('daily');
+      else if (found.id === 'tpl_07') setSchedRepeat('weekly');
+      else if (found.number >= 22 && found.number <= 31) setSchedRepeat('once');
+    }
+  };
+
   const handleSendNow = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    if (!title.trim() || !message.trim()) {
+    if (!renderedManualTitle.trim() || !renderedManualMessage.trim()) {
       setStatusMessage({ type: 'error', text: 'Please enter both a Title and Message.' });
       return;
     }
@@ -234,8 +333,8 @@ export const AdminCustomPushSystem: React.FC = () => {
     setStatusMessage(null);
     try {
       const res = await sendCustomPushNotification({
-        title: title.trim(),
-        message: message.trim(),
+        title: renderedManualTitle,
+        message: renderedManualMessage,
         audience,
         imageUrl: imageUrl.trim() || undefined,
         templateId: selectedTemplateId || undefined,
@@ -243,7 +342,9 @@ export const AdminCustomPushSystem: React.FC = () => {
       });
 
       if (res && res.ok) {
-        const sentCount = Number(res.deliveredCount ?? (res.webPushSent || 0) + (res.onesignalSent || 0));
+        const sentCount = Number(
+          res.deliveredCount ?? (res.webPushSent || 0) + (res.onesignalSent || 0)
+        );
         setStatusMessage({
           type: 'success',
           text:
@@ -261,58 +362,6 @@ export const AdminCustomPushSystem: React.FC = () => {
         });
       }
     } catch (err) {
-      const errText = err instanceof Error ? err.message : typeof err === 'object' && err !== null ? JSON.stringify(err) : String(err);
-      setStatusMessage({
-        type: 'error',
-        text: sanitizePushErrorMessage(errText),
-      });
-    } finally {
-      setDispatching(false);
-    }
-  };
-
-  // Schedule for later
-  const handleScheduleForLater = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    if (!title.trim() || !message.trim()) {
-      setStatusMessage({ type: 'error', text: 'Please enter both a Title and Message.' });
-      return;
-    }
-    if (!scheduleDateTime) {
-      setStatusMessage({ type: 'error', text: 'Please select a scheduled Date and Time.' });
-      return;
-    }
-
-    setDispatching(true);
-    setStatusMessage(null);
-    try {
-      const res = await schedulePushNotification({
-        title: title.trim(),
-        message: message.trim(),
-        audience,
-        scheduledFor: new Date(scheduleDateTime).toISOString(),
-        imageUrl: imageUrl.trim() || undefined,
-        templateId: selectedTemplateId || undefined,
-        url: targetUrl,
-      });
-
-      if (res.ok) {
-        const alreadySent = res.record?.status === 'Sent';
-        setStatusMessage({
-          type: 'success',
-          text: alreadySent
-            ? `Scheduled time was immediate — dispatched now!`
-            : `Push scheduled for ${new Date(scheduleDateTime).toLocaleString()} (taps open ${targetUrl}). Server will send automatically at that time!`,
-        });
-        setScheduleForLater(false);
-        await loadSystemData();
-      } else {
-        setStatusMessage({
-          type: 'error',
-          text: sanitizePushErrorMessage(res.error || 'Failed to schedule push notification.'),
-        });
-      }
-    } catch (err) {
       setStatusMessage({
         type: 'error',
         text: sanitizePushErrorMessage(err),
@@ -322,7 +371,117 @@ export const AdminCustomPushSystem: React.FC = () => {
     }
   };
 
-  // Run Cron Check manually
+  const handleSaveSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renderedSchedTitle.trim() || !renderedSchedMessage.trim()) {
+      setStatusMessage({ type: 'error', text: 'Please select a template or enter Title and Message.' });
+      return;
+    }
+    if (!schedDate || !schedTime) {
+      setStatusMessage({ type: 'error', text: 'Please select both Date and Time.' });
+      return;
+    }
+    const isoTarget = new Date(`${schedDate}T${schedTime}`).toISOString();
+    if (Number.isNaN(new Date(isoTarget).getTime())) {
+      setStatusMessage({ type: 'error', text: 'Invalid Date or Time selected.' });
+      return;
+    }
+
+    setSchedBusy(true);
+    setStatusMessage(null);
+    try {
+      if (editingScheduleId) {
+        const res = await updateScheduledPushApi({
+          recordId: editingScheduleId,
+          templateId: schedTemplateId || undefined,
+          title: renderedSchedTitle,
+          message: renderedSchedMessage,
+          audience: schedAudience,
+          scheduledFor: isoTarget,
+          repeat: schedRepeat,
+          url: schedTargetUrl,
+        });
+        if (res.ok) {
+          setStatusMessage({
+            type: 'success',
+            text: `Scheduled push updated for ${new Date(isoTarget).toLocaleString()} (${schedStateLabel}, ${schedRepeat}).`,
+          });
+          setEditingScheduleId(null);
+          await loadSystemData();
+        } else {
+          setStatusMessage({
+            type: 'error',
+            text: sanitizePushErrorMessage(res.error || 'Failed to update scheduled push.'),
+          });
+        }
+      } else {
+        const res = await schedulePushNotification({
+          title: renderedSchedTitle,
+          message: renderedSchedMessage,
+          audience: schedAudience,
+          targetState: schedStateLabel,
+          repeat: schedRepeat,
+          scheduledFor: isoTarget,
+          templateId: schedTemplateId || undefined,
+          url: schedTargetUrl,
+        });
+        if (res.ok) {
+          const alreadySent = res.record?.status === 'Sent';
+          setStatusMessage({
+            type: 'success',
+            text: alreadySent
+              ? 'Scheduled time was immediate — dispatched now!'
+              : `Push scheduled for ${new Date(isoTarget).toLocaleString()} · ${schedStateLabel} · Repeat: ${schedRepeat}.`,
+          });
+          await loadSystemData();
+        } else {
+          setStatusMessage({
+            type: 'error',
+            text: sanitizePushErrorMessage(res.error || 'Failed to schedule push notification.'),
+          });
+        }
+      }
+    } catch (err) {
+      setStatusMessage({ type: 'error', text: sanitizePushErrorMessage(err) });
+    } finally {
+      setSchedBusy(false);
+    }
+  };
+
+  const handleEditScheduledItem = (item: ScheduledPushRecord) => {
+    setEditingScheduleId(item.id);
+    if (item.templateId) setSchedTemplateId(item.templateId);
+    setSchedTitle(item.title);
+    setSchedMessage(item.message);
+    setSchedAudience(item.audience);
+    setSchedRepeat(item.repeat || 'once');
+    setSchedTargetUrl(item.targetUrl || '/markets');
+    const parts = isoToLocalDateTimeParts(item.scheduledFor);
+    setSchedDate(parts.date);
+    setSchedTime(parts.time);
+    document.getElementById('card-scheduled-push-system')?.scrollIntoView({ behavior: 'smooth' });
+  };
+
+  const handleCancelScheduledItem = async (recordId: string) => {
+    setSchedBusy(true);
+    setStatusMessage(null);
+    try {
+      const res = await cancelScheduledPushApi(recordId);
+      if (res.ok) {
+        if (editingScheduleId === recordId) setEditingScheduleId(null);
+        setStatusMessage({ type: 'info', text: 'Scheduled push cancelled. It will NOT be sent.' });
+        await loadSystemData();
+      } else {
+        setStatusMessage({
+          type: 'error',
+          text: sanitizePushErrorMessage(res.error || 'Failed to cancel scheduled push.'),
+        });
+      }
+    } finally {
+      setSchedBusy(false);
+    }
+  };
+
   const handleTriggerCron = async () => {
     setCronRunning(true);
     try {
@@ -349,7 +508,6 @@ export const AdminCustomPushSystem: React.FC = () => {
     }
   };
 
-  // Toggle category ON/OFF
   const handleCategoryToggle = async (cat: PushCategoryKey, currentAllEnabled: boolean) => {
     const nextState = !currentAllEnabled;
     setTemplates((prev) =>
@@ -365,7 +523,6 @@ export const AdminCustomPushSystem: React.FC = () => {
     }
   };
 
-  // Toggle single template ON/OFF
   const handleTemplateToggle = async (tmplId: string, currentEnabled: boolean) => {
     const nextState = !currentEnabled;
     setTemplates((prev) =>
@@ -381,7 +538,6 @@ export const AdminCustomPushSystem: React.FC = () => {
     }
   };
 
-  // Start inline editing
   const startEditTemplate = (tmpl: PushNotificationTemplate) => {
     setEditingTemplateId(tmpl.id);
     setEditTitle(tmpl.title);
@@ -389,7 +545,6 @@ export const AdminCustomPushSystem: React.FC = () => {
     setEditAudience(tmpl.defaultAudience);
   };
 
-  // Save template edit
   const handleSaveTemplateEdit = async (tmplId: string) => {
     if (!editTitle.trim() || !editMessage.trim()) return;
     setUpdatingTemplate(true);
@@ -404,29 +559,42 @@ export const AdminCustomPushSystem: React.FC = () => {
         setTemplates(res.templates);
       }
       setEditingTemplateId(null);
-    } catch {
-      // ignore
     } finally {
       setUpdatingTemplate(false);
     }
   };
 
-  // Load template into Manual Sender
   const loadTemplateIntoManualSender = (tmpl: PushNotificationTemplate) => {
     setSelectedTemplateId(tmpl.id);
     setTitle(tmpl.title);
     setMessage(tmpl.message);
     setAudience(tmpl.defaultAudience);
-    setTargetUrl(tmpl.id === 'price_11' ? '/vendor/dashboard' : '/markets');
+    setTargetUrl(tmpl.category === 'delivery_orders' ? '/prices' : '/markets');
     if (tmpl.imageUrl) setImageUrl(tmpl.imageUrl);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    document.getElementById('card-send-custom-push')?.scrollIntoView({ behavior: 'smooth' });
     setStatusMessage({
       type: 'info',
-      text: `Loaded "${tmpl.title}" into the Manual Sender. Customize or send below!`,
+      text: `Loaded #${tmpl.number} "${tmpl.title}" into Manual Sender.`,
     });
   };
 
-  // History table actions: Duplicate, Resend, Delete
+  const loadTemplateIntoScheduler = (tmpl: PushNotificationTemplate) => {
+    setEditingScheduleId(null);
+    setSchedTemplateId(tmpl.id);
+    setSchedTitle(tmpl.title);
+    setSchedMessage(tmpl.message);
+    setSchedAudience(
+      PUSH_TARGET_STATE_OPTIONS.some((s) => s.id === tmpl.defaultAudience)
+        ? tmpl.defaultAudience
+        : 'all'
+    );
+    document.getElementById('card-scheduled-push-system')?.scrollIntoView({ behavior: 'smooth' });
+    setStatusMessage({
+      type: 'info',
+      text: `Loaded #${tmpl.number} into Scheduled Push System. Pick State, Date, Time, and Repeat!`,
+    });
+  };
+
   const handleHistoryAction = async (
     action: 'duplicate' | 'resend' | 'delete',
     recordId: string
@@ -456,11 +624,73 @@ export const AdminCustomPushSystem: React.FC = () => {
     }
   };
 
-  // Filtered templates
   const filteredTemplates = useMemo(() => {
     if (activeCategoryTab === 'all') return templates;
     return templates.filter((t) => t.category === activeCategoryTab);
   }, [templates, activeCategoryTab]);
+
+  // Show Scheduled + Cancelled items in the Scheduled table
+  const scheduledQueueRows = useMemo(() => {
+    const map = new Map<string, ScheduledPushRecord>();
+    for (const r of [...scheduled, ...history]) {
+      if (r.status === 'Scheduled' || r.status === 'Cancelled') {
+        map.set(r.id, r);
+      }
+    }
+    return Array.from(map.values()).sort(
+      (a, b) => new Date(a.scheduledFor).getTime() - new Date(b.scheduledFor).getTime()
+    );
+  }, [scheduled, history]);
+
+  const renderTemplateOptgroups = () => (
+    <>
+      <optgroup label="A. LAUNCH / DAILY (1-2)">
+        {templates
+          .filter((t) => t.category === 'launch_daily')
+          .map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.number}) {t.title}
+            </option>
+          ))}
+      </optgroup>
+      <optgroup label="B. PRODUCTS & PRICES (3-12)">
+        {templates
+          .filter((t) => t.category === 'products_prices')
+          .map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.number}) {t.title}
+            </option>
+          ))}
+      </optgroup>
+      <optgroup label="C. DELIVERY & ORDERS (13-18)">
+        {templates
+          .filter((t) => t.category === 'delivery_orders')
+          .map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.number}) {t.title}
+            </option>
+          ))}
+      </optgroup>
+      <optgroup label="D. SERVICES & SYSTEM (19-21)">
+        {templates
+          .filter((t) => t.category === 'services_system')
+          .map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.number}) {t.title}
+            </option>
+          ))}
+      </optgroup>
+      <optgroup label="E. CHRISTMAS & SEASONAL (22-31)">
+        {templates
+          .filter((t) => t.category === 'christmas_seasonal')
+          .map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.number}) {t.title}
+            </option>
+          ))}
+      </optgroup>
+    </>
+  );
 
   return (
     <div className="space-y-6 pt-3">
@@ -491,7 +721,7 @@ export const AdminCustomPushSystem: React.FC = () => {
       )}
 
       {/* =========================================================================
-          PART 1: MANUAL SENDER ("Send Custom Push To All Users") + PHONE PREVIEW
+          PART 1: MANUAL PUSH DISPATCHER + LIVE PHONE PREVIEW
           ========================================================================= */}
       <Card
         id="card-send-custom-push"
@@ -501,13 +731,13 @@ export const AdminCustomPushSystem: React.FC = () => {
           <div>
             <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#D4AF37]/15 text-[#8A6213] dark:text-[#D4AF37] mb-1">
               <Megaphone className="h-3 w-3" />
-              <span>Manual Push Dispatcher</span>
+              <span>Manual Push Dispatcher (All 31 Templates)</span>
             </div>
             <h2 className="text-xl font-black text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
               Send Custom Push To All Users
             </h2>
             <p className="text-xs text-[#555555] dark:text-[#CCCCCC] mt-0.5">
-              Broadcast outside-app notifications directly to buyers, vendors, or state-specific audiences via OneSignal &amp; Web Push.
+              All templates start with <strong>&ldquo;EGO OLE? -&rdquo;</strong>, support dynamic <code>{'{{state}}'}</code>, <code>{'{{vendor_name}}'}</code> (Brand Name ONLY), and <code>{'{{product_name}}'}</code>.
             </p>
           </div>
 
@@ -521,7 +751,8 @@ export const AdminCustomPushSystem: React.FC = () => {
             >
               <span className="h-2 w-2 rounded-full bg-current animate-pulse" />
               <span>
-                Web Push Subscribers: {serverConfig.webPushSubscriberCount ?? serverConfig.registeredCount ?? 0}
+                Web Push Subscribers:{' '}
+                {serverConfig.webPushSubscriberCount ?? serverConfig.registeredCount ?? 0}
               </span>
             </span>
 
@@ -547,13 +778,12 @@ export const AdminCustomPushSystem: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          {/* Left Form: 7 Cols */}
+          {/* Left Form */}
           <div className="lg:col-span-7 space-y-4">
-            {/* Template Dropdown */}
             <div className="space-y-1.5">
               <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center justify-between">
-                <span>Select Preloaded Template (Optional)</span>
-                <span className="text-[10px] text-[#888888]">{templates.length} Preloaded</span>
+                <span>Select Template (21 Manual + 10 Christmas / Seasonal)</span>
+                <span className="text-[10px] text-[#888888]">{templates.length} Templates</span>
               </label>
               <select
                 value={selectedTemplateId}
@@ -561,86 +791,87 @@ export const AdminCustomPushSystem: React.FC = () => {
                 className="w-full h-10 px-3 rounded-lg border border-[#D4AF37]/40 bg-[#FFFDF7] dark:bg-[#141414] text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#D4AF37] cursor-pointer"
               >
                 <option value="">-- Write Custom Push Message --</option>
-                <optgroup label="A. LAUNCH">
-                  {templates
-                    .filter((t) => t.category === 'launch')
-                    .map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.number}) {t.title}
-                      </option>
-                    ))}
-                </optgroup>
-                <optgroup label="B. WELCOME & ENGAGEMENT">
-                  {templates
-                    .filter((t) => t.category === 'welcome')
-                    .map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.number}) {t.title}
-                      </option>
-                    ))}
-                </optgroup>
-                <optgroup label="C. PRICE & MARKET">
-                  {templates
-                    .filter((t) => t.category === 'price_market')
-                    .map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.number}) {t.title}
-                      </option>
-                    ))}
-                </optgroup>
-                <optgroup label="D. FESTIVE (Yearly 7:00 AM)">
-                  {templates
-                    .filter((t) => t.category === 'festive')
-                    .map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.number}) {t.title}
-                      </option>
-                    ))}
-                </optgroup>
+                {renderTemplateOptgroups()}
               </select>
             </div>
 
-            {/* Title Input */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  {'{{vendor_name}}'} (Brand / Stall Name Only)
+                </label>
+                <Input
+                  value={varVendorName}
+                  onChange={(e) => setVarVendorName(e.target.value)}
+                  placeholder="e.g. Glory's Fresh Smoothie"
+                  className="h-9 text-xs"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  {'{{product_name}}'} (Optional)
+                </label>
+                <Input
+                  value={varProductName}
+                  onChange={(e) => setVarProductName(e.target.value)}
+                  placeholder="e.g. Fresh Smoothie"
+                  className="h-9 text-xs"
+                />
+              </div>
+            </div>
+
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                   Notification Title <span className="text-[#DC2626]">*</span>
                 </label>
-                <span className="text-[10px] font-mono text-[#888888]">{title.length} / 140</span>
+                <span
+                  className={`text-[10px] font-mono ${
+                    renderedManualTitle.length > 45 ? 'text-[#D97706] font-bold' : 'text-[#888888]'
+                  }`}
+                >
+                  {renderedManualTitle.length} / 45 target
+                </span>
               </div>
               <Input
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={140}
-                placeholder="e.g. EGO OLE Has Arrived! 📱"
+                placeholder="EGO OLE? - Market Don Open For {{state}}!"
                 className="text-xs font-bold"
               />
             </div>
 
-            {/* Message Textarea */}
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                   Notification Message <span className="text-[#DC2626]">*</span>
                 </label>
-                <span className="text-[10px] font-mono text-[#888888]">{message.length} / 500</span>
+                <span
+                  className={`text-[10px] font-mono ${
+                    renderedManualMessage.length > 120
+                      ? 'text-[#D97706] font-bold'
+                      : 'text-[#888888]'
+                  }`}
+                >
+                  {renderedManualMessage.length} / 120 target
+                </span>
               </div>
               <textarea
                 value={message}
                 onChange={(e) => setMessage(e.target.value)}
                 maxLength={500}
                 rows={4}
-                placeholder="Write your push notification message in friendly Nigerian English..."
+                placeholder="Good morning {{state}}! EGO OLE? market don open. Know Before You Buy!"
                 className="w-full p-3 rounded-lg border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#121212] text-xs text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#D4AF37] resize-y"
               />
             </div>
 
-            {/* Target Audience + Tap Target Page + Optional Image URL */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="space-y-1.5">
                 <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
                   <Users className="h-3.5 w-3.5 text-[#D4AF37]" />
-                  <span>Target Audience</span>
+                  <span>Target State / Audience</span>
                 </label>
                 <select
                   value={audience}
@@ -673,7 +904,6 @@ export const AdminCustomPushSystem: React.FC = () => {
                 </select>
               </div>
 
-              {/* Optional Image URL */}
               <div className="space-y-1.5">
                 <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
                   <ImageIcon className="h-3.5 w-3.5 text-[#D4AF37]" />
@@ -682,78 +912,45 @@ export const AdminCustomPushSystem: React.FC = () => {
                 <Input
                   value={imageUrl}
                   onChange={(e) => setImageUrl(e.target.value)}
-                  placeholder="https://... (Optional banner photo)"
+                  placeholder="https://..."
                   className="text-xs font-mono"
                 />
               </div>
             </div>
 
-            {/* Schedule Later Picker Collapsible */}
-            {scheduleForLater && (
-              <div className="p-3.5 rounded-xl border border-[#D4AF37]/50 bg-[#FFFDF7] dark:bg-[#16140D] space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-extrabold text-[#8A6213] dark:text-[#D4AF37] flex items-center gap-1.5">
-                    <Calendar className="h-4 w-4" />
-                    <span>Select Dispatch Date &amp; Time</span>
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => setScheduleForLater(false)}
-                    className="text-[10px] text-[#DC2626] font-bold hover:underline"
-                  >
-                    Cancel Schedule
-                  </button>
-                </div>
-                <Input
-                  type="datetime-local"
-                  value={scheduleDateTime}
-                  onChange={(e) => setScheduleDateTime(e.target.value)}
-                  className="text-xs font-bold"
-                />
-                <p className="text-[10px] text-[#666666] dark:text-[#AAAAAA]">
-                  Real-time scheduler checks every 15 seconds (and arms an exact timer) to dispatch real Web Push alerts at the selected Date &amp; Time.
-                </p>
-              </div>
-            )}
-
-            {/* Action Buttons */}
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <Button
                 type="button"
                 disabled={dispatching}
                 onClick={() => void handleSendNow()}
-                className="h-11 px-6 font-extrabold bg-[#D4AF37] hover:bg-[#C29B27] text-[#0A0A0A] shadow-md hover:scale-[1.01] transition-transform"
+                className="h-11 px-6 font-extrabold bg-[#D4AF37] hover:bg-[#C29B27] text-[#0A0A0A] shadow-md"
               >
                 <Send className="h-4 w-4 mr-1.5" />
-                <span>{dispatching && !scheduleForLater ? 'Dispatching Push...' : 'Send Now'}</span>
+                <span>{dispatching ? 'Dispatching Push...' : 'Send Now'}</span>
               </Button>
-
               <Button
                 type="button"
                 variant="outline"
-                disabled={dispatching}
                 onClick={() => {
-                  if (!scheduleForLater) {
-                    setScheduleForLater(true);
-                  } else {
-                    void handleScheduleForLater();
+                  const found = templates.find((t) => t.id === selectedTemplateId);
+                  if (found) loadTemplateIntoScheduler(found);
+                  else {
+                    setSchedTitle(title);
+                    setSchedMessage(message);
+                    document
+                      .getElementById('card-scheduled-push-system')
+                      ?.scrollIntoView({ behavior: 'smooth' });
                   }
                 }}
                 className="h-11 px-5 font-bold border-[#D4AF37] text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D4AF37]/10"
               >
                 <Calendar className="h-4 w-4 mr-1.5 text-[#D4AF37]" />
-                <span>
-                  {scheduleForLater
-                    ? dispatching
-                      ? 'Scheduling...'
-                      : 'Confirm Schedule For Later'
-                    : 'Schedule For Later - Date & Time'}
-                </span>
+                <span>Schedule This Message</span>
               </Button>
             </div>
           </div>
 
-          {/* Right Preview: 5 Cols (Realistic Phone Mockup) */}
+          {/* Right Live Phone Preview */}
           <div className="lg:col-span-5 flex flex-col items-center">
             <div className="w-full flex items-center justify-between pb-2 text-xs font-extrabold uppercase tracking-wide text-[#8A6213] dark:text-[#D4AF37]">
               <span className="flex items-center gap-1.5">
@@ -761,13 +958,11 @@ export const AdminCustomPushSystem: React.FC = () => {
                 <span>Live Phone Preview</span>
               </span>
               <span className="text-[10px] font-mono text-[#888888]">
-                Audience: {PUSH_AUDIENCE_OPTIONS.find((o) => o.id === audience)?.label || 'All'}
+                State: {manualStateLabel}
               </span>
             </div>
 
-            {/* Phone Screen Mockup */}
             <div className="w-full max-w-[320px] rounded-[32px] border-4 border-[#222222] bg-[#0F0F0F] text-[#FFFFFF] shadow-2xl overflow-hidden p-3 pt-2">
-              {/* Phone Speaker & Camera Notch */}
               <div className="flex items-center justify-between px-3 pt-1 pb-3 text-[10px] text-[#A3A3A3]">
                 <span className="font-bold">9:41</span>
                 <div className="h-3.5 w-16 bg-[#222222] rounded-full mx-auto" />
@@ -777,10 +972,8 @@ export const AdminCustomPushSystem: React.FC = () => {
                 </div>
               </div>
 
-              {/* Notification Banner Container */}
               <div className="space-y-2 mt-1">
-                <div className="rounded-2xl bg-[#1F1F1F]/90 backdrop-blur-md border border-[#333333] p-3 shadow-lg space-y-2 transition-all">
-                  {/* Notification App Header */}
+                <div className="rounded-2xl bg-[#1F1F1F]/90 backdrop-blur-md border border-[#333333] p-3 shadow-lg space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
                       <div className="h-5 w-5 rounded-full border border-[#D4AF37] bg-[#0A0A0A] flex items-center justify-center p-0.5">
@@ -794,27 +987,25 @@ export const AdminCustomPushSystem: React.FC = () => {
                         />
                       </div>
                       <span className="text-[11px] font-black tracking-tight text-[#D4AF37]">
-                        EGO OLE
+                        EGO OLE?
                       </span>
                       <span className="text-[9px] text-[#888888]">• now</span>
                     </div>
-
                     <span className="text-[9px] font-bold text-[#A3A3A3] uppercase tracking-wider bg-[#2B2B2B] px-1.5 py-0.5 rounded">
-                      {audience}
+                      {manualStateLabel}
                     </span>
                   </div>
 
-                  {/* Notification Title & Body */}
                   <div className="space-y-1">
                     <p className="text-xs font-black text-[#FFFFFF] leading-snug">
-                      {title.trim() || 'Notification Title'}
+                      {renderedManualTitle || 'EGO OLE? - Notification Title'}
                     </p>
-                    <p className="text-[11px] text-[#CCCCCC] leading-relaxed line-clamp-3">
-                      {message.trim() || 'Your notification alert will appear in the phone bar like this.'}
+                    <p className="text-[11px] text-[#CCCCCC] leading-relaxed">
+                      {renderedManualMessage ||
+                        'Your rendered notification preview appears here before sending.'}
                     </p>
                   </div>
 
-                  {/* Optional Image attachment preview */}
                   {imageUrl.trim() && (
                     <div className="rounded-lg overflow-hidden border border-[#333333] max-h-32 bg-[#0A0A0A]">
                       <img
@@ -828,15 +1019,13 @@ export const AdminCustomPushSystem: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Action footer */}
                   <div className="pt-1 flex items-center justify-between text-[9px] text-[#888888] border-t border-[#2D2D2D]">
                     <span>Tap opens {targetUrl}</span>
                     <span className="text-[#D4AF37] font-bold">www.egooleapp.com.ng</span>
                   </div>
                 </div>
-
-                <div className="text-center pt-6 pb-2 text-[10px] text-[#666666]">
-                  <span>Live lock screen preview (sends real Web Push)</span>
+                <div className="text-center pt-4 pb-2 text-[10px] text-[#666666]">
+                  <span>Preview shows exact Brand Name &amp; State</span>
                 </div>
               </div>
             </div>
@@ -845,7 +1034,296 @@ export const AdminCustomPushSystem: React.FC = () => {
       </Card>
 
       {/* =========================================================================
-          PART 2: AUTOMATED SYSTEM (21 PRELOADED MESSAGES & SCHEDULED CRON)
+          PART 3: SCHEDULED PUSH SYSTEM (Templates 1-31 incl. Christmas & Seasonal)
+          ========================================================================= */}
+      <Card
+        id="card-scheduled-push-system"
+        className="p-4 sm:p-6 space-y-5 border-2 border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] shadow-md"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E5E5E5] dark:border-[#262626]">
+          <div>
+            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#3B82F6]/15 text-[#2563EB] dark:text-[#60A5FA] mb-1">
+              <Calendar className="h-3 w-3" />
+              <span>Scheduled Push System (Once / Daily / Weekly)</span>
+            </div>
+            <h2 className="text-xl font-black text-[#0A0A0A] dark:text-[#FFFFFF]">
+              Schedule Any of the 31 Messages (incl. Christmas &amp; Seasonal)
+            </h2>
+            <p className="text-xs text-[#555555] dark:text-[#CCCCCC] mt-0.5">
+              Schedule ahead for All South East or a specific state. Each message fires once at the due time and is marked <strong>Sent</strong> (never duplicates).
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={cronRunning}
+            onClick={() => void handleTriggerCron()}
+            className="h-9 px-3 text-xs font-bold border-[#333333] hover:border-[#D4AF37] shrink-0"
+          >
+            <Play className={`h-3.5 w-3.5 mr-1 text-[#D4AF37] ${cronRunning ? 'animate-spin' : ''}`} />
+            <span>{cronRunning ? 'Checking...' : 'Run 15s Check Now'}</span>
+          </Button>
+        </div>
+
+        <form
+          onSubmit={handleSaveSchedule}
+          className="rounded-xl border border-[#D4AF37]/50 bg-[#FFFDF7] dark:bg-[#14130E] p-4 space-y-4"
+        >
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+              {editingScheduleId ? 'Edit Scheduled Push Message' : 'Create New Scheduled Push'}
+            </p>
+            {editingScheduleId && (
+              <button
+                type="button"
+                onClick={() => setEditingScheduleId(null)}
+                className="text-xs font-bold text-[#DC2626] hover:underline cursor-pointer"
+              >
+                Cancel Edit
+              </button>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Template (1-31) *
+              </label>
+              <select
+                value={schedTemplateId}
+                onChange={(e) => handleSchedTemplateSelect(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg border border-[#D4AF37]/40 bg-[#FFFFFF] dark:bg-[#1A1A1A] text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
+              >
+                {renderTemplateOptgroups()}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Target State *
+              </label>
+              <select
+                value={schedAudience}
+                onChange={(e) => setSchedAudience(e.target.value as PushAudience)}
+                className="w-full h-10 px-3 rounded-lg border border-[#D4AF37]/40 bg-[#FFFFFF] dark:bg-[#1A1A1A] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+              >
+                {PUSH_TARGET_STATE_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Repeat *
+              </label>
+              <select
+                value={schedRepeat}
+                onChange={(e) => setSchedRepeat(e.target.value as PushRepeatFrequency)}
+                className="w-full h-10 px-3 rounded-lg border border-[#D4AF37]/40 bg-[#FFFFFF] dark:bg-[#1A1A1A] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+              >
+                {PUSH_REPEAT_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Date *
+              </label>
+              <Input
+                type="date"
+                required
+                value={schedDate}
+                onChange={(e) => setSchedDate(e.target.value)}
+                className="h-10 text-xs font-bold"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Time *
+              </label>
+              <Input
+                type="time"
+                required
+                value={schedTime}
+                onChange={(e) => setSchedTime(e.target.value)}
+                className="h-10 text-xs font-bold"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Page On Tap
+              </label>
+              <select
+                value={schedTargetUrl}
+                onChange={(e) => setSchedTargetUrl(e.target.value)}
+                className="w-full h-10 px-3 rounded-lg border border-[#D4AF37]/40 bg-[#FFFFFF] dark:bg-[#1A1A1A] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+              >
+                {PUSH_TARGET_PAGE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Brand Name {'{{vendor_name}}'} (Optional)
+              </label>
+              <Input
+                value={schedVendorName}
+                onChange={(e) => setSchedVendorName(e.target.value)}
+                placeholder="e.g. Glory's Fresh Smoothie"
+                className="h-9 text-xs"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[11px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Product Name {'{{product_name}}'} (Optional)
+              </label>
+              <Input
+                value={schedProductName}
+                onChange={(e) => setSchedProductName(e.target.value)}
+                placeholder="e.g. Christmas Rice"
+                className="h-9 text-xs"
+              />
+            </div>
+          </div>
+
+          <div className="rounded-lg bg-[#FFFFFF] dark:bg-[#0A0A0A] border border-[#E5E5E5] dark:border-[#262626] p-3 space-y-1 text-xs">
+            <p className="text-[10px] font-extrabold uppercase text-[#8A6213] dark:text-[#D4AF37]">
+              Rendered Preview ({schedStateLabel} · {schedRepeat})
+            </p>
+            <p className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+              {renderedSchedTitle || 'Select a template...'}
+            </p>
+            <p className="text-[#444444] dark:text-[#CCCCCC]">{renderedSchedMessage}</p>
+          </div>
+
+          <div className="flex justify-end">
+            <Button
+              type="submit"
+              disabled={schedBusy}
+              className="h-10 px-5 font-extrabold bg-[#D4AF37] hover:bg-[#C29B27] text-[#0A0A0A]"
+            >
+              <Calendar className="h-4 w-4 mr-1.5" />
+              <span>
+                {schedBusy
+                  ? 'Saving...'
+                  : editingScheduleId
+                  ? 'Save Schedule Changes'
+                  : 'Schedule Push Notification'}
+              </span>
+            </Button>
+          </div>
+        </form>
+
+        {/* List of Scheduled Messages */}
+        <div className="space-y-2">
+          <h3 className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+            Scheduled Queue ({scheduledQueueRows.length})
+          </h3>
+          {scheduledQueueRows.length === 0 ? (
+            <p className="text-xs text-[#666666] dark:text-[#AAAAAA] py-4 text-center rounded-lg border border-dashed border-[#D4AF37]/40">
+              No scheduled messages yet. Use the form above to schedule daily, weekly, or Christmas messages ahead of time.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[#E5E5E5] dark:border-[#262626] text-[#555555] dark:text-[#AAAAAA]">
+                    <th className="py-2 pr-3 font-extrabold">Title &amp; Message</th>
+                    <th className="py-2 pr-3 font-extrabold">Target State</th>
+                    <th className="py-2 pr-3 font-extrabold">Date &amp; Time</th>
+                    <th className="py-2 pr-3 font-extrabold">Repeat</th>
+                    <th className="py-2 pr-3 font-extrabold">Status</th>
+                    <th className="py-2 font-extrabold text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E5E5E5] dark:divide-[#262626]">
+                  {scheduledQueueRows.map((item) => (
+                    <tr key={item.id}>
+                      <td className="py-2.5 pr-3 max-w-xs">
+                        <p className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-1">
+                          {item.title}
+                        </p>
+                        <p className="text-[11px] text-[#555555] dark:text-[#AAAAAA] line-clamp-1">
+                          {item.message}
+                        </p>
+                      </td>
+                      <td className="py-2.5 pr-3 whitespace-nowrap font-bold">
+                        {item.targetState || audienceToStateLabel(item.audience)}
+                      </td>
+                      <td className="py-2.5 pr-3 whitespace-nowrap font-mono text-[11px]">
+                        {new Date(item.scheduledFor).toLocaleString([], {
+                          month: 'short',
+                          day: 'numeric',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </td>
+                      <td className="py-2.5 pr-3 whitespace-nowrap uppercase text-[10px] font-extrabold text-[#8A6213] dark:text-[#D4AF37]">
+                        {item.repeat || 'once'}
+                      </td>
+                      <td className="py-2.5 pr-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                            item.status === 'Scheduled'
+                              ? 'bg-[#3B82F6]/15 text-[#2563EB] dark:text-[#60A5FA]'
+                              : 'bg-[#DC2626]/15 text-[#DC2626]'
+                          }`}
+                        >
+                          {item.status}
+                        </span>
+                      </td>
+                      <td className="py-2.5 text-right whitespace-nowrap">
+                        {item.status === 'Scheduled' ? (
+                          <div className="inline-flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => handleEditScheduledItem(item)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#D4AF37]/20 text-[#0A0A0A] dark:text-[#FFD84D] text-[11px] font-extrabold hover:bg-[#D4AF37]/40 cursor-pointer"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleCancelScheduledItem(item.id)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#DC2626]/15 text-[#DC2626] text-[11px] font-extrabold hover:bg-[#DC2626]/25 cursor-pointer"
+                            >
+                              <XCircle className="h-3 w-3" />
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-[#888888]">Cancelled</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </Card>
+
+      {/* =========================================================================
+          PART 2 & 4: ALL 31 TEMPLATES (21 MANUAL + 10 CHRISTMAS / SEASONAL)
           ========================================================================= */}
       <Card
         id="card-automated-push-system"
@@ -855,47 +1333,25 @@ export const AdminCustomPushSystem: React.FC = () => {
           <div>
             <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#25D366]/15 text-[#15803D] dark:text-[#25D366] mb-1">
               <Clock className="h-3 w-3" />
-              <span>Real-Time Push Scheduler (15s Check)</span>
+              <span>Real-Time Auto Push System (15s Check Timer Preserved)</span>
             </div>
-            <h2 className="text-xl font-black text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-              Automated Push System (All 21 Preloaded Messages)
+            <h2 className="text-xl font-black text-[#0A0A0A] dark:text-[#FFFFFF]">
+              All 31 Push Templates (21 Manual + 10 Christmas &amp; Seasonal)
             </h2>
             <p className="text-xs text-[#555555] dark:text-[#CCCCCC] mt-0.5">
-              Auto-checks every 15 seconds and dispatches scheduled alerts, market-day alerts, and festive messages to all subscribed phones via Web Push (+ OneSignal if configured).
+              Auto-triggers fire once per action for New Vendor (#12), New Product (#3), Price Drop (#4), New Stall (#5), and Vendor Promo (#9) using Brand Name ONLY.
             </p>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={cronRunning}
-              onClick={() => void handleTriggerCron()}
-              className="h-9 px-3 text-xs font-bold border-[#333333] hover:border-[#D4AF37]"
-            >
-              <Play className={`h-3.5 w-3.5 mr-1 text-[#D4AF37] ${cronRunning ? 'animate-spin' : ''}`} />
-              <span>{cronRunning ? 'Checking...' : 'Run Cron Check Now'}</span>
-            </Button>
           </div>
         </div>
 
         {/* Category Tabs */}
         <div className="flex flex-wrap items-center gap-2 border-b border-[#E5E5E5] dark:border-[#262626] pb-3">
-          {(
-            [
-              { id: 'all', label: `All Messages (${templates.length})` },
-              { id: 'launch', label: 'A. Launch (3)' },
-              { id: 'welcome', label: 'B. Welcome & Engagement (3)' },
-              { id: 'price_market', label: 'C. Price & Market (5)' },
-              { id: 'festive', label: 'D. Festive (10 Yearly)' },
-            ] as const
-          ).map((tab) => (
+          {CATEGORY_TABS.map((tab) => (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveCategoryTab(tab.id as any)}
-              className={`h-9 px-3.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
+              onClick={() => setActiveCategoryTab(tab.id)}
+              className={`h-9 px-3 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
                 activeCategoryTab === tab.id
                   ? 'bg-[#D4AF37] text-[#0A0A0A] shadow-sm'
                   : 'bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#555555] dark:text-[#AAAAAA] hover:text-[#0A0A0A] dark:hover:text-[#FFFFFF]'
@@ -906,15 +1362,15 @@ export const AdminCustomPushSystem: React.FC = () => {
           ))}
         </div>
 
-        {/* Category Batch Toggles */}
+        {/* Category Batch Toggle */}
         {activeCategoryTab !== 'all' && (
           <div className="flex items-center justify-between p-3 rounded-xl bg-[#F8F8F8] dark:bg-[#141414] border border-[#E5E5E5] dark:border-[#262626]">
             <div>
               <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                Master Category Switch: {activeCategoryTab.toUpperCase()}
+                Master Category Switch: {activeCategoryTab.replace('_', ' ').toUpperCase()}
               </p>
               <p className="text-[11px] text-[#666666] dark:text-[#999999]">
-                Turn ON or OFF all messages inside this category together with one click.
+                Turn ON or OFF all messages inside this category together.
               </p>
             </div>
             {(() => {
@@ -937,7 +1393,6 @@ export const AdminCustomPushSystem: React.FC = () => {
           </div>
         )}
 
-        {/* Templates Grid / Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredTemplates.map((tmpl) => {
             const isEditing = editingTemplateId === tmpl.id;
@@ -950,11 +1405,10 @@ export const AdminCustomPushSystem: React.FC = () => {
                     : 'border-[#E5E5E5] dark:border-[#262626] bg-[#FAFAFA] dark:bg-[#121212] opacity-75'
                 }`}
               >
-                {/* Header: Number, Title & Toggle Switch */}
                 <div className="flex items-start justify-between gap-2">
                   <div className="space-y-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="inline-flex items-center justify-center h-5 w-5 rounded-full bg-[#D4AF37] text-[#0A0A0A] font-black text-[11px]">
+                      <span className="inline-flex items-center justify-center h-5 min-w-5 px-1 rounded-full bg-[#D4AF37] text-[#0A0A0A] font-black text-[11px]">
                         {tmpl.number}
                       </span>
                       <span className="text-[10px] font-black uppercase tracking-wider text-[#8A6213] dark:text-[#D4AF37] bg-[#D4AF37]/15 px-2 py-0.5 rounded">
@@ -979,7 +1433,6 @@ export const AdminCustomPushSystem: React.FC = () => {
                     )}
                   </div>
 
-                  {/* Individual ON / OFF Toggle Switch */}
                   <button
                     type="button"
                     role="switch"
@@ -995,7 +1448,6 @@ export const AdminCustomPushSystem: React.FC = () => {
                   </button>
                 </div>
 
-                {/* Message Body or Textarea */}
                 {!isEditing ? (
                   <p className="text-xs text-[#333333] dark:text-[#DDDDDD] bg-[#FFFFFF] dark:bg-[#1A1A1A] p-2.5 rounded-xl border border-[#E5E5E5] dark:border-[#2D2D2D] leading-relaxed">
                     {tmpl.message}
@@ -1007,7 +1459,6 @@ export const AdminCustomPushSystem: React.FC = () => {
                       onChange={(e) => setEditMessage(e.target.value)}
                       rows={3}
                       className="w-full p-2.5 rounded-xl border border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#1A1A1A] text-xs text-[#0A0A0A] dark:text-[#FFFFFF]"
-                      placeholder="Notification message..."
                     />
                     <div className="flex items-center gap-2">
                       <label className="text-[10px] font-bold text-[#555555]">Audience:</label>
@@ -1026,13 +1477,12 @@ export const AdminCustomPushSystem: React.FC = () => {
                   </div>
                 )}
 
-                {/* Footer Controls: Target Audience, Schedule hint, Edit, and Load into Manual Sender */}
                 <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#EAEAEA] dark:border-[#262626] text-[11px]">
                   <span className="text-[10px] font-bold text-[#666666] dark:text-[#AAAAAA]">
-                    Audience: <strong className="text-[#0A0A0A] dark:text-[#FFFFFF] capitalize">{tmpl.defaultAudience}</strong>
+                    {tmpl.scheduleDescription}
                   </span>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 shrink-0">
                     {!isEditing ? (
                       <>
                         <button
@@ -1040,13 +1490,21 @@ export const AdminCustomPushSystem: React.FC = () => {
                           onClick={() => startEditTemplate(tmpl)}
                           className="font-bold text-[#8A6213] dark:text-[#D4AF37] hover:underline cursor-pointer"
                         >
-                          Edit Text
+                          Edit
+                        </button>
+                        <span className="text-[#999999]">•</span>
+                        <button
+                          type="button"
+                          onClick={() => loadTemplateIntoScheduler(tmpl)}
+                          className="font-bold text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer"
+                        >
+                          Schedule
                         </button>
                         <span className="text-[#999999]">•</span>
                         <button
                           type="button"
                           onClick={() => loadTemplateIntoManualSender(tmpl)}
-                          className="font-bold text-[#25D366] hover:underline cursor-pointer"
+                          className="font-bold text-[#15803D] dark:text-[#25D366] hover:underline cursor-pointer"
                         >
                           Send Now
                         </button>
@@ -1080,7 +1538,7 @@ export const AdminCustomPushSystem: React.FC = () => {
       </Card>
 
       {/* =========================================================================
-          PART 3: HISTORY LOG TABLE (Sent / Scheduled / Failed)
+          HISTORY LOG TABLE (Sent / Scheduled / Cancelled / Failed)
           ========================================================================= */}
       <Card
         id="card-push-history-log"
@@ -1092,12 +1550,9 @@ export const AdminCustomPushSystem: React.FC = () => {
               <Layers className="h-3 w-3" />
               <span>Broadcast &amp; Automation History</span>
             </div>
-            <h2 className="text-xl font-black text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+            <h2 className="text-xl font-black text-[#0A0A0A] dark:text-[#FFFFFF]">
               Push Notification History Log ({history.length})
             </h2>
-            <p className="text-xs text-[#555555] dark:text-[#CCCCCC] mt-0.5">
-              Live delivery stats, open rates, and actions (Duplicate, Resend, or Delete) for manual broadcasts and automated cron triggers.
-            </p>
           </div>
 
           <button
@@ -1112,7 +1567,7 @@ export const AdminCustomPushSystem: React.FC = () => {
 
         {history.length === 0 ? (
           <div className="text-center py-10 text-xs text-[#777777]">
-            No push notifications sent or scheduled yet. Use the Manual Sender above or wait for the next automated cron trigger.
+            No push notifications sent or scheduled yet.
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -1120,10 +1575,10 @@ export const AdminCustomPushSystem: React.FC = () => {
               <thead>
                 <tr className="border-b border-[#E5E5E5] dark:border-[#262626] text-[#555555] dark:text-[#AAAAAA]">
                   <th className="py-2.5 pr-3 font-extrabold">Title &amp; Message</th>
-                  <th className="py-2.5 pr-3 font-extrabold">Audience</th>
+                  <th className="py-2.5 pr-3 font-extrabold">State / Audience</th>
                   <th className="py-2.5 pr-3 font-extrabold">Status</th>
                   <th className="py-2.5 pr-3 font-extrabold">Sent At / Scheduled</th>
-                  <th className="py-2.5 pr-3 font-extrabold text-right">Open Rate</th>
+                  <th className="py-2.5 pr-3 font-extrabold text-right">Delivered</th>
                   <th className="py-2.5 font-extrabold text-right">Actions</th>
                 </tr>
               </thead>
@@ -1133,7 +1588,6 @@ export const AdminCustomPushSystem: React.FC = () => {
                     key={record.id}
                     className="hover:bg-[#F9F9F9] dark:hover:bg-[#151515] transition-colors"
                   >
-                    {/* Message & Title */}
                     <td className="py-3 pr-3 max-w-sm">
                       <p className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-1">
                         {record.title}
@@ -1141,21 +1595,12 @@ export const AdminCustomPushSystem: React.FC = () => {
                       <p className="text-[11px] text-[#555555] dark:text-[#AAAAAA] line-clamp-2 mt-0.5">
                         {record.message}
                       </p>
-                      {record.deliveredCount !== undefined && record.deliveredCount > 0 && (
-                        <span className="text-[10px] text-[#25D366] font-bold mt-0.5 inline-block">
-                          Delivered to {record.deliveredCount} device{record.deliveredCount === 1 ? '' : 's'}
-                        </span>
-                      )}
                     </td>
-
-                    {/* Audience */}
                     <td className="py-3 pr-3 whitespace-nowrap">
                       <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-[#F0F0F0] dark:bg-[#1E1E1E] text-[#0A0A0A] dark:text-[#FFFFFF]">
-                        {record.audience}
+                        {record.targetState || audienceToStateLabel(record.audience)}
                       </span>
                     </td>
-
-                    {/* Status badge */}
                     <td className="py-3 pr-3 whitespace-nowrap">
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
@@ -1170,44 +1615,28 @@ export const AdminCustomPushSystem: React.FC = () => {
                         <span>{record.status}</span>
                       </span>
                     </td>
-
-                    {/* Sent At / Scheduled For */}
                     <td className="py-3 pr-3 whitespace-nowrap font-mono text-[11px] text-[#555555] dark:text-[#AAAAAA]">
-                      {record.status === 'Scheduled'
-                        ? new Date(record.scheduledFor).toLocaleString([], {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : record.sentAt
-                        ? new Date(record.sentAt).toLocaleString([], {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })
-                        : new Date(record.createdAt).toLocaleString([], {
-                            month: 'short',
-                            day: 'numeric',
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
+                      {new Date(
+                        record.status === 'Scheduled'
+                          ? record.scheduledFor
+                          : record.sentAt || record.createdAt
+                      ).toLocaleString([], {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
                     </td>
-
-                    {/* Open Rate */}
                     <td className="py-3 pr-3 text-right whitespace-nowrap font-mono font-black text-xs tabular-nums text-[#8A6213] dark:text-[#D4AF37]">
                       {record.openRate || '—'}
                     </td>
-
-                    {/* Actions: Duplicate, Resend, Delete */}
                     <td className="py-3 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
                           title="Duplicate Push"
                           onClick={() => void handleHistoryAction('duplicate', record.id)}
-                          className="p-1 rounded hover:bg-[#EAEAEA] dark:hover:bg-[#262626] text-[#555555] dark:text-[#AAAAAA] hover:text-[#0A0A0A] dark:hover:text-[#FFFFFF] cursor-pointer"
+                          className="p-1 rounded hover:bg-[#EAEAEA] dark:hover:bg-[#262626] text-[#555555] dark:text-[#AAAAAA] cursor-pointer"
                         >
                           <Copy className="h-3.5 w-3.5" />
                         </button>

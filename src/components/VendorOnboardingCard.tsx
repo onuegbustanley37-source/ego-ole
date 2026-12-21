@@ -207,7 +207,11 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
       }
     } else if (targetStep === 3) {
       if (stallName.trim().length < 2) {
-        setError('Please enter your Stall Name (at least 2 characters).');
+        setError('Please enter your Stall / Brand Name (at least 2 characters).');
+        return false;
+      }
+      if (stallName.includes('@')) {
+        setError('Stall / Brand Name cannot be an email address.');
         return false;
       }
       if (whatTheySell.trim().length < 2) {
@@ -728,7 +732,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                         <div className="space-y-1.5">
                           <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
                             <Store className="h-3.5 w-3.5 text-[#D4AF37]" />
-                            3. Stall Name *
+                            3. Stall / Brand Name *
                           </label>
                           <Input
                             required
@@ -737,9 +741,12 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                               setStallName(e.target.value);
                               if (error) setError(null);
                             }}
-                            placeholder="e.g. Mama Chinedu Fresh Foodstuff"
+                            placeholder="e.g. Glory's Fresh Smoothie"
                             className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
                           />
+                          <p className="text-[11px] text-[#555555]">
+                            Shown publicly to buyers &amp; in push notifications (do not enter your personal name).
+                          </p>
                         </div>
 
                         <div className="space-y-1.5">
