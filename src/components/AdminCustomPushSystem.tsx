@@ -40,6 +40,7 @@ import {
 } from '../data/pushTemplates';
 import {
   cancelScheduledPushApi,
+  clearPushLogsApi,
   fetchAutoPushSettings,
   fetchPushSystemData,
   getOneSignalInitState,
@@ -101,6 +102,8 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
   const [templates, setTemplates] = useState<PushNotificationTemplate[]>([]);
   const [scheduled, setScheduled] = useState<ScheduledPushRecord[]>([]);
   const [history, setHistory] = useState<ScheduledPushRecord[]>([]);
+  const [clearConfirmMode, setClearConfirmMode] = useState<'failed' | 'all' | null>(null);
+  const [clearBusy, setClearBusy] = useState<boolean>(false);
 
   useEffect(() => {
     onHistoryCountChange?.(history.length);
@@ -681,6 +684,43 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
         type: 'error',
         text: sanitizePushErrorMessage(err),
       });
+    }
+  };
+
+  const handleConfirmClearHistory = async () => {
+    if (!clearConfirmMode) return;
+    setClearBusy(true);
+    try {
+      const res = await clearPushLogsApi(clearConfirmMode);
+      if (res.ok) {
+        const nextHistory = Array.isArray(res.history)
+          ? res.history
+          : clearConfirmMode === 'all'
+            ? []
+            : history.filter((h) => String(h.status || '').toLowerCase() !== 'failed');
+        setHistory(nextHistory);
+        onHistoryCountChange?.(nextHistory.length);
+        setStatusMessage({
+          type: 'info',
+          text:
+            clearConfirmMode === 'all'
+              ? 'All push history logs cleared. Pushes already delivered to phones were NOT affected.'
+              : `Cleared ${res.removed ?? 0} failed push log(s).`,
+        });
+        setClearConfirmMode(null);
+      } else {
+        setStatusMessage({
+          type: 'error',
+          text: sanitizePushErrorMessage(res.error || 'Failed to clear push history.'),
+        });
+      }
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: sanitizePushErrorMessage(err),
+      });
+    } finally {
+      setClearBusy(false);
     }
   };
 
@@ -1862,15 +1902,67 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
             </h2>
           </div>
 
-          <button
-            type="button"
-            onClick={() => void loadSystemData()}
-            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#333333] text-xs font-bold hover:border-[#D4AF37] cursor-pointer shrink-0"
-          >
-            <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh Log</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={history.filter((h) => String(h.status || '').toLowerCase() === 'failed').length === 0 || clearBusy}
+              onClick={() => setClearConfirmMode('failed')}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#DC2626]/60 text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold cursor-pointer disabled:opacity-40"
+            >
+              <Trash2 className="h-3 w-3" />
+              <span>Clear All Failed</span>
+            </button>
+            <button
+              type="button"
+              disabled={history.length === 0 || clearBusy}
+              onClick={() => setClearConfirmMode('all')}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-40"
+            >
+              <Trash2 className="h-3 w-3" />
+              <span>Clear All History</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadSystemData()}
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#333333] text-xs font-bold hover:border-[#D4AF37] cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh Log</span>
+            </button>
+          </div>
         </div>
+
+        {clearConfirmMode && (
+          <div className="rounded-xl border-2 border-[#DC2626] bg-[#FEF2F2] dark:bg-[#2A0A0A] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs sm:text-sm font-bold text-[#991B1B] dark:text-[#FECACA]">
+              {clearConfirmMode === 'all'
+                ? 'Are you sure you want to clear all push history? This will NOT delete pushes already delivered to phones, only Admin log.'
+                : 'Clear all failed push records from the Admin log? This will NOT delete pushes already delivered to phones.'}
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={clearBusy}
+                onClick={() => setClearConfirmMode(null)}
+                className="h-8 px-3 rounded-lg border border-[#333333] bg-[#FFFFFF] dark:bg-[#111111] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={clearBusy}
+                onClick={() => void handleConfirmClearHistory()}
+                className="h-8 px-3 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-xs font-extrabold text-[#FFFFFF] cursor-pointer disabled:opacity-50"
+              >
+                {clearBusy
+                  ? 'Clearing...'
+                  : clearConfirmMode === 'all'
+                    ? 'Yes, Clear All History'
+                    : 'Yes, Clear Failed'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {history.length === 0 ? (
           <div className="text-center py-10 text-xs text-[#777777]">

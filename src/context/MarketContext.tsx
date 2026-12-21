@@ -423,6 +423,8 @@ interface MarketContextValue {
   revokeAdminInvite: (tokenOrId: string) => Promise<void>;
   deleteAdminInvite: (tokenOrId: string) => Promise<void>;
   removeAdmin: (email: string) => Promise<void>;
+  permanentlyRemoveAdmin: (admin: ManagedAdminItem) => Promise<void>;
+  removedAdmins: string[];
   acceptAdminInvite: (payload: {
     token: string;
     code?: string;
@@ -653,6 +655,23 @@ interface MarketContextValue {
   setStallItemHidden: (stallItemId: string, hidden: boolean) => Promise<void>;
   adminSetStallSuspended: (stallId: string, suspended: boolean) => Promise<void>;
   adminDeleteStall: (stallId: string) => Promise<void>;
+  trashedStalls: Stall[];
+  trashedVendors: VendorAccount[];
+  trashedProducts: StallItem[];
+  orphanedProducts: StallItem[];
+  restoreStallFromTrash: (stallId: string) => Promise<void>;
+  restoreVendorFromTrash: (vendorId: string) => Promise<void>;
+  restoreProductFromTrash: (productId: string) => Promise<void>;
+  permanentlyDeleteStall: (stallId: string) => Promise<void>;
+  permanentlyDeleteVendor: (vendorId: string) => Promise<void>;
+  permanentlyDeleteProduct: (productId: string) => Promise<void>;
+  recreateStallFromOrphanedProducts: (payload: {
+    stallName: string;
+    productIds: string[];
+    state?: SEState;
+    marketName?: string;
+    phone?: string;
+  }) => Promise<Stall>;
 
   vendorRequests: VendorOnboardingRequest[];
   submitVendorOnboardingRequest: (
@@ -683,6 +702,8 @@ interface MarketContextValue {
     deliveryOption?: string;
     paidAtMs?: number;
     snapshotTimestamp?: number;
+    receiptImageUrl?: string;
+    directPayStatus?: Order['directPayStatus'];
   }) => Promise<Order>;
   recordWhatsAppInquiryOrder: (payload: {
     orderCode: string;
@@ -714,6 +735,7 @@ interface MarketContextValue {
     deliveryOption?: string;
   }) => Promise<void>;
   vendorMarkOrderDelivered: (orderId: string) => Promise<void>;
+  vendorConfirmDirectPayment: (orderId: string) => Promise<void>;
   buyerConfirmDelivery: (orderId: string) => Promise<void>;
   buyerReportOrderIssue: (orderId: string, reason: string) => Promise<void>;
   adminResolveOrderDispute: (
@@ -1122,6 +1144,66 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [adminProfiles, setAdminProfiles] = useState<
     Record<string, { displayName: string; status: 'active' | 'revoked'; createdAtMs: number }>
   >(() => readLocalJson(LOCAL_ADMIN_PROFILES_KEY, {}));
+
+  const [removedAdmins, setRemovedAdmins] = useState<string[]>(() => {
+    const list = readLocalJson<string[]>('ego_ole_removed_admins_v1', []);
+    return Array.isArray(list) ? list : [];
+  });
+
+  const [trashRegistry, setTrashRegistry] = useState<{
+    stalls: Record<string, string>;
+    vendors: Record<string, string>;
+    products: Record<string, string>;
+  }>(() => {
+    const saved = readLocalJson<{
+      stalls?: Record<string, string>;
+      vendors?: Record<string, string>;
+      products?: Record<string, string>;
+    }>('ego_ole_trash_registry_v1', {});
+    return {
+      stalls: saved?.stalls || {},
+      vendors: saved?.vendors || {},
+      products: saved?.products || {},
+    };
+  });
+
+  const persistRemovedAdmins = useCallback(async (nextList: string[]) => {
+    const unique = Array.from(new Set(nextList.map((x) => x.trim().toLowerCase()).filter(Boolean)));
+    setRemovedAdmins(unique);
+    writeLocalJson('ego_ole_removed_admins_v1', unique);
+    try {
+      await upsertResilient('app_settings', {
+        id: 'removed_admins',
+        key: 'removed_admins',
+        value: JSON.stringify(unique),
+        updated_at: new Date().toISOString(),
+      });
+    } catch {
+      // ignore if app_settings blocked
+    }
+  }, []);
+
+  const persistTrashRegistry = useCallback(
+    async (nextReg: {
+      stalls: Record<string, string>;
+      vendors: Record<string, string>;
+      products: Record<string, string>;
+    }) => {
+      setTrashRegistry(nextReg);
+      writeLocalJson('ego_ole_trash_registry_v1', nextReg);
+      try {
+        await upsertResilient('app_settings', {
+          id: 'trash_registry',
+          key: 'trash_registry',
+          value: JSON.stringify(nextReg),
+          updated_at: new Date().toISOString(),
+        });
+      } catch {
+        // ignore if app_settings blocked
+      }
+    },
+    []
+  );
 
   const [vendors, setVendors] = useState<VendorAccount[]>(() => {
     const list = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
@@ -1917,6 +1999,47 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     }
 
+    if (!appSettingsRes.missingTable && appSettingsRes.rows.length > 0) {
+      for (const row of appSettingsRes.rows) {
+        const key = String(row.key || row.id || '').trim();
+        if (key === 'removed_admins' && typeof row.value === 'string') {
+          try {
+            const parsed = JSON.parse(row.value);
+            if (Array.isArray(parsed)) {
+              setRemovedAdmins((prev) =>
+                Array.from(
+                  new Set([
+                    ...prev.map((x) => x.toLowerCase()),
+                    ...parsed.map((x) => String(x || '').trim().toLowerCase()).filter(Boolean),
+                  ])
+                )
+              );
+            }
+          } catch {
+            // ignore
+          }
+        }
+        if (key === 'trash_registry' && typeof row.value === 'string') {
+          try {
+            const parsed = JSON.parse(row.value) as {
+              stalls?: Record<string, string>;
+              vendors?: Record<string, string>;
+              products?: Record<string, string>;
+            };
+            if (parsed && typeof parsed === 'object') {
+              setTrashRegistry((prev) => ({
+                stalls: { ...prev.stalls, ...(parsed.stalls || {}) },
+                vendors: { ...prev.vendors, ...(parsed.vendors || {}) },
+                products: { ...prev.products, ...(parsed.products || {}) },
+              }));
+            }
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+
     if (!siteSettingsRes.missingTable && siteSettingsRes.rows.length > 0) {
       for (const row of siteSettingsRes.rows) {
         if (row.key === 'trending_hero' && typeof row.value === 'string') {
@@ -2284,7 +2407,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       window.addEventListener('online', handleOnlineRefresh);
     }
 
-    // Periodic visible-tab safety poll (12s) so payment settings & live catalog sync without logout
+    // Periodic visible-tab safety poll (60s) so live catalog syncs silently without causing UI jitter
     const pollIntervalId = window.setInterval(() => {
       if (
         (typeof navigator === 'undefined' || navigator.onLine) &&
@@ -2292,7 +2415,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       ) {
         void refreshAllSupabaseTables(false);
       }
-    }, 12000);
+    }, 60000);
 
     return () => {
       if (realtimeDebounceTimer !== undefined) {
@@ -2324,7 +2447,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     void syncAdvertsOnly();
     const id = window.setInterval(() => {
       void syncAdvertsOnly();
-    }, 10000);
+    }, 60000);
     return () => window.clearInterval(id);
   }, [authReady, isAdmin]);
 
@@ -2373,36 +2496,38 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     for (const s of fsStalls) {
       map.set(s.id, s);
     }
-    return Array.from(map.values()).map((st) => {
-      const parentMkt = st.marketId ? marketById.get(st.marketId) : undefined;
-      const legacyWrong = st.marketId ? LEGACY_WRONG_MARKET_LGAS[st.marketId] || [] : [];
-      const fixedStLga = st.lga === 'Anocha' ? 'Aniocha' : st.lga;
-      const syncedLga =
-        parentMkt && (!fixedStLga || legacyWrong.includes(fixedStLga))
-          ? parentMkt.lga
-          : fixedStLga || parentMkt?.lga || '';
-      const syncedState =
-        parentMkt && (st.marketId === 'mkt_ahia_ohuru' || !st.state)
-          ? parentMkt.state
-          : st.state || parentMkt?.state || 'Anambra';
-      const syncedBase =
-        syncedLga !== st.lga || syncedState !== st.state
-          ? { ...st, lga: syncedLga, state: syncedState }
-          : st;
+    return Array.from(map.values())
+      .filter((st) => !trashRegistry.stalls[st.id] && !st.isDeleted)
+      .map((st) => {
+        const parentMkt = st.marketId ? marketById.get(st.marketId) : undefined;
+        const legacyWrong = st.marketId ? LEGACY_WRONG_MARKET_LGAS[st.marketId] || [] : [];
+        const fixedStLga = st.lga === 'Anocha' ? 'Aniocha' : st.lga;
+        const syncedLga =
+          parentMkt && (!fixedStLga || legacyWrong.includes(fixedStLga))
+            ? parentMkt.lga
+            : fixedStLga || parentMkt?.lga || '';
+        const syncedState =
+          parentMkt && (st.marketId === 'mkt_ahia_ohuru' || !st.state)
+            ? parentMkt.state
+            : st.state || parentMkt?.state || 'Anambra';
+        const syncedBase =
+          syncedLga !== st.lga || syncedState !== st.state
+            ? { ...st, lga: syncedLga, state: syncedState }
+            : st;
 
-      const kyc = vendorKycRecords[st.vendorId || st.ownerId] || vendorKycRecords[st.ownerId];
-      if (!kyc) return syncedBase;
-      return {
-        ...syncedBase,
-        kycStatus: kyc.status,
-        kycVerified: kyc.status === 'verified',
-        ninLast4: kyc.ninLast4,
-        ninSubmittedAtMs: kyc.submittedAtMs,
-        shopPhotoUrl: kyc.shopPhotoUrl || st.shopPhotoUrl,
-        phoneVerified: kyc.phoneVerified,
-      };
-    });
-  }, [fsStalls, seedStallOverrides, vendorKycRecords, markets]);
+        const kyc = vendorKycRecords[st.vendorId || st.ownerId] || vendorKycRecords[st.ownerId];
+        if (!kyc) return syncedBase;
+        return {
+          ...syncedBase,
+          kycStatus: kyc.status,
+          kycVerified: kyc.status === 'verified',
+          ninLast4: kyc.ninLast4,
+          ninSubmittedAtMs: kyc.submittedAtMs,
+          shopPhotoUrl: kyc.shopPhotoUrl || st.shopPhotoUrl,
+          phoneVerified: kyc.phoneVerified,
+        };
+      });
+  }, [fsStalls, seedStallOverrides, vendorKycRecords, markets, trashRegistry.stalls]);
 
   const rawMergedStallItems = useMemo<StallItem[]>(() => {
     const map = new Map<string, StallItem>();
@@ -2416,8 +2541,67 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     for (const si of fsStallItems) {
       map.set(si.id, si);
     }
-    return Array.from(map.values()).filter((si) => si.status === 'active');
-  }, [fsStallItems, seedItemOverrides]);
+    return Array.from(map.values()).filter(
+      (si) =>
+        si.status === 'active' &&
+        !trashRegistry.products[si.id] &&
+        !trashRegistry.stalls[si.stallId] &&
+        !si.isDeleted
+    );
+  }, [fsStallItems, seedItemOverrides, trashRegistry.products, trashRegistry.stalls]);
+
+  const trashedStalls = useMemo<Stall[]>(() => {
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const allMap = new Map<string, Stall>();
+    for (const s of SEED_STALLS) allMap.set(s.id, s);
+    for (const s of fsStalls) allMap.set(s.id, s);
+    const out: Stall[] = [];
+    for (const [id, deletedAt] of Object.entries(trashRegistry.stalls)) {
+      const ts = Date.parse(deletedAt);
+      if (Number.isFinite(ts) && ts < cutoff) continue;
+      const st = allMap.get(id);
+      if (st) out.push({ ...st, isDeleted: true, deletedAt });
+    }
+    return out.sort((a, b) => Date.parse(b.deletedAt || '') - Date.parse(a.deletedAt || ''));
+  }, [fsStalls, trashRegistry.stalls]);
+
+  const trashedVendors = useMemo<VendorAccount[]>(() => {
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const out: VendorAccount[] = [];
+    for (const [id, deletedAt] of Object.entries(trashRegistry.vendors)) {
+      const ts = Date.parse(deletedAt);
+      if (Number.isFinite(ts) && ts < cutoff) continue;
+      const v = vendors.find((vnd) => vnd.id === id);
+      if (v) out.push({ ...v, isDeleted: true, deletedAt });
+    }
+    return out.sort((a, b) => Date.parse(b.deletedAt || '') - Date.parse(a.deletedAt || ''));
+  }, [vendors, trashRegistry.vendors]);
+
+  const trashedProducts = useMemo<StallItem[]>(() => {
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    const allMap = new Map<string, StallItem>();
+    for (const si of SEED_STALL_ITEMS) allMap.set(si.id, si);
+    for (const si of fsStallItems) allMap.set(si.id, si);
+    const out: StallItem[] = [];
+    for (const [id, deletedAt] of Object.entries(trashRegistry.products)) {
+      const ts = Date.parse(deletedAt);
+      if (Number.isFinite(ts) && ts < cutoff) continue;
+      const si = allMap.get(id);
+      if (si) out.push({ ...si, isDeleted: true, deletedAt });
+    }
+    return out.sort((a, b) => Date.parse(b.deletedAt || '') - Date.parse(a.deletedAt || ''));
+  }, [fsStallItems, trashRegistry.products]);
+
+  const orphanedProducts = useMemo<StallItem[]>(() => {
+    const activeStallIds = new Set(stalls.map((s) => s.id));
+    return fsStallItems.filter(
+      (si) =>
+        si.status === 'active' &&
+        !trashRegistry.products[si.id] &&
+        !trashRegistry.stalls[si.stallId] &&
+        !activeStallIds.has(si.stallId)
+    );
+  }, [fsStallItems, stalls, trashRegistry.products, trashRegistry.stalls]);
 
   const categoryDirectory = useMemo(
     () =>
@@ -3822,10 +4006,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         )
       );
       await syncInviteToSupabase(acceptedInvite);
+      if (removedAdmins.includes(inv.email.toLowerCase())) {
+        await persistRemovedAdmins(
+          removedAdmins.filter((x) => x !== inv.email.toLowerCase())
+        );
+      }
       activateAdminSession(session);
       return session;
     },
-    [getAdminInviteByToken, createOrResetAdminEmailAccount, activateAdminSession, syncInviteToSupabase]
+    [getAdminInviteByToken, createOrResetAdminEmailAccount, activateAdminSession, syncInviteToSupabase, removedAdmins, persistRemovedAdmins]
   );
 
   const acceptAdminInviteByEmailCode = useCallback(
@@ -3946,8 +4135,86 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : inv
         )
       );
+      await persistRemovedAdmins([...removedAdmins, cleanEmail]);
     },
-    [isAppOwner, isAdmin]
+    [isAppOwner, isAdmin, removedAdmins, persistRemovedAdmins]
+  );
+
+  const permanentlyRemoveAdmin = useCallback(
+    async (admin: ManagedAdminItem) => {
+      if (!isAppOwner && !isAdmin) throw new Error('Owner/Admin access required.');
+      const cleanEmail = normalizeAdminEmail(admin.email || '');
+      const cleanPhone = normalizeVendorPhone(admin.phone || admin.email || '');
+      if (
+        admin.isOwner ||
+        cleanEmail === SUPER_ADMIN_EMAIL ||
+        (admin.displayName || '').toLowerCase().includes('stanley onuegbu')
+      ) {
+        throw new Error('The Owner account (Stanley Onuegbu) can never be suspended or removed.');
+      }
+
+      const toBlock: string[] = [...removedAdmins];
+      if (cleanEmail) toBlock.push(cleanEmail);
+      if (cleanPhone) toBlock.push(cleanPhone);
+
+      // Remove from Supabase admins table (both raw and deterministic UUID)
+      try {
+        await deleteResilient('admins', admin.id);
+        await deleteResilient('admins', toDeterministicUuid(admin.id));
+      } catch {
+        // ignore if missing
+      }
+
+      if (admin.accountType === 'phone' || cleanPhone.length >= 10) {
+        try {
+          await updateResilient('vendors', admin.id, { role: 'vendor', status: 'suspended' });
+        } catch {
+          // ignore
+        }
+        const localAuth = readLocalJson<Record<string, StoredVendorAuth>>(LOCAL_VENDOR_AUTH_KEY, {});
+        if (localAuth[admin.id]) {
+          delete localAuth[admin.id];
+          writeLocalJson(LOCAL_VENDOR_AUTH_KEY, localAuth);
+        }
+        if (cleanPhone) {
+          const phoneKey = makeVendorDocId(cleanPhone);
+          if (localAuth[phoneKey]) {
+            delete localAuth[phoneKey];
+            writeLocalJson(LOCAL_VENDOR_AUTH_KEY, localAuth);
+          }
+        }
+        setVendors((prev) =>
+          prev.map((v) =>
+            v.id === admin.id || (cleanPhone && normalizeVendorPhone(v.phone) === cleanPhone)
+              ? { ...v, role: 'vendor', status: 'suspended' }
+              : v
+          )
+        );
+        if (currentVendor?.id === admin.id) {
+          setCurrentVendor(null);
+          try {
+            localStorage.removeItem(VENDOR_SESSION_KEY);
+          } catch {
+            // ignore
+          }
+        }
+      } else {
+        setStoredAdminAccounts((prev) =>
+          prev.filter((a) => a.email.toLowerCase() !== cleanEmail)
+        );
+        setAdminProfiles((prev) => {
+          const next = { ...prev };
+          delete next[cleanEmail];
+          return next;
+        });
+        setAdminInvites((prev) =>
+          prev.filter((inv) => inv.email.toLowerCase() !== cleanEmail)
+        );
+      }
+
+      await persistRemovedAdmins(toBlock);
+    },
+    [isAppOwner, isAdmin, removedAdmins, currentVendor, persistRemovedAdmins]
   );
 
   const createAdminByPhone = useCallback(
@@ -4028,9 +4295,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return [adminVendor, ...filtered];
       });
 
+      // Unblock ONLY when Owner explicitly creates/re-invites this phone admin
+      await persistRemovedAdmins(
+        removedAdmins.filter((x) => x !== cleanPhone && x !== cleanPhone.toLowerCase())
+      );
+
       return adminVendor;
     },
-    [isAdmin, activeActorId, userEmailLower, activeAdminEmailLower]
+    [isAdmin, activeActorId, userEmailLower, activeAdminEmailLower, removedAdmins, persistRemovedAdmins]
   );
 
   const managedAdmins = useMemo<ManagedAdminItem[]>(() => {
@@ -4051,10 +4323,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
     seenIds.add(SUPER_ADMIN_EMAIL);
 
-    // Phone Admins (from vendors table with role === 'admin')
+    // Phone Admins (from vendors table with role === 'admin', excluding permanently removed)
+    const blockedSet = new Set(removedAdmins.map((x) => x.trim().toLowerCase()));
     for (const v of vendors) {
       if (v.role !== 'admin') continue;
-      const key = `phone_${normalizeVendorPhone(v.phone) || v.id}`;
+      const cleanPhone = normalizeVendorPhone(v.phone);
+      if (cleanPhone && blockedSet.has(cleanPhone.toLowerCase())) continue;
+      if (blockedSet.has(v.id.toLowerCase())) continue;
+      const key = `phone_${cleanPhone || v.id}`;
       if (seenIds.has(key)) continue;
       seenIds.add(key);
       itemsList.push({
@@ -4072,10 +4348,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     }
 
-    // Active email admins
+    // Active email admins (excluding permanently removed)
     for (const acc of storedAdminAccounts) {
       const email = acc.email.toLowerCase();
-      if (email === SUPER_ADMIN_EMAIL || seenIds.has(email)) continue;
+      if (email === SUPER_ADMIN_EMAIL || seenIds.has(email) || blockedSet.has(email)) continue;
       seenIds.add(email);
       itemsList.push({
         id: acc.id,
@@ -4113,7 +4389,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     return itemsList;
-  }, [vendors, storedAdminAccounts, adminInvites]);
+  }, [vendors, storedAdminAccounts, adminInvites, removedAdmins]);
 
   // Phone + PIN / Password Vendor & Admin Login
   const signUpWithPhonePin = useCallback(
@@ -4224,6 +4500,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!matchedVendor) {
         throw new Error('No account found with this phone number.');
       }
+      if (
+        payload.requireAdmin &&
+        removedAdmins.includes(cleanPhone.toLowerCase())
+      ) {
+        throw new Error(
+          'This admin account was removed by the Owner. You cannot login as admin until invited again.'
+        );
+      }
       if (matchedVendor.status === 'suspended') {
         throw new Error('This account has been suspended by Admin.');
       }
@@ -4265,7 +4549,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       return matchedVendor;
     },
-    [vendors]
+    [vendors, removedAdmins]
   );
 
   const enterVendorWithPhone = useCallback(
@@ -4811,6 +5095,34 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const adminDeleteVendor = useCallback(
     async (vendorId: string) => {
       if (!isAdmin && !isAppOwner) throw new Error('Only Owner or Admin can delete vendors.');
+      const deletedAt = new Date().toISOString();
+      const nextStalls = { ...trashRegistry.stalls };
+      const matchingStalls = fsStalls.filter(
+        (s) => s.vendorId === vendorId || s.ownerId === vendorId
+      );
+      for (const st of matchingStalls) {
+        nextStalls[st.id] = deletedAt;
+      }
+      await persistTrashRegistry({
+        stalls: nextStalls,
+        vendors: { ...trashRegistry.vendors, [vendorId]: deletedAt },
+        products: { ...trashRegistry.products },
+      });
+      if (currentVendor?.id === vendorId) {
+        setCurrentVendor(null);
+        try {
+          localStorage.removeItem(VENDOR_SESSION_KEY);
+        } catch {
+          // ignore
+        }
+      }
+    },
+    [isAdmin, isAppOwner, fsStalls, trashRegistry, currentVendor, persistTrashRegistry]
+  );
+
+  const permanentlyDeleteVendor = useCallback(
+    async (vendorId: string) => {
+      if (!isAdmin && !isAppOwner) throw new Error('Only Owner or Admin can delete vendors.');
       const targetVendor = vendors.find((v) => v.id === vendorId);
       const matchingStalls = fsStalls.filter(
         (s) => s.vendorId === vendorId || s.ownerId === vendorId
@@ -4875,9 +5187,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           // ignore
         }
       }
+      const nextVendorsTrash = { ...trashRegistry.vendors };
+      delete nextVendorsTrash[vendorId];
+      await persistTrashRegistry({
+        stalls: trashRegistry.stalls,
+        vendors: nextVendorsTrash,
+        products: trashRegistry.products,
+      });
       await refreshAllSupabaseTables(false);
     },
-    [isAdmin, isAppOwner, vendors, fsStalls, currentVendor, refreshAllSupabaseTables]
+    [isAdmin, isAppOwner, vendors, fsStalls, currentVendor, refreshAllSupabaseTables, trashRegistry, persistTrashRegistry]
   );
 
   // =========================================================================
@@ -5689,6 +6008,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error(perm.reason || VENDOR_OWN_STALL_ONLY_MSG);
       }
 
+      const deletedAt = new Date().toISOString();
+      await persistTrashRegistry({
+        stalls: { ...trashRegistry.stalls },
+        vendors: { ...trashRegistry.vendors },
+        products: { ...trashRegistry.products, [stallItemId]: deletedAt },
+      });
+    },
+    [activeActorId, stallItems, stalls, currentVendor, currentBuyer, isAdmin, trashRegistry, persistTrashRegistry]
+  );
+
+  const permanentlyDeleteProduct = useCallback(
+    async (stallItemId: string) => {
+      if (!isAdmin && !isAppOwner) throw new Error('Admin access required.');
       await deleteResilient('products', stallItemId);
       setFsStallItems((prev) => prev.filter((si) => si.id !== stallItemId));
       setSeedItemOverrides((prev) => {
@@ -5696,8 +6028,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         writeLocalJson('ego_ole_seed_item_mods_v1', next);
         return next;
       });
+      const nextProductsTrash = { ...trashRegistry.products };
+      delete nextProductsTrash[stallItemId];
+      await persistTrashRegistry({
+        stalls: trashRegistry.stalls,
+        vendors: trashRegistry.vendors,
+        products: nextProductsTrash,
+      });
     },
-    [activeActorId, stallItems, stalls, currentVendor, currentBuyer, isAdmin]
+    [isAdmin, isAppOwner, trashRegistry, persistTrashRegistry]
   );
 
   const updateProductPhoto = useCallback(
@@ -5904,6 +6243,135 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isAdmin && !isAppOwner) {
         throw new Error('Only Owner or Admin can delete stalls.');
       }
+      const deletedAt = new Date().toISOString();
+      await persistTrashRegistry({
+        stalls: { ...trashRegistry.stalls, [stallId]: deletedAt },
+        vendors: { ...trashRegistry.vendors },
+        products: { ...trashRegistry.products },
+      });
+    },
+    [isAdmin, isAppOwner, trashRegistry, persistTrashRegistry]
+  );
+
+  const restoreStallFromTrash = useCallback(
+    async (stallId: string) => {
+      if (!isAdmin && !isAppOwner) throw new Error('Admin access required.');
+      const nextStalls = { ...trashRegistry.stalls };
+      delete nextStalls[stallId];
+      // Also restore any products belonging to this stall!
+      const nextProducts = { ...trashRegistry.products };
+      for (const si of fsStallItems) {
+        if (si.stallId === stallId && nextProducts[si.id]) {
+          delete nextProducts[si.id];
+        }
+      }
+      await persistTrashRegistry({
+        stalls: nextStalls,
+        vendors: { ...trashRegistry.vendors },
+        products: nextProducts,
+      });
+    },
+    [isAdmin, isAppOwner, fsStallItems, trashRegistry, persistTrashRegistry]
+  );
+
+  const restoreVendorFromTrash = useCallback(
+    async (vendorId: string) => {
+      if (!isAdmin && !isAppOwner) throw new Error('Admin access required.');
+      const nextVendors = { ...trashRegistry.vendors };
+      delete nextVendors[vendorId];
+      const nextStalls = { ...trashRegistry.stalls };
+      for (const st of fsStalls) {
+        if ((st.vendorId === vendorId || st.ownerId === vendorId) && nextStalls[st.id]) {
+          delete nextStalls[st.id];
+        }
+      }
+      await persistTrashRegistry({
+        stalls: nextStalls,
+        vendors: nextVendors,
+        products: { ...trashRegistry.products },
+      });
+    },
+    [isAdmin, isAppOwner, fsStalls, trashRegistry, persistTrashRegistry]
+  );
+
+  const restoreProductFromTrash = useCallback(
+    async (productId: string) => {
+      if (!isAdmin && !isAppOwner) throw new Error('Admin access required.');
+      const nextProducts = { ...trashRegistry.products };
+      delete nextProducts[productId];
+      await persistTrashRegistry({
+        stalls: { ...trashRegistry.stalls },
+        vendors: { ...trashRegistry.vendors },
+        products: nextProducts,
+      });
+    },
+    [isAdmin, isAppOwner, trashRegistry, persistTrashRegistry]
+  );
+
+  const recreateStallFromOrphanedProducts = useCallback(
+    async (payload: {
+      stallName: string;
+      productIds: string[];
+      state?: SEState;
+      marketName?: string;
+      phone?: string;
+    }): Promise<Stall> => {
+      if (!isAdmin && !isAppOwner) throw new Error('Admin access required.');
+      const cleanName = (payload.stallName || '').trim() || 'Restored Stall';
+      const firstProd = fsStallItems.find((si) => payload.productIds.includes(si.id));
+      const newStallId = firstProd?.stallId || `stl_restored_${Date.now().toString(36)}`;
+      const newStall: Stall = {
+        id: newStallId,
+        slug: makeStallSlug(cleanName, newStallId),
+        vendorName: cleanName,
+        stallName: cleanName,
+        phone: (payload.phone || '').trim() || '09116586105',
+        marketId: 'online_stall',
+        marketName: payload.marketName || 'Online Stall (No Physical Market)',
+        state: payload.state || firstProd?.state || 'Anambra',
+        lga: 'Awka South',
+        marketDay: 'Eke',
+        image: firstProd?.photo || '',
+        description: `Restored stall for ${cleanName}.`,
+        categories: [firstProd?.category || 'Foodstuff'],
+        stallLocationType: 'online',
+        shopType: 'Online Vendor',
+        approvalStatus: 'approved',
+        status: 'active',
+        ownerId: firstProd?.ownerId || activeActorId || SUPER_ADMIN_EMAIL,
+        updatedAtMs: Date.now(),
+      };
+      await upsertResilient('stalls', serializeStallRow(newStall));
+      setFsStalls((prev) => [newStall, ...prev.filter((s) => s.id !== newStall.id)]);
+      // Re-link orphaned products to the restored stallId
+      for (const pid of payload.productIds) {
+        await updateResilient('products', pid, { stall_id: newStall.id, stallId: newStall.id });
+      }
+      setFsStallItems((prev) =>
+        prev.map((si) =>
+          payload.productIds.includes(si.id) ? { ...si, stallId: newStall.id } : si
+        )
+      );
+      // Clear stallId from trash if it was there
+      if (trashRegistry.stalls[newStall.id]) {
+        const nextStalls = { ...trashRegistry.stalls };
+        delete nextStalls[newStall.id];
+        await persistTrashRegistry({
+          stalls: nextStalls,
+          vendors: trashRegistry.vendors,
+          products: trashRegistry.products,
+        });
+      }
+      return newStall;
+    },
+    [isAdmin, isAppOwner, fsStallItems, activeActorId, trashRegistry, persistTrashRegistry]
+  );
+
+  const permanentlyDeleteStall = useCallback(
+    async (stallId: string) => {
+      if (!isAdmin && !isAppOwner) {
+        throw new Error('Only Owner or Admin can delete stalls.');
+      }
 
       const targetStall =
         stalls.find((s) => s.id === stallId) || fsStalls.find((s) => s.id === stallId);
@@ -6009,9 +6477,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         writeLocalJson('ego_ole_seed_stall_mods_v1', next);
         return next;
       });
+      const nextStallsTrash = { ...trashRegistry.stalls };
+      delete nextStallsTrash[stallId];
+      await persistTrashRegistry({
+        stalls: nextStallsTrash,
+        vendors: trashRegistry.vendors,
+        products: trashRegistry.products,
+      });
       await refreshAllSupabaseTables(false);
     },
-    [isAdmin, isAppOwner, stalls, fsStalls, fsStallItems, vendors, currentVendor, refreshAllSupabaseTables]
+    [isAdmin, isAppOwner, stalls, fsStalls, fsStallItems, vendors, currentVendor, refreshAllSupabaseTables, trashRegistry, persistTrashRegistry]
   );
 
   // Vendor Onboarding Requests
@@ -6195,6 +6670,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       deliveryOption?: string;
       paidAtMs?: number;
       snapshotTimestamp?: number;
+      receiptImageUrl?: string;
+      directPayStatus?: Order['directPayStatus'];
     }): Promise<Order> => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         throw new Error('Internet connection is required to place an order. Please reconnect and try again.');
@@ -6263,6 +6740,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         escrowStatus: payload.paymentType === 'safe_pay' ? 'held' : 'not_applicable',
         paidAtMs: payload.paidAtMs || (payload.paymentType === 'safe_pay' ? ts : undefined),
         snapshotTimestamp: ts,
+        receiptImageUrl: payload.receiptImageUrl,
+        directPayStatus:
+          payload.directPayStatus ||
+          (payload.paymentType === 'direct' ? 'awaiting_transfer' : undefined),
       };
 
       await persistOrderRecord(order);
@@ -6401,6 +6882,33 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           totalAmount: target.totalAmount,
           stallName: target.stallName,
         }),
+      });
+    },
+    [orders, persistOrderRecord, emitAppNotification]
+  );
+
+  const vendorConfirmDirectPayment = useCallback(
+    async (orderId: string) => {
+      const target = orders.find((o) => o.id === orderId);
+      if (!target) throw new Error('Order not found.');
+      const now = Date.now();
+      const next: Order = {
+        ...target,
+        status: 'confirmed',
+        priceStatus: 'confirmed',
+        directPayStatus: 'paid',
+        paymentConfirmedByVendor: true,
+        paymentConfirmedAtMs: now,
+        paidAtMs: target.paidAtMs || now,
+      };
+      await persistOrderRecord(next);
+      emitAppNotification({
+        type: 'order_confirmed',
+        title: `Payment Confirmed (${target.orderCode})`,
+        message: `${target.stallName} confirmed receipt of ${formatNairaPlain(target.totalAmount)} for ${target.itemName} (Order ID: ${target.orderCode}). Your order is now PAID!`,
+        vendorId: target.vendorOwnerId,
+        vendorName: target.stallName,
+        stallId: target.stallId,
       });
     },
     [orders, persistOrderRecord, emitAppNotification]
@@ -7096,8 +7604,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         paystackPublicKey: cleanPaystack,
         planLockEnabled: Boolean(resolvedControls.planLockEnabled),
         paymentMode: resolvedControls.paymentMode || 'safe_pay_whatsapp',
-        showVendorAccountToBuyer: Boolean(resolvedControls.showVendorAccountToBuyer),
-        allowDirectPay: Boolean(resolvedControls.allowDirectPay),
+        showSafePay: resolvedControls.showSafePay !== false,
+        showDirectPay: resolvedControls.showDirectPay !== false,
+        showWhatsAppOrder: resolvedControls.showWhatsAppOrder !== false,
+        showVendorAccountToBuyer: resolvedControls.showVendorAccountToBuyer !== false,
+        allowDirectPay: resolvedControls.allowDirectPay !== false,
         paymentMessagesEnabled: resolvedControls.paymentMessagesEnabled !== false,
       };
 
@@ -7813,6 +8324,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       revokeAdminInvite,
       deleteAdminInvite,
       removeAdmin,
+      permanentlyRemoveAdmin,
+      removedAdmins,
       acceptAdminInvite,
       acceptAdminInviteByEmailCode,
       getAdminInviteByToken,
@@ -7876,6 +8389,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setStallItemHidden,
       adminSetStallSuspended,
       adminDeleteStall,
+      trashedStalls,
+      trashedVendors,
+      trashedProducts,
+      orphanedProducts,
+      restoreStallFromTrash,
+      restoreVendorFromTrash,
+      restoreProductFromTrash,
+      permanentlyDeleteStall,
+      permanentlyDeleteVendor,
+      permanentlyDeleteProduct,
+      recreateStallFromOrphanedProducts,
       vendorRequests,
       submitVendorOnboardingRequest,
       approveVendorOnboardingRequest,
@@ -7885,6 +8409,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       recordWhatsAppInquiryOrder,
       vendorRespondToOrder,
       vendorMarkOrderDelivered,
+      vendorConfirmDirectPayment,
       buyerConfirmDelivery,
       buyerReportOrderIssue,
       adminResolveOrderDispute,
@@ -8016,6 +8541,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       revokeAdminInvite,
       deleteAdminInvite,
       removeAdmin,
+      permanentlyRemoveAdmin,
+      removedAdmins,
       acceptAdminInvite,
       acceptAdminInviteByEmailCode,
       getAdminInviteByToken,
@@ -8078,6 +8605,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setStallItemHidden,
       adminSetStallSuspended,
       adminDeleteStall,
+      trashedStalls,
+      trashedVendors,
+      trashedProducts,
+      orphanedProducts,
+      restoreStallFromTrash,
+      restoreVendorFromTrash,
+      restoreProductFromTrash,
+      permanentlyDeleteStall,
+      permanentlyDeleteVendor,
+      permanentlyDeleteProduct,
+      recreateStallFromOrphanedProducts,
       vendorRequests,
       submitVendorOnboardingRequest,
       approveVendorOnboardingRequest,
@@ -8087,6 +8625,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       recordWhatsAppInquiryOrder,
       vendorRespondToOrder,
       vendorMarkOrderDelivered,
+      vendorConfirmDirectPayment,
       buyerConfirmDelivery,
       buyerReportOrderIssue,
       adminResolveOrderDispute,

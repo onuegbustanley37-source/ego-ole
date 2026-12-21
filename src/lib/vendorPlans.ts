@@ -501,8 +501,11 @@ export function resolvePaymentSettings(raw?: Partial<PaymentSettings> | null): P
     planLockEnabled: Boolean(raw?.planLockEnabled),
     paymentMode,
     paymentMessagesEnabled: raw?.paymentMessagesEnabled !== false,
-    showVendorAccountToBuyer: Boolean(raw?.showVendorAccountToBuyer),
-    allowDirectPay: Boolean(raw?.allowDirectPay),
+    showSafePay: raw?.showSafePay !== false,
+    showDirectPay: raw?.showDirectPay !== false,
+    showWhatsAppOrder: raw?.showWhatsAppOrder !== false,
+    showVendorAccountToBuyer: raw?.showVendorAccountToBuyer !== false,
+    allowDirectPay: raw?.allowDirectPay !== false,
     version: Number.isFinite(parsedVersion) && parsedVersion > 0 ? parsedVersion : 0,
     updatedAt,
   };

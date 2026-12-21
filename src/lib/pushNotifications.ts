@@ -2385,6 +2385,50 @@ export async function historyPushActionApi(params: {
   }
 }
 
+export async function clearPushLogsApi(mode: 'failed' | 'all'): Promise<{
+  ok: boolean;
+  history?: PushLogRecordNormalized[];
+  scheduled?: PushLogRecordNormalized[];
+  removed?: number;
+  error?: string;
+}> {
+  try {
+    const logs = await fetchPushLogs();
+    const targets =
+      mode === 'failed'
+        ? logs.filter((l) => String(l.status || '').toLowerCase() === 'failed')
+        : logs;
+
+    for (const row of targets) {
+      try {
+        await deleteResilient('push_logs', row.id);
+      } catch {
+        // continue removing remaining logs
+      }
+    }
+
+    try {
+      await fetch('/api/push/history/clear', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode }),
+      });
+    } catch {
+      // ignore if backend unavailable in static mode
+    }
+
+    const freshLogs = await fetchPushLogs();
+    return {
+      ok: true,
+      removed: targets.length,
+      history: freshLogs,
+      scheduled: freshLogs.filter((l) => l.status === 'Scheduled'),
+    };
+  } catch (err) {
+    return { ok: false, error: sanitizePushErrorMessage(err) };
+  }
+}
+
 export async function triggerPushCronCheckApi(): Promise<{
   ok: boolean;
   scheduled?: PushLogRecordNormalized[];

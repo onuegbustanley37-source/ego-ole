@@ -245,15 +245,15 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
           to={active.stallLink}
           className="grid grid-cols-1 sm:grid-cols-12 items-stretch group w-full"
         >
-          {/* Full Uncropped Product Image */}
-          <div className="relative sm:col-span-5 h-52 sm:h-60 w-full bg-[#F5F5F5] dark:bg-[#1A1A1A] flex items-center justify-center overflow-hidden p-2">
+          {/* Full-Width 3:4 Product Image (White Background, No Black Bars) */}
+          <div className="relative sm:col-span-5 w-full aspect-[3/4] sm:max-h-[360px] bg-[#FFFFFF] flex items-center justify-center overflow-hidden">
             <MarketImage
               key={active.id}
               src={active.photo}
               fallbackSrc={getDefaultCategoryImage(active.category)}
               alt={active.productName}
               fallbackLabel={active.category}
-              className="w-full h-full object-contain object-center transition-opacity duration-500"
+              className="w-full h-full object-cover object-top transition-opacity duration-500"
             />
           </div>
 

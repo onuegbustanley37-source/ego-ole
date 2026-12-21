@@ -304,8 +304,8 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
     'payload',
   ],
   admins: ['id', 'full_name', 'phone', 'role', 'market'],
-  app_settings: ['id', 'key', 'value', 'updated_at', 'payment_settings', 'payment_mode', 'checkout_payment_mode', 'show_vendor_account', 'show_vendor_account_to_buyer', 'allow_direct_pay', 'payment_messages', 'payment_messages_enabled', 'plan_lock_enabled', 'plan_lock'],
-  site_settings: ['id', 'key', 'value', 'updated_at', 'payment_settings', 'payment_mode', 'checkout_payment_mode', 'show_vendor_account', 'show_vendor_account_to_buyer', 'allow_direct_pay', 'payment_messages', 'payment_messages_enabled', 'plan_lock_enabled', 'plan_lock'],
+  app_settings: ['id', 'key', 'value', 'updated_at', 'payment_settings', 'payment_mode', 'checkout_payment_mode', 'show_safe_pay', 'show_direct_pay', 'show_whatsapp_order', 'show_vendor_account', 'show_vendor_account_to_buyer', 'allow_direct_pay', 'payment_messages', 'payment_messages_enabled', 'plan_lock_enabled', 'plan_lock'],
+  site_settings: ['id', 'key', 'value', 'updated_at', 'payment_settings', 'payment_mode', 'checkout_payment_mode', 'show_safe_pay', 'show_direct_pay', 'show_whatsapp_order', 'show_vendor_account', 'show_vendor_account_to_buyer', 'allow_direct_pay', 'payment_messages', 'payment_messages_enabled', 'plan_lock_enabled', 'plan_lock'],
   push_subscriptions: [
     'id',
     'subscriber_id',
@@ -2023,6 +2023,13 @@ export function normalizeDeliveryRow(rawRow: Record<string, unknown>): Order {
     disputeReason: str(row.disputeReason ?? row.dispute_reason) || undefined,
     paidAtMs: row.paidAtMs != null || row.paid_at_ms != null ? num(row.paidAtMs ?? row.paid_at_ms) : undefined,
     snapshotTimestamp: row.snapshotTimestamp != null || row.snapshot_timestamp != null ? num(row.snapshotTimestamp ?? row.snapshot_timestamp) : Date.now(),
+    receiptImageUrl: str(row.receiptImageUrl ?? row.receipt_image_url) || undefined,
+    paymentConfirmedByVendor: Boolean(row.paymentConfirmedByVendor ?? row.payment_confirmed_by_vendor),
+    paymentConfirmedAtMs:
+      row.paymentConfirmedAtMs != null || row.payment_confirmed_at_ms != null
+        ? num(row.paymentConfirmedAtMs ?? row.payment_confirmed_at_ms)
+        : undefined,
+    directPayStatus: (str(row.directPayStatus ?? row.direct_pay_status) || undefined) as Order['directPayStatus'],
   };
 }
 
@@ -2217,6 +2224,9 @@ export function parsePaymentSettingsFromRows(
     {};
 
   const flatMode = targetRow.checkout_payment_mode ?? targetRow.payment_mode ?? targetRow.paymentMode;
+  const flatShowSafePay = targetRow.show_safe_pay ?? targetRow.showSafePay;
+  const flatShowDirectPay = targetRow.show_direct_pay ?? targetRow.showDirectPay;
+  const flatShowWhatsAppOrder = targetRow.show_whatsapp_order ?? targetRow.showWhatsAppOrder;
   const flatShowVendor = targetRow.show_vendor_account ?? targetRow.show_vendor_account_to_buyer ?? targetRow.showVendorAccountToBuyer;
   const flatAllowDirect = targetRow.allow_direct_pay ?? targetRow.allowDirectPay;
   const flatPaymentMessages = targetRow.payment_messages ?? targetRow.payment_messages_enabled ?? targetRow.paymentMessagesEnabled;
@@ -2232,8 +2242,11 @@ export function parsePaymentSettingsFromRows(
   return resolvePaymentSettings({
     ...(embedded as Partial<PaymentSettings>),
     ...(typeof flatMode === 'string' && flatMode ? { paymentMode: flatMode as PaymentSettings['paymentMode'] } : {}),
-    ...(flatShowVendor !== undefined ? { showVendorAccountToBuyer: Boolean(flatShowVendor) } : {}),
-    ...(flatAllowDirect !== undefined ? { allowDirectPay: Boolean(flatAllowDirect) } : {}),
+    ...(flatShowSafePay !== undefined ? { showSafePay: flatShowSafePay !== false } : {}),
+    ...(flatShowDirectPay !== undefined ? { showDirectPay: flatShowDirectPay !== false } : {}),
+    ...(flatShowWhatsAppOrder !== undefined ? { showWhatsAppOrder: flatShowWhatsAppOrder !== false } : {}),
+    ...(flatShowVendor !== undefined ? { showVendorAccountToBuyer: flatShowVendor !== false } : {}),
+    ...(flatAllowDirect !== undefined ? { allowDirectPay: flatAllowDirect !== false } : {}),
     ...(flatPaymentMessages !== undefined ? { paymentMessagesEnabled: flatPaymentMessages !== false } : {}),
     ...(flatPlanLock !== undefined ? { planLockEnabled: Boolean(flatPlanLock) } : {}),
     ...(targetRow.bank_name || targetRow.bankName ? { bankName: str(targetRow.bank_name ?? targetRow.bankName) } : {}),
@@ -2282,6 +2295,12 @@ async function writePaymentSettingsRow(
     checkout_payment_mode: stamped.paymentMode,
     payment_mode: stamped.paymentMode,
     paymentMode: stamped.paymentMode,
+    show_safe_pay: stamped.showSafePay,
+    showSafePay: stamped.showSafePay,
+    show_direct_pay: stamped.showDirectPay,
+    showDirectPay: stamped.showDirectPay,
+    show_whatsapp_order: stamped.showWhatsAppOrder,
+    showWhatsAppOrder: stamped.showWhatsAppOrder,
     show_vendor_account: stamped.showVendorAccountToBuyer,
     show_vendor_account_to_buyer: stamped.showVendorAccountToBuyer,
     showVendorAccountToBuyer: stamped.showVendorAccountToBuyer,

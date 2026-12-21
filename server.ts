@@ -1940,6 +1940,28 @@ async function startServer() {
     }
   });
 
+  app.post('/api/push/history/clear', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const mode = typeof body.mode === 'string' ? body.mode.trim().toLowerCase() : 'all';
+      if (mode === 'failed') {
+        const before = pushStore.history.length;
+        pushStore.history = pushStore.history.filter(
+          (h) => String(h.status || '').toLowerCase() !== 'failed'
+        );
+        savePushStore();
+        res.json({ ok: true, removed: before - pushStore.history.length, history: pushStore.history });
+        return;
+      }
+      const before = pushStore.history.length;
+      pushStore.history = [];
+      savePushStore();
+      res.json({ ok: true, removed: before, history: [] });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Failed to clear history.' });
+    }
+  });
+
   app.post('/api/push/history/action', async (req: Request, res: Response) => {
     try {
       const body = (req.body || {}) as Record<string, unknown>;

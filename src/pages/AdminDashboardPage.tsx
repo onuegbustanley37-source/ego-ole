@@ -143,6 +143,11 @@ import {
 import { BrandLogo } from '../components/BrandLogo';
 import { AdminMarketsManager } from '../components/AdminMarketsManager';
 import { AdminNotificationsTab } from '../components/AdminNotificationsTab';
+import { AdminTrashBin } from '../components/AdminTrashBin';
+import {
+  AdminRecentActivitySection,
+  AdminTopStallsSection,
+} from '../components/AdminAnalyticsTables';
 import { AdminPushSettingsCard } from '../components/AdminPushSettingsCard';
 import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { PhoneNamePinResetForm } from '../components/PhoneNamePinResetForm';
@@ -174,6 +179,7 @@ type AdminTab =
   | 'analytics'
   | 'notifications'
   | 'price_plans'
+  | 'trash'
   | 'settings';
 
 export const AdminDashboardPage: React.FC = () => {
@@ -198,6 +204,11 @@ export const AdminDashboardPage: React.FC = () => {
     revokeAdminInvite,
     deleteAdminInvite,
     removeAdmin,
+    permanentlyRemoveAdmin,
+    trashedStalls,
+    trashedVendors,
+    trashedProducts,
+    orphanedProducts,
     signInWithPhonePin,
     setupFirstAdminPhonePin,
     signInWithAdminEmailPassword,
@@ -677,55 +688,8 @@ export const AdminDashboardPage: React.FC = () => {
     return Array.from(map.values()).sort((a, b) => b.views - a.views).slice(0, 10);
   }, [filteredAnalyticsEvents]);
 
-  const topStallsList = useMemo(() => {
-    const map = new Map<string, { stallName: string; owner: string; market: string; views: number; waClicks: number; status: string }>();
-    map.set('jossy cakes', { stallName: 'Jossy Cakes', owner: 'Jossy Cakes', market: 'Eke Awka Market', views: 184, waClicks: 52, status: 'approved' });
-    map.set('mama chi fresh foodstuff', { stallName: 'Mama Chi Fresh Foodstuff', owner: 'Mama Chi', market: 'Orie Emene Market', views: 145, waClicks: 41, status: 'approved' });
-    map.set('ochanja yam emporium', { stallName: 'Ochanja Yam Emporium', owner: 'Ochanja Chief', market: 'Afor Nnobi Market', views: 122, waClicks: 35, status: 'approved' });
-    for (const s of stalls) {
-      const key = s.stallName.toLowerCase();
-      if (!map.has(key)) {
-        map.set(key, {
-          stallName: s.stallName,
-          owner: s.vendorName || s.stallName,
-          market: s.marketName,
-          views: 30 + Math.floor(Math.random() * 50),
-          waClicks: 10 + Math.floor(Math.random() * 20),
-          status: s.approvalStatus || 'approved',
-        });
-      }
-    }
-    for (const ev of filteredAnalyticsEvents) {
-      if (ev.type === 'stall_view' || ev.type === 'whatsapp_click') {
-        const key = ev.title.toLowerCase();
-        const existing = map.get(key) || { stallName: ev.title, owner: ev.ownerName || ev.title, market: ev.marketName || 'Southeast Market', views: 20, waClicks: 8, status: ev.status || 'approved' };
-        if (ev.type === 'stall_view') existing.views += 1;
-        if (ev.type === 'whatsapp_click') existing.waClicks += 1;
-        map.set(key, existing);
-      }
-    }
-    return Array.from(map.values()).sort((a, b) => b.views - a.views).slice(0, 10);
-  }, [stalls, filteredAnalyticsEvents]);
-
-  const recentActivityList = useMemo(() => {
-    return filteredAnalyticsEvents.slice(0, 20).map((ev) => {
-      const timeAgoMins = Math.max(1, Math.floor((nowMs - ev.timestamp) / 60000));
-      const timeAgoStr = timeAgoMins < 60 ? `${timeAgoMins} mins ago` : `${Math.floor(timeAgoMins / 60)} hours ago`;
-      let actionText = `User viewed ${ev.title}`;
-      if (ev.type === 'app_install') actionText = `User installed EGO OLE App on ${ev.targetName || 'Phone'}`;
-      if (ev.type === 'download_click') actionText = `User clicked Download/Install App on ${ev.targetName || 'Phone'}`;
-      if (ev.type === 'whatsapp_click') actionText = `User clicked WhatsApp for ${ev.title}`;
-      if (ev.type === 'price_click') actionText = `User checked price for ${ev.title}`;
-      if (ev.type === 'market_day_view') actionText = `User viewed market schedule for ${ev.title}`;
-      if (ev.type === 'visit') actionText = `User visited EGO OLE homepage`;
-      const marketPart = ev.marketName ? ` - ${ev.marketName}` : '';
-      return {
-        id: ev.id,
-        text: `${actionText}${marketPart}`,
-        timeAgo: timeAgoStr,
-      };
-    });
-  }, [filteredAnalyticsEvents, nowMs]);
+  // Top Stalls & Recent Marketplace Activity are isolated in memoized AdminAnalyticsTables components
+  // so numbers update silently without random re-sorts, flickering, or scroll jumps.
 
 
   useEffect(() => {
@@ -1689,8 +1653,10 @@ export const AdminDashboardPage: React.FC = () => {
         await revokeAdminInvite(adminToRemove.inviteToken);
         setAdminAcctMsg(`Invite for ${adminToRemove.displayName} (${adminToRemove.email}) has been revoked.`);
       } else {
-        await removeAdmin(adminToRemove.email);
-        setAdminAcctMsg(`Admin account for ${adminToRemove.displayName} (${adminToRemove.email}) has been removed.`);
+        await permanentlyRemoveAdmin(adminToRemove);
+        setAdminAcctMsg(
+          `Admin "${adminToRemove.displayName}" (${adminToRemove.phone || adminToRemove.email}) has been permanently removed and blocked until re-invited.`
+        );
       }
       setAdminToRemove(null);
     } catch (err) {
@@ -4374,102 +4340,104 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Two Master Privacy & Direct Pay Switches */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-[#161616] p-3.5 border border-[#333333]">
-            <div>
-              <p className="text-xs sm:text-sm font-extrabold text-[#FFFFFF]">
-                Show Vendor Account Details to Buyer
-              </p>
-              <p className="text-[11px] text-[#F5F5F5]/80 mt-0.5">
-                Default OFF — keeps vendor payout account hidden so buyers cannot bypass EGO OLE.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={paymentControlBusy}
-              onClick={async () => {
-                setPaymentControlError(null);
-                setPaymentControlMsg(null);
-                setPaymentControlBusy(true);
-                try {
-                  const nextVal = !Boolean(paymentSettings.showVendorAccountToBuyer);
-                  const saved = await updatePaymentSettings({
-                    ...paymentSettings,
-                    showVendorAccountToBuyer: nextVal,
-                  });
-                  setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
-                  setPaymentControlMsg(
-                    `Show Vendor Account to Buyer set to ${nextVal ? 'ON' : 'OFF'}.`
-                  );
-                } catch (err) {
-                  setPaymentControlError(
-                    err instanceof Error ? err.message : 'Unable to toggle setting.'
-                  );
-                } finally {
-                  setPaymentControlBusy(false);
-                }
-              }}
-              className={`relative inline-flex h-9 w-16 shrink-0 cursor-pointer rounded-full border-2 border-[#D4AF37] transition-colors disabled:opacity-50 ${
-                paymentSettings.showVendorAccountToBuyer ? 'bg-[#16A34A]' : 'bg-[#333333]'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#FFFFFF] text-[10px] font-extrabold text-[#0A0A0A] shadow transition-transform ${
-                  paymentSettings.showVendorAccountToBuyer ? 'translate-x-7' : 'translate-x-0'
-                }`}
-              >
-                {paymentSettings.showVendorAccountToBuyer ? 'ON' : 'OFF'}
-              </span>
-            </button>
-          </div>
-
-          <div className="flex items-center justify-between gap-3 rounded-xl bg-[#161616] p-3.5 border border-[#333333]">
-            <div>
-              <p className="text-xs sm:text-sm font-extrabold text-[#FFFFFF]">
-                Allow Direct Pay
-              </p>
-              <p className="text-[11px] text-[#F5F5F5]/80 mt-0.5">
-                Default OFF — hides direct payment instructions so Safe Pay is protected.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={paymentControlBusy}
-              onClick={async () => {
-                setPaymentControlError(null);
-                setPaymentControlMsg(null);
-                setPaymentControlBusy(true);
-                try {
-                  const nextVal = !Boolean(paymentSettings.allowDirectPay);
-                  const saved = await updatePaymentSettings({
-                    ...paymentSettings,
-                    allowDirectPay: nextVal,
-                  });
-                  setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
-                  setPaymentControlMsg(
-                    `Allow Direct Pay set to ${nextVal ? 'ON' : 'OFF'}.`
-                  );
-                } catch (err) {
-                  setPaymentControlError(
-                    err instanceof Error ? err.message : 'Unable to toggle setting.'
-                  );
-                } finally {
-                  setPaymentControlBusy(false);
-                }
-              }}
-              className={`relative inline-flex h-9 w-16 shrink-0 cursor-pointer rounded-full border-2 border-[#D4AF37] transition-colors disabled:opacity-50 ${
-                paymentSettings.allowDirectPay ? 'bg-[#16A34A]' : 'bg-[#333333]'
-              }`}
-            >
-              <span
-                className={`pointer-events-none inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#FFFFFF] text-[10px] font-extrabold text-[#0A0A0A] shadow transition-transform ${
-                  paymentSettings.allowDirectPay ? 'translate-x-7' : 'translate-x-0'
-                }`}
-              >
-                {paymentSettings.allowDirectPay ? 'ON' : 'OFF'}
-              </span>
-            </button>
+        {/* 5 Separate Payment Mode Control Toggles (Default ON) */}
+        <div className="space-y-2.5">
+          <label className="text-xs font-extrabold uppercase tracking-wider text-[#D4AF37] block">
+            Payment Mode Control (5 Live Toggles)
+          </label>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {(
+              [
+                {
+                  key: 'showSafePay',
+                  title: 'Show Safe Pay (Pay Via EGO OLE?)',
+                  sub: 'Shows Safe Pay escrow button inside every vendor stall.',
+                },
+                {
+                  key: 'showDirectPay',
+                  title: 'Show Direct Pay (Pay Direct To Vendor)',
+                  sub: 'Shows the Direct Pay button with EGO-OLE-XXXXX Order ID flow.',
+                },
+                {
+                  key: 'showWhatsAppOrder',
+                  title: 'Show WhatsApp Order',
+                  sub: 'Shows small locked-price "ORDER VIA WHATSAPP" button inside stalls.',
+                },
+                {
+                  key: 'showVendorAccountToBuyer',
+                  title: 'Show Vendor Account Details to Buyer',
+                  sub: 'Displays vendor bank account & transfer narration instructions inside Direct Pay.',
+                },
+                {
+                  key: 'allowDirectPay',
+                  title: 'Allow Direct Pay',
+                  sub: 'Master switch for Direct Pay — when OFF, Direct Pay button hides completely.',
+                },
+              ] as Array<{
+                key:
+                  | 'showSafePay'
+                  | 'showDirectPay'
+                  | 'showWhatsAppOrder'
+                  | 'showVendorAccountToBuyer'
+                  | 'allowDirectPay';
+                title: string;
+                sub: string;
+              }>
+            ).map((toggle) => {
+              const isOn = paymentSettings[toggle.key] !== false;
+              return (
+                <div
+                  key={toggle.key}
+                  className="flex items-center justify-between gap-3 rounded-xl bg-[#161616] p-3.5 border border-[#333333]"
+                >
+                  <div>
+                    <p className="text-xs sm:text-sm font-extrabold text-[#FFFFFF]">
+                      {toggle.title}
+                    </p>
+                    <p className="text-[11px] text-[#F5F5F5]/80 mt-0.5">
+                      {toggle.sub}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={paymentControlBusy}
+                    onClick={async () => {
+                      setPaymentControlError(null);
+                      setPaymentControlMsg(null);
+                      setPaymentControlBusy(true);
+                      try {
+                        const nextVal = !isOn;
+                        const saved = await updatePaymentSettings({
+                          ...paymentSettings,
+                          [toggle.key]: nextVal,
+                        });
+                        setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
+                        setPaymentControlMsg(
+                          `${toggle.title} set to ${nextVal ? 'ON' : 'OFF'} and saved.`
+                        );
+                      } catch (err) {
+                        setPaymentControlError(
+                          err instanceof Error ? err.message : 'Unable to toggle setting.'
+                        );
+                      } finally {
+                        setPaymentControlBusy(false);
+                      }
+                    }}
+                    className={`relative inline-flex h-9 w-16 shrink-0 cursor-pointer rounded-full border-2 border-[#D4AF37] transition-colors disabled:opacity-50 ${
+                      isOn ? 'bg-[#16A34A]' : 'bg-[#333333]'
+                    }`}
+                  >
+                    <span
+                      className={`pointer-events-none inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#FFFFFF] text-[10px] font-extrabold text-[#0A0A0A] shadow transition-transform ${
+                        isOn ? 'translate-x-7' : 'translate-x-0'
+                      }`}
+                    >
+                      {isOn ? 'ON' : 'OFF'}
+                    </span>
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
 
@@ -4824,6 +4792,23 @@ export const AdminDashboardPage: React.FC = () => {
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('trash')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'trash'
+              ? 'bg-[#DC2626] text-[#FFFFFF]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <Trash2 className="h-4 w-4" />
+          Trash
+          {trashedStalls.length + trashedVendors.length + trashedProducts.length + orphanedProducts.length > 0 && (
+            <span className="ml-0.5 rounded-full bg-[#DC2626] px-1.5 py-0.5 text-[10px] font-black text-[#FFFFFF]">
+              {trashedStalls.length + trashedVendors.length + trashedProducts.length + orphanedProducts.length}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('settings')}
           className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
             activeTab === 'settings'
@@ -5105,7 +5090,7 @@ export const AdminDashboardPage: React.FC = () => {
           {/* Two Tables Grid: Top 10 Products & Top 10 Stalls */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Top 10 Products Table */}
-            <Card className="lg:col-span-6 p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] space-y-4">
+            <Card className="lg:col-span-6 w-full min-w-0 p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] space-y-4 overflow-hidden">
               <div className="flex items-center justify-between pb-3 border-b border-[#E5E5E5] dark:border-[#333333]">
                 <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
                   <Package className="h-5 w-5 text-[#D4AF37]" />
@@ -5116,31 +5101,40 @@ export const AdminDashboardPage: React.FC = () => {
                 </span>
               </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
+              <div className="w-full overflow-x-auto">
+                <table className="w-full min-w-[480px] table-fixed text-left text-xs border-collapse">
+                  <colgroup>
+                    <col style={{ width: '32%' }} />
+                    <col style={{ width: '26%' }} />
+                    <col style={{ width: '18%' }} />
+                    <col style={{ width: '12%' }} />
+                    <col style={{ width: '12%' }} />
+                  </colgroup>
                   <thead>
-                    <tr className="border-b border-[#E5E5E5] dark:border-[#333333] text-[#333333] dark:text-[#F5F5F5] uppercase tracking-wider font-extrabold">
-                      <th className="py-2.5 px-2">Product Name</th>
-                      <th className="py-2.5 px-2">Market</th>
-                      <th className="py-2.5 px-2">Price</th>
-                      <th className="py-2.5 px-2 text-right">Views</th>
-                      <th className="py-2.5 px-2 text-right">Clicks</th>
+                    <tr className="border-b border-[#E5E5E5] dark:border-[#333333] text-[#333333] dark:text-[#F5F5F5] uppercase tracking-wider font-extrabold text-[11px]">
+                      <th className="py-2.5 px-2 truncate">Product Name</th>
+                      <th className="py-2.5 px-2 truncate">Market</th>
+                      <th className="py-2.5 px-2 truncate">Price</th>
+                      <th className="py-2.5 px-2 text-right truncate">Views</th>
+                      <th className="py-2.5 px-2 text-right truncate">Clicks</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#F5F5F5] dark:divide-[#333333]/60 font-medium">
-                    {topProductsList.map((p, idx) => (
-                      <tr key={idx} className="hover:bg-[#F8F8F8] dark:hover:bg-[#141414]">
-                        <td className="py-3 px-2 font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    {topProductsList.map((p) => (
+                      <tr key={p.name} className="hover:bg-[#F8F8F8] dark:hover:bg-[#141414]">
+                        <td className="py-3 px-2 font-bold text-[#0A0A0A] dark:text-[#FFFFFF] truncate" title={p.name}>
                           {p.name}
                         </td>
-                        <td className="py-3 px-2 text-[#333333] dark:text-[#F5F5F5]">{p.market}</td>
-                        <td className="py-3 px-2 font-mono font-bold text-[#D4AF37]">
+                        <td className="py-3 px-2 text-[#333333] dark:text-[#F5F5F5] truncate" title={p.market}>
+                          {p.market}
+                        </td>
+                        <td className="py-3 px-2 font-mono font-bold text-[#D4AF37] whitespace-nowrap">
                           {formatNaira(p.price)}
                         </td>
-                        <td className="py-3 px-2 text-right font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        <td className="py-3 px-2 text-right font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] tabular-nums whitespace-nowrap">
                           {p.views}
                         </td>
-                        <td className="py-3 px-2 text-right font-mono text-[#25D366] font-bold">
+                        <td className="py-3 px-2 text-right font-mono text-[#25D366] font-bold tabular-nums whitespace-nowrap">
                           {p.clicks}
                         </td>
                       </tr>
@@ -5150,60 +5144,10 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
             </Card>
 
-            {/* Top 10 Stalls Table */}
-            <Card className="lg:col-span-6 p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] space-y-4">
-              <div className="flex items-center justify-between pb-3 border-b border-[#E5E5E5] dark:border-[#333333]">
-                <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-                  <Store className="h-5 w-5 text-[#D4AF37]" />
-                  Top 10 Stalls (Jossy Cakes &amp; More)
-                </h3>
-                <span className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]">
-                  Sorted by views
-                </span>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-[#E5E5E5] dark:border-[#333333] text-[#333333] dark:text-[#F5F5F5] uppercase tracking-wider font-extrabold">
-                      <th className="py-2.5 px-2">Stall Name</th>
-                      <th className="py-2.5 px-2">Market</th>
-                      <th className="py-2.5 px-2 text-right">Views</th>
-                      <th className="py-2.5 px-2 text-right">WhatsApp</th>
-                      <th className="py-2.5 px-2 text-center">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#F5F5F5] dark:divide-[#333333]/60 font-medium">
-                    {topStallsList.map((s, idx) => (
-                      <tr key={idx} className="hover:bg-[#F8F8F8] dark:hover:bg-[#141414]">
-                        <td className="py-3 px-2 font-bold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
-                          <Store className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
-                          <span>{s.stallName}</span>
-                        </td>
-                        <td className="py-3 px-2 text-[#333333] dark:text-[#F5F5F5]">{s.market}</td>
-                        <td className="py-3 px-2 text-right font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                          {s.views}
-                        </td>
-                        <td className="py-3 px-2 text-right font-mono text-[#25D366] font-bold">
-                          {s.waClicks}
-                        </td>
-                        <td className="py-3 px-2 text-center">
-                          <span
-                            className={`inline-block px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
-                              s.status === 'approved' || s.status === 'active'
-                                ? 'bg-[#25D366]/15 text-[#15803D] dark:text-[#25D366]'
-                                : 'bg-[#D4AF37]/15 text-[#D4AF37]'
-                            }`}
-                          >
-                            {s.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
+            {/* Top 10 Stalls Table (Isolated, Locked Order, Fixed Columns, Manual Refresh) */}
+            <div className="lg:col-span-6 w-full min-w-0">
+              <AdminTopStallsSection stalls={stalls} events={filteredAnalyticsEvents} />
+            </div>
           </div>
 
           {/* App Downloads & Installs Log (Real Installs with Date, Time, Device, Location) */}
@@ -5286,43 +5230,8 @@ export const AdminDashboardPage: React.FC = () => {
             )}
           </Card>
 
-          {/* Recent Activity Table (Last 20 Actions) */}
-          <Card className="p-4 sm:p-5 border border-[#0A0A0A]/15 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-[#E5E5E5] dark:border-[#333333]">
-              <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-                <Activity className="h-5 w-5 text-[#D4AF37]" />
-                Recent Marketplace Activity (Last 20 Actions)
-              </h3>
-              <span className="font-mono text-xs font-bold text-[#D4AF37]">
-                Live feed
-              </span>
-            </div>
-
-            {recentActivityList.length === 0 ? (
-              <p className="text-xs text-[#333333] dark:text-[#F5F5F5] py-4 text-center">
-                No activity yet.
-              </p>
-            ) : (
-              <div className="space-y-2 max-h-[350px] overflow-y-auto">
-                {recentActivityList.map((act) => (
-                  <div
-                    key={act.id}
-                    className="flex items-center justify-between gap-3 p-3 rounded-lg bg-[#F8F8F8] dark:bg-[#111111] border border-[#E5E5E5] dark:border-[#333333]"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="h-2 w-2 rounded-full bg-[#25D366] shrink-0 animate-pulse" />
-                      <p className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
-                        {act.text}
-                      </p>
-                    </div>
-                    <span className="font-mono text-[11px] font-bold text-[#333333] dark:text-[#F5F5F5] shrink-0">
-                      {act.timeAgo}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </Card>
+          {/* Recent Activity Section (Completely Separate & Independent) */}
+          <AdminRecentActivitySection events={filteredAnalyticsEvents} />
         </div>
       )}
 
@@ -10595,6 +10504,8 @@ export const AdminDashboardPage: React.FC = () => {
 
       {activeTab === 'notifications' && <AdminNotificationsTab />}
 
+      {activeTab === 'trash' && <AdminTrashBin />}
+
       {activeTab === 'settings' && (
         <div className="space-y-6">
           {settingsError && (
@@ -11044,19 +10955,11 @@ export const AdminDashboardPage: React.FC = () => {
                               <Button
                                 type="button"
                                 disabled={phoneAdminActionBusyId === admin.id}
-                                onClick={() => handleTogglePhoneAdminStatus(admin)}
+                                onClick={() => setAdminToRemove(admin)}
                                 variant="outline"
-                                className={
-                                  admin.status === 'active'
-                                    ? 'border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold h-8 px-3'
-                                    : 'border-[#25D366] text-[#25D366] hover:bg-[#25D366]/10 text-xs font-extrabold h-8 px-3'
-                                }
+                                className="border-[#DC2626] text-[#DC2626] hover:bg-[#DC2626]/10 text-xs font-extrabold h-8 px-3"
                               >
-                                {phoneAdminActionBusyId === admin.id
-                                  ? 'Saving...'
-                                  : admin.status === 'active'
-                                    ? 'Suspend'
-                                    : 'Reactivate'}
+                                Remove Admin
                               </Button>
                             ) : (
                               <span className="text-xs text-[#888888]">Protected</span>
@@ -11666,7 +11569,7 @@ export const AdminDashboardPage: React.FC = () => {
           <div className="p-6 space-y-5 bg-[#FFFFFF] dark:bg-[#0A0A0A]">
             <p className="text-sm sm:text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
               {deleteTargetProduct
-                ? `Delete ${deleteTargetProduct.itemName}? This will remove it from the stall.`
+                ? `Are you sure? "${deleteTargetProduct.itemName}" will go to Trash, you can restore it within 30 days.`
                 : ''}
             </p>
 
@@ -11716,7 +11619,7 @@ export const AdminDashboardPage: React.FC = () => {
           <div className="p-6 space-y-5 bg-[#FFFFFF] dark:bg-[#0A0A0A]">
             <p className="text-sm sm:text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
               {deleteTargetStall
-                ? `Are you sure you want to delete ${deleteTargetStall.stallName || deleteTargetStall.vendorName} stall? This will delete the stall and all its products. This cannot be undone.`
+                ? `Are you sure? This stall will go to Trash, you can restore it within 30 days.`
                 : ''}
             </p>
 
@@ -11766,7 +11669,7 @@ export const AdminDashboardPage: React.FC = () => {
           <div className="p-6 space-y-5 bg-[#FFFFFF] dark:bg-[#0A0A0A]">
             <p className="text-sm sm:text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
               {deleteTargetVendor
-                ? `Are you sure you want to delete vendor "${deleteTargetVendor.brandName}" (${deleteTargetVendor.phone})? This will permanently delete their account, stalls, and products.`
+                ? `Are you sure? Vendor "${deleteTargetVendor.brandName}" (${deleteTargetVendor.phone}) and their stalls will go to Trash, you can restore them within 30 days.`
                 : ''}
             </p>
 
@@ -12231,12 +12134,12 @@ export const AdminDashboardPage: React.FC = () => {
             )}
 
             <p className="text-sm text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
-              Are you sure you want to remove <strong>{adminToRemove?.displayName}</strong> ({adminToRemove?.email})?
+              Are you sure you want to remove <strong>{adminToRemove?.displayName}</strong> ({adminToRemove?.phone || adminToRemove?.email})?
             </p>
             <p className="text-xs text-[#DC2626] font-semibold leading-relaxed">
               {adminToRemove?.inviteToken
                 ? 'This 24-hour invitation link will be immediately invalidated and cannot be used.'
-                : 'Their administrator account will be immediately revoked. They will no longer be able to log in to the admin dashboard.'}
+                : 'Are you sure you want to remove this admin? They will be deleted off and cannot login as admin again until you invite them again.'}
             </p>
 
             <div className="pt-2 flex items-center justify-end gap-2">

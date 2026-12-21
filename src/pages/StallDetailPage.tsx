@@ -22,10 +22,13 @@ import {
   Phone,
   Plus,
   Search,
+  ShieldCheck,
   ShoppingCart,
   Trash2,
   WifiOff,
+  Landmark,
 } from 'lucide-react';
+import { DirectPayModal } from '../components/DirectPayModal';
 import { useMarket } from '../context/MarketContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
@@ -79,7 +82,7 @@ import {
 } from '../lib/utils';
 import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
-import type { ProductPricingMode, StallItem } from '../types/market';
+import type { ProductPriceVariant, ProductPricingMode, StallItem } from '../types/market';
 import {
   BuyerProtectionNotice,
   EscrowProgressStepper,
@@ -138,8 +141,19 @@ export const StallDetailPage: React.FC = () => {
   const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
   const isWhatsAppOnly = paymentMode === 'whatsapp_only';
   const isSafePayOnly = paymentMode === 'safe_pay_only';
-  const showSafePay = !isWhatsAppOnly;
-  const showWhatsApp = isWhatsAppOnly || (paymentMessagesEnabled && !isSafePayOnly);
+  const showSafePay = paymentSettings.showSafePay !== false && !isWhatsAppOnly;
+  const showDirectPay =
+    paymentSettings.showDirectPay !== false &&
+    paymentSettings.allowDirectPay !== false &&
+    !isSafePayOnly;
+  const showWhatsApp =
+    paymentSettings.showWhatsAppOrder !== false &&
+    (isWhatsAppOnly || (paymentMessagesEnabled && !isSafePayOnly));
+  const [directPayTarget, setDirectPayTarget] = useState<{
+    item: StallItem;
+    qty: number;
+    variant: ProductPriceVariant | null;
+  } | null>(null);
   const isOnline = useOnlineStatus();
   const [offlineActionNotice, setOfflineActionNotice] = useState(false);
 
@@ -605,12 +619,12 @@ export const StallDetailPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="relative lg:col-span-5 rounded-2xl overflow-hidden border border-[#D4AF37]/40 bg-[#F5F5F5] dark:bg-[#1A1A1A] flex items-center justify-center min-h-[200px]">
+            <div className="relative lg:col-span-5 rounded-2xl overflow-hidden border border-[#D4AF37]/40 bg-[#FFFFFF] flex items-center justify-center">
               <MarketImage
                 src={stall.pictureHidden ? '' : stall.image}
                 alt={stall.stallName}
                 fallbackLabel="No Picture Yet"
-                className="w-full h-auto max-h-[460px] object-contain object-center"
+                className="w-full h-auto object-contain object-center"
               />
               {!stall.pictureHidden && stall.profileImage && (
                 <div className="absolute bottom-3 left-3">
@@ -1136,7 +1150,7 @@ export const StallDetailPage: React.FC = () => {
                   >
                     <div>
                       <div
-                        className="relative h-36 sm:h-44 w-full bg-[#F5F5F5] dark:bg-[#1A1A1A] overflow-hidden touch-pan-y select-none flex items-center justify-center p-1"
+                        className="relative w-full aspect-[3/4] bg-[#FFFFFF] overflow-hidden touch-pan-y select-none"
                         onTouchStart={(e) => {
                           if (galleryPhotos.length <= 1) return;
                           cardTouchStartXRef.current[item.id] = e.touches[0].clientX;
@@ -1166,7 +1180,7 @@ export const StallDetailPage: React.FC = () => {
                           fallbackSrc={getDefaultCategoryImage(displayCat)}
                           alt={item.itemName}
                           fallbackLabel={displayCat}
-                          className="w-full h-full object-contain object-center"
+                          className="w-full h-full object-cover object-top"
                         />
                         {galleryPhotos.length > 1 && (
                           <>
@@ -1502,6 +1516,33 @@ export const StallDetailPage: React.FC = () => {
                         </div>
                       )}
 
+                      {showDirectPay && isInStock && priceDisplay.hasValidPrice && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (!isOnline) {
+                              setOfflineActionNotice(true);
+                              window.setTimeout(() => setOfflineActionNotice(false), 3000);
+                              return;
+                            }
+                            setDirectPayTarget({
+                              item,
+                              qty: 1,
+                              variant: cardSelectedVariant || null,
+                            });
+                          }}
+                          className="w-full inline-flex flex-col items-center justify-center py-1.5 px-2 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] transition-colors cursor-pointer"
+                        >
+                          <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-extrabold leading-tight">
+                            <Landmark className="h-3.5 w-3.5 shrink-0" />
+                            PAY DIRECT TO VENDOR
+                          </span>
+                          <span className="text-[9px] text-[#0A0A0A]/85 leading-tight mt-0.5 text-center">
+                            Pay vendor directly / Chat vendor on WhatsApp
+                          </span>
+                        </button>
+                      )}
                       {showWhatsApp && priceDisplay.hasValidPrice && (
                         cardRequiresPick ? (
                           <button
@@ -1510,14 +1551,19 @@ export const StallDetailPage: React.FC = () => {
                               e.stopPropagation();
                               openProductDetail(item);
                             }}
-                            className="w-full inline-flex items-center justify-center gap-1.5 h-8 sm:h-10 px-2.5 sm:px-4 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-[11px] sm:text-sm font-extrabold transition-colors cursor-pointer"
+                            className="w-full inline-flex items-center justify-center gap-1 h-7 sm:h-8 px-2 rounded-lg border border-[#25D366] text-[#15803D] dark:text-[#25D366] hover:bg-[#25D366]/10 text-[10px] font-extrabold transition-colors cursor-pointer"
                           >
-                            <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
-                            <span className="truncate">Pick Size to Buy</span>
+                            <MessageCircle className="h-3 w-3 shrink-0" />
+                            <span className="truncate">Pick Size to Order</span>
                           </button>
                         ) : (
                           <a
-                            href={formatWhatsAppUrl(stall.phone, whatsappMessage)}
+                            href={formatWhatsAppUrl(
+                              stall.phone,
+                              `Hello ${stall.vendorName || stall.stallName}, I want to order ${item.itemName} for ${formatNaira(
+                                cardLockedPrice
+                              )} from EGO OLE? (Order ID: ${cardOrderCode})`
+                            )}
                             target="_blank"
                             rel="noreferrer"
                             onClick={(e) => {
@@ -1565,11 +1611,11 @@ export const StallDetailPage: React.FC = () => {
                                 ownerName: stall.vendorName || stall.stallName,
                               });
                             }}
-                            className="w-full inline-flex items-center justify-center gap-1.5 h-8 sm:h-10 px-2.5 sm:px-4 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-[11px] sm:text-sm font-extrabold transition-colors"
+                            className="w-full inline-flex items-center justify-center gap-1 h-7 sm:h-8 px-2 rounded-lg border border-[#25D366] text-[#15803D] dark:text-[#25D366] hover:bg-[#25D366]/10 text-[10px] font-extrabold transition-colors"
                           >
-                            <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+                            <MessageCircle className="h-3 w-3 shrink-0" />
                             <span className="truncate">
-                              {isOnline ? "I'M INTERESTED" : 'Chat (Online Only)'}
+                              {isOnline ? 'ORDER VIA WHATSAPP' : 'Chat (Online Only)'}
                             </span>
                           </a>
                         )
@@ -1582,9 +1628,15 @@ export const StallDetailPage: React.FC = () => {
                               e.stopPropagation();
                               openProductDetail(item);
                             }}
-                            className="w-full inline-flex items-center justify-center h-7 sm:h-9 px-2 sm:px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-[10px] sm:text-xs font-extrabold whitespace-nowrap transition-colors cursor-pointer"
+                            className="w-full inline-flex flex-col items-center justify-center py-1.5 px-2 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] transition-colors cursor-pointer"
                           >
-                            Pay Safely via EGO OLE
+                            <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-extrabold leading-tight">
+                              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                              PAY VIA EGO OLE? — Safe Pay
+                            </span>
+                            <span className="text-[9px] text-[#FFFFFF]/90 leading-tight mt-0.5 text-center">
+                              Pay inside app, money is safe until you confirm delivery
+                            </span>
                           </button>
                         ) : isOnline ? (
                           <Link
@@ -1594,9 +1646,15 @@ export const StallDetailPage: React.FC = () => {
                                 : ''
                             }`}
                             onClick={(e) => e.stopPropagation()}
-                            className="w-full inline-flex items-center justify-center h-7 sm:h-9 px-2 sm:px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-[10px] sm:text-xs font-extrabold whitespace-nowrap transition-colors"
+                            className="w-full inline-flex flex-col items-center justify-center py-1.5 px-2 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] transition-colors"
                           >
-                            Pay Safely via EGO OLE
+                            <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-extrabold leading-tight">
+                              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                              PAY VIA EGO OLE? — Safe Pay
+                            </span>
+                            <span className="text-[9px] text-[#FFFFFF]/90 leading-tight mt-0.5 text-center">
+                              Pay inside app, money is safe until you confirm delivery
+                            </span>
                           </Link>
                         ) : (
                           <button
@@ -1710,7 +1768,7 @@ export const StallDetailPage: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-5 items-start">
                     <div className="sm:col-span-6 space-y-2.5">
                       <div
-                        className="relative min-h-[220px] max-h-[420px] w-full rounded-xl overflow-hidden bg-[#F5F5F5] border border-[#0A0A0A]/15 touch-pan-y select-none flex items-center justify-center p-1"
+                        className="relative w-full aspect-[3/4] rounded-xl overflow-hidden bg-[#FFFFFF] border border-[#0A0A0A]/15 touch-pan-y select-none"
                         onTouchStart={(e) => {
                           if (detailPhotos.length <= 1) return;
                           detailTouchStartXRef.current = e.touches[0].clientX;
@@ -1735,7 +1793,7 @@ export const StallDetailPage: React.FC = () => {
                           fallbackSrc={getDefaultCategoryImage(detailCategory)}
                           alt={selectedProduct.itemName}
                           fallbackLabel={detailCategory}
-                          className="w-full h-auto max-h-[400px] object-contain object-center"
+                          className="w-full h-full object-cover object-top"
                         />
                         {detailPhotos.length > 1 && (
                           <>
@@ -2032,10 +2090,38 @@ export const StallDetailPage: React.FC = () => {
                       )
                     )}
 
+                    {showDirectPay && isDetailInStock && detailIsPriceLocked && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!isOnline) return;
+                          setDirectPayTarget({
+                            item: selectedProduct,
+                            qty: detailQty,
+                            variant: activeVariant || null,
+                          });
+                        }}
+                        className="inline-flex flex-col items-center justify-center py-2 px-4 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] cursor-pointer transition-colors"
+                      >
+                        <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold">
+                          <Landmark className="h-4 w-4" />
+                          PAY DIRECT TO VENDOR
+                        </span>
+                        <span className="text-[10px] text-[#0A0A0A]/85">
+                          Pay vendor directly / Chat vendor on WhatsApp
+                        </span>
+                      </button>
+                    )}
+
                     {showWhatsApp && detailIsPriceLocked && (
                       isOnline ? (
                         <a
-                          href={formatWhatsAppUrl(stall.phone, detailWaMessage)}
+                          href={formatWhatsAppUrl(
+                            stall.phone,
+                            `Hello ${stall.vendorName || stall.stallName}, I want to order ${selectedProduct.itemName} for ${formatNaira(
+                              detailTotalPrice
+                            )} from EGO OLE? (Order ID: ${detailOrderCode})`
+                          )}
                           target="_blank"
                           rel="noreferrer"
                           onClick={() => {
@@ -2076,12 +2162,10 @@ export const StallDetailPage: React.FC = () => {
                             ownerName: stall.vendorName || stall.stallName,
                           });
                         }}
-                        className={`${
-                          !showSafePay ? 'flex-1 ' : ''
-                        }inline-flex items-center justify-center gap-2 h-12 px-5 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-sm font-extrabold transition-colors`}
+                        className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg border-2 border-[#25D366] text-[#15803D] dark:text-[#25D366] hover:bg-[#25D366]/10 text-xs font-extrabold transition-colors"
                       >
                         <MessageCircle className="h-4 w-4" />
-                        I&apos;m Interested
+                        ORDER VIA WHATSAPP
                       </a>
                       ) : (
                         <button
@@ -2162,6 +2246,19 @@ export const StallDetailPage: React.FC = () => {
           </div>
         </DialogContent>
       </Dialog>
+
+      {directPayTarget && (
+        <DirectPayModal
+          open={Boolean(directPayTarget)}
+          onOpenChange={(open) => {
+            if (!open) setDirectPayTarget(null);
+          }}
+          stall={stall}
+          item={directPayTarget.item}
+          initialQty={directPayTarget.qty}
+          selectedVariant={directPayTarget.variant}
+        />
+      )}
     </div>
   );
 };

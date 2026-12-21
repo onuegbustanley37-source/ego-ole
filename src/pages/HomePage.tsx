@@ -1818,12 +1818,12 @@ export const HomePage: React.FC = () => {
                   className="w-full overflow-hidden flex flex-col justify-between border-2 border-[#D4AF37]/35 hover:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111] shadow-md transition-colors"
                 >
                   <Link to={`/stall/${stall.slug || stall.id}`} className="block group">
-                    <div className="relative w-full overflow-hidden bg-[#F5F5F5] dark:bg-[#1A1A1A] flex items-center justify-center min-h-[110px]">
+                    <div className="relative w-full overflow-hidden bg-[#FFFFFF] flex items-center justify-center">
                       <MarketImage
                         src={safeCover}
                         alt={stall.stallName}
                         fallbackLabel="No Picture Yet"
-                        className="w-full h-auto max-h-[360px] object-contain object-center"
+                        className="w-full h-auto object-contain object-center"
                       />
                     </div>
 
@@ -1911,13 +1911,13 @@ export const HomePage: React.FC = () => {
                     className="w-full h-full overflow-hidden flex flex-col justify-between border-2 border-[#333333]/25 dark:border-[#333333] hover:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111] transition-colors shadow-md box-border"
                   >
                     <Link to={stallLink} className="group flex-1 flex flex-col min-w-0">
-                      <div className="relative h-36 sm:h-40 md:h-44 w-full overflow-hidden bg-[#F5F5F5] dark:bg-[#1A1A1A] flex items-center justify-center p-1">
+                      <div className="relative w-full aspect-[3/4] overflow-hidden bg-[#FFFFFF]">
                         <MarketImage
                           src={prod.photo || ''}
                           fallbackSrc={getDefaultCategoryImage(prod.category)}
                           alt={prod.itemName}
                           fallbackLabel={prod.category}
-                          className="w-full h-full object-contain object-center"
+                          className="w-full h-full object-cover object-top"
                         />
                       </div>
 

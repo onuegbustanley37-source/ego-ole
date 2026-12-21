@@ -138,6 +138,8 @@ export interface Stall {
   plan?: string;
   isSample?: boolean;
   isOwnerStall?: boolean;
+  isDeleted?: boolean;
+  deletedAt?: string;
 }
 
 export type ProductPricingMode = 'single' | 'variants';
@@ -177,6 +179,8 @@ export interface StallItem {
   status: 'active' | 'archived';
   ownerId: string;
   updatedAtMs?: number;
+  isDeleted?: boolean;
+  deletedAt?: string;
 }
 
 export interface PriceAlert {
@@ -291,6 +295,8 @@ export interface VendorAccount {
   isBlacklisted?: boolean;
   blacklistReason?: 'Default' | 'Scam' | 'Fraud';
   blacklistedAtMs?: number;
+  isDeleted?: boolean;
+  deletedAt?: string;
 }
 
 export type BlacklistReason = 'Default' | 'Scam' | 'Fraud';
@@ -410,6 +416,10 @@ export interface Order {
   disputeReason?: string;
   paidAtMs?: number;
   snapshotTimestamp?: number;
+  receiptImageUrl?: string;
+  paymentConfirmedByVendor?: boolean;
+  paymentConfirmedAtMs?: number;
+  directPayStatus?: 'awaiting_transfer' | 'receipt_uploaded' | 'paid';
 }
 
 export type BuiltInVendorPlanId = 'starter' | 'daily' | 'weekly' | 'pro' | 'premium';
@@ -445,6 +455,9 @@ export interface PaymentSettings {
   planLockEnabled?: boolean;
   paymentMode?: CheckoutPaymentMode;
   paymentMessagesEnabled?: boolean;
+  showSafePay?: boolean;
+  showDirectPay?: boolean;
+  showWhatsAppOrder?: boolean;
   showVendorAccountToBuyer?: boolean;
   allowDirectPay?: boolean;
   version?: number;
@@ -459,8 +472,11 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   planLockEnabled: false,
   paymentMode: 'safe_pay_whatsapp',
   paymentMessagesEnabled: true,
-  showVendorAccountToBuyer: false,
-  allowDirectPay: false,
+  showSafePay: true,
+  showDirectPay: true,
+  showWhatsAppOrder: true,
+  showVendorAccountToBuyer: true,
+  allowDirectPay: true,
   version: 0,
   updatedAt: '',
 };

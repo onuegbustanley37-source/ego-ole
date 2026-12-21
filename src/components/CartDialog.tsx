@@ -134,13 +134,13 @@ export const CartDialog: React.FC = () => {
                   return (
                     <div key={ci.stallItemId} className="py-3.5 space-y-3">
                       <div className="flex items-start gap-3">
-                        <div className="h-16 w-16 rounded-lg overflow-hidden bg-[#F5F5F5] dark:bg-[#1A1A1A] flex items-center justify-center p-0.5 shrink-0">
+                        <div className="w-16 aspect-[3/4] rounded-lg overflow-hidden bg-[#FFFFFF] border border-[#E5E5E5] shrink-0">
                           <MarketImage
                             src={livePhoto}
                             fallbackSrc={getDefaultCategoryImage(liveItem?.category)}
                             alt={ci.itemName}
                             fallbackLabel="No Picture"
-                            className="w-full h-full object-contain object-center"
+                            className="w-full h-full object-cover object-top"
                           />
                         </div>
 

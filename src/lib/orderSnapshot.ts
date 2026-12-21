@@ -16,9 +16,8 @@ export interface PriceSnapshot {
 const SNAPSHOTS_STORAGE_KEY = 'ego_ole_price_snapshots_v1';
 
 export function generateEgoOrderId(): string {
-  const digits = Math.floor(1000 + Math.random() * 9000);
-  const tail = Date.now().toString(36).toUpperCase().slice(-2);
-  return `EGO-${digits}${tail}`;
+  const fiveDigits = Math.floor(10000 + Math.random() * 90000);
+  return `EGO-OLE-${fiveDigits}`;
 }
 
 export function createAndSavePriceSnapshot(params: {

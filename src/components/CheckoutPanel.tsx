@@ -86,13 +86,16 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   }, [item.id, stall.id, refreshPaymentSettings]);
 
   const paymentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
-  const allowDirectPay = Boolean(paymentSettings.allowDirectPay);
+  const allowDirectPay =
+    paymentSettings.allowDirectPay !== false && paymentSettings.showDirectPay !== false;
   const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
 
   const isWhatsAppOnly = paymentMode === 'whatsapp_only';
   const isSafePayOnly = paymentMode === 'safe_pay_only';
-  const showSafePayOption = !isWhatsAppOnly;
-  const showWhatsAppOption = isWhatsAppOnly || (paymentMessagesEnabled && !isSafePayOnly);
+  const showSafePayOption = paymentSettings.showSafePay !== false && !isWhatsAppOnly;
+  const showWhatsAppOption =
+    paymentSettings.showWhatsAppOrder !== false &&
+    (isWhatsAppOnly || (paymentMessagesEnabled && !isSafePayOnly));
   const showDirectPayCard = paymentMessagesEnabled && !isSafePayOnly && allowDirectPay;
   const showPayOnDeliveryCard = !isSafePayOnly && allowDirectPay;
 

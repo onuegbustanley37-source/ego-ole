@@ -144,6 +144,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     orders,
     vendorRespondToOrder,
     vendorMarkOrderDelivered,
+    vendorConfirmDirectPayment,
     paymentSettings,
     vendorKycRecords,
     submitVendorKyc,
@@ -390,6 +391,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const [orderDeliveryOptions, setOrderDeliveryOptions] = useState<Record<string, string>>({});
   const [orderActionBusyId, setOrderActionBusyId] = useState<string | null>(null);
   const [orderActionError, setOrderActionError] = useState<string | null>(null);
+  const [orderSearchQuery, setOrderSearchQuery] = useState('');
   const [copiedConfirmOrderId, setCopiedConfirmOrderId] = useState<string | null>(null);
 
   // Vendor Wallet Statement Modal & KYC Verification State
@@ -4023,13 +4025,44 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 </p>
               )}
 
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                <Input
+                  type="text"
+                  value={orderSearchQuery}
+                  onChange={(e) => setOrderSearchQuery(e.target.value)}
+                  placeholder="Lookup Order ID (e.g. EGO-OLE-84291) or buyer phone..."
+                  className="h-9 text-xs font-mono"
+                />
+                {orderSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setOrderSearchQuery('')}
+                    className="text-xs font-bold text-[#DC2626] shrink-0 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
               {myStallOrders.length === 0 ? (
                 <p className="text-xs sm:text-sm text-[#333333] dark:text-[#F5F5F5]/80">
                   No buyer inquiries or Safe Pay orders yet. When buyers tap I&apos;M INTERESTED or Safe Pay Checkout, their locked Order ID appears here.
                 </p>
               ) : (
                 <div className="space-y-3">
-                  {myStallOrders.slice(0, 20).map((ord) => {
+                  {myStallOrders
+                    .filter((ord) => {
+                      const q = orderSearchQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        ord.orderCode.toLowerCase().includes(q) ||
+                        (ord.buyerName || '').toLowerCase().includes(q) ||
+                        (ord.buyerPhone || '').toLowerCase().includes(q) ||
+                        (ord.itemName || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .slice(0, 20)
+                    .map((ord) => {
                     const orderVendorTown = ord.vendorTown || getEffectiveVendorTown(myStall);
                     const orderVendorState = ord.vendorState || myStall.state;
                     const resolvedOrderDeliveryLabel =
@@ -4349,6 +4382,72 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                             </div>
                           );
                         })()}
+
+                        {/* Direct Pay Receipt Preview & Confirm Payment Received */}
+                        {ord.paymentType === 'direct' && (
+                          <div className="rounded-lg border border-[#D4AF37]/60 bg-[#FFFBEB] dark:bg-[#1A1506] p-3 space-y-2.5">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-black uppercase tracking-wider text-[#8A6213] dark:text-[#D4AF37]">
+                                Direct Pay · Transfer Narration ID: {ord.orderCode}
+                              </span>
+                              <span
+                                className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded ${
+                                  ord.paymentConfirmedByVendor || ord.directPayStatus === 'paid'
+                                    ? 'bg-[#16A34A] text-[#FFFFFF]'
+                                    : ord.receiptImageUrl
+                                      ? 'bg-[#2563EB] text-[#FFFFFF]'
+                                      : 'bg-[#D4AF37] text-[#0A0A0A]'
+                                }`}
+                              >
+                                {ord.paymentConfirmedByVendor || ord.directPayStatus === 'paid'
+                                  ? 'PAID (Confirmed)'
+                                  : ord.receiptImageUrl
+                                    ? 'Receipt Uploaded'
+                                    : 'Awaiting Transfer'}
+                              </span>
+                            </div>
+
+                            {ord.receiptImageUrl && (
+                              <div className="bg-[#FFFFFF] rounded-lg border border-[#E5E5E5] p-2">
+                                <p className="text-[10px] font-bold text-[#555555] mb-1">
+                                  Buyer Transfer Receipt:
+                                </p>
+                                <img
+                                  src={ord.receiptImageUrl}
+                                  alt={`Receipt for ${ord.orderCode}`}
+                                  className="max-h-48 object-contain rounded mx-auto"
+                                />
+                              </div>
+                            )}
+
+                            {!ord.paymentConfirmedByVendor && ord.directPayStatus !== 'paid' && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={isBusy}
+                                onClick={async () => {
+                                  setOrderActionError(null);
+                                  setOrderActionBusyId(ord.id);
+                                  try {
+                                    await vendorConfirmDirectPayment(ord.id);
+                                  } catch (err) {
+                                    setOrderActionError(
+                                      err instanceof Error
+                                        ? err.message
+                                        : 'Unable to confirm payment received.'
+                                    );
+                                  } finally {
+                                    setOrderActionBusyId(null);
+                                  }
+                                }}
+                                className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold text-xs"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                CONFIRM PAYMENT RECEIVED
+                              </Button>
+                            )}
+                          </div>
+                        )}
 
                         {!isPriceChanged && !isSafePay && (
                           <div className="space-y-2.5">

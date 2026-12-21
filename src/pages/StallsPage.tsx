@@ -394,13 +394,13 @@ export const StallsPage: React.FC = () => {
                   key={stall.id}
                   className="overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]/60 transition-colors"
                 >
-                  <div className="relative w-full overflow-hidden bg-[#F5F5F5] dark:bg-[#1A1A1A] flex items-center justify-center min-h-[120px]">
+                  <div className="relative w-full overflow-hidden bg-[#FFFFFF] flex items-center justify-center">
                     <MarketImage
                       src={safeCover}
                       fallbackSrc={getDefaultCategoryImage(resolvedCats[0])}
                       alt={stall.stallName}
                       fallbackLabel="No Picture Yet"
-                      className="w-full h-auto max-h-[340px] object-contain object-center"
+                      className="w-full h-auto object-contain object-center"
                     />
                   </div>
 
