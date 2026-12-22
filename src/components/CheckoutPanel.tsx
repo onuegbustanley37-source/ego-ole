@@ -6,13 +6,17 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
+  ImagePlus,
   Loader2,
   Lock,
   MessageCircle,
   Minus,
   Plus,
   ShieldCheck,
+  Upload,
   WifiOff,
+  X,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
@@ -34,8 +38,17 @@ import {
   generateEgoOrderId,
 } from '../lib/orderSnapshot';
 import { formatProductPriceDisplay } from '../lib/pricingUtils';
+import {
+  buildCopyAllPaymentText,
+  getBankAppLaunchInfo,
+  launchBankAppDeepLink,
+  maskAccountNumber,
+  resolveVendorDirectPayBank,
+  VENDOR_MISSING_BANK_MSG,
+} from '../lib/bankUtils';
+import { VENDOR_SAFETY_WARNING_TEXT } from '../lib/security';
 import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
-import { formatNaira, formatWhatsAppUrl } from '../lib/utils';
+import { formatNaira, formatWhatsAppUrl, getStoreDisplayInfo } from '../lib/utils';
 import {
   Order,
   OrderBankPaymentMethod,
@@ -72,6 +85,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     createOrder,
     recordWhatsAppInquiryOrder,
     orders,
+    vendors,
     currentVendor,
     user,
     paymentSettings,
@@ -130,6 +144,20 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   const [disputeOpen, setDisputeOpen] = useState(false);
   const [disputeReasonText, setDisputeReasonText] = useState('');
   const [copiedMsg4b, setCopiedMsg4b] = useState(false);
+  const [receiptDataUrl, setReceiptDataUrl] = useState('');
+  const [copiedPayId, setCopiedPayId] = useState(false);
+  const [copiedPayAcct, setCopiedPayAcct] = useState(false);
+  const [copiedPayAll, setCopiedPayAll] = useState(false);
+  const [bankAppNotice, setBankAppNotice] = useState<string | null>(null);
+
+  const ownerVendor = useMemo(
+    () => vendors.find((v) => v.id === stall.vendorId || v.id === stall.ownerId) || null,
+    [vendors, stall.vendorId, stall.ownerId]
+  );
+  const vendorDirectBank = useMemo(
+    () => resolveVendorDirectPayBank(stall, ownerVendor, paymentSettings.accountNumber),
+    [stall, ownerVendor, paymentSettings.accountNumber]
+  );
 
   const priceDisplay = formatProductPriceDisplay(item);
   const variants = priceDisplay.variants;
@@ -262,6 +290,10 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
       setOrderError('Please select a size/variant first to lock the exact price.');
       return;
     }
+    if (selectedType === 'direct' && !vendorDirectBank) {
+      setOrderError(VENDOR_MISSING_BANK_MSG);
+      return;
+    }
     if (isDeliveryOrder) {
       if (!buyerState) {
         setOrderError('Please select your delivery State.');
@@ -305,6 +337,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         deliveryNote,
         orderCode: snapshotCode,
         variantLabel: effectiveUnitLabel,
+        receiptImageUrl: selectedType === 'direct' && receiptDataUrl ? receiptDataUrl : undefined,
+        directPayStatus:
+          selectedType === 'direct'
+            ? receiptDataUrl
+              ? 'receipt_uploaded'
+              : 'awaiting_transfer'
+            : undefined,
       });
       setSavedOrder(created);
       setOrderSubmitted(true);
@@ -452,6 +491,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
           </span>
         </div>
       )}
+      <div
+        role="alert"
+        className="rounded-xl border-2 border-[#D4AF37] bg-[#FFFBEB] dark:bg-[#1E1A0D] px-4 py-3 text-xs font-extrabold text-[#78350F] dark:text-[#FDE68A] flex items-start gap-2.5"
+      >
+        <ShieldCheck className="h-4 w-4 text-[#B45309] dark:text-[#D4AF37] shrink-0 mt-0.5" />
+        <span>{VENDOR_SAFETY_WARNING_TEXT}</span>
+      </div>
       {/* Order Item & Size Lock Card */}
       <Card className="p-5 sm:p-6 border-2 border-[#D4AF37]/50">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
@@ -470,9 +516,19 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               />
             </div>
             <div className="min-w-0 space-y-1.5">
-              <p className="text-xs font-mono font-bold text-[#D4AF37]">
-                {stall.stallName} · {vendorTown} · {stall.marketName} · {stall.state}
-              </p>
+              {(() => {
+                const coDisp = getStoreDisplayInfo({
+                  realName: stall.vendorName,
+                  brandName: stall.brandName || stall.stallName,
+                  stallName: stall.stallName,
+                });
+                return (
+                  <p className="text-xs font-mono font-bold text-[#D4AF37]">
+                    {coDisp.mainName}
+                    {coDisp.byline ? ` (${coDisp.byline})` : ''} · {vendorTown} · {stall.marketName} · {stall.state}
+                  </p>
+                );
+              })()}
               <h2 className="text-lg sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
                 {item.itemName}
               </h2>
@@ -862,7 +918,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    I&apos;m Interested (WhatsApp)
+                    Pay Vendor Directly
                   </h3>
                   {selectedType === 'direct' && (
                     <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] shrink-0">
@@ -871,8 +927,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                   )}
                 </div>
                 <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
-                  Confirm locked price on WhatsApp with vendor using Order ID {displayOrderCode}.
+                  Transfer directly to vendor&apos;s own bank account (money does NOT enter EGO OLE). EGOLE ID: {displayOrderCode}.
                 </p>
+                {!vendorDirectBank && (
+                  <p className="text-xs font-bold text-[#DC2626] dark:text-[#FCA5A5]">
+                    {VENDOR_MISSING_BANK_MSG}
+                  </p>
+                )}
               </div>
               <Button
                 type="button"
@@ -882,7 +943,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 }}
                 className="w-full"
               >
-                Continue with WhatsApp
+                Pay Vendor Directly
               </Button>
             </Card>
           )}
@@ -1003,26 +1064,300 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     </div>
                   </div>
 
-                  <div className="rounded-xl bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0F172A] dark:text-[#FFFFFF] p-4 border border-[#16A34A]/40 space-y-1.5">
+                  <div className="rounded-xl bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0F172A] dark:text-[#FFFFFF] p-4 border-2 border-[#16A34A]/50 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#15803D] dark:text-[#4ADE80]">
-                        EGO OLE Escrow Settlement ({getShortPaymentMethodLabel(selectedPaymentMethod)})
+                        EGO OLE SafePay Escrow · EGOLE ID: {displayOrderCode}
                       </p>
-                      <span className="text-[11px] font-semibold text-[#475569] dark:text-[#CBD5E1]">
-                        Secured by {paymentSettings.bankName || 'Partner Bank'}
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(displayOrderCode).catch(() => {});
+                          setCopiedPayId(true);
+                          window.setTimeout(() => setCopiedPayId(false), 1800);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold cursor-pointer"
+                      >
+                        {copiedPayId ? <Check className="h-3 w-3 text-[#25D366]" /> : <Copy className="h-3 w-3" />}
+                        {copiedPayId ? 'Copied ID' : 'Copy ID'}
+                      </button>
                     </div>
-                    <p className="text-sm font-extrabold tabular-nums">
-                      {paymentSettings.bankName} ·{' '}
-                      <span className="font-mono text-[#15803D] dark:text-[#4ADE80]">
-                        {paymentSettings.accountNumber}
-                      </span>{' '}
-                      · {paymentSettings.accountName}
-                    </p>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <span className="text-[10px] text-[#64748B] block">Bank</span>
+                        <span className="font-extrabold">{paymentSettings.bankName}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-[#64748B] block">Account Name</span>
+                        <span className="font-extrabold">{paymentSettings.accountName}</span>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between rounded-lg bg-[#F0FDF4] dark:bg-[#052E16]/40 border border-[#16A34A]/40 px-3 py-2">
+                      <div>
+                        <span className="text-[10px] text-[#15803D] dark:text-[#4ADE80] block">Account Number</span>
+                        <span className="font-mono text-base font-extrabold tabular-nums text-[#15803D] dark:text-[#4ADE80]">
+                          {paymentSettings.accountNumber}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(paymentSettings.accountNumber).catch(() => {});
+                          setCopiedPayAcct(true);
+                          window.setTimeout(() => setCopiedPayAcct(false), 1800);
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#16A34A] text-[#FFFFFF] text-xs font-extrabold cursor-pointer"
+                      >
+                        {copiedPayAcct ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedPayAcct ? 'Copied' : 'Copy Account'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div>
+                        <span className="text-[10px] text-[#64748B] block">Amount</span>
+                        <span className="font-mono font-extrabold">₦{Math.round(finalTotal).toLocaleString('en-NG')}</span>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-[#64748B] block">Narration</span>
+                        <span className="font-mono font-extrabold">{displayOrderCode}</span>
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const txt = buildCopyAllPaymentText({
+                            orderCode: displayOrderCode,
+                            bankName: paymentSettings.bankName,
+                            accountName: paymentSettings.accountName,
+                            accountNumber: paymentSettings.accountNumber,
+                            amount: finalTotal,
+                          });
+                          void navigator.clipboard?.writeText(txt).catch(() => {});
+                          setCopiedPayAll(true);
+                          window.setTimeout(() => setCopiedPayAll(false), 2000);
+                        }}
+                        className="h-10 rounded-lg bg-[#0A0A0A] text-[#D4AF37] text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        {copiedPayAll ? <Check className="h-3.5 w-3.5 text-[#25D366]" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedPayAll ? 'COPIED ALL!' : 'COPY ALL FOR PAYMENT'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const info = getBankAppLaunchInfo(paymentSettings.bankName);
+                          void navigator.clipboard?.writeText(`${paymentSettings.accountNumber} | ${displayOrderCode}`).catch(() => {});
+                          setBankAppNotice(`Copied account & ${displayOrderCode}. Opening ${info.bankShortName}...`);
+                          launchBankAppDeepLink(paymentSettings.bankName);
+                        }}
+                        className="h-10 rounded-lg border border-[#16A34A] text-[#15803D] dark:text-[#4ADE80] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        {getBankAppLaunchInfo(paymentSettings.bankName).label}
+                      </button>
+                    </div>
+                    {bankAppNotice && (
+                      <p className="text-[11px] font-bold text-[#15803D] dark:text-[#4ADE80]">{bankAppNotice}</p>
+                    )}
                     <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1]">
-                      Paid into EGO OLE Escrow — never directly to vendor. Funds release only after you confirm delivery.
+                      Paid into EGO OLE Escrow ({getShortPaymentMethodLabel(selectedPaymentMethod)}) — never directly to vendor. Funds release only after you confirm delivery.
                     </p>
                   </div>
+                </div>
+              )}
+
+              {/* Direct Pay to Vendor Bank Info + Copy All + Pay with Bank App + Receipt Upload */}
+              {selectedType === 'direct' && (
+                <div className="space-y-3">
+                  {vendorDirectBank ? (
+                    <div className="rounded-xl border-2 border-[#D4AF37] bg-[#FFFBEB] dark:bg-[#191506] p-4 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[11px] font-black uppercase tracking-wider text-[#8A6213] dark:text-[#D4AF37]">
+                          Pay Vendor Directly · EGOLE ID: {displayOrderCode}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(displayOrderCode).catch(() => {});
+                            setCopiedPayId(true);
+                            window.setTimeout(() => setCopiedPayId(false), 1800);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold cursor-pointer"
+                        >
+                          {copiedPayId ? <Check className="h-3 w-3 text-[#25D366]" /> : <Copy className="h-3 w-3" />}
+                          {copiedPayId ? 'Copied ID' : 'Copy ID'}
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div>
+                          <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block">Bank</span>
+                          <span className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">{vendorDirectBank.bankName}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block">Account Name</span>
+                          <span className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">{vendorDirectBank.accountName}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center justify-between rounded-lg bg-[#FFFFFF] dark:bg-[#0A0A0A] border border-[#D4AF37]/50 px-3 py-2">
+                        <div>
+                          <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block">
+                            Account Number {liveSavedOrder ? '(Unlocked for Order)' : '(Place order to reveal full number)'}
+                          </span>
+                          <span className="font-mono text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            {liveSavedOrder
+                              ? vendorDirectBank.accountNumber
+                              : maskAccountNumber(vendorDirectBank.accountNumber)}
+                          </span>
+                        </div>
+                        {liveSavedOrder ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void navigator.clipboard?.writeText(vendorDirectBank.accountNumber).catch(() => {});
+                              setCopiedPayAcct(true);
+                              window.setTimeout(() => setCopiedPayAcct(false), 1800);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#D4AF37] text-[#0A0A0A] text-xs font-extrabold cursor-pointer"
+                          >
+                            {copiedPayAcct ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                            {copiedPayAcct ? 'Copied' : 'Copy Account'}
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#F5F5F5] dark:bg-[#1F1F1F] text-[10px] font-bold text-[#666666] dark:text-[#CCCCCC]">
+                            <Lock className="h-3 w-3" /> Protected
+                          </span>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div>
+                          <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block">Amount</span>
+                          <span className="font-mono font-extrabold text-[#0A0A0A] dark:text-[#D4AF37]">
+                            ₦{Math.round(finalTotal).toLocaleString('en-NG')}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block">Narration</span>
+                          <span className="font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            {displayOrderCode}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const txt = buildCopyAllPaymentText({
+                              orderCode: displayOrderCode,
+                              bankName: vendorDirectBank.bankName,
+                              accountName: vendorDirectBank.accountName,
+                              accountNumber: vendorDirectBank.accountNumber,
+                              amount: finalTotal,
+                            });
+                            void navigator.clipboard?.writeText(txt).catch(() => {});
+                            setCopiedPayAll(true);
+                            window.setTimeout(() => setCopiedPayAll(false), 2200);
+                          }}
+                          className="h-10 rounded-lg bg-[#0A0A0A] text-[#D4AF37] text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          {copiedPayAll ? <Check className="h-3.5 w-3.5 text-[#25D366]" /> : <Copy className="h-3.5 w-3.5" />}
+                          {copiedPayAll ? 'COPIED ALL!' : 'COPY ALL FOR PAYMENT'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const info = getBankAppLaunchInfo(vendorDirectBank.bankName);
+                            void navigator.clipboard?.writeText(`${vendorDirectBank.accountNumber} | ${displayOrderCode}`).catch(() => {});
+                            setBankAppNotice(`Account ${vendorDirectBank.accountNumber} & ${displayOrderCode} copied. Opening ${info.bankShortName}...`);
+                            launchBankAppDeepLink(vendorDirectBank.bankName);
+                          }}
+                          className="h-10 rounded-lg border-2 border-[#0A0A0A] dark:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          {getBankAppLaunchInfo(vendorDirectBank.bankName).label}
+                        </button>
+                      </div>
+                      {bankAppNotice && (
+                        <p className="text-[11px] font-bold text-[#15803D] dark:text-[#4ADE80]">{bankAppNotice}</p>
+                      )}
+                      <p className="text-[11px] font-bold text-[#7C2D12] dark:text-[#FDE68A] bg-[#FEF3C7] dark:bg-[#291E05] border border-[#D4AF37]/40 rounded-lg p-2">
+                        Money goes directly to vendor&apos;s account — NOT EGO OLE SafePay. Put <span className="font-mono font-black">{displayOrderCode}</span> in Narration.
+                      </p>
+
+                      {/* Optional Receipt Upload */}
+                      <div className="rounded-lg border border-dashed border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            <ImagePlus className="h-4 w-4 text-[#D4AF37]" />
+                            Transfer Receipt (Optional)
+                          </span>
+                          {receiptDataUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setReceiptDataUrl('')}
+                              className="text-xs font-bold text-[#DC2626] inline-flex items-center gap-0.5 cursor-pointer"
+                            >
+                              <X className="h-3.5 w-3.5" /> Remove
+                            </button>
+                          )}
+                        </div>
+                        {receiptDataUrl ? (
+                          <img
+                            src={receiptDataUrl}
+                            alt="Transfer receipt preview"
+                            className="max-h-36 mx-auto object-contain rounded border border-[#E5E5E5]"
+                          />
+                        ) : (
+                          <label className="flex items-center justify-center gap-2 h-9 rounded bg-[#F5F5F5] dark:bg-[#1A1A1A] text-xs font-bold cursor-pointer">
+                            <Upload className="h-3.5 w-3.5 text-[#D4AF37]" />
+                            <span>Tap to attach receipt screenshot</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                if (!file.type.startsWith('image/')) {
+                                  setOrderError('Please upload an image receipt.');
+                                  return;
+                                }
+                                if (file.size > 4 * 1024 * 1024) {
+                                  setOrderError('Receipt image must be smaller than 4MB.');
+                                  return;
+                                }
+                                setOrderError('');
+                                const reader = new FileReader();
+                                reader.onload = () => {
+                                  if (typeof reader.result === 'string') {
+                                    setReceiptDataUrl(reader.result);
+                                  }
+                                };
+                                reader.readAsDataURL(file);
+                              }}
+                            />
+                          </label>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="rounded-xl border-2 border-[#DC2626]/60 bg-[#FEF2F2] dark:bg-[#2A0E0E] p-4 space-y-2.5 text-center">
+                      <p className="text-sm font-extrabold text-[#DC2626] dark:text-[#FCA5A5]">
+                        {VENDOR_MISSING_BANK_MSG}
+                      </p>
+                      <p className="text-xs text-[#7F1D1D] dark:text-[#FECACA]">
+                        Direct Pay is blocked until this vendor adds their own bank account details.
+                      </p>
+                      {showSafePayOption && (
+                        <Button
+                          type="button"
+                          onClick={() => handleSelectType('safe_pay')}
+                          className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold"
+                        >
+                          Switch to EGO OLE SafePay
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1183,7 +1518,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
           <Button
             type="button"
             size="lg"
-            disabled={!isOnline || !selectedType || !isPriceLocked || savingOrder}
+            disabled={
+              !isOnline ||
+              !selectedType ||
+              !isPriceLocked ||
+              savingOrder ||
+              (selectedType === 'direct' && !vendorDirectBank)
+            }
             onClick={handlePay}
             className="w-full"
           >
@@ -1204,7 +1545,11 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     ? 'Select Checkout Option Above'
                     : selectedType === 'safe_pay'
                       ? `Pay Safely via EGO OLE · ${formatNaira(finalTotal)}`
-                      : `Lock Price & Save Order (${formatNaira(finalTotal)})`}
+                      : selectedType === 'direct'
+                        ? !vendorDirectBank
+                          ? VENDOR_MISSING_BANK_MSG
+                          : 'I Don Pay, Upload Receipt'
+                        : `Lock Price & Save Order (${formatNaira(finalTotal)})`}
           </Button>
 
           {orderSubmitted && liveSavedOrder && selectedType && (

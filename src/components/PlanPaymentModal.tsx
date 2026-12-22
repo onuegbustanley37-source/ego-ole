@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
+import { formatDurationLabelFromHours, getBillingTypeLabel, inferBillingTypeFromPlan } from '../lib/vendorPlans';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 import { Input } from './ui/input';
@@ -56,7 +57,8 @@ function loadPaystackScript(): Promise<boolean> {
 
 export const PlanPaymentModal: React.FC = () => {
   const {
-    activePlanModalPlan,
+    activePlanModalPlan: rawModalPlan,
+    vendorPlanDefinitions,
     closePlanPaymentModal,
     paymentSettings,
     currentVendor,
@@ -64,6 +66,10 @@ export const PlanPaymentModal: React.FC = () => {
     submitBankTransferPlanPayment,
     completePaystackPlanPayment,
   } = useMarket();
+
+  const activePlanModalPlan = rawModalPlan
+    ? vendorPlanDefinitions.find((p) => p.id === rawModalPlan.id) || rawModalPlan
+    : null;
 
   const [method, setMethod] = useState<'bank_transfer' | 'paystack'>('bank_transfer');
   const [accountRevealed, setAccountRevealed] = useState(false);
@@ -91,7 +97,7 @@ export const PlanPaymentModal: React.FC = () => {
     setProofImage('');
     setErrorMsg(null);
     setSuccessMsg(null);
-  }, [activePlanModalPlan, currentVendor?.brandName, user?.displayName]);
+  }, [activePlanModalPlan?.id, activePlanModalPlan?.amountNaira, currentVendor?.brandName, user?.displayName]);
 
   if (!activePlanModalPlan) return null;
 
@@ -225,6 +231,31 @@ export const PlanPaymentModal: React.FC = () => {
         </DialogHeader>
 
         <div className="p-5 sm:p-6 space-y-4 max-h-[82vh] overflow-y-auto bg-[#FFFFFF] text-[#0A0A0A]">
+          {/* Live Plan Limits Summary */}
+          <div className="rounded-xl border border-[#D4AF37]/60 bg-[#F5F5F5] px-3.5 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] font-bold text-[#0A0A0A]">
+            <span>
+              {getBillingTypeLabel(inferBillingTypeFromPlan(activePlanModalPlan))} ·{' '}
+              {activePlanModalPlan.durationLabel ||
+                formatDurationLabelFromHours(activePlanModalPlan.durationHours)}
+            </span>
+            <span>
+              {activePlanModalPlan.productLimit < 0
+                ? 'Unlimited products'
+                : `Max ${activePlanModalPlan.productLimit} products`}
+            </span>
+            <span>
+              {activePlanModalPlan.maxPhotosPerProduct}{' '}
+              {activePlanModalPlan.maxPhotosPerProduct === 1 ? 'photo' : 'photos'} / product
+            </span>
+            <span>
+              {(activePlanModalPlan.maxStalls ?? 1) < 0
+                ? 'Unlimited stalls'
+                : `Max ${activePlanModalPlan.maxStalls ?? 1} ${
+                    (activePlanModalPlan.maxStalls ?? 1) === 1 ? 'stall' : 'stalls'
+                  }`}
+            </span>
+          </div>
+
           {/* Method Tabs */}
           <div className="grid grid-cols-2 gap-2.5">
             <button

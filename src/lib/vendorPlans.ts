@@ -7,17 +7,27 @@ import {
   VendorPlanSubscription,
 } from '../types/market';
 
+export type VendorPlanBillingType =
+  | 'free'
+  | 'daily'
+  | 'weekly'
+  | 'monthly'
+  | 'yearly'
+  | 'custom';
+
 export interface VendorPlanDefinition {
   id: VendorPlanId;
   name: string;
   amountNaira: number;
   priceDisplay: string;
   periodLabel: string;
+  billingType?: VendorPlanBillingType;
   durationHours: number;
   durationLabel?: string;
   afterExpiryAction?: string;
   productLimit: number; // -1 = unlimited
   maxPhotosPerProduct: number;
+  maxStalls?: number; // -1 = unlimited, default 1
   buttonLabel: string;
   badge?: string;
   verifiedBadge?: boolean;
@@ -25,6 +35,13 @@ export interface VendorPlanDefinition {
   highlight?: boolean;
   isActive?: boolean; // default true
   bullets: string[];
+  updatedAtMs?: number;
+}
+
+export interface VendorPlansCatalogSnapshot {
+  plans: VendorPlanDefinition[];
+  version: number;
+  updatedAt: string;
 }
 
 export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
@@ -34,16 +51,19 @@ export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
     amountNaira: 0,
     priceDisplay: '₦0',
     periodLabel: 'Free',
+    billingType: 'free',
     durationHours: 24 * 7, // 7 days trial
     durationLabel: '7 days trial',
     afterExpiryAction: 'Stall temporarily closes until vendor upgrades or renews',
     productLimit: 3,
     maxPhotosPerProduct: 1,
+    maxStalls: 1,
     buttonLabel: 'Start Free',
     isActive: true,
     bullets: [
       '1 photo / product',
       'Max 3 products total',
+      '1 stall',
       '7 days trial',
       'WhatsApp & Call buyer orders',
     ],
@@ -54,16 +74,19 @@ export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
     amountNaira: 300,
     priceDisplay: '₦300',
     periodLabel: '/day',
+    billingType: 'daily',
     durationHours: 24,
     durationLabel: '1 day',
     afterExpiryAction: 'Stall temporarily closes after 24 hours until renewed',
     productLimit: -1,
     maxPhotosPerProduct: 3,
+    maxStalls: 1,
     buttonLabel: 'Pay Daily',
     isActive: true,
     bullets: [
       '3 photos / product',
       'Unlimited products for 1 day',
+      '1 stall',
       'Expires after 24 hours',
       'Instant stall visibility',
     ],
@@ -74,11 +97,13 @@ export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
     amountNaira: 1000,
     priceDisplay: '₦1,000',
     periodLabel: '/week',
+    billingType: 'weekly',
     durationHours: 24 * 7,
     durationLabel: '7 days',
     afterExpiryAction: 'Stall temporarily closes after 7 days until renewed',
     productLimit: -1,
     maxPhotosPerProduct: 3,
+    maxStalls: 1,
     buttonLabel: 'Pay Weekly',
     badge: 'MOST POPULAR',
     highlight: true,
@@ -86,6 +111,7 @@ export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
     bullets: [
       '3 photos / product',
       'Unlimited products for 7 days',
+      '1 stall',
       'Market-day visibility across Southeast',
       'Live price tracking on Cheapest Today',
     ],
@@ -96,16 +122,19 @@ export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
     amountNaira: 2000,
     priceDisplay: '₦2,000',
     periodLabel: '/month',
+    billingType: 'monthly',
     durationHours: 24 * 30,
     durationLabel: '30 days',
     afterExpiryAction: 'Stall temporarily closes after 30 days until renewed',
     productLimit: -1,
     maxPhotosPerProduct: 5,
+    maxStalls: 2,
     buttonLabel: 'Pay Monthly',
     isActive: true,
     bullets: [
       '5 photos / product',
       'Unlimited products for 30 days',
+      'Up to 2 stalls',
       'Full stall analytics & orders',
       'Full month uninterrupted selling',
     ],
@@ -116,11 +145,13 @@ export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
     amountNaira: 5000,
     priceDisplay: '₦5,000',
     periodLabel: '/month',
+    billingType: 'monthly',
     durationHours: 24 * 30,
     durationLabel: '30 days',
     afterExpiryAction: 'Verified badge and homepage boost pause after 30 days until renewed',
     productLimit: -1,
     maxPhotosPerProduct: 10,
+    maxStalls: -1,
     buttonLabel: 'Go Premium',
     verifiedBadge: true,
     topHomepage: true,
@@ -128,6 +159,7 @@ export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
     bullets: [
       '10 photos / product',
       'Unlimited products for 30 days',
+      'Unlimited stalls',
       'Top of homepage + Verified badge',
       'Priority support',
     ],
@@ -141,11 +173,80 @@ export function formatNairaPriceDisplay(amountNaira: number): string {
 
 export function formatDurationLabelFromHours(durationHours: number): string {
   const safeHours = Math.max(1, Math.round(Number(durationHours) || 24));
+  if (safeHours % (24 * 365) === 0) {
+    const years = safeHours / (24 * 365);
+    return `${years} ${years === 1 ? 'year' : 'years'}`;
+  }
   if (safeHours % 24 === 0) {
     const days = safeHours / 24;
     return `${days} ${days === 1 ? 'day' : 'days'}`;
   }
   return `${safeHours} ${safeHours === 1 ? 'hour' : 'hours'}`;
+}
+
+export function inferBillingTypeFromPlan(
+  plan: Partial<VendorPlanDefinition>
+): VendorPlanBillingType {
+  if (
+    plan.billingType === 'free' ||
+    plan.billingType === 'daily' ||
+    plan.billingType === 'weekly' ||
+    plan.billingType === 'monthly' ||
+    plan.billingType === 'yearly' ||
+    plan.billingType === 'custom'
+  ) {
+    return plan.billingType;
+  }
+  const amount = Number(plan.amountNaira ?? 0);
+  const period = String(plan.periodLabel || '').toLowerCase();
+  const hours = Number(plan.durationHours ?? 0);
+  if (amount <= 0 || period.includes('free')) return 'free';
+  if (period.includes('year') || period.includes('annual') || hours >= 24 * 360) return 'yearly';
+  if (period.includes('month') || hours === 24 * 30 || hours === 24 * 31) return 'monthly';
+  if (period.includes('week') || hours === 24 * 7) return 'weekly';
+  if (period.includes('day') || hours === 24) return 'daily';
+  return 'custom';
+}
+
+export function getBillingTypeLabel(billingType?: VendorPlanBillingType): string {
+  switch (billingType) {
+    case 'free':
+      return 'Free';
+    case 'daily':
+      return 'Daily';
+    case 'weekly':
+      return 'Weekly';
+    case 'monthly':
+      return 'Monthly';
+    case 'yearly':
+      return 'Yearly';
+    case 'custom':
+      return 'Custom';
+    default:
+      return 'Monthly';
+  }
+}
+
+export function getBillingTypeDefaults(billingType: VendorPlanBillingType): {
+  periodLabel: string;
+  durationNum: number;
+  durationUnit: 'days' | 'hours';
+  durationLabel: string;
+} {
+  switch (billingType) {
+    case 'free':
+      return { periodLabel: 'Free', durationNum: 7, durationUnit: 'days', durationLabel: '7 days trial' };
+    case 'daily':
+      return { periodLabel: '/day', durationNum: 1, durationUnit: 'days', durationLabel: '1 day' };
+    case 'weekly':
+      return { periodLabel: '/week', durationNum: 7, durationUnit: 'days', durationLabel: '7 days' };
+    case 'monthly':
+      return { periodLabel: '/month', durationNum: 30, durationUnit: 'days', durationLabel: '30 days' };
+    case 'yearly':
+      return { periodLabel: '/year', durationNum: 365, durationUnit: 'days', durationLabel: '365 days' };
+    default:
+      return { periodLabel: '/month', durationNum: 30, durationUnit: 'days', durationLabel: '30 days' };
+  }
 }
 
 export function sanitizePlanId(raw: string): string {
@@ -182,6 +283,13 @@ export function normalizeVendorPlan(
     ? Math.min(100000, Math.round(rawHours))
     : fallback?.durationHours ?? 24 * 7;
 
+  const billingType = inferBillingTypeFromPlan({
+    billingType: raw.billingType ?? fallback?.billingType,
+    amountNaira,
+    periodLabel,
+    durationHours,
+  });
+
   const durationLabel = (
     typeof raw.durationLabel === 'string' && raw.durationLabel.trim()
       ? raw.durationLabel.trim()
@@ -195,16 +303,24 @@ export function normalizeVendorPlan(
   ).slice(0, 180);
 
   const rawLimit = Number(raw.productLimit);
-  const productLimit = Number.isFinite(rawLimit)
+  const productLimit = raw.productLimit !== undefined && Number.isFinite(rawLimit)
     ? rawLimit < 0
       ? -1
       : Math.min(100000, Math.max(1, Math.round(rawLimit)))
     : fallback?.productLimit ?? -1;
 
   const rawPhotos = Number(raw.maxPhotosPerProduct);
-  const maxPhotosPerProduct = Number.isFinite(rawPhotos) && rawPhotos >= 1
+  const maxPhotosPerProduct = raw.maxPhotosPerProduct !== undefined && Number.isFinite(rawPhotos) && rawPhotos >= 1
     ? Math.min(30, Math.round(rawPhotos))
     : fallback?.maxPhotosPerProduct ?? 3;
+
+  const rawMaxStalls = Number(raw.maxStalls);
+  const maxStalls =
+    raw.maxStalls !== undefined && Number.isFinite(rawMaxStalls)
+      ? rawMaxStalls < 0
+        ? -1
+        : Math.min(1000, Math.max(1, Math.round(rawMaxStalls)))
+      : fallback?.maxStalls ?? 1;
 
   const buttonLabel = (
     typeof raw.buttonLabel === 'string' && raw.buttonLabel.trim()
@@ -231,25 +347,55 @@ export function normalizeVendorPlan(
     ? raw.bullets.map((b) => String(b || '').trim().slice(0, 140)).filter(Boolean)
     : fallback?.bullets || [];
 
+  const updatedAtMs =
+    typeof raw.updatedAtMs === 'number' && Number.isFinite(raw.updatedAtMs) && raw.updatedAtMs > 0
+      ? raw.updatedAtMs
+      : fallback?.updatedAtMs;
+
   return {
     id,
     name,
     amountNaira,
     priceDisplay,
     periodLabel,
+    billingType,
     durationHours,
     durationLabel,
     afterExpiryAction,
     productLimit,
     maxPhotosPerProduct,
+    maxStalls,
     buttonLabel,
     badge,
     verifiedBadge,
     topHomepage,
     highlight,
     isActive,
-    bullets: rawBullets.slice(0, 16),
+    bullets: rawBullets.slice(0, 24),
+    ...(updatedAtMs ? { updatedAtMs } : {}),
   };
+}
+
+export function normalizeVendorPlansArray(
+  items: unknown,
+  fallback: VendorPlanDefinition[] = EGO_OLE_PLANS
+): VendorPlanDefinition[] {
+  if (!Array.isArray(items) || items.length === 0) {
+    return fallback.map((p) => normalizeVendorPlan(p, p));
+  }
+  const seen = new Set<string>();
+  const normalized: VendorPlanDefinition[] = [];
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    const candidate = item as Partial<VendorPlanDefinition>;
+    const fb = fallback.find((f) => f.id === candidate.id);
+    const norm = normalizeVendorPlan(candidate, fb);
+    if (!seen.has(norm.id)) {
+      seen.add(norm.id);
+      normalized.push(norm);
+    }
+  }
+  return normalized.length > 0 ? normalized : fallback.map((p) => normalizeVendorPlan(p, p));
 }
 
 export function parseVendorPlansCatalogJson(
@@ -261,24 +407,47 @@ export function parseVendorPlansCatalogJson(
   }
   try {
     const parsed = JSON.parse(jsonText);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      return fallback.map((p) => normalizeVendorPlan(p, p));
+    if (Array.isArray(parsed)) {
+      return normalizeVendorPlansArray(parsed, fallback);
     }
-    const seen = new Set<string>();
-    const normalized: VendorPlanDefinition[] = [];
-    for (const item of parsed) {
-      if (!item || typeof item !== 'object') continue;
-      const candidate = item as Partial<VendorPlanDefinition>;
-      const fb = fallback.find((f) => f.id === candidate.id);
-      const norm = normalizeVendorPlan(candidate, fb);
-      if (!seen.has(norm.id)) {
-        seen.add(norm.id);
-        normalized.push(norm);
-      }
+    if (parsed && typeof parsed === 'object' && Array.isArray((parsed as { plans?: unknown }).plans)) {
+      return normalizeVendorPlansArray((parsed as { plans: unknown[] }).plans, fallback);
     }
-    return normalized.length > 0 ? normalized : fallback.map((p) => normalizeVendorPlan(p, p));
+    return fallback.map((p) => normalizeVendorPlan(p, p));
   } catch {
     return fallback.map((p) => normalizeVendorPlan(p, p));
+  }
+}
+
+export function parseVendorPlansSnapshotJson(
+  jsonText?: string | null,
+  fallback: VendorPlanDefinition[] = EGO_OLE_PLANS
+): VendorPlansCatalogSnapshot | null {
+  if (!jsonText || typeof jsonText !== 'string') return null;
+  try {
+    const parsed = JSON.parse(jsonText) as {
+      plans?: unknown;
+      version?: number;
+      updatedAt?: string;
+    };
+    if (Array.isArray(parsed)) {
+      return {
+        plans: normalizeVendorPlansArray(parsed, fallback),
+        version: 0,
+        updatedAt: '',
+      };
+    }
+    if (parsed && typeof parsed === 'object' && Array.isArray(parsed.plans)) {
+      const version = Number(parsed.version);
+      return {
+        plans: normalizeVendorPlansArray(parsed.plans, fallback),
+        version: Number.isFinite(version) && version > 0 ? version : 0,
+        updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+      };
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 
@@ -287,7 +456,11 @@ export function getPlanFromCatalog(
   planId?: VendorPlanId | string | null
 ): VendorPlanDefinition {
   const list = plans && plans.length > 0 ? plans : EGO_OLE_PLANS;
-  return list.find((p) => p.id === planId) || EGO_OLE_PLANS.find((p) => p.id === planId) || list[0];
+  const matched = list.find((p) => p.id === planId);
+  if (matched) return matched;
+  const fallbackBuiltIn = EGO_OLE_PLANS.find((p) => p.id === planId);
+  if (fallbackBuiltIn) return normalizeVendorPlan(fallbackBuiltIn, fallbackBuiltIn);
+  return list[0];
 }
 
 export function resolvePlans(overrides?: Partial<PlanPricingOverrides> | null): VendorPlanDefinition[] {
@@ -361,6 +534,7 @@ export interface ComputedVendorPlanStatus {
   isVerifiedPremium: boolean;
   productLimit: number;
   maxPhotosPerProduct: number;
+  maxStalls: number;
   remainingLabel: string;
 }
 
@@ -392,12 +566,17 @@ export function computeVendorPlanStatus(
         : null;
 
   const isExpired = Boolean(rawExpires && nowMs > rawExpires);
-  const productLimit =
-    typeof vendor?.productLimit === 'number'
-      ? vendor.productLimit
-      : typeof vendorPlan?.productLimit === 'number'
-        ? vendorPlan.productLimit
-        : plan.productLimit;
+
+  // ALWAYS prefer the live plan definition limits so Admin edits take effect immediately
+  // for every vendor already on that plan (no stale cached vendor.productLimit overrides!).
+  const productLimit = typeof plan.productLimit === 'number' ? plan.productLimit : -1;
+  const maxPhotosPerProduct = Math.max(1, Number(plan.maxPhotosPerProduct) || 1);
+  const maxStalls =
+    typeof plan.maxStalls === 'number' && Number.isFinite(plan.maxStalls)
+      ? plan.maxStalls < 0
+        ? -1
+        : Math.max(1, Math.round(plan.maxStalls))
+      : 1;
 
   const remainingLabel = rawExpires ? formatRemainingDuration(rawExpires, nowMs) : 'Active trial';
 
@@ -407,7 +586,8 @@ export function computeVendorPlanStatus(
     isExpired,
     isVerifiedPremium: !isExpired && (plan.id === 'premium' || Boolean(plan.verifiedBadge) || Boolean(plan.topHomepage)),
     productLimit,
-    maxPhotosPerProduct: plan.maxPhotosPerProduct,
+    maxPhotosPerProduct,
+    maxStalls,
     remainingLabel,
   };
 }

@@ -5,6 +5,7 @@ import {
   Eye,
   Megaphone,
   MessageCircle,
+  PauseCircle,
   Send,
   Smartphone,
   Users,
@@ -20,6 +21,7 @@ import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { Input } from './ui/input';
 import { AdminCustomPushSystem } from './AdminCustomPushSystem';
+import { AdminPushControlPanel } from './AdminPushControlPanel';
 
 const ADMIN_WA_TOGGLES: Array<{
   key: keyof AdminNotificationSettings;
@@ -81,7 +83,7 @@ export const AdminNotificationsTab: React.FC = () => {
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [previewNotifId, setPreviewNotifId] = useState<string | null>(null);
-  const [activeSubTab, setActiveSubTab] = useState<'onesignal_push' | 'whatsapp_broadcasts'>('onesignal_push');
+  const [activeSubTab, setActiveSubTab] = useState<'onesignal_push' | 'push_control' | 'whatsapp_broadcasts'>('push_control');
   const [pushLogsCount, setPushLogsCount] = useState<number>(0);
 
   const totals = useMemo(() => {
@@ -245,6 +247,19 @@ export const AdminNotificationsTab: React.FC = () => {
 
         <button
           type="button"
+          onClick={() => setActiveSubTab('push_control')}
+          className={`h-10 px-5 rounded-xl text-xs font-black cursor-pointer transition-all flex items-center gap-2 ${
+            activeSubTab === 'push_control'
+              ? 'bg-[#D4AF37] text-[#0A0A0A] shadow-md scale-[1.01]'
+              : 'bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#555555] dark:text-[#CCCCCC] hover:text-[#0A0A0A] dark:hover:text-[#FFFFFF]'
+          }`}
+        >
+          <PauseCircle className="h-4 w-4" />
+          <span>Push Control &amp; Queue (Pause / Resume / Stop)</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveSubTab('whatsapp_broadcasts')}
           className={`h-10 px-5 rounded-xl text-xs font-black cursor-pointer transition-all flex items-center gap-2 ${
             activeSubTab === 'whatsapp_broadcasts'
@@ -260,6 +275,8 @@ export const AdminNotificationsTab: React.FC = () => {
       {activeSubTab === 'onesignal_push' && (
         <AdminCustomPushSystem onHistoryCountChange={setPushLogsCount} />
       )}
+
+      {activeSubTab === 'push_control' && <AdminPushControlPanel />}
 
       {activeSubTab === 'whatsapp_broadcasts' && (
         <div className="space-y-6">

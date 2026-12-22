@@ -179,8 +179,8 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   const validateStep = (targetStep: FormStep): boolean => {
     setError(null);
     if (targetStep === 1) {
-      if (name.trim().length < 2) {
-        setError('Please enter your Full Name (at least 2 characters).');
+      if (!name.trim() || name.trim().length < 2) {
+        setError('Real Name is required');
         return false;
       }
       if (cleanDigits(phone).length < 10) {
@@ -206,12 +206,8 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         return false;
       }
     } else if (targetStep === 3) {
-      if (stallName.trim().length < 2) {
-        setError('Please enter your Stall / Brand Name (at least 2 characters).');
-        return false;
-      }
-      if (stallName.includes('@')) {
-        setError('Stall / Brand Name cannot be an email address.');
+      if (stallName.trim() && stallName.includes('@')) {
+        setError('Brand Name cannot be an email address.');
         return false;
       }
       if (whatTheySell.trim().length < 2) {
@@ -305,7 +301,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
             ? unlistedMarketName.trim()
             : selectedMarketObj?.name || '',
         unlistedMarketName: marketId === '__unlisted__' ? unlistedMarketName.trim() : undefined,
-        stallName: stallName.trim(),
+        stallName: stallName.trim() || name.trim(),
         whatTheySell: whatTheySell.trim(),
         categories: selectedCategories,
         stallImage: stallImage || undefined,
@@ -569,7 +565,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                       <div className="space-y-1.5">
                         <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
                           <User className="h-3.5 w-3.5 text-[#D4AF37]" />
-                          1. Full Name *
+                          1. Real Name *
                         </label>
                         <Input
                           required
@@ -578,7 +574,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                             setName(e.target.value);
                             if (error) setError(null);
                           }}
-                          placeholder="e.g. Chinedu Okafor"
+                          placeholder="e.g. Glory Nwugo"
                           className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
                         />
                       </div>
@@ -732,20 +728,19 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                         <div className="space-y-1.5">
                           <label className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
                             <Store className="h-3.5 w-3.5 text-[#D4AF37]" />
-                            3. Stall / Brand Name *
+                            Brand Name (Optional - leave empty if you no get brand name)
                           </label>
                           <Input
-                            required
                             value={stallName}
                             onChange={(e) => {
                               setStallName(e.target.value);
                               if (error) setError(null);
                             }}
-                            placeholder="e.g. Glory's Fresh Smoothie"
+                            placeholder="e.g. Glory's Fresh Smoothies"
                             className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
                           />
                           <p className="text-[11px] text-[#555555]">
-                            Shown publicly to buyers &amp; in push notifications (do not enter your personal name).
+                            If left empty, your store shows your Real Name only.
                           </p>
                         </div>
 

@@ -91,6 +91,7 @@ export interface Stall {
   vendorId?: string;
   vendorName: string;
   stallName: string;
+  brandName?: string;
   phone: string;
   marketId: string;
   marketName: string;
@@ -140,6 +141,9 @@ export interface Stall {
   isOwnerStall?: boolean;
   isDeleted?: boolean;
   deletedAt?: string;
+  bankName?: string;
+  accountNumber?: string;
+  accountName?: string;
 }
 
 export type ProductPricingMode = 'single' | 'variants';
@@ -297,6 +301,9 @@ export interface VendorAccount {
   blacklistedAtMs?: number;
   isDeleted?: boolean;
   deletedAt?: string;
+  bankName?: string;
+  accountNumber?: string;
+  accountName?: string;
 }
 
 export type BlacklistReason = 'Default' | 'Scam' | 'Fraud';
@@ -419,7 +426,9 @@ export interface Order {
   receiptImageUrl?: string;
   paymentConfirmedByVendor?: boolean;
   paymentConfirmedAtMs?: number;
-  directPayStatus?: 'awaiting_transfer' | 'receipt_uploaded' | 'paid';
+  directPayStatus?: 'awaiting_transfer' | 'receipt_uploaded' | 'paid' | 'fake_payment_reported';
+  fakePaymentReason?: string;
+  fakePaymentReportedAtMs?: number;
 }
 
 export type BuiltInVendorPlanId = 'starter' | 'daily' | 'weekly' | 'pro' | 'premium';

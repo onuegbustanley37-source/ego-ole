@@ -12,8 +12,16 @@ import type {
   VendorAccount,
 } from '../types/market';
 import { resolveMarketTown } from '../data/igboMarkets';
-import { resolvePaymentSettings } from './vendorPlans';
+import {
+  EGO_OLE_PLANS,
+  normalizeVendorPlansArray,
+  parseVendorPlansSnapshotJson,
+  resolvePaymentSettings,
+  type VendorPlanDefinition,
+  type VendorPlansCatalogSnapshot,
+} from './vendorPlans';
 import { addDaysToYmd, getLocalYmdDate, parseTimestampMs } from './utils';
+import { cleanAccountDigits, isMamaNkechiName, isOwnerSafePayAccount } from './bankUtils';
 
 function cleanEnv(value: string | undefined): string {
   if (typeof value !== 'string') return '';
@@ -1200,33 +1208,69 @@ export function normalizeVendorRow(row: Record<string, unknown>): VendorAccount 
         : undefined;
   const rawEmail = str(row.email).trim();
   const rawPhone = str(row.phone ?? row.phone_number ?? row.whatsapp) || '';
+  const phoneDigits = rawPhone.replace(/\D/g, '');
+  const isGloryTarget =
+    phoneDigits === '08138611838' ||
+    phoneDigits === '2348138611838' ||
+    (phoneDigits.length >= 10 && phoneDigits.endsWith('8138611838'));
+  const isPhoneOnly = (val: string) => {
+    const d = val.replace(/\D/g, '');
+    return d.length >= 7 && /^[+\d\s\-()]+$/.test(val);
+  };
   const isBadName = (val: string) => {
     const clean = val.trim();
     if (!clean) return true;
     if (clean.includes('@')) return true;
+    if (isPhoneOnly(clean)) return true;
+    if (/^unnamed vendor/i.test(clean)) return true;
     if (rawEmail && clean.toLowerCase() === rawEmail.toLowerCase()) return true;
     return false;
   };
   const rawFullCandidate = str(row.fullName ?? row.full_name ?? row.displayName ?? row.display_name).trim();
   const rawBrandCandidate = str(row.brandName ?? row.brand_name ?? row.name).trim();
   const hadEmailAsName =
-    (Boolean(rawFullCandidate) && isBadName(rawFullCandidate)) ||
-    (Boolean(rawBrandCandidate) && isBadName(rawBrandCandidate));
-  const safeFallbackName = rawPhone ? `Unnamed Vendor - ${rawPhone}` : 'Unnamed Vendor';
-  const resolvedFullName = !isBadName(rawFullCandidate) ? rawFullCandidate : undefined;
+    (Boolean(rawFullCandidate) && rawFullCandidate.includes('@')) ||
+    (Boolean(rawBrandCandidate) && rawBrandCandidate.includes('@'));
+  const isMamaNkechiVendor =
+    isMamaNkechiName(rawFullCandidate) || isMamaNkechiName(rawBrandCandidate);
+  const resolvedFullName = !isBadName(rawFullCandidate)
+    ? isMamaNkechiVendor && rawFullCandidate.toLowerCase().includes('mama nkechi')
+      ? 'Nkechi Okafor'
+      : rawFullCandidate
+    : isGloryTarget
+      ? 'Glory Nwugo'
+      : isMamaNkechiVendor
+        ? 'Nkechi Okafor'
+        : undefined;
   const resolvedBrandName = !isBadName(rawBrandCandidate)
-    ? rawBrandCandidate
-    : resolvedFullName || safeFallbackName;
+    ? isMamaNkechiVendor && rawBrandCandidate.toLowerCase() === 'mama nkechi'
+      ? 'Mama Nkechi Grains & Oil'
+      : rawBrandCandidate
+    : isGloryTarget
+      ? "Glory's Fresh Smoothies"
+      : isMamaNkechiVendor
+        ? 'Mama Nkechi Grains & Oil'
+        : resolvedFullName || '';
+  const safeDisplayFallback = resolvedFullName || resolvedBrandName || 'Market Vendor';
   const needsNameFix =
-    bool(row.needsNameFix ?? row.needs_name_fix, false) ||
-    hadEmailAsName ||
-    (!resolvedFullName && resolvedBrandName.startsWith('Unnamed Vendor'));
+    !isGloryTarget &&
+    !isMamaNkechiVendor &&
+    (bool(row.needsNameFix ?? row.needs_name_fix, false) ||
+      hadEmailAsName ||
+      (!resolvedFullName && !resolvedBrandName));
+
+  const isVendorAdminRole =
+    rawRole === 'admin' || rawRole === 'super_admin' || rawRole === 'owner';
+  const rawBankName = str(row.bankName ?? row.bank_name).trim();
+  const rawAcctNum = cleanAccountDigits(str(row.accountNumber ?? row.account_number));
+  const rawAcctName = str(row.accountName ?? row.account_name).trim();
+  const hasWrongSafePayBank = !isVendorAdminRole && isOwnerSafePayAccount(rawAcctNum);
 
   return {
     id: str(row.id) || `vnd_${Date.now()}`,
     fullName: resolvedFullName,
-    displayName: resolvedFullName || resolvedBrandName,
-    brandName: resolvedBrandName,
+    displayName: resolvedFullName || safeDisplayFallback,
+    brandName: resolvedBrandName || safeDisplayFallback,
     email: rawEmail || undefined,
     needsNameFix: needsNameFix || undefined,
     phone: rawPhone,
@@ -1234,7 +1278,10 @@ export function normalizeVendorRow(row: Record<string, unknown>): VendorAccount 
     marketId: str(row.marketId ?? row.market_id) || undefined,
     marketName: str(row.market ?? row.marketName ?? row.market_name) || undefined,
     stallId: str(row.stallId ?? row.stall_id) || undefined,
-    role: rawRole === 'admin' || rawRole === 'super_admin' || rawRole === 'owner' ? 'admin' : 'vendor',
+    bankName: hasWrongSafePayBank ? undefined : rawBankName || undefined,
+    accountNumber: hasWrongSafePayBank ? undefined : rawAcctNum || undefined,
+    accountName: hasWrongSafePayBank ? undefined : rawAcctName || undefined,
+    role: isVendorAdminRole ? 'admin' : 'vendor',
     status: rawStatus === 'suspended' ? 'suspended' : 'active',
     ownerId: str(row.ownerId ?? row.owner_id) || str(row.id),
     pinResetCount: num(row.pinResetCount ?? row.pin_reset_count, 0),
@@ -1299,6 +1346,9 @@ export function serializeVendorRow(
     ...(v.ninLast4 ? { ninLast4: v.ninLast4, nin_last4: v.ninLast4 } : {}),
     ...(v.shopPhotoUrl ? { shopPhotoUrl: v.shopPhotoUrl, shop_photo_url: v.shopPhotoUrl } : {}),
     ...(v.phoneVerified !== undefined ? { phoneVerified: Boolean(v.phoneVerified), phone_verified: Boolean(v.phoneVerified) } : {}),
+    ...(v.bankName !== undefined ? { bankName: v.bankName, bank_name: v.bankName } : {}),
+    ...(v.accountNumber !== undefined ? { accountNumber: v.accountNumber, account_number: v.accountNumber } : {}),
+    ...(v.accountName !== undefined ? { accountName: v.accountName, account_name: v.accountName } : {}),
   };
   return filterPayloadToKnownColumns('vendors', extended);
 }
@@ -1416,8 +1466,52 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
   const resolvedMarketName = detectedOnline
     ? resolvedLocation || 'Online Stall - Delivery / Events'
     : rawMarketName || resolvedLocation || 'Southeast Market';
+  const rawStallPhone = str(row.owner_phone ?? row.phone ?? row.whatsapp) || '';
+  const stallPhoneDigits = rawStallPhone.replace(/\D/g, '');
+  const isGloryStall =
+    stallPhoneDigits === '08138611838' ||
+    stallPhoneDigits === '2348138611838' ||
+    (stallPhoneDigits.length >= 10 && stallPhoneDigits.endsWith('8138611838'));
+  const isBadStallPerson = (val: string) => {
+    const clean = val.trim();
+    if (!clean) return true;
+    if (clean.includes('@')) return true;
+    if (/^unnamed vendor/i.test(clean)) return true;
+    const d = clean.replace(/\D/g, '');
+    if (d.length >= 7 && /^[+\d\s\-()]+$/.test(clean)) return true;
+    return false;
+  };
   const rawOwnerName = str(row.owner_name ?? row.vendorName ?? row.vendor_name).trim();
-  const safeOwnerName = rawOwnerName && !rawOwnerName.includes('@') ? rawOwnerName : 'Unnamed Vendor';
+  const rawStallNameCandidate = str(row.stall_name ?? row.stallName ?? row.name).trim();
+  const isMamaNkechiStall =
+    isMamaNkechiName(rawOwnerName) || isMamaNkechiName(rawStallNameCandidate);
+  const safeStallName = !isBadStallPerson(rawStallNameCandidate)
+    ? isMamaNkechiStall && rawStallNameCandidate.toLowerCase() === 'mama nkechi'
+      ? 'Mama Nkechi Grains & Oil'
+      : rawStallNameCandidate
+    : isGloryStall
+      ? "Glory's Fresh Smoothies"
+      : isMamaNkechiStall
+        ? 'Mama Nkechi Grains & Oil'
+        : '';
+  const safeOwnerName = !isBadStallPerson(rawOwnerName)
+    ? isMamaNkechiStall && rawOwnerName.toLowerCase().includes('mama nkechi')
+      ? 'Nkechi Okafor'
+      : rawOwnerName
+    : isGloryStall
+      ? 'Glory Nwugo'
+      : isMamaNkechiStall
+        ? 'Nkechi Okafor'
+        : safeStallName || 'Market Vendor';
+  const resolvedStallName = safeStallName || safeOwnerName || 'Market Stall';
+  const hasDistinctBrand =
+    Boolean(safeStallName) &&
+    safeStallName.toLowerCase() !== safeOwnerName.toLowerCase();
+
+  const rawStallBankName = str(row.bankName ?? row.bank_name).trim();
+  const rawStallAcctNum = cleanAccountDigits(str(row.accountNumber ?? row.account_number));
+  const rawStallAcctName = str(row.accountName ?? row.account_name).trim();
+  const stallHasWrongSafePayBank = isOwnerSafePayAccount(rawStallAcctNum);
 
   const rawKyc = str(row.kycStatus ?? row.kyc_status, '').toLowerCase();
   const kycStatus: Stall['kycStatus'] =
@@ -1432,8 +1526,12 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     slug: str(row.slug) || undefined,
     vendorId: str(row.vendorId ?? row.vendor_id) || undefined,
     vendorName: safeOwnerName,
-    stallName: str(row.stall_name ?? row.stallName ?? row.name ?? safeOwnerName) || 'Market Stall',
-    phone: str(row.owner_phone ?? row.phone ?? row.whatsapp) || '',
+    stallName: resolvedStallName,
+    brandName: hasDistinctBrand ? safeStallName : undefined,
+    phone: rawStallPhone,
+    bankName: stallHasWrongSafePayBank ? undefined : rawStallBankName || undefined,
+    accountNumber: stallHasWrongSafePayBank ? undefined : rawStallAcctNum || undefined,
+    accountName: stallHasWrongSafePayBank ? undefined : rawStallAcctName || undefined,
     marketId: detectedOnline ? '' : rawMarketId,
     marketName: resolvedMarketName,
     state: normalizeState(row.state),
@@ -1593,6 +1691,9 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     ...(s.ninLast4 ? { ninLast4: s.ninLast4, nin_last4: s.ninLast4 } : {}),
     ...(s.shopPhotoUrl ? { shopPhotoUrl: s.shopPhotoUrl, shop_photo_url: s.shopPhotoUrl } : {}),
     ...(s.phoneVerified !== undefined ? { phoneVerified: Boolean(s.phoneVerified), phone_verified: Boolean(s.phoneVerified) } : {}),
+    ...(s.bankName !== undefined ? { bankName: s.bankName, bank_name: s.bankName } : {}),
+    ...(s.accountNumber !== undefined ? { accountNumber: s.accountNumber, account_number: s.accountNumber } : {}),
+    ...(s.accountName !== undefined ? { accountName: s.accountName, account_name: s.accountName } : {}),
   };
   return filterPayloadToKnownColumns('stalls', extended);
 }
@@ -2487,6 +2588,273 @@ export async function savePaymentSettingsToSupabase(
   throw new Error(
     `Failed to save payment_settings to Supabase app_settings: ${appRes.error || 'Check table permissions/RLS policy.'}`
   );
+}
+
+// =========================================================================
+// VENDOR PRICE PLANS PERSISTENCE (Supabase app_settings / site_settings)
+// =========================================================================
+
+export function parseVendorPlansFromRows(
+  rows: Record<string, unknown>[]
+): VendorPlansCatalogSnapshot | null {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+
+  const targetRow =
+    rows.find((r) => String(r.key || '').trim() === 'vendor_plans') ||
+    rows.find((r) => String(r.id || '').trim() === 'vendor_plans') ||
+    rows.find((r) => Number(r.id) === 2 && (r.value !== undefined || r.vendor_plans !== undefined)) ||
+    rows.find((r) => r.vendor_plans !== undefined && r.vendor_plans !== null);
+
+  if (!targetRow) return null;
+
+  const rawValue = targetRow.vendor_plans ?? targetRow.value ?? targetRow.data;
+  let snapshot: VendorPlansCatalogSnapshot | null = null;
+  if (typeof rawValue === 'string') {
+    snapshot = parseVendorPlansSnapshotJson(rawValue, EGO_OLE_PLANS);
+  } else if (Array.isArray(rawValue)) {
+    snapshot = {
+      plans: normalizeVendorPlansArray(rawValue, EGO_OLE_PLANS),
+      version: 0,
+      updatedAt: '',
+    };
+  } else if (rawValue && typeof rawValue === 'object') {
+    const obj = rawValue as { plans?: unknown; version?: number; updatedAt?: string };
+    if (Array.isArray(obj.plans) && obj.plans.length > 0) {
+      const ver = Number(obj.version);
+      snapshot = {
+        plans: normalizeVendorPlansArray(obj.plans, EGO_OLE_PLANS),
+        version: Number.isFinite(ver) && ver > 0 ? ver : 0,
+        updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : '',
+      };
+    }
+  }
+
+  if (!snapshot || snapshot.plans.length === 0) return null;
+
+  if (!snapshot.version) {
+    const fallbackMs = Date.parse(String(targetRow.updated_at ?? targetRow.updatedAt ?? ''));
+    if (Number.isFinite(fallbackMs) && fallbackMs > 0) {
+      snapshot.version = fallbackMs;
+      if (!snapshot.updatedAt) snapshot.updatedAt = new Date(fallbackMs).toISOString();
+    }
+  }
+  return snapshot;
+}
+
+async function writeVendorPlansRow(
+  table: 'app_settings' | 'site_settings',
+  snapshot: VendorPlansCatalogSnapshot
+): Promise<{
+  ok: boolean;
+  missingTable?: boolean;
+  snapshot?: VendorPlansCatalogSnapshot;
+  error?: string;
+}> {
+  if (!supabaseConfigured) {
+    return { ok: false, error: 'Supabase is not configured.' };
+  }
+
+  await ensureTableColumnsLoaded(table);
+  const discoveredCols = tableColumnsCache.get(table);
+  const colTypes = tableColumnTypesCache.get(table);
+  const knownCols =
+    discoveredCols && discoveredCols.size > 0
+      ? discoveredCols
+      : new Set<string>(CORE_TABLE_COLUMNS[table]);
+
+  const jsonValue = JSON.stringify(snapshot);
+  const valueIsString =
+    table === 'site_settings' ||
+    colTypes?.get('value') === 'string' ||
+    colTypes?.get('value') === undefined;
+
+  const candidate: Record<string, unknown> = {
+    id: 'vendor_plans',
+    key: 'vendor_plans',
+    value: valueIsString ? jsonValue : snapshot,
+    vendor_plans: colTypes?.get('vendor_plans') === 'string' ? jsonValue : snapshot,
+    updated_at: snapshot.updatedAt,
+    updatedAt: snapshot.updatedAt,
+  };
+
+  try {
+    let payload = filterPayloadToKnownColumns(table, candidate);
+    if (knownCols.has('id')) payload.id = 'vendor_plans';
+    if (knownCols.has('key')) payload.key = 'vendor_plans';
+    if (!('value' in payload) && !('vendor_plans' in payload)) {
+      payload.value = valueIsString ? jsonValue : snapshot;
+    }
+
+    let lastErr: { message?: string; code?: string } | null = null;
+    const tryUpsert = async (p: Record<string, unknown>, onConflict = 'id') => {
+      const { error } = await withTimeout(
+        supabase.from(table).upsert(p, { onConflict }).select(),
+        12000,
+        `Saving vendor plans to ${table} timed out.`
+      );
+      return error;
+    };
+
+    lastErr = await tryUpsert(payload, 'id');
+
+    // If table id strictly requires integer (e.g. id=2), retry with numeric id
+    if (lastErr && (lastErr.message?.toLowerCase().includes('integer') || lastErr.code === '22P02')) {
+      const numPayload = { ...payload, id: 2, key: 'vendor_plans' };
+      const numErr = await tryUpsert(numPayload, 'id');
+      if (!numErr) {
+        lastErr = null;
+        payload = numPayload;
+      } else {
+        lastErr = numErr;
+      }
+    }
+
+    // Strip unknown column if schema cache reports one
+    if (lastErr) {
+      const badCol = parseUnknownColumnName(lastErr.message || '');
+      if (badCol && badCol in payload) {
+        const cleaned = { ...payload };
+        delete cleaned[badCol];
+        const retryErr = await tryUpsert(cleaned, 'id');
+        if (!retryErr) {
+          lastErr = null;
+          payload = cleaned;
+        } else {
+          lastErr = retryErr;
+        }
+      }
+    }
+
+    // Retry upsert on key column if unique constraint is on key
+    if (
+      lastErr &&
+      knownCols.has('key') &&
+      (lastErr.message?.toLowerCase().includes('unique') ||
+        lastErr.message?.toLowerCase().includes('conflict') ||
+        lastErr.message?.toLowerCase().includes('duplicate'))
+    ) {
+      const keyErr = await tryUpsert(payload, 'key');
+      if (!keyErr) {
+        lastErr = null;
+      } else {
+        lastErr = keyErr;
+      }
+    }
+
+    // Fallback direct update by key/id or insert
+    if (lastErr) {
+      const { data: existingByKey } = await supabase
+        .from(table)
+        .select('id')
+        .eq('key', 'vendor_plans')
+        .limit(1);
+      if (Array.isArray(existingByKey) && existingByKey.length > 0) {
+        const existingId = (existingByKey[0] as { id?: unknown }).id;
+        const { id: _omitId, ...updateFields } = payload;
+        const { error: updErr } = await supabase
+          .from(table)
+          .update(updateFields)
+          .eq('id', existingId as string | number);
+        if (!updErr) lastErr = null;
+      } else {
+        const { error: insErr } = await supabase.from(table).insert([payload]);
+        if (!insErr) lastErr = null;
+      }
+    }
+
+    if (lastErr) {
+      const msg = lastErr.message || 'Unknown Supabase error';
+      const code = lastErr.code || '';
+      const lower = msg.toLowerCase();
+      const missingTable =
+        code === 'PGRST205' ||
+        code === '42P01' ||
+        lower.includes('could not find the table') ||
+        lower.includes('does not exist');
+      return { ok: false, missingTable, error: msg };
+    }
+
+    // Read-back verification
+    const verifyRes = await fetchTableRows(table);
+    const verified = parseVendorPlansFromRows(verifyRes.rows);
+    if (!verified || verified.plans.length === 0) {
+      return {
+        ok: false,
+        error: `Supabase did not confirm saving vendor_plans in "${table}". Check table RLS policies.`,
+      };
+    }
+
+    return { ok: true, snapshot: verified };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : String(err),
+    };
+  }
+}
+
+export async function fetchVendorPlansFromSupabase(): Promise<{
+  snapshot: VendorPlansCatalogSnapshot;
+  table: 'app_settings' | 'site_settings';
+} | null> {
+  if (!supabaseConfigured) return null;
+  const [appRes, siteRes] = await Promise.all([
+    fetchTableRows('app_settings'),
+    fetchTableRows('site_settings'),
+  ]);
+  const fromApp = !appRes.missingTable ? parseVendorPlansFromRows(appRes.rows) : null;
+  const fromSite = !siteRes.missingTable ? parseVendorPlansFromRows(siteRes.rows) : null;
+
+  if (fromApp && fromSite) {
+    return fromSite.version > fromApp.version
+      ? { snapshot: fromSite, table: 'site_settings' }
+      : { snapshot: fromApp, table: 'app_settings' };
+  }
+  if (fromApp) return { snapshot: fromApp, table: 'app_settings' };
+  if (fromSite) return { snapshot: fromSite, table: 'site_settings' };
+  return null;
+}
+
+export async function saveVendorPlansToSupabase(
+  plans: VendorPlanDefinition[],
+  version?: number
+): Promise<{
+  ok: boolean;
+  snapshot?: VendorPlansCatalogSnapshot;
+  table?: 'app_settings' | 'site_settings';
+  error?: string;
+}> {
+  const safeVersion = version && version > 0 ? version : Date.now();
+  const snapshot: VendorPlansCatalogSnapshot = {
+    plans: normalizeVendorPlansArray(plans, EGO_OLE_PLANS),
+    version: safeVersion,
+    updatedAt: new Date(safeVersion).toISOString(),
+  };
+
+  if (!supabaseConfigured) {
+    return { ok: false, error: 'Supabase is not configured.' };
+  }
+
+  const appRes = await writeVendorPlansRow('app_settings', snapshot);
+  if (appRes.ok && appRes.snapshot) {
+    void writeVendorPlansRow('site_settings', snapshot).catch(() => {});
+    return { ok: true, snapshot: appRes.snapshot, table: 'app_settings' };
+  }
+
+  const siteRes = await writeVendorPlansRow('site_settings', snapshot);
+  if (siteRes.ok && siteRes.snapshot) {
+    return { ok: true, snapshot: siteRes.snapshot, table: 'site_settings' };
+  }
+
+  return {
+    ok: false,
+    error: [
+      appRes.error ? `app_settings: ${appRes.error}` : '',
+      siteRes.error ? `site_settings: ${siteRes.error}` : '',
+    ]
+      .filter(Boolean)
+      .join(' | ') || 'Unable to save vendor plans to Supabase.',
+  };
 }
 
 // =========================================================================

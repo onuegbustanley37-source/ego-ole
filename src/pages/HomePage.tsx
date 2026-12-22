@@ -30,6 +30,7 @@ import {
   getLocalYmdDate,
   getStallDisplayLocation,
   getStallLocationBadgeText,
+  getStoreDisplayInfo,
   isAdvertCurrentlyActive,
   isOnlineStall,
 } from '../lib/utils';
@@ -1828,9 +1829,25 @@ export const HomePage: React.FC = () => {
                     </div>
 
                     <div className="p-2 sm:p-3 space-y-0.5">
-                      <h3 className="text-xs sm:text-sm font-extrabold leading-snug line-clamp-1 text-[#0A0A0A] dark:text-[#FFFFFF] group-hover:text-[#D4AF37] transition-colors">
-                        {stall.stallName}
-                      </h3>
+                      {(() => {
+                        const storeDisp = getStoreDisplayInfo({
+                          realName: stall.vendorName,
+                          brandName: stall.brandName || stall.stallName,
+                          stallName: stall.stallName,
+                        });
+                        return (
+                          <>
+                            <h3 className="text-xs sm:text-sm font-extrabold leading-snug line-clamp-1 text-[#0A0A0A] dark:text-[#FFFFFF] group-hover:text-[#D4AF37] transition-colors">
+                              {storeDisp.mainName}
+                            </h3>
+                            {storeDisp.byline && (
+                              <p className="text-[10px] sm:text-[11px] font-semibold text-[#666666] dark:text-[#BBBBBB] truncate">
+                                {storeDisp.byline}
+                              </p>
+                            )}
+                          </>
+                        );
+                      })()}
                       {isOnlineStall(stall) ? (
                         <div className="space-y-0.5">
                           <span className="inline-block rounded bg-[#D4AF37] px-1.5 py-0.5 text-[9px] font-extrabold text-[#0A0A0A]">
@@ -1874,23 +1891,31 @@ export const HomePage: React.FC = () => {
 
       {/* 4. Live Market Prices: Products ONLY (No Sponsored Ads), Matched Grid to Featured Stalls, Zero Mobile Overflow */}
       <section className="mx-auto w-full max-w-7xl px-3 sm:px-6 space-y-3 overflow-x-hidden box-border">
-        <div className="flex items-center justify-between gap-2">
-          <div>
+        <div className="flex items-start justify-between gap-2">
+          <div className="space-y-0.5 min-w-0">
             <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
               {selectedCity !== 'All SE' ? `Live Market Prices in ${selectedCity}` : 'Live Market Prices Today'}
             </h2>
+            <p className="text-xs font-bold text-[#8A6213] dark:text-[#D4AF37]">
+              Swipe → to browse more live prices
+            </p>
             <p className="text-[11px] sm:text-xs text-[#333333] dark:text-[#F5F5F5]/80">
               {selectedCity !== 'All SE'
                 ? `Live vendor stall prices in ${selectedCity} · rotates every 5 mins`
                 : 'Live vendor stall prices · rotates every 5 mins automatically'}
             </p>
           </div>
-          <Link
-            to="/prices"
-            className="text-xs font-extrabold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
-          >
-            View All ({carouselPriceDeals.length}) →
-          </Link>
+          <div className="flex items-center gap-2 shrink-0 pt-0.5">
+            <span className="inline-flex items-center rounded bg-[#0A0A0A] border border-[#D4AF37] px-2 py-0.5 text-[11px] font-extrabold text-[#D4AF37] whitespace-nowrap">
+              Swipe →
+            </span>
+            <Link
+              to="/prices"
+              className="text-xs font-extrabold text-[#D4AF37] hover:underline whitespace-nowrap"
+            >
+              View All ({carouselPriceDeals.length}) →
+            </Link>
+          </div>
         </div>
 
         {carouselPriceDeals.length === 0 ? (

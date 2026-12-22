@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, MapPin, Sparkles, Store } from 'lucide-react
 import { Stall, StallItem } from '../types/market';
 import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, isVendorUploadedPhoto } from '../lib/trendingMedia';
+import { getStoreDisplayInfo } from '../lib/utils';
 import { MarketImage } from './MarketImage';
 
 interface SEHighlightsCarouselProps {
@@ -62,6 +63,10 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
 }) => {
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const touchStartXRef = React.useRef<number | null>(null);
+  const mouseStartXRef = React.useRef<number | null>(null);
+  const draggedRef = React.useRef(false);
+  const lastWheelAtRef = React.useRef(0);
 
   // Build fair round-robin rotation across ALL 5 SE states & vendors
   const slides = useMemo<HighlightSlide[]>(() => {
@@ -127,7 +132,11 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
         unit: item.unit || '',
         photo,
         category: item.category || 'Market Item',
-        vendorBrandName: stall.stallName || stall.vendorName || `Vendor in ${stateKey}`,
+        vendorBrandName: getStoreDisplayInfo({
+          realName: stall.vendorName,
+          brandName: stall.brandName || stall.stallName,
+          stallName: stall.stallName,
+        }).mainName,
         state: stateKey,
         marketName: marketLabel,
         stallLink: `/stall/${stall.slug || stall.id}`,
@@ -199,16 +208,74 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
 
   const active = slides[activeIndex % slides.length];
 
+  const goPrev = () => {
+    setActiveIndex((prev) => (prev - 1 + slides.length) % slides.length);
+  };
+
+  const goNext = () => {
+    setActiveIndex((prev) => (prev + 1) % slides.length);
+  };
+
   const handlePrev = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    setActiveIndex((prev) => (prev - 1 + slides.length) % slides.length);
+    goPrev();
   };
 
   const handleNext = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    setActiveIndex((prev) => (prev + 1) % slides.length);
+    goNext();
+  };
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    setPaused(true);
+    touchStartXRef.current = e.touches[0]?.clientX ?? null;
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent) => {
+    setPaused(false);
+    const startX = touchStartXRef.current;
+    touchStartXRef.current = null;
+    if (startX === null) return;
+    const endX = e.changedTouches[0]?.clientX;
+    if (typeof endX !== 'number') return;
+    const diff = endX - startX;
+    if (Math.abs(diff) >= 35 && slides.length > 1) {
+      if (diff < 0) goNext();
+      else goPrev();
+    }
+  };
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    mouseStartXRef.current = e.clientX;
+    draggedRef.current = false;
+  };
+
+  const handleMouseUp = (e: React.MouseEvent) => {
+    const startX = mouseStartXRef.current;
+    mouseStartXRef.current = null;
+    if (startX === null) return;
+    const diff = e.clientX - startX;
+    if (Math.abs(diff) >= 45 && slides.length > 1) {
+      draggedRef.current = true;
+      if (diff < 0) goNext();
+      else goPrev();
+      window.setTimeout(() => {
+        draggedRef.current = false;
+      }, 150);
+    }
+  };
+
+  const handleWheel = (e: React.WheelEvent) => {
+    if (slides.length <= 1) return;
+    if (Math.abs(e.deltaX) > 20 && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+      const now = Date.now();
+      if (now - lastWheelAtRef.current < 350) return;
+      lastWheelAtRef.current = now;
+      if (e.deltaX > 0) goNext();
+      else goPrev();
+    }
   };
 
   const maxDots = Math.min(slides.length, 10);
@@ -219,30 +286,47 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
       aria-label="SE Highlights — Products From All South East"
       className="mx-auto w-full max-w-7xl px-3 sm:px-6 space-y-2.5 overflow-x-hidden box-border"
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 space-y-0.5">
           <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
             <Sparkles className="h-4 w-4 sm:h-5 sm:w-5 text-[#D4AF37] shrink-0" />
             <span className="truncate">SE Highlights — Products From All South East</span>
           </h2>
+          <p className="text-xs sm:text-sm font-bold text-[#8A6213] dark:text-[#D4AF37]">
+            👉 Swipe left / right to see more products from other stalls
+          </p>
           <p className="text-[11px] sm:text-xs text-[#444444] dark:text-[#CCCCCC]">
             Rotating fairly across Anambra, Imo, Enugu, Abia &amp; Ebonyi vendors
           </p>
         </div>
-        <span className="hidden sm:inline-flex items-center rounded-full bg-[#D4AF37]/15 border border-[#D4AF37]/40 px-2.5 py-0.5 text-[10px] font-extrabold text-[#8A6213] dark:text-[#D4AF37] whitespace-nowrap shrink-0">
-          {activeIndex + 1} / {slides.length}
-        </span>
+        <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
+          <span className="inline-flex items-center rounded bg-[#0A0A0A] border border-[#D4AF37] px-2 py-0.5 text-[11px] font-extrabold text-[#D4AF37] whitespace-nowrap">
+            Scroll →
+          </span>
+          <span className="hidden sm:inline-flex items-center rounded bg-[#D4AF37]/15 border border-[#D4AF37]/40 px-2 py-0.5 text-[10px] font-extrabold text-[#8A6213] dark:text-[#D4AF37] whitespace-nowrap">
+            {activeIndex + 1} / {slides.length}
+          </span>
+        </div>
       </div>
 
       <div
-        className="relative w-full rounded-2xl border-2 border-[#D4AF37]/50 bg-[#FFFFFF] dark:bg-[#111111] shadow-md overflow-hidden"
+        className="relative w-full rounded-2xl border-2 border-[#D4AF37]/60 bg-[#FFFFFF] dark:bg-[#111111] shadow-md overflow-hidden select-none"
         onMouseEnter={() => setPaused(true)}
-        onMouseLeave={() => setPaused(false)}
-        onTouchStart={() => setPaused(true)}
-        onTouchEnd={() => setPaused(false)}
+        onMouseLeave={() => {
+          setPaused(false);
+          mouseStartXRef.current = null;
+        }}
+        onTouchStart={handleTouchStart}
+        onTouchEnd={handleTouchEnd}
+        onMouseDown={handleMouseDown}
+        onMouseUp={handleMouseUp}
+        onWheel={handleWheel}
       >
         <Link
           to={active.stallLink}
+          onClick={(e) => {
+            if (draggedRef.current) e.preventDefault();
+          }}
           className="grid grid-cols-1 sm:grid-cols-12 items-stretch group w-full"
         >
           {/* Full-Width 3:4 Product Image (White Background, No Black Bars) */}
@@ -258,7 +342,7 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
           </div>
 
           {/* Product & Vendor Details */}
-          <div className="sm:col-span-7 p-4 sm:p-6 flex flex-col justify-between gap-3 min-w-0">
+          <div className="sm:col-span-7 p-4 sm:p-6 pr-14 sm:pr-16 pl-4 sm:pl-6 flex flex-col justify-between gap-3 min-w-0">
             <div className="space-y-2 min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="inline-flex items-center gap-1 rounded bg-[#D4AF37] px-2 py-0.5 text-[10px] font-black text-[#0A0A0A]">
@@ -295,56 +379,63 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
               <span className="inline-flex items-center h-9 px-4 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-extrabold group-hover:bg-[#D4AF37]/90 transition-colors">
                 Visit Stall →
               </span>
-
-              {slides.length > 1 && (
-                <div
-                  className="flex items-center gap-1.5"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    e.stopPropagation();
-                  }}
-                >
-                  {Array.from({ length: maxDots }).map((_, idx) => (
-                    <button
-                      key={idx}
-                      type="button"
-                      aria-label={`Highlight slide ${idx + 1}`}
-                      onClick={() => setActiveIndex(idx)}
-                      className={`h-2 rounded-full transition-all cursor-pointer ${
-                        idx === dotIndex
-                          ? 'w-5 bg-[#D4AF37]'
-                          : 'w-2 bg-[#D4D4D4] dark:bg-[#444444] hover:bg-[#D4AF37]/60'
-                      }`}
-                    />
-                  ))}
-                </div>
-              )}
+              <span className="text-[11px] font-extrabold text-[#555555] dark:text-[#CCCCCC] sm:hidden">
+                {activeIndex + 1} / {slides.length}
+              </span>
             </div>
           </div>
         </Link>
 
-        {/* Manual Prev / Next Arrows */}
+        {/* BIG, Always-Visible Prev / Next Arrows on Both Sides */}
         {slides.length > 1 && (
           <>
             <button
               type="button"
-              aria-label="Previous highlight"
+              aria-label="Previous product"
               onClick={handlePrev}
-              className="absolute left-2 top-24 sm:top-1/2 sm:-translate-y-1/2 h-8 w-8 rounded-full bg-[#0A0A0A]/75 hover:bg-[#0A0A0A] text-[#FFFFFF] flex items-center justify-center border border-[#D4AF37]/50 cursor-pointer z-10"
+              className="absolute left-2 top-1/2 -translate-y-1/2 h-11 w-11 sm:h-12 sm:w-12 rounded-full bg-[#0A0A0A] hover:bg-[#1F1F1F] text-[#D4AF37] flex items-center justify-center border-2 border-[#D4AF37] shadow-lg cursor-pointer z-20"
             >
-              <ChevronLeft className="h-4 w-4" />
+              <ChevronLeft className="h-7 w-7 stroke-[2.75]" />
             </button>
             <button
               type="button"
-              aria-label="Next highlight"
+              aria-label="Next product"
               onClick={handleNext}
-              className="absolute right-2 top-24 sm:top-1/2 sm:-translate-y-1/2 h-8 w-8 rounded-full bg-[#0A0A0A]/75 hover:bg-[#0A0A0A] text-[#FFFFFF] flex items-center justify-center border border-[#D4AF37]/50 cursor-pointer z-10"
+              className="absolute right-2 top-1/2 -translate-y-1/2 h-11 w-11 sm:h-12 sm:w-12 rounded-full bg-[#0A0A0A] hover:bg-[#1F1F1F] text-[#D4AF37] flex items-center justify-center border-2 border-[#D4AF37] shadow-lg cursor-pointer z-20"
             >
-              <ChevronRight className="h-4 w-4" />
+              <ChevronRight className="h-7 w-7 stroke-[2.75]" />
             </button>
           </>
         )}
       </div>
+
+      {/* Dots Below Card (● ○ ○ ○) — Click to Jump */}
+      {slides.length > 1 && (
+        <div
+          className="flex items-center justify-center gap-2 pt-1"
+          role="tablist"
+          aria-label="More SE Highlights products"
+        >
+          {Array.from({ length: maxDots }).map((_, idx) => {
+            const isActive = idx === dotIndex;
+            return (
+              <button
+                key={idx}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-label={`Show product ${idx + 1}`}
+                onClick={() => setActiveIndex(idx)}
+                className={`rounded-full transition-all cursor-pointer ${
+                  isActive
+                    ? 'h-3 w-7 bg-[#D4AF37] border border-[#0A0A0A]/20'
+                    : 'h-3 w-3 bg-[#D4D4D4] dark:bg-[#444444] hover:bg-[#D4AF37]/70'
+                }`}
+              />
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 };

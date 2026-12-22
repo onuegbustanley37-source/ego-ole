@@ -56,6 +56,7 @@ import {
 import { useMarket } from '../context/MarketContext';
 import { SE_STATES, STATE_LGAS } from '../data/igboMarkets';
 import { MARKET_DAYS } from '../lib/igboCalendar';
+import { cleanAccountDigits, isOwnerSafePayAccount, NIGERIAN_BANKS } from '../lib/bankUtils';
 import {
   compressImageForStorageUpload,
   formatUploadErrorMessage,
@@ -101,7 +102,9 @@ import {
   getAdvertDaysRemaining,
   getLocalYmdDate,
   getSafeVendorDisplayName,
+  getStoreDisplayInfo,
   isEmailLikeString,
+  isInvalidDisplayName,
   makeSafeId,
   SUPER_ADMIN_EMAIL,
 } from '../lib/utils';
@@ -115,8 +118,12 @@ import {
   computeVendorPlanStatus,
   formatDurationLabelFromHours,
   formatNairaPriceDisplay,
+  getBillingTypeDefaults,
+  getBillingTypeLabel,
   getPlanFromCatalog,
+  inferBillingTypeFromPlan,
   sanitizePlanId,
+  type VendorPlanBillingType,
   type VendorPlanDefinition,
 } from '../lib/vendorPlans';
 import {
@@ -143,7 +150,10 @@ import {
 import { BrandLogo } from '../components/BrandLogo';
 import { AdminMarketsManager } from '../components/AdminMarketsManager';
 import { AdminNotificationsTab } from '../components/AdminNotificationsTab';
+import { AdminSecurityPanel } from '../components/AdminSecurityPanel';
 import { AdminTrashBin } from '../components/AdminTrashBin';
+import { SecurityOtpPrompt } from '../components/SecurityOtpPrompt';
+import { validateStrongPassword } from '../lib/security';
 import {
   AdminRecentActivitySection,
   AdminTopStallsSection,
@@ -179,6 +189,7 @@ type AdminTab =
   | 'analytics'
   | 'notifications'
   | 'price_plans'
+  | 'security'
   | 'trash'
   | 'settings';
 
@@ -230,7 +241,10 @@ export const AdminDashboardPage: React.FC = () => {
     rejectPendingMarket,
     vendorPlans,
     vendorPlanDefinitions,
+    planSyncWarning,
+    refreshVendorPlans,
     saveVendorPlanDefinition,
+    toggleVendorPlanActive,
     deleteVendorPlanDefinition,
     paymentSettings,
     refreshPaymentSettings,
@@ -462,6 +476,13 @@ export const AdminDashboardPage: React.FC = () => {
   const [stallFormDescription, setStallFormDescription] = useState('');
   const [stallFormCoverImage, setStallFormCoverImage] = useState('');
   const [stallFormProfileImage, setStallFormProfileImage] = useState('');
+  const [stallFormBankName, setStallFormBankName] = useState('');
+  const [stallFormAccountNumber, setStallFormAccountNumber] = useState('');
+  const [stallFormAccountName, setStallFormAccountName] = useState('');
+  const [editStallBankName, setEditStallBankName] = useState('');
+  const [editStallAccountNumber, setEditStallAccountNumber] = useState('');
+  const [editStallAccountName, setEditStallAccountName] = useState('');
+  const [editStallBankBusy, setEditStallBankBusy] = useState(false);
   const [editingVendorId, setEditingVendorId] = useState<string | null>(null);
   const [editVendorFullName, setEditVendorFullName] = useState('');
   const [editVendorBrandName, setEditVendorBrandName] = useState('');
@@ -521,6 +542,8 @@ export const AdminDashboardPage: React.FC = () => {
   const [isAddingNewPlan, setIsAddingNewPlan] = useState(false);
   const [planDraftName, setPlanDraftName] = useState('');
   const [planDraftAmount, setPlanDraftAmount] = useState('0');
+  const [planDraftBillingType, setPlanDraftBillingType] =
+    useState<VendorPlanBillingType>('monthly');
   const [planDraftPeriod, setPlanDraftPeriod] = useState('/month');
   const [planDraftDurationNum, setPlanDraftDurationNum] = useState('7');
   const [planDraftDurationUnit, setPlanDraftDurationUnit] = useState<'days' | 'hours'>('days');
@@ -531,6 +554,8 @@ export const AdminDashboardPage: React.FC = () => {
   const [planDraftMaxPhotos, setPlanDraftMaxPhotos] = useState('3');
   const [planDraftUnlimitedProducts, setPlanDraftUnlimitedProducts] = useState(true);
   const [planDraftProductLimit, setPlanDraftProductLimit] = useState('3');
+  const [planDraftUnlimitedStalls, setPlanDraftUnlimitedStalls] = useState(false);
+  const [planDraftMaxStalls, setPlanDraftMaxStalls] = useState('1');
   const [planDraftBullets, setPlanDraftBullets] = useState<string[]>([]);
   const [newFeatureInput, setNewFeatureInput] = useState('');
   const [planDraftIsActive, setPlanDraftIsActive] = useState(true);
@@ -538,6 +563,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [planDraftVerifiedBadge, setPlanDraftVerifiedBadge] = useState(false);
   const [planDraftButtonLabel, setPlanDraftButtonLabel] = useState('Choose Plan');
   const [planManageBusy, setPlanManageBusy] = useState(false);
+  const [planStatusBusyId, setPlanStatusBusyId] = useState<string | null>(null);
   const [planManageMsg, setPlanManageMsg] = useState<string | null>(null);
   const [planManageError, setPlanManageError] = useState<string | null>(null);
   const [deleteTargetPlan, setDeleteTargetPlan] = useState<VendorPlanDefinition | null>(null);
@@ -1395,8 +1421,9 @@ export const AdminDashboardPage: React.FC = () => {
       setLoginError('Please enter a valid Admin Email address.');
       return;
     }
-    if (!isValidAdminPassword(newAdminPassword)) {
-      setLoginError('New Password must be at least 6 characters.');
+    const pwCheck = validateStrongPassword(newAdminPassword);
+    if (!pwCheck.ok) {
+      setLoginError(pwCheck.message || 'Use at least 8 characters with uppercase, lowercase, and a number.');
       return;
     }
     if (newAdminPassword !== confirmNewAdminPassword) {
@@ -2287,15 +2314,18 @@ export const AdminDashboardPage: React.FC = () => {
     setModError(null);
 
     if (preselectedVendor && preselectedVendor.id) {
-      const safeFull = getSafeVendorDisplayName(preselectedVendor);
+      const safeFull = !isInvalidDisplayName(preselectedVendor.fullName)
+        ? (preselectedVendor.fullName || '').trim()
+        : getSafeVendorDisplayName(preselectedVendor);
+      const safeBrandRaw = (preselectedVendor.brandName || '').trim();
       const safeBrand =
-        !isEmailLikeString(preselectedVendor.brandName) &&
-        !preselectedVendor.brandName.startsWith('Unnamed Vendor')
-          ? preselectedVendor.brandName
+        !isInvalidDisplayName(safeBrandRaw) &&
+        safeBrandRaw.toLowerCase() !== safeFull.toLowerCase()
+          ? safeBrandRaw
           : '';
       setStallTargetVendorId(preselectedVendor.id);
       setStallFormName(safeBrand);
-      setStallFormVendorName(safeFull === 'Unnamed Vendor' ? '' : safeFull);
+      setStallFormVendorName(safeFull === 'Market Vendor' ? '' : safeFull);
       setStallFormPhone(preselectedVendor.phone || '');
       setStallFormMarketId(preselectedVendor.marketId || markets[0]?.id || 'mkt_eke_awka');
       const matched = selectableVendors.find((v) => v.id === preselectedVendor.id);
@@ -2315,6 +2345,10 @@ export const AdminDashboardPage: React.FC = () => {
     setStallFormDescription('');
     setStallFormCoverImage('');
     setStallFormProfileImage('');
+    // ALWAYS keep Vendor Bank Details EMPTY by default (never pre-fill with Admin/Owner bank!)
+    setStallFormBankName('');
+    setStallFormAccountNumber('');
+    setStallFormAccountName('');
   };
 
   const handleSelectVendorForStall = (selectedId: string) => {
@@ -2329,15 +2363,15 @@ export const AdminDashboardPage: React.FC = () => {
       email: picked.email,
       phone: picked.phone,
     });
+    const safeBrandRaw = (picked.brandName || '').trim();
     const safeBusinessName =
-      !isEmailLikeString(picked.brandName) &&
-      !picked.brandName.startsWith('Unnamed Vendor') &&
-      picked.brandName !== picked.email
-        ? picked.brandName
+      !isInvalidDisplayName(safeBrandRaw, picked.email) &&
+      safeBrandRaw.toLowerCase() !== safePersonName.toLowerCase()
+        ? safeBrandRaw
         : '';
-    // NEVER auto-fill email into Vendor Display Name or Stall Name
+    // NEVER auto-fill email or phone into Real Name or Brand Name
     setStallFormVendorName((prev) =>
-      prev.trim() || (safePersonName !== 'Unnamed Vendor' ? safePersonName : '')
+      prev.trim() || (safePersonName !== 'Market Vendor' ? safePersonName : '')
     );
     setStallFormName((prev) => prev.trim() || safeBusinessName);
     setStallFormPhone((prev) => prev.trim() || picked.phone || '');
@@ -2355,24 +2389,21 @@ export const AdminDashboardPage: React.FC = () => {
     setInlineCreatedVendorNote(null);
 
     const cleanFullName = inlineVendorFullName.trim();
-    const cleanBusiness = (inlineVendorBusinessName || cleanFullName).trim();
+    const rawBrand = inlineVendorBusinessName.trim();
+    const cleanBusiness = rawBrand || cleanFullName;
     const cleanPhone = normalizeVendorPhone(inlineVendorPhone);
     const cleanPassword = inlineVendorPassword.trim();
 
-    if (cleanFullName.length < 2) {
-      setInlineVendorError('Full Name is required (at least 2 characters).');
+    if (!cleanFullName || cleanFullName.length < 2) {
+      setInlineVendorError('Real Name is required');
       return;
     }
-    if (isEmailLikeString(cleanFullName)) {
-      setInlineVendorError('Full Name cannot be an email address. Enter the vendor\'s real name (e.g. Glory).');
+    if (isInvalidDisplayName(cleanFullName)) {
+      setInlineVendorError('Real Name cannot be an email address or phone number. Enter the vendor\'s real name (e.g. Glory Nwugo).');
       return;
     }
-    if (isEmailLikeString(cleanBusiness)) {
-      setInlineVendorError('Business Name cannot be an email address.');
-      return;
-    }
-    if (cleanBusiness.length < 2) {
-      setInlineVendorError('Business Name must be at least 2 characters.');
+    if (rawBrand && isInvalidDisplayName(rawBrand)) {
+      setInlineVendorError('Brand Name cannot be an email address or phone number.');
       return;
     }
     if (!isValidTenPlusPhone(cleanPhone)) {
@@ -2388,7 +2419,7 @@ export const AdminDashboardPage: React.FC = () => {
     try {
       const created = await adminCreateVendorAccount({
         fullName: cleanFullName,
-        brandName: cleanBusiness,
+        brandName: rawBrand || undefined,
         phone: cleanPhone,
         whatsapp: cleanPhone,
         marketId: inlineVendorMarketId || stallFormMarketId || undefined,
@@ -2443,12 +2474,13 @@ export const AdminDashboardPage: React.FC = () => {
       return;
     }
 
-    const cleanStallName = stallFormName.trim();
+    const rawBrandOrStall = stallFormName.trim();
     const fallbackVendorDisplay = getSafeVendorDisplayName(chosenVendor);
     const cleanVendorName = (
       stallFormVendorName.trim() ||
-      (fallbackVendorDisplay !== 'Unnamed Vendor' ? fallbackVendorDisplay : '')
+      (fallbackVendorDisplay !== 'Market Vendor' ? fallbackVendorDisplay : '')
     ).trim();
+    const cleanStallName = rawBrandOrStall || cleanVendorName;
     const cleanPhone = normalizeVendorPhone(stallFormPhone || chosenVendor.phone);
     const isOnlineStallSelection = stallFormMarketId === '__online_stall__';
     const isOtherMarketSelection = stallFormMarketId === '__other_market__';
@@ -2458,20 +2490,16 @@ export const AdminDashboardPage: React.FC = () => {
         ? ''
         : stallFormMarketId || chosenVendor.marketId || markets[0]?.id || '';
 
-    if (cleanStallName.length < 2) {
-      setStallFormError('Stall Name must be at least 2 characters.');
+    if (!cleanVendorName || cleanVendorName.length < 2) {
+      setStallFormError('Real Name is required');
       return;
     }
-    if (isEmailLikeString(cleanStallName)) {
-      setStallFormError('Stall Name must be a Business Name (e.g. GLORYS SMOOTHIES), not an email.');
+    if (isInvalidDisplayName(cleanVendorName)) {
+      setStallFormError('Real Name cannot be an email address or phone number (e.g. Glory Nwugo).');
       return;
     }
-    if (cleanVendorName.length < 2) {
-      setStallFormError('Vendor Display Name must be at least 2 characters.');
-      return;
-    }
-    if (isEmailLikeString(cleanVendorName)) {
-      setStallFormError('Vendor Display Name cannot be an email address (e.g. Glory).');
+    if (rawBrandOrStall && isInvalidDisplayName(rawBrandOrStall)) {
+      setStallFormError('Brand Name cannot be an email address or phone number.');
       return;
     }
     if (!isValidTenPlusPhone(cleanPhone)) {
@@ -2492,6 +2520,14 @@ export const AdminDashboardPage: React.FC = () => {
       : isOtherMarketSelection
         ? cleanCustomLocation
         : markets.find((m) => m.id === chosenMarketId)?.name || 'Eke Awka Market';
+
+    const cleanBankName = stallFormBankName.trim();
+    const cleanAcctNum = cleanAccountDigits(stallFormAccountNumber);
+    const cleanAcctName = stallFormAccountName.trim();
+    if (cleanAcctNum && isOwnerSafePayAccount(cleanAcctNum, paymentSettings.accountNumber)) {
+      setStallFormError("Enter the vendor's own account number, not the EGO OLE SafePay account.");
+      return;
+    }
 
     setStallFormBusy(true);
     try {
@@ -2523,6 +2559,9 @@ export const AdminDashboardPage: React.FC = () => {
             : `Fresh goods from ${cleanStallName} at ${marketLabelForDesc}.`),
         categories: [stallFormCategory || 'Foodstuff'],
         planId: selectedVendorPlanId,
+        bankName: cleanBankName,
+        accountNumber: cleanAcctNum,
+        accountName: cleanAcctName,
       });
 
       setSelectedStallId(createdStallId);
@@ -2541,11 +2580,87 @@ export const AdminDashboardPage: React.FC = () => {
       setStallFormDescription('');
       setStallFormCoverImage('');
       setStallFormProfileImage('');
+      setStallFormBankName('');
+      setStallFormAccountNumber('');
+      setStallFormAccountName('');
       setInlineCreatedVendorNote(null);
     } catch (err) {
       setStallFormError(err instanceof Error ? err.message : 'Unable to save stall.');
     } finally {
       setStallFormBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!selectedStall) {
+      setEditStallBankName('');
+      setEditStallAccountNumber('');
+      setEditStallAccountName('');
+      return;
+    }
+    const acct = cleanAccountDigits(selectedStall.accountNumber);
+    if (acct && !isOwnerSafePayAccount(acct, paymentSettings.accountNumber)) {
+      setEditStallBankName(selectedStall.bankName || '');
+      setEditStallAccountNumber(acct);
+      setEditStallAccountName(selectedStall.accountName || '');
+    } else {
+      setEditStallBankName('');
+      setEditStallAccountNumber('');
+      setEditStallAccountName('');
+    }
+  }, [selectedStall?.id, selectedStall?.bankName, selectedStall?.accountNumber, selectedStall?.accountName, paymentSettings.accountNumber]);
+
+  const handleSaveSelectedStallBank = async (clear = false) => {
+    if (!selectedStall) return;
+    setModError(null);
+    setModMsg(null);
+    const bName = clear ? '' : editStallBankName.trim();
+    const aNum = clear ? '' : cleanAccountDigits(editStallAccountNumber);
+    const aName = clear ? '' : editStallAccountName.trim();
+    if (!clear) {
+      if (aNum && isOwnerSafePayAccount(aNum, paymentSettings.accountNumber)) {
+        setModError("Enter the vendor's own account number, not the EGO OLE SafePay account.");
+        return;
+      }
+      if ((bName || aNum || aName) && (!bName || aNum.length < 10 || !aName)) {
+        setModError('Enter Bank Name, valid Account Number (10+ digits), and Account Name — or click Clear Bank.');
+        return;
+      }
+    }
+    setEditStallBankBusy(true);
+    try {
+      await saveVendorStall({
+        stallId: selectedStall.id,
+        targetVendorId: selectedStall.vendorId || selectedStall.ownerId,
+        vendorName: selectedStall.vendorName,
+        stallName: selectedStall.brandName || selectedStall.stallName,
+        phone: selectedStall.phone,
+        marketId: selectedStall.marketId,
+        stallLocationType: selectedStall.stallLocationType,
+        locationType: selectedStall.locationType,
+        shopType: selectedStall.shopType,
+        customLocation: selectedStall.customLocation,
+        areaName: selectedStall.areaName,
+        image: selectedStall.image,
+        profileImage: selectedStall.profileImage,
+        description: selectedStall.description,
+        categories: selectedStall.categories,
+        bankName: bName,
+        accountNumber: aNum,
+        accountName: aName,
+      });
+      if (clear) {
+        setEditStallBankName('');
+        setEditStallAccountNumber('');
+        setEditStallAccountName('');
+        setModMsg(`Bank details cleared for ${selectedStall.stallName}. Direct Pay is now blocked until vendor adds their own bank.`);
+      } else {
+        setModMsg(`Vendor bank details saved for ${selectedStall.stallName}.`);
+      }
+    } catch (err) {
+      setModError(err instanceof Error ? err.message : 'Unable to save vendor bank details.');
+    } finally {
+      setEditStallBankBusy(false);
     }
   };
 
@@ -2561,24 +2676,20 @@ export const AdminDashboardPage: React.FC = () => {
     }
 
     const cleanFullName = newVendorFullName.trim();
-    const cleanBusinessName = (newVendorBrand || cleanFullName).trim();
+    const rawNewBrand = newVendorBrand.trim();
     const cleanPhone = normalizeVendorPhone(newVendorPhone);
     const cleanPin = newVendorPin.trim();
 
-    if (cleanFullName.length < 2) {
-      setVendorError('Full Name is required (at least 2 characters).');
+    if (!cleanFullName || cleanFullName.length < 2) {
+      setVendorError('Real Name is required');
       return;
     }
-    if (isEmailLikeString(cleanFullName)) {
-      setVendorError('Full Name cannot be an email address. Enter the vendor\'s real name (e.g. Glory).');
+    if (isInvalidDisplayName(cleanFullName)) {
+      setVendorError('Real Name cannot be an email address or phone number. Enter the vendor\'s real name (e.g. Glory Nwugo).');
       return;
     }
-    if (isEmailLikeString(cleanBusinessName)) {
-      setVendorError('Business Name cannot be an email address.');
-      return;
-    }
-    if (cleanBusinessName.length < 2) {
-      setVendorError('Business Name must be at least 2 characters.');
+    if (rawNewBrand && isInvalidDisplayName(rawNewBrand)) {
+      setVendorError('Brand Name cannot be an email address or phone number.');
       return;
     }
     if (!isValidTenPlusPhone(cleanPhone)) {
@@ -2594,7 +2705,7 @@ export const AdminDashboardPage: React.FC = () => {
     try {
       const created = await adminCreateVendorAccount({
         fullName: cleanFullName,
-        brandName: cleanBusinessName,
+        brandName: rawNewBrand || undefined,
         phone: cleanPhone,
         whatsapp: cleanPhone,
         marketId: newVendorMarketId || undefined,
@@ -2856,6 +2967,7 @@ export const AdminDashboardPage: React.FC = () => {
     setEditingPlanId(plan.id);
     setPlanDraftName(plan.name);
     setPlanDraftAmount(String(plan.amountNaira));
+    setPlanDraftBillingType(inferBillingTypeFromPlan(plan));
     setPlanDraftPeriod(plan.periodLabel || (plan.amountNaira === 0 ? 'Free' : '/month'));
     if (plan.durationHours >= 24 && plan.durationHours % 24 === 0) {
       setPlanDraftDurationUnit('days');
@@ -2873,7 +2985,11 @@ export const AdminDashboardPage: React.FC = () => {
     setPlanDraftMaxPhotos(String(plan.maxPhotosPerProduct || 1));
     const isUnlimited = plan.productLimit < 0;
     setPlanDraftUnlimitedProducts(isUnlimited);
-    setPlanDraftProductLimit(isUnlimited ? '10' : String(plan.productLimit));
+    setPlanDraftProductLimit(isUnlimited ? '50' : String(plan.productLimit));
+    const maxStallsVal = typeof plan.maxStalls === 'number' ? plan.maxStalls : 1;
+    const isUnlimitedStalls = maxStallsVal < 0;
+    setPlanDraftUnlimitedStalls(isUnlimitedStalls);
+    setPlanDraftMaxStalls(isUnlimitedStalls ? '5' : String(Math.max(1, maxStallsVal)));
     setPlanDraftBullets([...(plan.bullets || [])]);
     setNewFeatureInput('');
     setPlanDraftIsActive(plan.isActive !== false);
@@ -2889,17 +3005,21 @@ export const AdminDashboardPage: React.FC = () => {
     setEditingPlanId(null);
     setPlanDraftName('');
     setPlanDraftAmount('1500');
-    setPlanDraftPeriod('/week');
+    setPlanDraftBillingType('monthly');
+    setPlanDraftPeriod('/month');
     setPlanDraftDurationUnit('days');
-    setPlanDraftDurationNum('7');
-    setPlanDraftDurationLabel('7 days');
+    setPlanDraftDurationNum('30');
+    setPlanDraftDurationLabel('30 days');
     setPlanDraftAfterExpiry('Stall temporarily closes until renewed');
     setPlanDraftMaxPhotos('3');
     setPlanDraftUnlimitedProducts(true);
-    setPlanDraftProductLimit('10');
+    setPlanDraftProductLimit('50');
+    setPlanDraftUnlimitedStalls(false);
+    setPlanDraftMaxStalls('1');
     setPlanDraftBullets([
       '3 photos / product',
       'Unlimited products',
+      '1 stall',
       'WhatsApp & Call buyer orders',
     ]);
     setNewFeatureInput('');
@@ -2913,13 +3033,18 @@ export const AdminDashboardPage: React.FC = () => {
     setIsAddingNewPlan(false);
     setEditingPlanId(null);
     setNewFeatureInput('');
+    setPlanManageError(null);
   };
 
-  const handleAddFeatureBullet = () => {
-    const clean = newFeatureInput.trim();
+  const handleAddFeatureBullet = (preset?: string) => {
+    const clean = (preset ?? newFeatureInput).trim();
     if (!clean) return;
-    setPlanDraftBullets((prev) => [...prev, clean.slice(0, 140)]);
-    setNewFeatureInput('');
+    setPlanDraftBullets((prev) =>
+      prev.some((b) => b.toLowerCase() === clean.toLowerCase())
+        ? prev
+        : [...prev, clean.slice(0, 140)]
+    );
+    if (preset === undefined) setNewFeatureInput('');
   };
 
   const handleUpdateFeatureBullet = (idx: number, val: string) => {
@@ -2941,23 +3066,59 @@ export const AdminDashboardPage: React.FC = () => {
       return;
     }
 
-    const parsedAmount = Math.max(0, Math.round(Number(planDraftAmount) || 0));
-    const parsedDurNum = Math.max(1, Math.round(Number(planDraftDurationNum) || 1));
+    const rawAmountNum = Number(planDraftAmount);
+    if (planDraftAmount.trim() === '' || !Number.isFinite(rawAmountNum) || rawAmountNum < 0) {
+      setPlanManageError('Enter a valid Plan Price in Naira (0 or more).');
+      return;
+    }
+    const parsedAmount = Math.min(100000000, Math.round(rawAmountNum));
+
+    const rawDurNum = Number(planDraftDurationNum);
+    if (!Number.isFinite(rawDurNum) || rawDurNum < 1) {
+      setPlanManageError('Duration value must be at least 1.');
+      return;
+    }
+    const parsedDurNum = Math.min(3650, Math.round(rawDurNum));
     const durationHours =
       planDraftDurationUnit === 'days' ? parsedDurNum * 24 : parsedDurNum;
-    const maxPhotosPerProduct = Math.max(
-      1,
-      Math.min(30, Math.round(Number(planDraftMaxPhotos) || 1))
-    );
-    const productLimit = planDraftUnlimitedProducts
-      ? -1
-      : Math.max(1, Math.round(Number(planDraftProductLimit) || 1));
-    const cleanButton = planDraftButtonLabel.trim() || 'Choose Plan';
+
+    const rawMaxPhotos = Number(planDraftMaxPhotos);
+    if (!Number.isFinite(rawMaxPhotos) || rawMaxPhotos < 1 || rawMaxPhotos > 30) {
+      setPlanManageError('Max Product Pictures per product must be between 1 and 30.');
+      return;
+    }
+    const maxPhotosPerProduct = Math.round(rawMaxPhotos);
+
+    let productLimit = -1;
+    if (!planDraftUnlimitedProducts) {
+      const rawProdLimit = Number(planDraftProductLimit);
+      if (!Number.isFinite(rawProdLimit) || rawProdLimit < 1) {
+        setPlanManageError('Max Number of Products must be at least 1 (or check Unlimited).');
+        return;
+      }
+      productLimit = Math.min(100000, Math.round(rawProdLimit));
+    }
+
+    let maxStalls = -1;
+    if (!planDraftUnlimitedStalls) {
+      const rawMaxStalls = Number(planDraftMaxStalls);
+      if (!Number.isFinite(rawMaxStalls) || rawMaxStalls < 1) {
+        setPlanManageError('Max Number of Stalls must be at least 1 (or check Unlimited).');
+        return;
+      }
+      maxStalls = Math.min(1000, Math.round(rawMaxStalls));
+    }
+
+    const cleanButton = planDraftButtonLabel.trim() || (parsedAmount === 0 ? 'Start Free' : 'Choose Plan');
     const cleanPeriod =
       planDraftPeriod.trim() || (parsedAmount === 0 ? 'Free' : '/month');
     const cleanDurLabel =
       planDraftDurationLabel.trim() || formatDurationLabelFromHours(durationHours);
-    const cleanBullets = planDraftBullets.map((b) => b.trim()).filter(Boolean);
+    const pendingFeature = newFeatureInput.trim();
+    const mergedBullets = pendingFeature
+      ? [...planDraftBullets, pendingFeature]
+      : planDraftBullets;
+    const cleanBullets = mergedBullets.map((b) => b.trim()).filter(Boolean);
 
     let targetId = editingPlanId;
     if (isAddingNewPlan || !targetId) {
@@ -2974,12 +3135,14 @@ export const AdminDashboardPage: React.FC = () => {
       amountNaira: parsedAmount,
       priceDisplay: formatNairaPriceDisplay(parsedAmount),
       periodLabel: cleanPeriod,
+      billingType: planDraftBillingType,
       durationHours,
       durationLabel: cleanDurLabel,
       afterExpiryAction:
         planDraftAfterExpiry.trim() || 'Stall temporarily closes until renewed',
       productLimit,
       maxPhotosPerProduct,
+      maxStalls,
       buttonLabel: cleanButton,
       badge: planDraftIsPopular ? 'MOST POPULAR' : undefined,
       highlight: planDraftIsPopular,
@@ -2987,6 +3150,7 @@ export const AdminDashboardPage: React.FC = () => {
       topHomepage: planDraftVerifiedBadge,
       isActive: planDraftIsActive,
       bullets: cleanBullets,
+      updatedAtMs: Date.now(),
     };
 
     setPlanManageBusy(true);
@@ -2994,37 +3158,60 @@ export const AdminDashboardPage: React.FC = () => {
       await saveVendorPlanDefinition(nextPlan);
       setPlanManageMsg(
         isAddingNewPlan
-          ? `New plan "${nextPlan.name}" added and updated immediately across Home, Vendor, and Signup.`
-          : `Plan "${nextPlan.name}" saved and updated immediately across Home, Vendor, and Signup.`
+          ? `Plan Created Successfully — "${nextPlan.name}" is now live across Home, Vendor, and Signup.`
+          : `Plan Updated Successfully — "${nextPlan.name}" saved immediately and live for all vendors.`
       );
       closePlanEditor();
     } catch (err) {
       setPlanManageError(
-        err instanceof Error ? err.message : 'Unable to save price plan.'
+        err instanceof Error ? err.message : 'Unable to save price plan. Please check your connection and try again.'
       );
     } finally {
       setPlanManageBusy(false);
     }
   };
 
-  const handleConfirmDeletePlan = async () => {
+  const handleTogglePlanActive = async (plan: VendorPlanDefinition) => {
+    setPlanManageError(null);
+    setPlanManageMsg(null);
+    setPlanStatusBusyId(plan.id);
+    const nextActive = plan.isActive === false;
+    try {
+      await toggleVendorPlanActive(plan.id, nextActive);
+      setPlanManageMsg(
+        nextActive
+          ? `Plan "${plan.name}" is now Active and visible to new vendors.`
+          : `Plan "${plan.name}" deactivated. New vendors cannot pick it; existing vendors remain safe.`
+      );
+    } catch (err) {
+      setPlanManageError(
+        err instanceof Error ? err.message : 'Unable to update plan status.'
+      );
+    } finally {
+      setPlanStatusBusyId(null);
+    }
+  };
+
+  const handleConfirmDeletePlan = async (mode: 'deactivate' | 'delete' = 'delete') => {
     if (!deleteTargetPlan) return;
     setPlanManageError(null);
     setPlanManageMsg(null);
     setDeletePlanBusy(true);
     try {
-      const deletedName = deleteTargetPlan.name;
+      const targetName = deleteTargetPlan.name;
       if (editingPlanId === deleteTargetPlan.id) {
         closePlanEditor();
       }
-      await deleteVendorPlanDefinition(deleteTargetPlan.id);
+      await deleteVendorPlanDefinition(deleteTargetPlan.id, mode);
       setDeleteTargetPlan(null);
       setPlanManageMsg(
-        `Plan "${deletedName}" deleted and removed immediately across Home, Vendor, and Signup.`
+        mode === 'deactivate'
+          ? `Plan "${targetName}" deactivated. Existing vendors on this plan were NOT deleted.`
+          : `Plan "${targetName}" removed from pricing catalog. Existing vendors were NOT deleted.`
       );
     } catch (err) {
       setPlanManageError(
-        err instanceof Error ? err.message : 'Unable to delete plan.'
+        err instanceof Error ? err.message : 'Unable to update/delete plan.'
       );
       setDeleteTargetPlan(null);
     } finally {
@@ -3672,6 +3859,12 @@ export const AdminDashboardPage: React.FC = () => {
                           </button>
                         </div>
                       </div>
+
+                      <SecurityOtpPrompt
+                        identifier={adminLoginEmail}
+                        role="admin"
+                        channel="email"
+                      />
 
                       {loginError && (
                         <div
@@ -4809,6 +5002,18 @@ export const AdminDashboardPage: React.FC = () => {
         </button>
         <button
           type="button"
+          onClick={() => setActiveTab('security')}
+          className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
+            activeTab === 'security'
+              ? 'bg-[#D4AF37] text-[#0A0A0A]'
+              : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+          }`}
+        >
+          <ShieldCheck className="h-4 w-4" />
+          Security &amp; Logs
+        </button>
+        <button
+          type="button"
           onClick={() => setActiveTab('settings')}
           className={`px-4 py-2 rounded-lg text-sm font-bold cursor-pointer inline-flex items-center gap-2 ${
             activeTab === 'settings'
@@ -5324,29 +5529,41 @@ export const AdminDashboardPage: React.FC = () => {
                         sizeClass="h-10 w-10"
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
-                            {stall.stallName}
-                          </p>
-                          {stall.status === 'suspended' && (
-                            <span className="rounded px-1.5 py-0.5 text-[10px] font-extrabold bg-[#DC2626] text-[#FFFFFF]">
-                              SUSPENDED
-                            </span>
-                          )}
-                          {stall.approvalStatus === 'rejected' && (
-                            <span className="text-[10px] font-bold text-[#DC2626] dark:text-[#F87171]">
-                              REJECTED
-                            </span>
-                          )}
-                          {stall.pictureHidden && (
-                            <span className="text-[10px] font-bold text-[#D4AF37]">
-                              PIC HIDDEN
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
-                          {stall.vendorName} · {stall.marketName} ({stall.state})
-                        </p>
+                        {(() => {
+                          const sDisplay = getStoreDisplayInfo({
+                            realName: stall.vendorName,
+                            brandName: stall.brandName || stall.stallName,
+                            stallName: stall.stallName,
+                          });
+                          return (
+                            <>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                                  {sDisplay.mainName}
+                                </p>
+                                {stall.status === 'suspended' && (
+                                  <span className="rounded px-1.5 py-0.5 text-[10px] font-extrabold bg-[#DC2626] text-[#FFFFFF]">
+                                    SUSPENDED
+                                  </span>
+                                )}
+                                {stall.approvalStatus === 'rejected' && (
+                                  <span className="text-[10px] font-bold text-[#DC2626] dark:text-[#F87171]">
+                                    REJECTED
+                                  </span>
+                                )}
+                                {stall.pictureHidden && (
+                                  <span className="text-[10px] font-bold text-[#D4AF37]">
+                                    PIC HIDDEN
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
+                                {sDisplay.byline ? `${sDisplay.byline} · ` : ''}
+                                {stall.marketName} ({stall.state})
+                              </p>
+                            </>
+                          );
+                        })()}
                       </div>
                     </button>
                     <div className="flex items-center justify-between gap-2 pl-1">
@@ -5469,13 +5686,13 @@ export const AdminDashboardPage: React.FC = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="space-y-1">
                           <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                            Full Name *
+                            Real Name *
                           </label>
                           <Input
                             required
                             value={inlineVendorFullName}
                             onChange={(e) => setInlineVendorFullName(e.target.value)}
-                            placeholder="e.g. Glory Okafor"
+                            placeholder="e.g. Glory Nwugo"
                           />
                         </div>
                         <div className="space-y-1">
@@ -5497,13 +5714,12 @@ export const AdminDashboardPage: React.FC = () => {
                         </div>
                         <div className="space-y-1">
                           <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                            Business Name *
+                            Brand Name (Optional - leave empty if you no get brand name)
                           </label>
                           <Input
-                            required
                             value={inlineVendorBusinessName}
                             onChange={(e) => setInlineVendorBusinessName(e.target.value)}
-                            placeholder="e.g. GLORY'S FRESH SMOOTHIES"
+                            placeholder="e.g. Glory's Fresh Smoothies"
                           />
                         </div>
                         <div className="space-y-1">
@@ -5555,24 +5771,23 @@ export const AdminDashboardPage: React.FC = () => {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                        Stall Name *
-                      </label>
-                      <Input
-                        required
-                        value={stallFormName}
-                        onChange={(e) => setStallFormName(e.target.value)}
-                        placeholder="e.g. GLORY'S FRESH SMOOTHIES"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                        Vendor Display Name *
+                        Real Name *
                       </label>
                       <Input
                         required
                         value={stallFormVendorName}
                         onChange={(e) => setStallFormVendorName(e.target.value)}
-                        placeholder="e.g. Glory"
+                        placeholder="e.g. Glory Nwugo"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        Brand Name (Optional - leave empty if you no get brand name)
+                      </label>
+                      <Input
+                        value={stallFormName}
+                        onChange={(e) => setStallFormName(e.target.value)}
+                        placeholder="e.g. Glory's Fresh Smoothies"
                       />
                     </div>
                     <div className="space-y-1">
@@ -5719,6 +5934,45 @@ export const AdminDashboardPage: React.FC = () => {
                     />
                   </div>
 
+                  {/* Vendor Bank Details (Optional — EMPTY by default, NEVER auto-fill with Owner/SafePay bank) */}
+                  <div className="rounded-xl border border-[#D4AF37]/50 bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3.5 space-y-2.5">
+                    <div>
+                      <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
+                        <Landmark className="h-3.5 w-3.5 text-[#D4AF37]" />
+                        Vendor Bank Details (Optional — leave empty if vendor has not provided)
+                      </p>
+                      <p className="text-[11px] text-[#555555] dark:text-[#CCCCCC]">
+                        Used only for Direct Pay to this vendor. Never enter the EGO OLE SafePay account here.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <Input
+                        list="admin-nigerian-banks"
+                        value={stallFormBankName}
+                        onChange={(e) => setStallFormBankName(e.target.value)}
+                        placeholder="Bank (Opay, Moniepoint, UBA...)"
+                      />
+                      <Input
+                        inputMode="numeric"
+                        maxLength={12}
+                        value={stallFormAccountNumber}
+                        onChange={(e) => setStallFormAccountNumber(cleanAccountDigits(e.target.value).slice(0, 12))}
+                        placeholder="Vendor's own acct no."
+                        className="font-mono"
+                      />
+                      <Input
+                        value={stallFormAccountName}
+                        onChange={(e) => setStallFormAccountName(e.target.value)}
+                        placeholder="Account Name"
+                      />
+                    </div>
+                    <datalist id="admin-nigerian-banks">
+                      {NIGERIAN_BANKS.map((bank) => (
+                        <option key={bank} value={bank} />
+                      ))}
+                    </datalist>
+                  </div>
+
                   {stallFormError && (
                     <div
                       role="alert"
@@ -5760,12 +6014,28 @@ export const AdminDashboardPage: React.FC = () => {
               <div className="space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
                   <div className="min-w-0">
-                    <h2 className="text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
-                      {selectedStall.stallName}
-                    </h2>
-                    <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                      Vendor: {selectedStall.vendorName} · {selectedStall.marketName}, {selectedStall.state} · {selectedStall.phone}
-                    </p>
+                    {(() => {
+                      const selDisplay = getStoreDisplayInfo({
+                        realName: selectedStall.vendorName,
+                        brandName: selectedStall.brandName || selectedStall.stallName,
+                        stallName: selectedStall.stallName,
+                      });
+                      return (
+                        <>
+                          <h2 className="text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                            {selDisplay.mainName}
+                          </h2>
+                          {selDisplay.byline && (
+                            <p className="text-xs font-semibold text-[#D4AF37]">
+                              {selDisplay.byline}
+                            </p>
+                          )}
+                          <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                            {selectedStall.marketName}, {selectedStall.state} · {selectedStall.phone}
+                          </p>
+                        </>
+                      );
+                    })()}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <Button
@@ -5901,6 +6171,69 @@ export const AdminDashboardPage: React.FC = () => {
                     {modMsg}
                   </p>
                 )}
+
+                {/* Vendor Bank Details Editor for Selected Stall */}
+                <div className="rounded-xl border border-[#D4AF37]/50 bg-[#FFFFFF] dark:bg-[#0A0A0A] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
+                        <Landmark className="h-4 w-4 text-[#D4AF37]" />
+                        Vendor Bank Details (Direct Pay)
+                      </h3>
+                      <p className="text-[11px] text-[#555555] dark:text-[#CCCCCC]">
+                        {selectedStall.accountNumber && !isOwnerSafePayAccount(selectedStall.accountNumber, paymentSettings.accountNumber)
+                          ? `Current: ${selectedStall.bankName || ''} · ${selectedStall.accountNumber} · ${selectedStall.accountName || ''}`
+                          : 'EMPTY — Direct Pay is blocked ("This vendor has not added bank details yet.") until vendor or admin adds their own bank.'}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <Input
+                      list="admin-nigerian-banks-edit"
+                      value={editStallBankName}
+                      onChange={(e) => setEditStallBankName(e.target.value)}
+                      placeholder="Bank (Opay, Moniepoint, PalmPay...)"
+                    />
+                    <Input
+                      inputMode="numeric"
+                      maxLength={12}
+                      value={editStallAccountNumber}
+                      onChange={(e) => setEditStallAccountNumber(cleanAccountDigits(e.target.value).slice(0, 12))}
+                      placeholder="Vendor's own acct no."
+                      className="font-mono"
+                    />
+                    <Input
+                      value={editStallAccountName}
+                      onChange={(e) => setEditStallAccountName(e.target.value)}
+                      placeholder="Account Name"
+                    />
+                  </div>
+                  <datalist id="admin-nigerian-banks-edit">
+                    {NIGERIAN_BANKS.map((bank) => (
+                      <option key={bank} value={bank} />
+                    ))}
+                  </datalist>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={editStallBankBusy}
+                      onClick={() => void handleSaveSelectedStallBank(false)}
+                      className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold"
+                    >
+                      <Check className="h-3.5 w-3.5" />
+                      {editStallBankBusy ? 'Saving...' : 'Save Vendor Bank'}
+                    </Button>
+                    <button
+                      type="button"
+                      disabled={editStallBankBusy}
+                      onClick={() => void handleSaveSelectedStallBank(true)}
+                      className="h-9 px-3 rounded-lg border border-[#DC2626] text-[#DC2626] text-xs font-bold hover:bg-[#DC2626]/10 cursor-pointer disabled:opacity-50"
+                    >
+                      Clear Bank
+                    </button>
+                  </div>
+                </div>
 
                 {/* Manage Products for this Stall (Add + Edit + Publish/Unpublish + Delete + Plan Limit Counter) */}
                 <div
@@ -7251,13 +7584,13 @@ export const AdminDashboardPage: React.FC = () => {
                 >
                   <div className="sm:col-span-4 space-y-1">
                     <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Full Name *
+                      Real Name *
                     </label>
                     <Input
                       required
                       value={newVendorFullName}
                       onChange={(e) => setNewVendorFullName(e.target.value)}
-                      placeholder="e.g. Glory Okafor"
+                      placeholder="e.g. Glory Nwugo"
                     />
                   </div>
                   <div className="sm:col-span-4 space-y-1">
@@ -7294,13 +7627,12 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                   <div className="sm:col-span-5 space-y-1">
                     <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Business Name *
+                      Brand Name (Optional - leave empty if you no get brand name)
                     </label>
                     <Input
-                      required
                       value={newVendorBrand}
                       onChange={(e) => setNewVendorBrand(e.target.value)}
-                      placeholder="e.g. GLORY'S FRESH SMOOTHIES"
+                      placeholder="e.g. Glory's Fresh Smoothies"
                     />
                   </div>
                   <div className="sm:col-span-4 space-y-1">
@@ -7485,15 +7817,30 @@ export const AdminDashboardPage: React.FC = () => {
                             />
                           )}
                           <div className="space-y-0.5 min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                                {getSafeVendorDisplayName(v, true)}
-                              </p>
-                              {v.needsNameFix && (
-                                <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#F59E0B] text-[#0A0A0A]">
-                                  NEEDS NAME FIX
-                                </span>
-                              )}
+                            {(() => {
+                              const vDisplay = getStoreDisplayInfo({
+                                realName: v.fullName,
+                                displayName: v.displayName,
+                                brandName: v.brandName,
+                                email: v.email,
+                              });
+                              return (
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <div>
+                                    <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                      {vDisplay.mainName}
+                                    </p>
+                                    {vDisplay.byline && (
+                                      <p className="text-[11px] font-semibold text-[#666666] dark:text-[#A3A3A3]">
+                                        {vDisplay.byline}
+                                      </p>
+                                    )}
+                                  </div>
+                                  {v.needsNameFix && (
+                                    <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#F59E0B] text-[#0A0A0A]">
+                                      NEEDS NAME FIX
+                                    </span>
+                                  )}
                             <span
                               className={`rounded px-2 py-0.5 text-[10px] font-extrabold ${
                                 v.role === 'admin'
@@ -7514,6 +7861,8 @@ export const AdminDashboardPage: React.FC = () => {
                               </span>
                             )}
                           </div>
+                                );
+                              })()}
                           <p className="text-xs font-mono text-[#333333] dark:text-[#F5F5F5]">
                             {v.phone} · Name Code:{' '}
                             <span className="font-bold text-[#D4AF37]">
@@ -7615,16 +7964,17 @@ export const AdminDashboardPage: React.FC = () => {
                               {editingVendorId === v.id ? (
                                 <div className="w-full sm:w-auto flex flex-wrap items-center gap-2 rounded-lg border border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#141414] p-2.5">
                                   <Input
+                                    required
                                     value={editVendorFullName}
                                     onChange={(e) => setEditVendorFullName(e.target.value)}
-                                    placeholder="Full Name (e.g. Glory)"
-                                    className="h-8 w-40 text-xs"
+                                    placeholder="Real Name * (e.g. Glory Nwugo)"
+                                    className="h-8 w-44 text-xs"
                                   />
                                   <Input
                                     value={editVendorBrandName}
                                     onChange={(e) => setEditVendorBrandName(e.target.value)}
-                                    placeholder="Business Name"
-                                    className="h-8 w-40 text-xs"
+                                    placeholder="Brand Name (Optional)"
+                                    className="h-8 w-44 text-xs"
                                   />
                                   <Input
                                     value={editVendorPhone}
@@ -7638,6 +7988,10 @@ export const AdminDashboardPage: React.FC = () => {
                                     onClick={async () => {
                                       setVendorError(null);
                                       setVendorMsg(null);
+                                      if (!editVendorFullName.trim()) {
+                                        setVendorError('Real Name is required');
+                                        return;
+                                      }
                                       setVendorBusy(true);
                                       try {
                                         await adminUpdateVendorDetails({
@@ -7673,10 +8027,12 @@ export const AdminDashboardPage: React.FC = () => {
                                   onClick={() => {
                                     setEditingVendorId(v.id);
                                     const safeFull = getSafeVendorDisplayName(v);
-                                    setEditVendorFullName(safeFull === 'Unnamed Vendor' ? '' : safeFull);
+                                    const brandRaw = (v.brandName || '').trim();
+                                    setEditVendorFullName(safeFull === 'Market Vendor' ? '' : safeFull);
                                     setEditVendorBrandName(
-                                      !isEmailLikeString(v.brandName) && !v.brandName.startsWith('Unnamed Vendor')
-                                        ? v.brandName
+                                      !isInvalidDisplayName(brandRaw, v.email) &&
+                                      brandRaw.toLowerCase() !== safeFull.toLowerCase()
+                                        ? brandRaw
                                         : ''
                                     );
                                     setEditVendorPhone(v.phone || '');
@@ -7860,23 +8216,35 @@ export const AdminDashboardPage: React.FC = () => {
                           />
                         </div>
                         <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
-                              {stall.stallName}
-                            </p>
-                            <span
-                              className={`rounded px-2 py-0.5 text-[10px] font-extrabold ${
-                                stall.status === 'suspended'
-                                  ? 'bg-[#DC2626] text-[#FFFFFF]'
-                                  : 'bg-[#D4AF37] text-[#0A0A0A]'
-                              }`}
-                            >
-                              {stall.status === 'suspended' ? 'SUSPENDED' : 'ACTIVE'}
-                            </span>
-                          </div>
-                          <p className="text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
-                            {stall.vendorName} · {stall.phone} · {stall.marketName}, {stall.state}
-                          </p>
+                          {(() => {
+                            const stDisp = getStoreDisplayInfo({
+                              realName: stall.vendorName,
+                              brandName: stall.brandName || stall.stallName,
+                              stallName: stall.stallName,
+                            });
+                            return (
+                              <>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                                    {stDisp.mainName}
+                                  </p>
+                                  <span
+                                    className={`rounded px-2 py-0.5 text-[10px] font-extrabold ${
+                                      stall.status === 'suspended'
+                                        ? 'bg-[#DC2626] text-[#FFFFFF]'
+                                        : 'bg-[#D4AF37] text-[#0A0A0A]'
+                                    }`}
+                                  >
+                                    {stall.status === 'suspended' ? 'SUSPENDED' : 'ACTIVE'}
+                                  </span>
+                                </div>
+                                <p className="text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
+                                  {stDisp.byline ? `${stDisp.byline} · ` : ''}
+                                  {stall.phone} · {stall.marketName}, {stall.state}
+                                </p>
+                              </>
+                            );
+                          })()}
                         </div>
                       </div>
 
@@ -9659,17 +10027,33 @@ export const AdminDashboardPage: React.FC = () => {
                   Manage Price Plans ({vendorPlanDefinitions.length} Plans)
                 </h2>
                 <p className="text-xs sm:text-sm text-[#333333] dark:text-[#F5F5F5] mt-0.5">
-                  Admin-only controls. Click Edit on any plan (Starter, Daily Hustle, Weekly SME, Monthly Pro, Premium, or custom plans) to update price, duration, photos per product, max products, features, button text, active status, or Most Popular badge. Changes update immediately everywhere and persist across refreshes.
+                  Admin-only controls. Edit any plan to update name, price (₦), billing type, duration, max products, max pictures per product, max stalls, features, status, or badges. Changes save immediately to the database and apply to vendors right away.
                 </p>
               </div>
-              <Button
-                type="button"
-                onClick={openAddNewPlanForm}
-                className="min-h-[44px] px-5 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold shrink-0"
-              >
-                <Plus className="h-4 w-4" />
-                Add New Plan
-              </Button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setPlanManageError(null);
+                    void refreshVendorPlans().then(() => {
+                      setPlanManageMsg('Plans reloaded from database.');
+                    });
+                  }}
+                  className="min-h-[44px] px-4 border-2 border-[#0A0A0A] dark:border-[#D4AF37] font-bold"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  Refresh
+                </Button>
+                <Button
+                  type="button"
+                  onClick={openAddNewPlanForm}
+                  className="min-h-[44px] px-5 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold shrink-0"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add New Plan
+                </Button>
+              </div>
             </div>
 
             {planManageError && (
@@ -9680,20 +10064,36 @@ export const AdminDashboardPage: React.FC = () => {
                 {planManageError}
               </div>
             )}
+            {planSyncWarning && !planManageError && (
+              <div
+                role="status"
+                className="rounded-xl border-2 border-[#D4AF37] bg-[#D4AF37]/15 px-4 py-3 text-xs sm:text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+              >
+                {planSyncWarning}
+              </div>
+            )}
             {planManageMsg && (
-              <div className="rounded-xl border border-[#D4AF37] bg-[#D4AF37]/15 px-4 py-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-                <Check className="h-4 w-4 text-[#D4AF37] shrink-0" />
+              <div className="rounded-xl border border-[#25D366] bg-[#25D366]/15 px-4 py-3 text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                <Check className="h-4 w-4 text-[#15803D] dark:text-[#25D366] shrink-0" />
                 <span>{planManageMsg}</span>
               </div>
             )}
 
-            {/* Plans List Grid — ALL Plans with Edit + Delete */}
+            {/* Plans List Grid — ALL Plans with Edit + Deactivate + Delete */}
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
               {vendorPlanDefinitions.map((plan, planIdx) => {
                 const isInactive = plan.isActive === false;
                 const isPopular = Boolean(plan.highlight || plan.badge);
                 const durationText =
                   plan.durationLabel || formatDurationLabelFromHours(plan.durationHours);
+                const billingLabel = getBillingTypeLabel(inferBillingTypeFromPlan(plan));
+                const maxStallsVal = typeof plan.maxStalls === 'number' ? plan.maxStalls : 1;
+                const vendorsOnPlanCount = vendors.filter(
+                  (v) =>
+                    !v.isDeleted &&
+                    (v.currentPlan === plan.id ||
+                      (!v.currentPlan && plan.id === 'starter'))
+                ).length;
 
                 return (
                   <Card
@@ -9720,13 +10120,12 @@ export const AdminDashboardPage: React.FC = () => {
                         >
                           {isInactive ? 'INACTIVE' : 'ACTIVE'}
                         </span>
-                        {isPopular ? (
+                        <span className="rounded bg-[#F5F5F5] dark:bg-[#1A1A1A] border border-[#333333]/20 px-2 py-0.5 text-[10px] font-mono font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          {billingLabel.toUpperCase()}
+                        </span>
+                        {isPopular && (
                           <span className="rounded bg-[#D4AF37] px-2 py-0.5 text-[10px] font-mono font-extrabold text-[#0A0A0A]">
                             {plan.badge || 'MOST POPULAR'}
-                          </span>
-                        ) : (
-                          <span className="rounded border border-[#333333]/25 px-2 py-0.5 text-[10px] font-mono font-bold text-[#333333] dark:text-[#F5F5F5]/70">
-                            POPULAR: OFF
                           </span>
                         )}
                         {plan.verifiedBadge && (
@@ -9749,20 +10148,29 @@ export const AdminDashboardPage: React.FC = () => {
                             {plan.periodLabel}
                           </span>
                         </div>
+                        <p className="text-[11px] font-semibold text-[#333333] dark:text-[#CCCCCC] mt-0.5">
+                          {vendorsOnPlanCount} {vendorsOnPlanCount === 1 ? 'vendor' : 'vendors'} on this plan
+                        </p>
                       </div>
 
                       <div className="rounded-lg bg-[#F5F5F5] dark:bg-[#1A1A1A] p-3 space-y-1.5 text-xs">
                         <p className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                          Duration: <span className="text-[#D4AF37]">{durationText}</span>
+                          Billing / Duration: <span className="text-[#D4AF37]">{billingLabel} · {durationText}</span>
+                        </p>
+                        <p className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Max Products:{' '}
+                          <span className="font-mono text-[#D4AF37]">
+                            {plan.productLimit < 0 ? 'Unlimited' : plan.productLimit}
+                          </span>
                         </p>
                         <p className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
                           Photos / Product:{' '}
                           <span className="font-mono text-[#D4AF37]">{plan.maxPhotosPerProduct}</span>
                         </p>
                         <p className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                          Max Products:{' '}
+                          Max Stalls:{' '}
                           <span className="font-mono text-[#D4AF37]">
-                            {plan.productLimit < 0 ? 'Unlimited' : plan.productLimit}
+                            {maxStallsVal < 0 ? 'Unlimited' : maxStallsVal}
                           </span>
                         </p>
                         <p className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -9789,24 +10197,42 @@ export const AdminDashboardPage: React.FC = () => {
                       </ul>
                     </div>
 
-                    <div className="flex items-center gap-2 pt-3 border-t border-[#F5F5F5] dark:border-[#333333]">
-                      <Button
-                        type="button"
-                        size="sm"
-                        onClick={() => openEditPlanForm(plan)}
-                        className="flex-1 h-10 bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] hover:bg-[#0A0A0A]/85 font-extrabold"
-                      >
-                        <Pencil className="h-3.5 w-3.5" />
-                        Edit Plan
-                      </Button>
+                    <div className="space-y-2 pt-3 border-t border-[#F5F5F5] dark:border-[#333333]">
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => openEditPlanForm(plan)}
+                          className="flex-1 h-10 bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] hover:bg-[#0A0A0A]/85 font-extrabold"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          Edit Plan
+                        </Button>
+                        <button
+                          type="button"
+                          disabled={planStatusBusyId === plan.id || planManageBusy}
+                          onClick={() => void handleTogglePlanActive(plan)}
+                          className={`inline-flex items-center justify-center h-10 px-3 rounded-lg border text-xs font-extrabold cursor-pointer disabled:opacity-40 ${
+                            isInactive
+                              ? 'border-[#25D366] text-[#15803D] dark:text-[#25D366] hover:bg-[#25D366]/10'
+                              : 'border-[#D4AF37] text-[#0A0A0A] dark:text-[#D4AF37] hover:bg-[#D4AF37]/15'
+                          }`}
+                        >
+                          {planStatusBusyId === plan.id
+                            ? '...'
+                            : isInactive
+                              ? 'Activate'
+                              : 'Deactivate'}
+                        </button>
+                      </div>
                       <button
                         type="button"
-                        disabled={vendorPlanDefinitions.length <= 1 || planManageBusy}
+                        disabled={planManageBusy}
                         onClick={() => setDeleteTargetPlan(plan)}
-                        className="inline-flex items-center justify-center gap-1.5 h-10 px-3.5 rounded-lg border border-[#DC2626] text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10 text-xs font-extrabold cursor-pointer disabled:opacity-40"
+                        className="w-full inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg border border-[#DC2626] text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10 text-xs font-extrabold cursor-pointer disabled:opacity-40"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
-                        Delete
+                        Delete / Deactivate Plan
                       </button>
                     </div>
                   </Card>
@@ -9832,12 +10258,13 @@ export const AdminDashboardPage: React.FC = () => {
                       : `Edit Plan: ${planDraftName || editingPlanId}`}
                   </DialogTitle>
                   <DialogDescription className="text-xs text-[#F5F5F5]/80">
-                    Update price, duration, photos per product, max products, features list, Most Popular badge, status, and button text. Changes update immediately everywhere.
+                    Update name, price, billing type, duration, max products, pictures per product, max stalls, features list, status, and button text. Saves directly to database.
                   </DialogDescription>
                 </DialogHeader>
               </div>
 
               <form
+                noValidate
                 onSubmit={handleSavePricePlan}
                 className="p-5 sm:p-6 space-y-5 max-h-[82vh] overflow-y-auto bg-[#FFFFFF] dark:bg-[#0A0A0A]"
               >
@@ -9850,18 +10277,17 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                 )}
 
-                {/* 1. Plan Name, 2. Price in Naira & Period, 8. Button Text */}
+                {/* 1. Plan Name, 2. Price (₦), Billing Type, Period & Button Text */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
                     <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
                       1. Plan Name *
                     </label>
                     <Input
-                      required
                       maxLength={60}
                       value={planDraftName}
                       onChange={(e) => setPlanDraftName(e.target.value)}
-                      placeholder="e.g. Weekly SME"
+                      placeholder="e.g. Starter, Pro, Premium"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -9869,15 +10295,41 @@ export const AdminDashboardPage: React.FC = () => {
                       2. Plan Price in Naira (₦) *
                     </label>
                     <Input
-                      required
                       type="number"
                       min={0}
                       max={100000000}
                       value={planDraftAmount}
                       onChange={(e) => setPlanDraftAmount(e.target.value)}
-                      placeholder="e.g. 1000"
+                      placeholder="e.g. 2000"
                       className="font-mono"
                     />
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      Billing Type *
+                    </label>
+                    <select
+                      value={planDraftBillingType}
+                      onChange={(e) => {
+                        const bt = e.target.value as VendorPlanBillingType;
+                        setPlanDraftBillingType(bt);
+                        if (bt !== 'custom') {
+                          const defs = getBillingTypeDefaults(bt);
+                          setPlanDraftPeriod(defs.periodLabel);
+                          setPlanDraftDurationNum(String(defs.durationNum));
+                          setPlanDraftDurationUnit(defs.durationUnit);
+                          setPlanDraftDurationLabel(defs.durationLabel);
+                        }
+                      }}
+                      className="w-full h-10 rounded-lg border-2 border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                    >
+                      <option value="free">Free Trial</option>
+                      <option value="daily">Daily</option>
+                      <option value="weekly">Weekly</option>
+                      <option value="monthly">Monthly</option>
+                      <option value="yearly">Yearly</option>
+                      <option value="custom">Custom Duration</option>
+                    </select>
                   </div>
                   <div className="space-y-1.5">
                     <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
@@ -9887,19 +10339,18 @@ export const AdminDashboardPage: React.FC = () => {
                       maxLength={24}
                       value={planDraftPeriod}
                       onChange={(e) => setPlanDraftPeriod(e.target.value)}
-                      placeholder="e.g. Free, /day, /week, /month"
+                      placeholder="e.g. Free, /day, /week, /month, /year"
                     />
                   </div>
-                  <div className="space-y-1.5">
+                  <div className="sm:col-span-2 space-y-1.5">
                     <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                      8. Button Text *
+                      Button Text *
                     </label>
                     <Input
-                      required
                       maxLength={40}
                       value={planDraftButtonLabel}
                       onChange={(e) => setPlanDraftButtonLabel(e.target.value)}
-                      placeholder="e.g. Pay Weekly, Current Plan"
+                      placeholder="e.g. Pay Monthly, Start Free, Go Premium"
                     />
                   </div>
                 </div>
@@ -9912,7 +10363,6 @@ export const AdminDashboardPage: React.FC = () => {
                     </label>
                     <div className="flex gap-2">
                       <Input
-                        required
                         type="number"
                         min={1}
                         max={3650}
@@ -9960,7 +10410,7 @@ export const AdminDashboardPage: React.FC = () => {
                       maxLength={60}
                       value={planDraftDurationLabel}
                       onChange={(e) => setPlanDraftDurationLabel(e.target.value)}
-                      placeholder="e.g. 7 days trial, 30 days"
+                      placeholder="e.g. 7 days trial, 30 days, 1 year"
                     />
                   </div>
                   <div className="sm:col-span-2 space-y-1.5">
@@ -9976,20 +10426,19 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 4. Photos per product & 5. Max Products */}
+                {/* 4. Max Photos / Product, 5. Max Products, & 6. Max Stalls */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
                   <div className="space-y-1.5">
                     <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                      4. Number of Photos per Product *
+                      4. Max Pictures per Product *
                     </label>
                     <Input
-                      required
                       type="number"
                       min={1}
                       max={30}
                       value={planDraftMaxPhotos}
                       onChange={(e) => setPlanDraftMaxPhotos(e.target.value)}
-                      placeholder="e.g. 3"
+                      placeholder="e.g. 5"
                       className="font-mono"
                     />
                   </div>
@@ -10009,16 +10458,45 @@ export const AdminDashboardPage: React.FC = () => {
                       </label>
                       {!planDraftUnlimitedProducts && (
                         <Input
-                          required
                           type="number"
                           min={1}
                           max={100000}
                           value={planDraftProductLimit}
                           onChange={(e) => setPlanDraftProductLimit(e.target.value)}
-                          placeholder="e.g. 3"
+                          placeholder="e.g. 50"
                           className="w-28 font-mono"
                         />
                       )}
+                    </div>
+                  </div>
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      6. Max Number of Stalls
+                    </label>
+                    <div className="flex items-center gap-2.5">
+                      <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer h-10 px-3 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={planDraftUnlimitedStalls}
+                          onChange={(e) => setPlanDraftUnlimitedStalls(e.target.checked)}
+                          className="h-4 w-4 accent-[#D4AF37]"
+                        />
+                        <span>Unlimited</span>
+                      </label>
+                      {!planDraftUnlimitedStalls && (
+                        <Input
+                          type="number"
+                          min={1}
+                          max={1000}
+                          value={planDraftMaxStalls}
+                          onChange={(e) => setPlanDraftMaxStalls(e.target.value)}
+                          placeholder="e.g. 2"
+                          className="w-28 font-mono"
+                        />
+                      )}
+                      <span className="text-[11px] text-[#333333] dark:text-[#CCCCCC]">
+                        How many stalls a vendor on this plan can create.
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -10076,11 +10554,31 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* 6. Services / Features List */}
+                {/* 8. Features List */}
                 <div className="space-y-3 pt-2 border-t border-[#E5E5E5] dark:border-[#333333]">
                   <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                    6. Services / Features List ({planDraftBullets.length})
+                    8. Features List ({planDraftBullets.length})
                   </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      'WhatsApp Order',
+                      'SafePay Protected',
+                      'Direct Pay to Vendor',
+                      'Push Notifications',
+                      'Homepage Boost',
+                      'Verified Badge',
+                      'Priority Support',
+                    ].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => handleAddFeatureBullet(preset)}
+                        className="px-2.5 py-1 rounded-md border border-[#D4AF37]/60 bg-[#D4AF37]/10 text-[11px] font-bold text-[#0A0A0A] dark:text-[#D4AF37] hover:bg-[#D4AF37]/25 cursor-pointer"
+                      >
+                        + {preset}
+                      </button>
+                    ))}
+                  </div>
                   <div className="space-y-2">
                     {planDraftBullets.map((feat, idx) => (
                       <div key={`edit_feat_${idx}`} className="flex items-center gap-2">
@@ -10113,12 +10611,12 @@ export const AdminDashboardPage: React.FC = () => {
                           handleAddFeatureBullet();
                         }
                       }}
-                      placeholder="Add new service/feature (e.g. WhatsApp & Call buyer orders)"
+                      placeholder="Add new feature (e.g. SafePay, Direct Pay, Push Notification)"
                     />
                     <Button
                       type="button"
                       variant="outline"
-                      onClick={handleAddFeatureBullet}
+                      onClick={() => handleAddFeatureBullet()}
                       className="h-10 px-4 border-2 border-[#D4AF37] text-[#0A0A0A] dark:text-[#FFFFFF] font-extrabold shrink-0"
                     >
                       <Plus className="h-4 w-4 text-[#D4AF37]" />
@@ -10142,7 +10640,7 @@ export const AdminDashboardPage: React.FC = () => {
                     className="min-h-[44px] px-6 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold"
                   >
                     <Check className="h-4 w-4" />
-                    {planManageBusy ? 'Saving...' : isAddingNewPlan ? 'Create Plan' : 'Save Changes'}
+                    {planManageBusy ? 'Saving...' : isAddingNewPlan ? 'Save New Plan' : 'Save'}
                   </Button>
                 </div>
               </form>
@@ -10503,6 +11001,12 @@ export const AdminDashboardPage: React.FC = () => {
       )}
 
       {activeTab === 'notifications' && <AdminNotificationsTab />}
+
+      {activeTab === 'security' && (
+        <AdminSecurityPanel
+          adminName={activeAdminAccount?.displayName || user?.displayName || 'Admin'}
+        />
+      )}
 
       {activeTab === 'trash' && <AdminTrashBin />}
 
@@ -11696,7 +12200,7 @@ export const AdminDashboardPage: React.FC = () => {
         </DialogContent>
       </Dialog>
 
-      {/* Delete Price Plan Confirmation Popup */}
+      {/* Delete / Deactivate Price Plan Confirmation Popup */}
       <Dialog
         open={Boolean(deleteTargetPlan)}
         onOpenChange={(open) => {
@@ -11708,38 +12212,63 @@ export const AdminDashboardPage: React.FC = () => {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-2 text-[#FFFFFF] text-lg font-extrabold">
                 <AlertTriangle className="h-5 w-5 text-[#DC2626]" />
-                Delete Price Plan
+                Delete / Deactivate Price Plan
               </DialogTitle>
               <DialogDescription className="text-xs text-[#FFFFFF]/80">
-                Admin Price Plan Confirmation
+                Existing vendors on this plan will NOT be deleted.
               </DialogDescription>
             </DialogHeader>
           </div>
 
           <div className="p-6 space-y-5 bg-[#FFFFFF] dark:bg-[#0A0A0A]">
-            <p className="text-sm sm:text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
-              {deleteTargetPlan
-                ? `Are you sure you want to delete "${deleteTargetPlan.name}" (${deleteTargetPlan.priceDisplay})? It will be removed from Home, Vendor, and Signup pricing immediately.`
-                : ''}
-            </p>
+            {deleteTargetPlan && (() => {
+              const affectedVendors = vendors.filter(
+                (v) =>
+                  !v.isDeleted &&
+                  (v.currentPlan === deleteTargetPlan.id ||
+                    (!v.currentPlan && deleteTargetPlan.id === 'starter'))
+              ).length;
+              return (
+                <div className="space-y-3">
+                  <p className="text-sm sm:text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
+                    Manage &ldquo;{deleteTargetPlan.name}&rdquo; ({deleteTargetPlan.priceDisplay}):
+                  </p>
+                  <div className="rounded-xl border border-[#D4AF37] bg-[#D4AF37]/10 px-4 py-3 text-xs sm:text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    {affectedVendors > 0
+                      ? `${affectedVendors} existing ${affectedVendors === 1 ? 'vendor is' : 'vendors are'} currently on this plan. They will NOT be deleted. Deactivating hides this plan from new vendors while keeping existing vendors safe.`
+                      : 'No vendors are currently on this plan. You can deactivate it (hide from new vendors) or delete it from the catalog.'}
+                  </div>
+                </div>
+              );
+            })()}
 
-            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 flex-wrap">
               <button
                 type="button"
                 disabled={deletePlanBusy}
                 onClick={() => setDeleteTargetPlan(null)}
-                className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#E5E5E5] hover:bg-[#D4D4D4] text-[#0A0A0A] text-sm font-bold cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center justify-center h-11 px-4 rounded-lg bg-[#E5E5E5] hover:bg-[#D4D4D4] text-[#0A0A0A] text-sm font-bold cursor-pointer disabled:opacity-50"
               >
                 Cancel
               </button>
+              {deleteTargetPlan?.isActive !== false && (
+                <button
+                  type="button"
+                  disabled={deletePlanBusy}
+                  onClick={() => void handleConfirmDeletePlan('deactivate')}
+                  className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-sm font-extrabold cursor-pointer disabled:opacity-50"
+                >
+                  {deletePlanBusy ? 'Saving...' : 'Deactivate (Recommended)'}
+                </button>
+              )}
               <button
                 type="button"
-                disabled={deletePlanBusy}
-                onClick={handleConfirmDeletePlan}
+                disabled={deletePlanBusy || vendorPlanDefinitions.length <= 1}
+                onClick={() => void handleConfirmDeletePlan('delete')}
                 className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-sm font-extrabold cursor-pointer disabled:opacity-50"
               >
                 <Trash2 className="h-4 w-4" />
-                {deletePlanBusy ? 'Deleting...' : 'Yes, Delete Plan'}
+                {deletePlanBusy ? 'Deleting...' : 'Delete Plan'}
               </button>
             </div>
           </div>

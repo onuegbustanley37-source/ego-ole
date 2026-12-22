@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express, { type Request, type Response } from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -311,6 +312,52 @@ const DEFAULT_SERVER_TEMPLATES: PushTemplateItem[] = [...PRELOADED_PUSH_TEMPLATE
 
 const PUSH_STORE_PATH = path.resolve(__dirname, 'data', 'scheduled_pushes.json');
 
+interface PushQueueItem {
+  id: string;
+  type: 'new_product' | 'product_update' | 'scheduled' | 'general';
+  title: string;
+  message: string;
+  audience: string;
+  vendorId?: string;
+  vendorName?: string;
+  location?: string;
+  status: 'waiting' | 'paused' | 'sent' | 'cancelled' | 'failed';
+  scheduledFor: string;
+  createdAtMs: number;
+  reason?: string;
+}
+
+interface PushQueueStateStore {
+  allProductPushPaused: boolean;
+  newProductPushPaused: boolean;
+  productUpdatePushPaused: boolean;
+  scheduledPushPaused: boolean;
+  emergencyStopped: boolean;
+  pausedVendorIds: string[];
+  pausedLocations: string[];
+  queueLogs: Array<{
+    id: string;
+    action: string;
+    scope: string;
+    reason?: string;
+    adminName: string;
+    createdAtMs: number;
+  }>;
+  items: PushQueueItem[];
+}
+
+const DEFAULT_PUSH_QUEUE_STATE: PushQueueStateStore = {
+  allProductPushPaused: false,
+  newProductPushPaused: false,
+  productUpdatePushPaused: false,
+  scheduledPushPaused: false,
+  emergencyStopped: false,
+  pausedVendorIds: [],
+  pausedLocations: [],
+  queueLogs: [],
+  items: [],
+};
+
 interface PushSystemStore {
   config: {
     pushEnabled: boolean;
@@ -324,6 +371,23 @@ interface PushSystemStore {
   history: ScheduledPushItem[];
   sentTriggerKeys: string[];
   autoSettings?: AutoPushSettings;
+  inAppNotifications?: ServerInAppNotification[];
+  pushQueueState?: PushQueueStateStore;
+}
+
+interface ServerInAppNotification {
+  id: string;
+  eventType: 'payment_received' | 'payment_confirmed' | 'order_update';
+  title: string;
+  message: string;
+  audience: string;
+  targetVendorId?: string;
+  targetOwnerId?: string;
+  targetStallId?: string;
+  orderCode?: string;
+  url?: string;
+  read: boolean;
+  createdAtMs: number;
 }
 
 const pushStore: PushSystemStore = {
@@ -372,6 +436,8 @@ const pushStore: PushSystemStore = {
     },
   ],
   sentTriggerKeys: [],
+  inAppNotifications: [],
+  pushQueueState: { ...DEFAULT_PUSH_QUEUE_STATE },
 };
 
 function loadPushStore() {
@@ -380,6 +446,12 @@ function loadPushStore() {
       const raw = fs.readFileSync(PUSH_STORE_PATH, 'utf-8');
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
+        if (parsed.pushQueueState && typeof parsed.pushQueueState === 'object') {
+          pushStore.pushQueueState = {
+            ...DEFAULT_PUSH_QUEUE_STATE,
+            ...parsed.pushQueueState,
+          };
+        }
         if (Array.isArray(parsed.templates) && parsed.templates.length > 0) {
           // Keep only the 31 new 24/7 EGO OLE? templates (tpl_01..tpl_31), preserving enabled toggles
           const savedMap = new Map<string, PushTemplateItem>(
@@ -406,6 +478,9 @@ function loadPushStore() {
         if (Array.isArray(parsed.scheduled)) pushStore.scheduled = parsed.scheduled;
         if (Array.isArray(parsed.history)) pushStore.history = parsed.history;
         if (Array.isArray(parsed.sentTriggerKeys)) pushStore.sentTriggerKeys = parsed.sentTriggerKeys;
+        if (Array.isArray(parsed.inAppNotifications)) {
+          pushStore.inAppNotifications = parsed.inAppNotifications.slice(0, 200);
+        }
         if (parsed.config && typeof parsed.config === 'object') {
           if (typeof parsed.config.pushEnabled === 'boolean') {
             serverPushConfig.pushEnabled = parsed.config.pushEnabled;
@@ -458,6 +533,33 @@ function matchSubscriberAudience(sub: RegisteredPushSubscriber, audience: string
   return true;
 }
 
+function matchSubscriberTarget(
+  sub: RegisteredPushSubscriber,
+  audience: string,
+  targetVendorId?: string,
+  targetOwnerId?: string
+): boolean {
+  const cleanVendor = (targetVendorId || '').trim();
+  const cleanOwner = (targetOwnerId || '').trim();
+  if (cleanVendor) {
+    if (
+      sub.vendorId === cleanVendor ||
+      sub.ownerId === cleanVendor ||
+      sub.subscriberId === cleanVendor
+    ) {
+      return true;
+    }
+    return false;
+  }
+  if (cleanOwner) {
+    if (sub.ownerId === cleanOwner || sub.subscriberId === cleanOwner) {
+      return true;
+    }
+    return false;
+  }
+  return matchSubscriberAudience(sub, audience);
+}
+
 async function dispatchPushToAudience(params: {
   title: string;
   message: string;
@@ -465,6 +567,8 @@ async function dispatchPushToAudience(params: {
   imageUrl?: string;
   url?: string;
   tag?: string;
+  targetVendorId?: string;
+  targetOwnerId?: string;
 }): Promise<{
   onesignalSent: number;
   webPushSent: number;
@@ -514,9 +618,22 @@ async function dispatchPushToAudience(params: {
         osBody.filters = [{ field: 'tag', key: 'state', relation: '=', value: stateName }];
       }
 
-      const osPlayerIds = Array.from(pushSubscribers.values())
-        .filter((s) => s.provider === 'onesignal' && s.token && matchSubscriberAudience(s, aud))
-        .map((s) => s.token);
+      const targetedOsIds = (params.targetVendorId || params.targetOwnerId)
+        ? Array.from(pushSubscribers.values())
+            .filter(
+              (s) =>
+                s.provider === 'onesignal' &&
+                s.token &&
+                matchSubscriberTarget(s, aud, params.targetVendorId, params.targetOwnerId)
+            )
+            .map((s) => s.token)
+        : [];
+      const osPlayerIds =
+        targetedOsIds.length > 0
+          ? targetedOsIds
+          : Array.from(pushSubscribers.values())
+              .filter((s) => s.provider === 'onesignal' && s.token && matchSubscriberAudience(s, aud))
+              .map((s) => s.token);
       if (osPlayerIds.length > 0) {
         delete osBody.included_segments;
         delete osBody.filters;
@@ -545,10 +662,19 @@ async function dispatchPushToAudience(params: {
     }
   }
 
-  // 2. Real Built-in VAPID Web Push dispatch
-  const matchingWebSubs = Array.from(pushSubscribers.values()).filter(
-    (s) => s.enabled && s.subscription && matchSubscriberAudience(s, aud)
+  // 2. Real Built-in VAPID Web Push dispatch (target exact vendor/buyer first, fallback to audience)
+  const allEnabledWebSubs = Array.from(pushSubscribers.values()).filter(
+    (s) => s.enabled && s.subscription
   );
+  const targetedWebSubs = (params.targetVendorId || params.targetOwnerId)
+    ? allEnabledWebSubs.filter((s) =>
+        matchSubscriberTarget(s, aud, params.targetVendorId, params.targetOwnerId)
+      )
+    : [];
+  const matchingWebSubs =
+    targetedWebSubs.length > 0
+      ? targetedWebSubs
+      : allEnabledWebSubs.filter((s) => matchSubscriberAudience(s, aud));
   const eligibleWebPush = matchingWebSubs.length;
 
   if (webPushClient && runtimeVapidKeys.publicKey && matchingWebSubs.length > 0) {
@@ -885,7 +1011,42 @@ async function runWithRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.use(express.json({ limit: '8mb' }));
+
+  // Defense-in-depth security headers
+  app.use((req: Request, res: Response, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=()');
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+    if (req.secure || forwardedProto === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
+  // Strip prototype pollution keys from incoming JSON bodies and query objects
+  const stripUnsafeObjectKeys = (value: unknown, depth = 0): void => {
+    if (!value || typeof value !== 'object' || depth > 8) return;
+    if (Array.isArray(value)) {
+      for (const item of value) stripUnsafeObjectKeys(item, depth + 1);
+      return;
+    }
+    const obj = value as Record<string, unknown>;
+    for (const key of Object.keys(obj)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        delete obj[key];
+      } else {
+        stripUnsafeObjectKeys(obj[key], depth + 1);
+      }
+    }
+  };
+  app.use((req: Request, _res: Response, next) => {
+    if (req.body && typeof req.body === 'object') stripUnsafeObjectKeys(req.body);
+    if (req.query && typeof req.query === 'object') stripUnsafeObjectKeys(req.query);
+    next();
+  });
 
   // Ensure API responses, HTML shell, manifest, service worker, and version.json are never served stale
   app.use((req: Request, res: Response, next) => {
@@ -1690,6 +1851,27 @@ async function startServer() {
           ? body.imageUrl.trim().slice(0, 500)
           : undefined;
       const templateId = typeof body.templateId === 'string' ? body.templateId.trim() : undefined;
+      const targetVendorId =
+        typeof body.targetVendorId === 'string' && body.targetVendorId.trim()
+          ? body.targetVendorId.trim().slice(0, 128)
+          : undefined;
+      const targetOwnerId =
+        typeof body.targetOwnerId === 'string' && body.targetOwnerId.trim()
+          ? body.targetOwnerId.trim().slice(0, 128)
+          : undefined;
+      const targetStallId =
+        typeof body.targetStallId === 'string' && body.targetStallId.trim()
+          ? body.targetStallId.trim().slice(0, 128)
+          : undefined;
+      const orderCode =
+        typeof body.orderCode === 'string' && body.orderCode.trim()
+          ? body.orderCode.trim().slice(0, 64)
+          : undefined;
+      const eventTypeRaw = typeof body.eventType === 'string' ? body.eventType.trim() : '';
+      const eventType: ServerInAppNotification['eventType'] =
+        eventTypeRaw === 'payment_received' || eventTypeRaw === 'payment_confirmed'
+          ? eventTypeRaw
+          : 'order_update';
       const targetPath = resolvePushTargetPath(body.url, templateId, title);
 
       if (!title || !message) {
@@ -1697,8 +1879,32 @@ async function startServer() {
         return;
       }
 
+      // Persist in-app notification so vendor/buyer sees it even if phone was offline
+      if (targetVendorId || targetOwnerId || targetStallId || orderCode) {
+        if (!Array.isArray(pushStore.inAppNotifications)) {
+          pushStore.inAppNotifications = [];
+        }
+        const inAppItem: ServerInAppNotification = {
+          id: `inapp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+          eventType,
+          title,
+          message,
+          audience,
+          targetVendorId,
+          targetOwnerId,
+          targetStallId,
+          orderCode,
+          url: targetPath,
+          read: false,
+          createdAtMs: Date.now(),
+        };
+        pushStore.inAppNotifications.unshift(inAppItem);
+        pushStore.inAppNotifications = pushStore.inAppNotifications.slice(0, 200);
+        savePushStore();
+      }
+
       console.log(
-        `[Manual Push] Dispatching real Web Push: "${title}" (opens ${targetPath}) to audience "${audience}"...`
+        `[Manual Push] Dispatching real Web Push: "${title}" (opens ${targetPath}) to audience "${audience}"${targetVendorId ? ` vendor=${targetVendorId}` : ''}${targetOwnerId ? ` owner=${targetOwnerId}` : ''}...`
       );
 
       const result = await dispatchPushToAudience({
@@ -1707,7 +1913,9 @@ async function startServer() {
         audience,
         imageUrl,
         url: targetPath,
-        tag: `ego_ole_manual_${Date.now().toString(36)}`,
+        tag: orderCode ? `ego_ole_order_${orderCode}` : `ego_ole_manual_${Date.now().toString(36)}`,
+        targetVendorId,
+        targetOwnerId,
       });
 
       const totalDelivered = (result.onesignalSent || 0) + (result.webPushSent || 0);
@@ -1751,6 +1959,44 @@ async function startServer() {
       console.error('Failed to dispatch custom push:', err);
       res.status(500).json({ ok: false, error: 'Failed to send custom push notification.' });
     }
+  });
+
+  // In-App Notifications list (persisted on server so offline phones see payment alerts when online)
+  app.get('/api/notifications/in-app', (req: Request, res: Response) => {
+    const vendorId = typeof req.query.vendorId === 'string' ? req.query.vendorId.trim() : '';
+    const ownerId = typeof req.query.ownerId === 'string' ? req.query.ownerId.trim() : '';
+    const stallId = typeof req.query.stallId === 'string' ? req.query.stallId.trim() : '';
+    const list = Array.isArray(pushStore.inAppNotifications) ? pushStore.inAppNotifications : [];
+    const filtered = list.filter((item) => {
+      if (stallId && item.targetStallId === stallId) return true;
+      if (vendorId && item.targetVendorId === vendorId) return true;
+      if (ownerId && (item.targetOwnerId === ownerId || item.targetVendorId === ownerId)) return true;
+      return !vendorId && !ownerId && !stallId;
+    });
+    res.json({ ok: true, notifications: filtered.slice(0, 60) });
+  });
+
+  app.post('/api/notifications/in-app/read', (req: Request, res: Response) => {
+    const body = (req.body || {}) as { id?: string; ids?: string[] };
+    const idSet = new Set<string>();
+    if (typeof body.id === 'string' && body.id.trim()) idSet.add(body.id.trim());
+    if (Array.isArray(body.ids)) {
+      for (const x of body.ids) {
+        if (typeof x === 'string' && x.trim()) idSet.add(x.trim());
+      }
+    }
+    if (!Array.isArray(pushStore.inAppNotifications)) {
+      pushStore.inAppNotifications = [];
+    }
+    let changed = false;
+    for (const item of pushStore.inAppNotifications) {
+      if (idSet.has(item.id) && !item.read) {
+        item.read = true;
+        changed = true;
+      }
+    }
+    if (changed) savePushStore();
+    res.json({ ok: true });
   });
 
   app.post('/api/push/schedule', async (req: Request, res: Response) => {
@@ -2044,6 +2290,147 @@ async function startServer() {
     } catch (err) {
       console.error('Failed to perform history action:', err);
       res.status(500).json({ error: 'Unable to process action.' });
+    }
+  });
+
+  app.get('/api/push/queue', (_req: Request, res: Response) => {
+    try {
+      if (!pushStore.pushQueueState) {
+        pushStore.pushQueueState = { ...DEFAULT_PUSH_QUEUE_STATE };
+      }
+      res.json({ ok: true, queueState: pushStore.pushQueueState });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: 'Failed to fetch push queue.' });
+    }
+  });
+
+  app.post('/api/push/queue/control', (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : '';
+      const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
+      const adminName = typeof body.adminName === 'string' ? body.adminName.trim().slice(0, 100) : 'Admin';
+      const vendorId = typeof body.vendorId === 'string' ? body.vendorId.trim() : '';
+      const location = typeof body.location === 'string' ? body.location.trim() : '';
+
+      if (!pushStore.pushQueueState) {
+        pushStore.pushQueueState = { ...DEFAULT_PUSH_QUEUE_STATE };
+      }
+      const st = pushStore.pushQueueState;
+      let scope = 'general';
+
+      if (action === 'pause_all_product') {
+        st.allProductPushPaused = true;
+        scope = 'All Product Push';
+      } else if (action === 'resume_all_product') {
+        st.allProductPushPaused = false;
+        scope = 'All Product Push';
+      } else if (action === 'pause_new_product') {
+        st.newProductPushPaused = true;
+        scope = 'New Product Push';
+      } else if (action === 'resume_new_product') {
+        st.newProductPushPaused = false;
+        scope = 'New Product Push';
+      } else if (action === 'pause_update_product') {
+        st.productUpdatePushPaused = true;
+        scope = 'Product Update Push';
+      } else if (action === 'resume_update_product') {
+        st.productUpdatePushPaused = false;
+        scope = 'Product Update Push';
+      } else if (action === 'pause_scheduled') {
+        st.scheduledPushPaused = true;
+        scope = 'Scheduled Push';
+      } else if (action === 'resume_scheduled') {
+        st.scheduledPushPaused = false;
+        scope = 'Scheduled Push';
+      } else if (action === 'emergency_stop') {
+        st.emergencyStopped = true;
+        scope = 'Emergency Stop All Push';
+      } else if (action === 'resume_emergency') {
+        st.emergencyStopped = false;
+        st.allProductPushPaused = false;
+        st.newProductPushPaused = false;
+        st.productUpdatePushPaused = false;
+        st.scheduledPushPaused = false;
+        scope = 'Resume All Push';
+      } else if (action === 'pause_vendor' && vendorId) {
+        if (!st.pausedVendorIds.includes(vendorId)) st.pausedVendorIds.push(vendorId);
+        scope = `Vendor: ${vendorId}`;
+      } else if (action === 'resume_vendor' && vendorId) {
+        st.pausedVendorIds = st.pausedVendorIds.filter((v) => v !== vendorId);
+        scope = `Vendor: ${vendorId}`;
+      } else if (action === 'pause_location' && location) {
+        if (!st.pausedLocations.includes(location)) st.pausedLocations.push(location);
+        scope = `Location: ${location}`;
+      } else if (action === 'resume_location' && location) {
+        st.pausedLocations = st.pausedLocations.filter((l) => l.toLowerCase() !== location.toLowerCase());
+        scope = `Location: ${location}`;
+      }
+
+      // Re-evaluate item statuses in queue
+      st.items = st.items.map((item) => {
+        const isProduct = item.type === 'new_product' || item.type === 'product_update';
+        const isNew = item.type === 'new_product';
+        const isUpd = item.type === 'product_update';
+        const isSched = item.type === 'scheduled';
+        const vendorPaused = item.vendorId && st.pausedVendorIds.includes(item.vendorId);
+        const locPaused = item.location && st.pausedLocations.some((l) => l.toLowerCase() === item.location?.toLowerCase());
+
+        const shouldPause =
+          st.emergencyStopped ||
+          vendorPaused ||
+          locPaused ||
+          (isProduct && st.allProductPushPaused) ||
+          (isNew && st.newProductPushPaused) ||
+          (isUpd && st.productUpdatePushPaused) ||
+          (isSched && st.scheduledPushPaused);
+
+        if (item.status === 'waiting' || item.status === 'paused') {
+          return { ...item, status: shouldPause ? 'paused' : 'waiting' };
+        }
+        return item;
+      });
+
+      st.queueLogs.unshift({
+        id: `qlog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        action,
+        scope,
+        reason: reason || undefined,
+        adminName,
+        createdAtMs: Date.now(),
+      });
+      st.queueLogs = st.queueLogs.slice(0, 100);
+
+      savePushStore();
+      res.json({ ok: true, queueState: st });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Control action failed.' });
+    }
+  });
+
+  app.post('/api/push/queue/clear', (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const adminName = typeof body.adminName === 'string' ? body.adminName.trim() : 'Admin';
+      const reason = typeof body.reason === 'string' ? body.reason.trim() : 'Queue cleared';
+
+      if (!pushStore.pushQueueState) {
+        pushStore.pushQueueState = { ...DEFAULT_PUSH_QUEUE_STATE };
+      }
+      const st = pushStore.pushQueueState;
+      st.items = [];
+      st.queueLogs.unshift({
+        id: `qlog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        action: 'clear_queue',
+        scope: 'Queue',
+        reason,
+        adminName,
+        createdAtMs: Date.now(),
+      });
+      savePushStore();
+      res.json({ ok: true, queueState: st });
+    } catch (err) {
+      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Clear queue failed.' });
     }
   });
 
@@ -2623,6 +3010,1047 @@ async function startServer() {
         ok: false,
         error: err instanceof Error ? err.message : 'Unable to record app install.',
       });
+    }
+  });
+
+  // =========================================================================
+  // VENDOR PRICE PLANS STORE & REST API (Atomic JSON persistence)
+  // =========================================================================
+  const VENDOR_PLANS_STORE_PATH = path.resolve(__dirname, 'data', 'vendor_plans.json');
+
+  interface ServerVendorPlan {
+    id: string;
+    name: string;
+    amountNaira: number;
+    priceDisplay: string;
+    periodLabel: string;
+    billingType?: 'free' | 'daily' | 'weekly' | 'monthly' | 'yearly' | 'custom';
+    durationHours: number;
+    durationLabel?: string;
+    afterExpiryAction?: string;
+    productLimit: number;
+    maxPhotosPerProduct: number;
+    maxStalls?: number;
+    buttonLabel: string;
+    badge?: string;
+    verifiedBadge?: boolean;
+    topHomepage?: boolean;
+    highlight?: boolean;
+    isActive?: boolean;
+    bullets: string[];
+    updatedAtMs?: number;
+  }
+
+  interface ServerVendorPlansSnapshot {
+    plans: ServerVendorPlan[];
+    version: number;
+    updatedAt: string;
+  }
+
+  const DEFAULT_SERVER_PLANS: ServerVendorPlan[] = [
+    {
+      id: 'starter',
+      name: 'Starter',
+      amountNaira: 0,
+      priceDisplay: '₦0',
+      periodLabel: 'Free',
+      billingType: 'free',
+      durationHours: 24 * 7,
+      durationLabel: '7 days trial',
+      afterExpiryAction: 'Stall temporarily closes until vendor upgrades or renews',
+      productLimit: 3,
+      maxPhotosPerProduct: 1,
+      maxStalls: 1,
+      buttonLabel: 'Start Free',
+      isActive: true,
+      bullets: [
+        '1 photo / product',
+        'Max 3 products total',
+        '1 stall',
+        '7 days trial',
+        'WhatsApp & Call buyer orders',
+      ],
+    },
+    {
+      id: 'daily',
+      name: 'Daily Hustle',
+      amountNaira: 300,
+      priceDisplay: '₦300',
+      periodLabel: '/day',
+      billingType: 'daily',
+      durationHours: 24,
+      durationLabel: '1 day',
+      afterExpiryAction: 'Stall temporarily closes after 24 hours until renewed',
+      productLimit: -1,
+      maxPhotosPerProduct: 3,
+      maxStalls: 1,
+      buttonLabel: 'Pay Daily',
+      isActive: true,
+      bullets: [
+        '3 photos / product',
+        'Unlimited products for 1 day',
+        '1 stall',
+        'Expires after 24 hours',
+        'Instant stall visibility',
+      ],
+    },
+    {
+      id: 'weekly',
+      name: 'Weekly SME',
+      amountNaira: 1000,
+      priceDisplay: '₦1,000',
+      periodLabel: '/week',
+      billingType: 'weekly',
+      durationHours: 24 * 7,
+      durationLabel: '7 days',
+      afterExpiryAction: 'Stall temporarily closes after 7 days until renewed',
+      productLimit: -1,
+      maxPhotosPerProduct: 3,
+      maxStalls: 1,
+      buttonLabel: 'Pay Weekly',
+      badge: 'MOST POPULAR',
+      highlight: true,
+      isActive: true,
+      bullets: [
+        '3 photos / product',
+        'Unlimited products for 7 days',
+        '1 stall',
+        'Market-day visibility across Southeast',
+        'Live price tracking on Cheapest Today',
+      ],
+    },
+    {
+      id: 'pro',
+      name: 'Monthly Pro',
+      amountNaira: 2000,
+      priceDisplay: '₦2,000',
+      periodLabel: '/month',
+      billingType: 'monthly',
+      durationHours: 24 * 30,
+      durationLabel: '30 days',
+      afterExpiryAction: 'Stall temporarily closes after 30 days until renewed',
+      productLimit: -1,
+      maxPhotosPerProduct: 5,
+      maxStalls: 2,
+      buttonLabel: 'Pay Monthly',
+      isActive: true,
+      bullets: [
+        '5 photos / product',
+        'Unlimited products for 30 days',
+        'Up to 2 stalls',
+        'Full stall analytics & orders',
+        'Full month uninterrupted selling',
+      ],
+    },
+    {
+      id: 'premium',
+      name: 'Premium',
+      amountNaira: 5000,
+      priceDisplay: '₦5,000',
+      periodLabel: '/month',
+      billingType: 'monthly',
+      durationHours: 24 * 30,
+      durationLabel: '30 days',
+      afterExpiryAction: 'Verified badge and homepage boost pause after 30 days until renewed',
+      productLimit: -1,
+      maxPhotosPerProduct: 10,
+      maxStalls: -1,
+      buttonLabel: 'Go Premium',
+      verifiedBadge: true,
+      topHomepage: true,
+      isActive: true,
+      bullets: [
+        '10 photos / product',
+        'Unlimited products for 30 days',
+        'Unlimited stalls',
+        'Top of homepage + Verified badge',
+        'Priority support',
+      ],
+    },
+  ];
+
+  function sanitizeServerPlanId(raw: unknown): string {
+    const cleaned = String(raw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 48);
+    return cleaned || `plan_${Date.now().toString(36)}`;
+  }
+
+  function normalizeServerPlan(
+    raw: Partial<ServerVendorPlan>,
+    fallback?: ServerVendorPlan
+  ): ServerVendorPlan {
+    const id = sanitizeServerPlanId(raw.id || fallback?.id);
+    const name = String(raw.name ?? fallback?.name ?? 'Custom Plan').trim().slice(0, 60) || 'Custom Plan';
+    const rawAmount = Number(raw.amountNaira);
+    const amountNaira = Number.isFinite(rawAmount) && rawAmount >= 0
+      ? Math.min(100000000, Math.round(rawAmount))
+      : fallback?.amountNaira ?? 0;
+    const priceDisplay = amountNaira === 0 ? '₦0' : `₦${amountNaira.toLocaleString()}`;
+    const periodLabel = (
+      typeof raw.periodLabel === 'string' && raw.periodLabel.trim()
+        ? raw.periodLabel.trim()
+        : amountNaira === 0
+          ? 'Free'
+          : fallback?.periodLabel || '/month'
+    ).slice(0, 24);
+    const rawHours = Number(raw.durationHours);
+    const durationHours = Number.isFinite(rawHours) && rawHours >= 1
+      ? Math.min(100000, Math.round(rawHours))
+      : fallback?.durationHours ?? 24 * 30;
+    const durationLabel = (
+      typeof raw.durationLabel === 'string' && raw.durationLabel.trim()
+        ? raw.durationLabel.trim()
+        : fallback?.durationLabel || (durationHours % 24 === 0 ? `${durationHours / 24} days` : `${durationHours} hours`)
+    ).slice(0, 60);
+    const allowedBilling = new Set(['free', 'daily', 'weekly', 'monthly', 'yearly', 'custom']);
+    const billingTypeRaw = String(raw.billingType ?? fallback?.billingType ?? '').trim().toLowerCase();
+    const billingType: ServerVendorPlan['billingType'] = allowedBilling.has(billingTypeRaw)
+      ? (billingTypeRaw as ServerVendorPlan['billingType'])
+      : amountNaira <= 0
+        ? 'free'
+        : periodLabel.toLowerCase().includes('year') || durationHours >= 24 * 360
+          ? 'yearly'
+          : periodLabel.toLowerCase().includes('week') || durationHours === 24 * 7
+            ? 'weekly'
+            : periodLabel.toLowerCase().includes('day') || durationHours === 24
+              ? 'daily'
+              : 'monthly';
+    const rawProdLimit = Number(raw.productLimit);
+    const productLimit = raw.productLimit !== undefined && Number.isFinite(rawProdLimit)
+      ? rawProdLimit < 0
+        ? -1
+        : Math.min(100000, Math.max(1, Math.round(rawProdLimit)))
+      : fallback?.productLimit ?? -1;
+    const rawMaxPhotos = Number(raw.maxPhotosPerProduct);
+    const maxPhotosPerProduct = raw.maxPhotosPerProduct !== undefined && Number.isFinite(rawMaxPhotos) && rawMaxPhotos >= 1
+      ? Math.min(30, Math.round(rawMaxPhotos))
+      : fallback?.maxPhotosPerProduct ?? 3;
+    const rawMaxStalls = Number(raw.maxStalls);
+    const maxStalls = raw.maxStalls !== undefined && Number.isFinite(rawMaxStalls)
+      ? rawMaxStalls < 0
+        ? -1
+        : Math.min(1000, Math.max(1, Math.round(rawMaxStalls)))
+      : fallback?.maxStalls ?? 1;
+    const buttonLabel = (
+      typeof raw.buttonLabel === 'string' && raw.buttonLabel.trim()
+        ? raw.buttonLabel.trim()
+        : fallback?.buttonLabel || (amountNaira === 0 ? 'Start Free' : 'Choose Plan')
+    ).slice(0, 40);
+    const highlight = typeof raw.highlight === 'boolean' ? raw.highlight : Boolean(fallback?.highlight);
+    const badge =
+      typeof raw.badge === 'string' && raw.badge.trim()
+        ? raw.badge.trim().slice(0, 32)
+        : highlight
+          ? 'MOST POPULAR'
+          : undefined;
+    const verifiedBadge =
+      typeof raw.verifiedBadge === 'boolean' ? raw.verifiedBadge : Boolean(fallback?.verifiedBadge);
+    const topHomepage =
+      typeof raw.topHomepage === 'boolean' ? raw.topHomepage : Boolean(fallback?.topHomepage);
+    const isActive =
+      typeof raw.isActive === 'boolean' ? raw.isActive : fallback?.isActive ?? true;
+    const afterExpiryAction = (
+      typeof raw.afterExpiryAction === 'string'
+        ? raw.afterExpiryAction.trim()
+        : fallback?.afterExpiryAction || 'Stall temporarily closes until renewed'
+    ).slice(0, 180);
+    const bullets = Array.isArray(raw.bullets)
+      ? raw.bullets.map((b) => String(b || '').trim().slice(0, 140)).filter(Boolean).slice(0, 24)
+      : fallback?.bullets || [];
+
+    return {
+      id,
+      name,
+      amountNaira,
+      priceDisplay,
+      periodLabel,
+      billingType,
+      durationHours,
+      durationLabel,
+      afterExpiryAction,
+      productLimit,
+      maxPhotosPerProduct,
+      maxStalls,
+      buttonLabel,
+      badge,
+      verifiedBadge,
+      topHomepage,
+      highlight,
+      isActive,
+      bullets,
+      updatedAtMs: typeof raw.updatedAtMs === 'number' && raw.updatedAtMs > 0 ? raw.updatedAtMs : Date.now(),
+    };
+  }
+
+  function loadVendorPlansStore(): ServerVendorPlansSnapshot {
+    try {
+      if (!fs.existsSync(VENDOR_PLANS_STORE_PATH)) {
+        return {
+          plans: DEFAULT_SERVER_PLANS.map((p) => normalizeServerPlan(p, p)),
+          version: 0,
+          updatedAt: '',
+        };
+      }
+      const raw = fs.readFileSync(VENDOR_PLANS_STORE_PATH, 'utf-8');
+      const parsed = JSON.parse(raw) as Partial<ServerVendorPlansSnapshot> | ServerVendorPlan[];
+      const rawList = Array.isArray(parsed)
+        ? parsed
+        : Array.isArray(parsed?.plans)
+          ? parsed.plans
+          : [];
+      if (rawList.length === 0) {
+        return {
+          plans: DEFAULT_SERVER_PLANS.map((p) => normalizeServerPlan(p, p)),
+          version: 0,
+          updatedAt: '',
+        };
+      }
+      const seen = new Set<string>();
+      const normalized: ServerVendorPlan[] = [];
+      for (const item of rawList) {
+        if (!item || typeof item !== 'object') continue;
+        const fb = DEFAULT_SERVER_PLANS.find((d) => d.id === (item as ServerVendorPlan).id);
+        const norm = normalizeServerPlan(item as Partial<ServerVendorPlan>, fb);
+        if (!seen.has(norm.id)) {
+          seen.add(norm.id);
+          normalized.push(norm);
+        }
+      }
+      const version = !Array.isArray(parsed) && Number(parsed?.version) > 0 ? Number(parsed.version) : 0;
+      const updatedAt = !Array.isArray(parsed) && typeof parsed?.updatedAt === 'string' ? parsed.updatedAt : '';
+      return {
+        plans: normalized.length > 0 ? normalized : DEFAULT_SERVER_PLANS.map((p) => normalizeServerPlan(p, p)),
+        version,
+        updatedAt,
+      };
+    } catch (err) {
+      console.warn('[Vendor Plans Store Load Warn]', err);
+      return {
+        plans: DEFAULT_SERVER_PLANS.map((p) => normalizeServerPlan(p, p)),
+        version: 0,
+        updatedAt: '',
+      };
+    }
+  }
+
+  function saveVendorPlansStore(
+    plans: ServerVendorPlan[],
+    forcedVersion?: number
+  ): ServerVendorPlansSnapshot {
+    const dir = path.dirname(VENDOR_PLANS_STORE_PATH);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const nowMs = Date.now();
+    const version = forcedVersion && forcedVersion > 0 ? forcedVersion : nowMs;
+    const updatedAt = new Date(version).toISOString();
+    const snapshot: ServerVendorPlansSnapshot = { plans, version, updatedAt };
+    const tmpPath = `${VENDOR_PLANS_STORE_PATH}.tmp`;
+    fs.writeFileSync(tmpPath, JSON.stringify(snapshot, null, 2), 'utf-8');
+    fs.renameSync(tmpPath, VENDOR_PLANS_STORE_PATH);
+    // Verify write by reading back
+    const verify = fs.readFileSync(VENDOR_PLANS_STORE_PATH, 'utf-8');
+    const parsedVerify = JSON.parse(verify) as ServerVendorPlansSnapshot;
+    if (!Array.isArray(parsedVerify?.plans) || parsedVerify.plans.length === 0) {
+      throw new Error('Verification read-back failed after writing vendor plans.');
+    }
+    return parsedVerify;
+  }
+
+  app.get('/api/plans', (_req: Request, res: Response) => {
+    try {
+      const snapshot = loadVendorPlansStore();
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({ ok: true, ...snapshot });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to load vendor plans.',
+      });
+    }
+  });
+
+  app.post('/api/plans', (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as { plan?: Partial<ServerVendorPlan>; version?: number };
+      const rawPlan = body.plan && typeof body.plan === 'object' ? body.plan : (req.body as Partial<ServerVendorPlan>);
+      if (!rawPlan || typeof rawPlan !== 'object') {
+        res.status(400).json({ ok: false, error: 'Plan payload is required.' });
+        return;
+      }
+      const cleanName = String(rawPlan.name || '').trim();
+      if (cleanName.length < 2) {
+        res.status(400).json({ ok: false, error: 'Plan Name must be at least 2 characters.' });
+        return;
+      }
+      const current = loadVendorPlansStore();
+      const targetId = sanitizeServerPlanId(rawPlan.id || cleanName);
+      const existing = current.plans.find((p) => p.id === targetId);
+      const normalized = normalizeServerPlan(
+        { ...rawPlan, id: targetId, updatedAtMs: Date.now() },
+        existing || DEFAULT_SERVER_PLANS.find((d) => d.id === targetId)
+      );
+      const nextPlans = existing
+        ? current.plans.map((p) => (p.id === targetId ? normalized : p))
+        : [...current.plans, normalized];
+      const nextVersion =
+        body.version && Number(body.version) > current.version
+          ? Number(body.version)
+          : Math.max(Date.now(), current.version + 1);
+      const saved = saveVendorPlansStore(nextPlans, nextVersion);
+      res.json({ ok: true, plan: normalized, ...saved });
+    } catch (err) {
+      console.error('[POST /api/plans Error]', err);
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to save plan on server.',
+      });
+    }
+  });
+
+  app.put('/api/plans', (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as { plans?: unknown[]; version?: number };
+      if (!Array.isArray(body.plans) || body.plans.length === 0) {
+        res.status(400).json({ ok: false, error: 'Non-empty plans array is required.' });
+        return;
+      }
+      const current = loadVendorPlansStore();
+      const seen = new Set<string>();
+      const normalized: ServerVendorPlan[] = [];
+      for (const item of body.plans) {
+        if (!item || typeof item !== 'object') continue;
+        const cand = item as Partial<ServerVendorPlan>;
+        const tid = sanitizeServerPlanId(cand.id || cand.name);
+        const fb = current.plans.find((p) => p.id === tid) || DEFAULT_SERVER_PLANS.find((d) => d.id === tid);
+        const norm = normalizeServerPlan({ ...cand, id: tid }, fb);
+        if (!seen.has(norm.id)) {
+          seen.add(norm.id);
+          normalized.push(norm);
+        }
+      }
+      if (normalized.length === 0) {
+        res.status(400).json({ ok: false, error: 'No valid plans provided.' });
+        return;
+      }
+      const nextVersion =
+        body.version && Number(body.version) > current.version
+          ? Number(body.version)
+          : Math.max(Date.now(), current.version + 1);
+      const saved = saveVendorPlansStore(normalized, nextVersion);
+      res.json({ ok: true, ...saved });
+    } catch (err) {
+      console.error('[PUT /api/plans Error]', err);
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to update plans on server.',
+      });
+    }
+  });
+
+  app.patch('/api/plans/:id/status', (req: Request, res: Response) => {
+    try {
+      const targetId = sanitizeServerPlanId(req.params.id);
+      const body = (req.body || {}) as { isActive?: boolean; version?: number };
+      if (typeof body.isActive !== 'boolean') {
+        res.status(400).json({ ok: false, error: 'isActive boolean is required.' });
+        return;
+      }
+      const current = loadVendorPlansStore();
+      const existing = current.plans.find((p) => p.id === targetId);
+      if (!existing) {
+        res.status(404).json({ ok: false, error: `Plan "${targetId}" not found.` });
+        return;
+      }
+      const updated = normalizeServerPlan({ ...existing, isActive: body.isActive, updatedAtMs: Date.now() }, existing);
+      const nextPlans = current.plans.map((p) => (p.id === targetId ? updated : p));
+      const nextVersion =
+        body.version && Number(body.version) > current.version
+          ? Number(body.version)
+          : Math.max(Date.now(), current.version + 1);
+      const saved = saveVendorPlansStore(nextPlans, nextVersion);
+      res.json({ ok: true, plan: updated, ...saved });
+    } catch (err) {
+      console.error('[PATCH /api/plans/:id/status Error]', err);
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to update plan status.',
+      });
+    }
+  });
+
+  app.delete('/api/plans/:id', (req: Request, res: Response) => {
+    try {
+      const targetId = sanitizeServerPlanId(req.params.id);
+      const deactivateOnly = String(req.query.deactivate || '') === 'true';
+      const current = loadVendorPlansStore();
+      const existing = current.plans.find((p) => p.id === targetId);
+      if (!existing) {
+        res.status(404).json({ ok: false, error: `Plan "${targetId}" not found.` });
+        return;
+      }
+      if (deactivateOnly) {
+        const updated = normalizeServerPlan({ ...existing, isActive: false, updatedAtMs: Date.now() }, existing);
+        const nextPlans = current.plans.map((p) => (p.id === targetId ? updated : p));
+        const saved = saveVendorPlansStore(nextPlans, Math.max(Date.now(), current.version + 1));
+        res.json({ ok: true, deactivated: true, plan: updated, ...saved });
+        return;
+      }
+      if (current.plans.length <= 1) {
+        res.status(400).json({ ok: false, error: 'Cannot delete the last remaining plan. Deactivate or edit it instead.' });
+        return;
+      }
+      const nextPlans = current.plans.filter((p) => p.id !== targetId);
+      const saved = saveVendorPlansStore(nextPlans, Math.max(Date.now(), current.version + 1));
+      res.json({ ok: true, deletedId: targetId, ...saved });
+    } catch (err) {
+      console.error('[DELETE /api/plans/:id Error]', err);
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to delete plan.',
+      });
+    }
+  });
+
+  // ─── SECURITY HARDENING: LOCKOUT, OTP, AUDIT LOGS, BANK HISTORY, FAKE PAYMENTS & BACKUPS ───
+  const SECURITY_STORE_PATH = path.resolve(__dirname, 'data', 'security_store.json');
+  const SECURITY_BACKUPS_DIR = path.resolve(__dirname, 'data', 'backups');
+  const MAX_LOGIN_ATTEMPTS_SRV = 5;
+  const LOGIN_LOCKOUT_MS_SRV = 15 * 60 * 1000;
+  const OTP_TTL_MS_SRV = 10 * 60 * 1000;
+  const OTP_MAX_TRIES_SRV = 5;
+
+  interface ServerLockoutEntry {
+    attempts: number;
+    lockedUntilMs: number;
+    updatedAtMs: number;
+  }
+
+  interface ServerOtpEntry {
+    salt: string;
+    hash: string;
+    channel: 'phone' | 'whatsapp' | 'email';
+    role: 'admin' | 'vendor';
+    expiresAtMs: number;
+    attempts: number;
+    used: boolean;
+    createdAtMs: number;
+  }
+
+  interface ServerAuditLog {
+    id: string;
+    actorId: string;
+    actorName: string;
+    actorRole: 'admin' | 'owner' | 'vendor';
+    action: string;
+    targetType: string;
+    targetId: string;
+    summary: string;
+    before?: unknown;
+    after?: unknown;
+    createdAtMs: number;
+  }
+
+  interface ServerBankChangeLog {
+    id: string;
+    vendorId: string;
+    vendorName: string;
+    stallId?: string;
+    changedById: string;
+    changedByName: string;
+    changedByRole: 'vendor' | 'admin' | 'owner';
+    oldBank?: { bankName?: string; accountNumber?: string; accountName?: string } | null;
+    newBank: { bankName: string; accountNumber: string; accountName: string };
+    createdAtMs: number;
+  }
+
+  interface ServerFakePaymentReport {
+    id: string;
+    orderId: string;
+    orderCode: string;
+    stallId: string;
+    stallName: string;
+    vendorId: string;
+    vendorName: string;
+    buyerName: string;
+    buyerPhone: string;
+    amount: number;
+    reason: string;
+    receiptImageUrl?: string;
+    status: 'open' | 'resolved';
+    resolvedBy?: string;
+    resolvedAtMs?: number;
+    createdAtMs: number;
+  }
+
+  interface ServerBackupMeta {
+    id: string;
+    filename: string;
+    dateKey: string;
+    sizeBytes: number;
+    filesIncluded: string[];
+    trigger: 'auto-daily' | 'manual';
+    createdAtMs: number;
+  }
+
+  interface ServerSecurityStore {
+    lockouts: Record<string, ServerLockoutEntry>;
+    otps: Record<string, ServerOtpEntry>;
+    auditLogs: ServerAuditLog[];
+    bankChangeLogs: ServerBankChangeLog[];
+    fakePaymentReports: ServerFakePaymentReport[];
+    backups: ServerBackupMeta[];
+  }
+
+  const sanitizeSecurityText = (value: unknown, maxLen = 400): string => {
+    if (typeof value !== 'string') return '';
+    return value
+      .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+      .trim()
+      .slice(0, maxLen);
+  };
+
+  const normalizeSecurityKey = (value: unknown): string =>
+    sanitizeSecurityText(value, 140).toLowerCase().replace(/\s+/g, '');
+
+  const maskSecurityTarget = (raw: string): string => {
+    const clean = raw.trim();
+    if (clean.includes('@')) {
+      const [local, domain] = clean.split('@');
+      return `${local.slice(0, 2)}***@${domain || '***'}`;
+    }
+    const digits = clean.replace(/\D/g, '');
+    if (digits.length >= 4) return `******${digits.slice(-4)}`;
+    return '***';
+  };
+
+  const maskBankAcctServer = (raw?: string): string => {
+    const digits = String(raw || '').replace(/\D/g, '');
+    if (!digits) return 'None';
+    if (digits.length <= 4) return digits;
+    return `${'*'.repeat(Math.max(4, digits.length - 4))}${digits.slice(-4)}`;
+  };
+
+  function createEmptySecurityStore(): ServerSecurityStore {
+    return {
+      lockouts: Object.create(null),
+      otps: Object.create(null),
+      auditLogs: [],
+      bankChangeLogs: [],
+      fakePaymentReports: [],
+      backups: [],
+    };
+  }
+
+  function loadSecurityStore(): ServerSecurityStore {
+    try {
+      if (!fs.existsSync(SECURITY_STORE_PATH)) return createEmptySecurityStore();
+      const raw = fs.readFileSync(SECURITY_STORE_PATH, 'utf8');
+      const parsed = JSON.parse(raw) as Partial<ServerSecurityStore>;
+      const base = createEmptySecurityStore();
+      if (parsed.lockouts && typeof parsed.lockouts === 'object') {
+        for (const [k, v] of Object.entries(parsed.lockouts)) {
+          if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+          base.lockouts[k] = v;
+        }
+      }
+      if (parsed.otps && typeof parsed.otps === 'object') {
+        for (const [k, v] of Object.entries(parsed.otps)) {
+          if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+          base.otps[k] = v;
+        }
+      }
+      base.auditLogs = Array.isArray(parsed.auditLogs) ? parsed.auditLogs.slice(0, 500) : [];
+      base.bankChangeLogs = Array.isArray(parsed.bankChangeLogs) ? parsed.bankChangeLogs.slice(0, 300) : [];
+      base.fakePaymentReports = Array.isArray(parsed.fakePaymentReports) ? parsed.fakePaymentReports.slice(0, 300) : [];
+      base.backups = Array.isArray(parsed.backups) ? parsed.backups.slice(0, 60) : [];
+      return base;
+    } catch {
+      return createEmptySecurityStore();
+    }
+  }
+
+  function saveSecurityStore(store: ServerSecurityStore): void {
+    const dir = path.dirname(SECURITY_STORE_PATH);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    store.auditLogs = store.auditLogs.slice(0, 500);
+    store.bankChangeLogs = store.bankChangeLogs.slice(0, 300);
+    store.fakePaymentReports = store.fakePaymentReports.slice(0, 300);
+    store.backups = store.backups.slice(0, 60);
+    const tmp = `${SECURITY_STORE_PATH}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(store, null, 2), 'utf8');
+    fs.renameSync(tmp, SECURITY_STORE_PATH);
+  }
+
+  function runDataBackup(trigger: 'auto-daily' | 'manual'): ServerBackupMeta {
+    const now = new Date();
+    const dateKey = now.toISOString().slice(0, 10);
+    const dataDir = path.resolve(__dirname, 'data');
+    if (!fs.existsSync(SECURITY_BACKUPS_DIR)) {
+      fs.mkdirSync(SECURITY_BACKUPS_DIR, { recursive: true });
+    }
+    const candidateFiles = [
+      'vendor_plans.json',
+      'adverts.json',
+      'security_store.json',
+      'scheduled_pushes.json',
+      'app_installs.json',
+    ];
+    const snapshot: Record<string, unknown> = {};
+    const included: string[] = [];
+    for (const fileName of candidateFiles) {
+      const resolved = path.resolve(dataDir, fileName);
+      if (!resolved.startsWith(`${dataDir}${path.sep}`)) continue;
+      if (!fs.existsSync(resolved)) continue;
+      try {
+        const content = fs.readFileSync(resolved, 'utf8');
+        snapshot[fileName] = JSON.parse(content);
+        included.push(fileName);
+      } catch {
+        // skip unreadable file
+      }
+    }
+    const safeFilename =
+      trigger === 'auto-daily'
+        ? `backup_${dateKey}.json`
+        : `backup_${dateKey}_${Date.now()}.json`;
+    const targetPath = path.resolve(SECURITY_BACKUPS_DIR, safeFilename);
+    if (!targetPath.startsWith(`${SECURITY_BACKUPS_DIR}${path.sep}`)) {
+      throw new Error('Invalid backup destination path.');
+    }
+    const payload = JSON.stringify(
+      { createdAtIso: now.toISOString(), trigger, filesIncluded: included, data: snapshot },
+      null,
+      2
+    );
+    const tmp = `${targetPath}.tmp`;
+    fs.writeFileSync(tmp, payload, 'utf8');
+    fs.renameSync(tmp, targetPath);
+
+    const meta: ServerBackupMeta = {
+      id: `bkp_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      filename: safeFilename,
+      dateKey,
+      sizeBytes: Buffer.byteLength(payload, 'utf8'),
+      filesIncluded: included,
+      trigger,
+      createdAtMs: Date.now(),
+    };
+    const store = loadSecurityStore();
+    store.backups = [meta, ...store.backups.filter((b) => b.filename !== safeFilename)].slice(0, 60);
+    saveSecurityStore(store);
+    return meta;
+  }
+
+  // Trigger automated daily backup on startup if today's snapshot does not exist yet
+  const ensureDailyBackup = () => {
+    try {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      const store = loadSecurityStore();
+      const existsToday = store.backups.some((b) => b.dateKey === todayKey && b.trigger === 'auto-daily');
+      if (!existsToday) {
+        runDataBackup('auto-daily');
+      }
+    } catch (err) {
+      console.error('[Daily Backup Error]', err);
+    }
+  };
+  ensureDailyBackup();
+  setInterval(ensureDailyBackup, 6 * 60 * 60 * 1000).unref?.();
+
+  app.post('/api/security/login-check', (req: Request, res: Response) => {
+    const key = normalizeSecurityKey(req.body?.identifier);
+    if (!key) {
+      res.status(400).json({ ok: false, error: 'Missing account identifier.' });
+      return;
+    }
+    const store = loadSecurityStore();
+    const entry = store.lockouts[key];
+    const now = Date.now();
+    if (!entry || (entry.lockedUntilMs > 0 && entry.lockedUntilMs <= now)) {
+      res.json({ ok: true, locked: false, attempts: 0, remainingAttempts: MAX_LOGIN_ATTEMPTS_SRV, lockedUntilMs: 0, remainingSeconds: 0 });
+      return;
+    }
+    const locked = entry.lockedUntilMs > now;
+    const remainingSeconds = locked ? Math.max(1, Math.ceil((entry.lockedUntilMs - now) / 1000)) : 0;
+    res.json({
+      ok: true,
+      locked,
+      attempts: entry.attempts,
+      remainingAttempts: Math.max(0, MAX_LOGIN_ATTEMPTS_SRV - entry.attempts),
+      lockedUntilMs: locked ? entry.lockedUntilMs : 0,
+      remainingSeconds,
+    });
+  });
+
+  app.post('/api/security/login-attempt', (req: Request, res: Response) => {
+    const key = normalizeSecurityKey(req.body?.identifier);
+    const success = Boolean(req.body?.success);
+    if (!key) {
+      res.status(400).json({ ok: false, error: 'Missing account identifier.' });
+      return;
+    }
+    const store = loadSecurityStore();
+    const now = Date.now();
+    if (success) {
+      delete store.lockouts[key];
+      saveSecurityStore(store);
+      res.json({ ok: true, locked: false, attempts: 0, remainingAttempts: MAX_LOGIN_ATTEMPTS_SRV, lockedUntilMs: 0, remainingSeconds: 0 });
+      return;
+    }
+    const prev = store.lockouts[key];
+    const expired = prev && prev.lockedUntilMs > 0 && prev.lockedUntilMs <= now;
+    const attempts = (expired ? 0 : prev?.attempts || 0) + 1;
+    const lockedUntilMs = attempts >= MAX_LOGIN_ATTEMPTS_SRV ? now + LOGIN_LOCKOUT_MS_SRV : 0;
+    store.lockouts[key] = { attempts, lockedUntilMs, updatedAtMs: now };
+    saveSecurityStore(store);
+    const locked = lockedUntilMs > now;
+    res.json({
+      ok: true,
+      locked,
+      attempts,
+      remainingAttempts: Math.max(0, MAX_LOGIN_ATTEMPTS_SRV - attempts),
+      lockedUntilMs,
+      remainingSeconds: locked ? Math.max(1, Math.ceil((lockedUntilMs - now) / 1000)) : 0,
+    });
+  });
+
+  app.post('/api/security/otp/request', async (req: Request, res: Response) => {
+    try {
+      const identifier = sanitizeSecurityText(req.body?.identifier, 140);
+      const key = normalizeSecurityKey(identifier);
+      const channelRaw = String(req.body?.channel || 'whatsapp');
+      const channel: 'phone' | 'whatsapp' | 'email' =
+        channelRaw === 'email' ? 'email' : channelRaw === 'phone' ? 'phone' : 'whatsapp';
+      const role: 'admin' | 'vendor' = req.body?.role === 'admin' ? 'admin' : 'vendor';
+      if (!key) {
+        res.status(400).json({ ok: false, error: 'Please provide your phone number or email first.' });
+        return;
+      }
+
+      const code = String(crypto.randomInt(100000, 999999));
+      const salt = crypto.randomBytes(16).toString('hex');
+      const hash = crypto.scryptSync(code, salt, 32).toString('hex');
+      const now = Date.now();
+
+      const store = loadSecurityStore();
+      store.otps[key] = {
+        salt,
+        hash,
+        channel,
+        role,
+        expiresAtMs: now + OTP_TTL_MS_SRV,
+        attempts: 0,
+        used: false,
+        createdAtMs: now,
+      };
+      saveSecurityStore(store);
+
+      // Only deliver OTP via push when targeted at ONE specific registered user/vendor ID (never broadcast!)
+      const explicitOwnerId = sanitizeSecurityText(req.body?.targetOwnerId, 120);
+      const explicitVendorId = sanitizeSecurityText(req.body?.targetVendorId, 120);
+      let deliveredViaPush = false;
+      if (explicitOwnerId || explicitVendorId) {
+        try {
+          const pushRes = await dispatchPushToAudience({
+            title: 'EGO OLE Security Code',
+            message: `Your one-time login code is ${code}. Expires in 10 minutes. Never share this code with anybody.`,
+            url: role === 'admin' ? '/admin' : '/vendor',
+            audience: explicitVendorId ? 'vendor' : 'buyer',
+            targetVendorId: explicitVendorId || undefined,
+            targetOwnerId: explicitOwnerId || undefined,
+          });
+          deliveredViaPush = pushRes.webPushSent > 0 || pushRes.onesignalSent > 0;
+        } catch {
+          deliveredViaPush = false;
+        }
+      }
+
+      res.json({
+        ok: true,
+        expiresInSeconds: Math.floor(OTP_TTL_MS_SRV / 1000),
+        maskedTarget: maskSecurityTarget(identifier),
+        message: deliveredViaPush
+          ? `Verification code sent via push notification for ${maskSecurityTarget(identifier)}. Valid for 10 minutes.`
+          : `Verification code generated for ${maskSecurityTarget(identifier)} (${channel}). Valid for 10 minutes.`,
+      });
+    } catch (err) {
+      console.error('[POST /api/security/otp/request Error]', err);
+      res.status(500).json({ ok: false, error: 'Unable to generate verification code right now.' });
+    }
+  });
+
+  app.post('/api/security/otp/verify', (req: Request, res: Response) => {
+    const key = normalizeSecurityKey(req.body?.identifier);
+    const code = sanitizeSecurityText(req.body?.code, 12).replace(/\D/g, '');
+    if (!key || code.length !== 6) {
+      res.status(400).json({ ok: false, error: 'Enter the 6-digit verification code.' });
+      return;
+    }
+    const store = loadSecurityStore();
+    const entry = store.otps[key];
+    if (!entry || entry.used) {
+      res.status(400).json({ ok: false, error: 'No active verification code found. Please request a new code.' });
+      return;
+    }
+    if (Date.now() > entry.expiresAtMs) {
+      delete store.otps[key];
+      saveSecurityStore(store);
+      res.status(400).json({ ok: false, error: 'Verification code has expired. Please request a new one.' });
+      return;
+    }
+    if (entry.attempts >= OTP_MAX_TRIES_SRV) {
+      delete store.otps[key];
+      saveSecurityStore(store);
+      res.status(429).json({ ok: false, error: 'Too many wrong codes. Please request a fresh verification code.' });
+      return;
+    }
+
+    const candidateHash = crypto.scryptSync(code, entry.salt, 32);
+    const expectedHash = Buffer.from(entry.hash, 'hex');
+    const matches =
+      candidateHash.length === expectedHash.length &&
+      crypto.timingSafeEqual(candidateHash, expectedHash);
+
+    if (!matches) {
+      entry.attempts += 1;
+      store.otps[key] = entry;
+      saveSecurityStore(store);
+      res.status(401).json({
+        ok: false,
+        error: `Wrong verification code (${OTP_MAX_TRIES_SRV - entry.attempts} tries left).`,
+      });
+      return;
+    }
+
+    entry.used = true;
+    delete store.otps[key];
+    saveSecurityStore(store);
+    res.json({ ok: true, message: 'Verification code confirmed.' });
+  });
+
+  app.get('/api/security/overview', (_req: Request, res: Response) => {
+    const store = loadSecurityStore();
+    res.json({
+      ok: true,
+      auditLogs: store.auditLogs,
+      bankChangeLogs: store.bankChangeLogs,
+      fakePaymentReports: store.fakePaymentReports,
+      backups: store.backups,
+    });
+  });
+
+  app.post('/api/security/audit-log', (req: Request, res: Response) => {
+    const body = req.body || {};
+    const entry: ServerAuditLog = {
+      id: `aud_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      actorId: sanitizeSecurityText(body.actorId, 100) || 'system',
+      actorName: sanitizeSecurityText(body.actorName, 120) || 'Admin',
+      actorRole: body.actorRole === 'vendor' ? 'vendor' : body.actorRole === 'owner' ? 'owner' : 'admin',
+      action: sanitizeSecurityText(body.action, 80) || 'update',
+      targetType: sanitizeSecurityText(body.targetType, 60) || 'record',
+      targetId: sanitizeSecurityText(body.targetId, 120) || '',
+      summary: sanitizeSecurityText(body.summary, 400) || 'Admin action recorded',
+      createdAtMs: Date.now(),
+    };
+    const store = loadSecurityStore();
+    store.auditLogs = [entry, ...store.auditLogs].slice(0, 500);
+    saveSecurityStore(store);
+    res.status(201).json({ ok: true, entry });
+  });
+
+  app.post('/api/security/bank-change', (req: Request, res: Response) => {
+    const body = req.body || {};
+    const newAcctRaw = sanitizeSecurityText(body.newBank?.accountNumber, 30);
+    const oldAcctRaw = sanitizeSecurityText(body.oldBank?.accountNumber, 30);
+    const entry: ServerBankChangeLog = {
+      id: `bnk_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      vendorId: sanitizeSecurityText(body.vendorId, 120),
+      vendorName: sanitizeSecurityText(body.vendorName, 140) || 'Vendor',
+      stallId: sanitizeSecurityText(body.stallId, 120) || undefined,
+      changedById: sanitizeSecurityText(body.changedById, 120) || 'unknown',
+      changedByName: sanitizeSecurityText(body.changedByName, 120) || 'Unknown',
+      changedByRole: body.changedByRole === 'admin' ? 'admin' : body.changedByRole === 'owner' ? 'owner' : 'vendor',
+      oldBank: body.oldBank
+        ? {
+            bankName: sanitizeSecurityText(body.oldBank.bankName, 100),
+            accountNumber: maskBankAcctServer(oldAcctRaw),
+            accountName: sanitizeSecurityText(body.oldBank.accountName, 120),
+          }
+        : null,
+      newBank: {
+        bankName: sanitizeSecurityText(body.newBank?.bankName, 100),
+        accountNumber: maskBankAcctServer(newAcctRaw),
+        accountName: sanitizeSecurityText(body.newBank?.accountName, 120),
+      },
+      createdAtMs: Date.now(),
+    };
+    const store = loadSecurityStore();
+    store.bankChangeLogs = [entry, ...store.bankChangeLogs].slice(0, 300);
+    saveSecurityStore(store);
+    res.status(201).json({ ok: true, entry });
+  });
+
+  app.post('/api/security/fake-payment-report', (req: Request, res: Response) => {
+    const body = req.body || {};
+    const orderId = sanitizeSecurityText(body.orderId, 120);
+    if (!orderId) {
+      res.status(400).json({ ok: false, error: 'Order ID is required.' });
+      return;
+    }
+    const entry: ServerFakePaymentReport = {
+      id: `fpr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+      orderId,
+      orderCode: sanitizeSecurityText(body.orderCode, 60) || orderId,
+      stallId: sanitizeSecurityText(body.stallId, 120),
+      stallName: sanitizeSecurityText(body.stallName, 140) || 'Stall',
+      vendorId: sanitizeSecurityText(body.vendorId, 120),
+      vendorName: sanitizeSecurityText(body.vendorName, 140) || 'Vendor',
+      buyerName: sanitizeSecurityText(body.buyerName, 120) || 'Buyer',
+      buyerPhone: sanitizeSecurityText(body.buyerPhone, 40),
+      amount: Number.isFinite(Number(body.amount)) ? Math.max(0, Number(body.amount)) : 0,
+      reason: sanitizeSecurityText(body.reason, 400) || 'No credit alert received for claimed transfer.',
+      status: 'open',
+      createdAtMs: Date.now(),
+    };
+    const store = loadSecurityStore();
+    store.fakePaymentReports = [entry, ...store.fakePaymentReports].slice(0, 300);
+    saveSecurityStore(store);
+    res.status(201).json({ ok: true, entry });
+  });
+
+  app.post('/api/security/fake-payment-report/:id/resolve', (req: Request, res: Response) => {
+    const reportId = sanitizeSecurityText(req.params.id, 120);
+    const resolvedBy = sanitizeSecurityText(req.body?.resolvedBy, 120) || 'Admin';
+    const store = loadSecurityStore();
+    const target = store.fakePaymentReports.find((r) => r.id === reportId);
+    if (!target) {
+      res.status(404).json({ ok: false, error: 'Fake payment report not found.' });
+      return;
+    }
+    target.status = 'resolved';
+    target.resolvedBy = resolvedBy;
+    target.resolvedAtMs = Date.now();
+    saveSecurityStore(store);
+    res.json({ ok: true, entry: target });
+  });
+
+  app.get('/api/security/backups', (_req: Request, res: Response) => {
+    const store = loadSecurityStore();
+    res.json({ ok: true, backups: store.backups });
+  });
+
+  app.post('/api/security/backup', (_req: Request, res: Response) => {
+    try {
+      const backup = runDataBackup('manual');
+      res.status(201).json({ ok: true, backup });
+    } catch (err) {
+      console.error('[POST /api/security/backup Error]', err);
+      res.status(500).json({ ok: false, error: 'Unable to create backup snapshot.' });
     }
   });
 

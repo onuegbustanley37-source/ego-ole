@@ -67,25 +67,113 @@ export function isEmailLikeString(value?: string | null): boolean {
   return s.includes('@') && /^[^\s@]+@[^\s@]+/.test(s) || s.includes('@');
 }
 
-export function getSafeVendorDisplayName(vendor: {
+export function isPhoneLikeString(value?: string | null): boolean {
+  const s = (value || '').trim();
+  if (!s) return false;
+  const digits = s.replace(/\D/g, '');
+  if (digits.length < 7) return false;
+  return /^[+\d\s\-()]+$/.test(s);
+}
+
+export function isInvalidDisplayName(value?: string | null, email?: string | null): boolean {
+  const clean = (value || '').trim();
+  if (!clean) return true;
+  if (isEmailLikeString(clean)) return true;
+  if (isPhoneLikeString(clean)) return true;
+  if (/^unnamed vendor/i.test(clean)) return true;
+  const emailLower = (email || '').trim().toLowerCase();
+  if (emailLower && clean.toLowerCase() === emailLower) return true;
+  return false;
+}
+
+export function isGlorySmoothiesPhone(phone?: string | null): boolean {
+  const d = (phone || '').replace(/\D/g, '');
+  return d === '08138611838' || d === '2348138611838' || (d.length >= 10 && d.endsWith('8138611838'));
+}
+
+export function getStoreDisplayInfo(input: {
+  realName?: string | null;
   fullName?: string | null;
+  vendorName?: string | null;
   displayName?: string | null;
   brandName?: string | null;
-  phone?: string | null;
+  stallName?: string | null;
   email?: string | null;
-}, includePhoneFallback = false): string {
-  const emailLower = (vendor.email || '').trim().toLowerCase();
+}): { mainName: string; byline: string | null; realName: string; brandName: string } {
+  const pickValid = (candidates: Array<string | null | undefined>) =>
+    candidates
+      .map((v) => (v || '').trim())
+      .find((v) => !isInvalidDisplayName(v, input.email)) || '';
+
+  const cleanReal = pickValid([
+    input.realName,
+    input.fullName,
+    input.vendorName,
+    input.displayName,
+  ]);
+
+  const cleanBrand = pickValid([input.brandName, input.stallName]);
+
+  const hasDistinctBrand =
+    Boolean(cleanBrand) &&
+    (!cleanReal || cleanBrand.toLowerCase() !== cleanReal.toLowerCase());
+
+  if (hasDistinctBrand && cleanReal) {
+    return {
+      mainName: cleanBrand,
+      byline: `by ${cleanReal}`,
+      realName: cleanReal,
+      brandName: cleanBrand,
+    };
+  }
+
+  if (cleanReal) {
+    return {
+      mainName: cleanReal,
+      byline: null,
+      realName: cleanReal,
+      brandName: cleanBrand,
+    };
+  }
+
+  if (cleanBrand) {
+    return {
+      mainName: cleanBrand,
+      byline: null,
+      realName: '',
+      brandName: cleanBrand,
+    };
+  }
+
+  return {
+    mainName: 'Market Vendor',
+    byline: null,
+    realName: '',
+    brandName: '',
+  };
+}
+
+export function getSafeVendorDisplayName(
+  vendor: {
+    fullName?: string | null;
+    displayName?: string | null;
+    brandName?: string | null;
+    phone?: string | null;
+    email?: string | null;
+  },
+  _includePhoneFallback = false
+): string {
   const pick = (candidate?: string | null): string => {
     const clean = (candidate || '').trim();
-    if (!clean) return '';
-    if (isEmailLikeString(clean)) return '';
-    if (emailLower && clean.toLowerCase() === emailLower) return '';
+    if (isInvalidDisplayName(clean, vendor.email)) return '';
     return clean;
   };
-  const resolved = pick(vendor.fullName) || pick(vendor.displayName) || pick(vendor.brandName);
-  if (resolved) return resolved;
-  const phone = (vendor.phone || '').trim();
-  return includePhoneFallback && phone ? `Unnamed Vendor - ${phone}` : 'Unnamed Vendor';
+  return (
+    pick(vendor.fullName) ||
+    pick(vendor.displayName) ||
+    pick(vendor.brandName) ||
+    'Market Vendor'
+  );
 }
 
 export function getEffectiveStallLocationType(

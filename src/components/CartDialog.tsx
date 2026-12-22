@@ -7,7 +7,7 @@ import { getEffectiveVendorTown } from '../lib/deliveryUtils';
 import { buildLockedWhatsAppMessage, createAndSavePriceSnapshot, generateEgoOrderId } from '../lib/orderSnapshot';
 import { formatProductPriceDisplay } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
-import { formatNaira, formatWhatsAppUrl } from '../lib/utils';
+import { formatNaira, formatWhatsAppUrl, getStoreDisplayInfo } from '../lib/utils';
 import { BuyerProtectionNotice } from './TrustSignals';
 import { MarketImage } from './MarketImage';
 import { Button } from './ui/button';
@@ -145,9 +145,23 @@ export const CartDialog: React.FC = () => {
                         </div>
 
                         <div className="min-w-0 flex-1 space-y-1">
-                          <p className="text-[11px] font-bold text-[#D4AF37] truncate">
-                            {ci.stallName}
-                          </p>
+                          {(() => {
+                            const cartDisp = getStoreDisplayInfo({
+                              realName: liveStall?.vendorName,
+                              brandName: liveStall?.brandName || ci.stallName,
+                              stallName: liveStall?.stallName || ci.stallName,
+                            });
+                            return (
+                              <p className="text-[11px] font-bold text-[#D4AF37] truncate">
+                                {cartDisp.mainName}
+                                {cartDisp.byline ? (
+                                  <span className="font-semibold text-[#666666] dark:text-[#BBBBBB]">
+                                    {' '}{cartDisp.byline}
+                                  </span>
+                                ) : null}
+                              </p>
+                            );
+                          })()}
                           <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
                             {ci.itemName}
                             {ci.variantLabel ? ` (${ci.variantLabel})` : ''}

@@ -77,6 +77,7 @@ import {
   formatWhatsAppUrl,
   getStallDisplayLocation,
   getStallLocationBadgeText,
+  getStoreDisplayInfo,
   isOnlineStall,
   makeStallSlug,
 } from '../lib/utils';
@@ -651,11 +652,25 @@ export const StallDetailPage: React.FC = () => {
                   <span>{stall.state.toUpperCase()}</span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#FFFFFF]">
-                    {stall.stallName}
-                  </h1>
-                </div>
+                {(() => {
+                  const detailDisp = getStoreDisplayInfo({
+                    realName: stall.vendorName,
+                    brandName: stall.brandName || stall.stallName,
+                    stallName: stall.stallName,
+                  });
+                  return (
+                    <div className="space-y-0.5">
+                      <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#FFFFFF]">
+                        {detailDisp.mainName}
+                      </h1>
+                      {detailDisp.byline && (
+                        <p className="text-sm font-semibold text-[#D4AF37]">
+                          {detailDisp.byline}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {stallTrust && (
                   <div className="space-y-2">
@@ -711,10 +726,20 @@ export const StallDetailPage: React.FC = () => {
                       </span>
                     </>
                   )}
-                  <span className="inline-flex items-center gap-1.5">
-                    <Calendar className="h-4 w-4 text-[#D4AF37]" />
-                    Vendor: {stall.vendorName}
-                  </span>
+                  {(() => {
+                    const vendorLine = getStoreDisplayInfo({
+                      realName: stall.vendorName,
+                      brandName: stall.brandName || stall.stallName,
+                      stallName: stall.stallName,
+                    });
+                    if (!vendorLine.byline) return null;
+                    return (
+                      <span className="inline-flex items-center gap-1.5">
+                        <Calendar className="h-4 w-4 text-[#D4AF37]" />
+                        {vendorLine.byline}
+                      </span>
+                    );
+                  })()}
                 </div>
 
                 {(stall.landmark || stall.showExactLocation === false) && (

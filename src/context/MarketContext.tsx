@@ -23,6 +23,17 @@ import {
 import { rankCheapestItems, RankedItemOffer } from '../lib/cheapestEngine';
 import { getEffectiveVendorTown } from '../lib/deliveryUtils';
 import {
+  BANK_CHANGED_ALERT_MESSAGE,
+  checkAccountLockout,
+  IDLE_LOGOUT_MS,
+  logAdminAuditEvent,
+  logVendorBankChangeEvent,
+  recordLoginAttemptResult,
+  reportFakePaymentEvent,
+  sanitizePlainText,
+  validateStrongPassword,
+} from '../lib/security';
+import {
   AppUser,
   CORRUPT_EMPTY_ADVERT_ID,
   deleteByColumnResilient,
@@ -32,6 +43,7 @@ import {
   ensureVendorExistsInSupabase,
   fetchPaymentSettingsFromSupabase,
   fetchTableRows,
+  fetchVendorPlansFromSupabase,
   isSupabaseNetworkError,
   isValidAdvertRow,
   mapSupabaseUserToAppUser,
@@ -42,9 +54,11 @@ import {
   normalizeStallRow,
   normalizeVendorRow,
   parsePaymentSettingsFromRows,
+  parseVendorPlansFromRows,
   registerMarketDbRowId,
   saveMarketRecordToSupabase,
   savePaymentSettingsToSupabase,
+  saveVendorPlansToSupabase,
   serializeAdvertRow,
   serializeDeliveryRow,
   serializeMarketRow,
@@ -93,12 +107,22 @@ import {
   addDaysToYmd,
   diffYmdDays,
   getLocalYmdDate,
+  isGlorySmoothiesPhone,
+  isInvalidDisplayName,
   makeEmailAdminDocId,
   makeSafeId,
   makeStallSlug,
   SUPER_ADMIN_EMAIL,
 } from '../lib/utils';
 import { getEffectivePriceBounds, normalizeVariants } from '../lib/pricingUtils';
+import {
+  cleanAccountDigits,
+  isMamaNkechiName,
+  isOwnerSafePayAccount,
+  LOCAL_VENDOR_PAYOUT_BANKS_KEY,
+  resolveVendorDirectPayBank,
+  VENDOR_MISSING_BANK_MSG,
+} from '../lib/bankUtils';
 import {
   computeAppInstallStats,
   detectClientDeviceAndPlatform,
@@ -221,6 +245,8 @@ import {
   getPlanFromCatalog,
   getVendorExpiryBannerState,
   getVendorNameCode,
+  normalizeVendorPlan,
+  normalizeVendorPlansArray,
   parseVendorPlansCatalogJson,
   resolvePaymentSettings,
   VendorExpiryAlertLevel,
@@ -373,7 +399,8 @@ interface MarketContextValue {
 
   enterVendorWithPhone: (phone: string) => Promise<{ vendor: VendorAccount; isNew: boolean }>;
   signUpWithPhonePin: (payload: {
-    brandName: string;
+    fullName?: string;
+    brandName?: string;
     phone: string;
     pin: string;
     confirmPin: string;
@@ -448,8 +475,8 @@ interface MarketContextValue {
     requireAdmin?: boolean;
   }) => Promise<void>;
   adminCreateVendorAccount: (payload: {
-    fullName?: string;
-    brandName: string;
+    fullName: string;
+    brandName?: string;
     phone: string;
     whatsapp?: string;
     marketId?: string;
@@ -511,6 +538,9 @@ interface MarketContextValue {
     description: string;
     categories: ItemCategory[];
     planId?: string;
+    bankName?: string;
+    accountNumber?: string;
+    accountName?: string;
   }) => Promise<string>;
 
   approvePendingMarket: (
@@ -583,8 +613,12 @@ interface MarketContextValue {
   refreshAppInstalls: () => Promise<void>;
   planPricingOverrides: Partial<PlanPricingOverrides> | null;
   vendorPlanDefinitions: VendorPlanDefinition[];
+  vendorPlansVersion: number;
+  planSyncWarning: string | null;
+  refreshVendorPlans: () => Promise<VendorPlanDefinition[]>;
   saveVendorPlanDefinition: (plan: VendorPlanDefinition) => Promise<VendorPlanDefinition[]>;
-  deleteVendorPlanDefinition: (planId: string) => Promise<VendorPlanDefinition[]>;
+  toggleVendorPlanActive: (planId: string, isActive: boolean) => Promise<VendorPlanDefinition[]>;
+  deleteVendorPlanDefinition: (planId: string, mode?: 'deactivate' | 'delete') => Promise<VendorPlanDefinition[]>;
   planPayments: PlanPayment[];
   activePlanModalPlan: VendorPlanDefinition | null;
   openPlanPaymentModal: (planId: VendorPlanId) => void;
@@ -736,6 +770,7 @@ interface MarketContextValue {
   }) => Promise<void>;
   vendorMarkOrderDelivered: (orderId: string) => Promise<void>;
   vendorConfirmDirectPayment: (orderId: string) => Promise<void>;
+  vendorReportFakePayment: (orderId: string, reason: string) => Promise<void>;
   buyerConfirmDelivery: (orderId: string) => Promise<void>;
   buyerReportOrderIssue: (orderId: string, reason: string) => Promise<void>;
   adminResolveOrderDispute: (
@@ -893,7 +928,6 @@ const LOCAL_PLAN_PAYMENTS_KEY = 'ego_ole_plan_payments_v1';
 const LOCAL_VENDOR_PLANS_SUB_KEY = 'ego_ole_vendor_plan_subs_v1';
 const LOCAL_TRENDING_HERO_KEY = 'ego_ole_trending_hero_v1';
 const LOCAL_MARKET_DAY_PICTURES_KEY = 'ego_ole_market_day_pictures_v1';
-const LOCAL_VENDOR_PAYOUT_BANKS_KEY = 'ego_ole_vendor_payout_banks_v1';
 const LOCAL_ANALYTICS_KEY = 'ego_ole_analytics_events_v2';
 const LOCAL_APP_INSTALLS_KEY = 'ego_ole_app_installs_v1';
 const LOCAL_DOWNLOAD_CLICKS_KEY = 'ego_ole_download_clicks_v1';
@@ -1373,6 +1407,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     return parseVendorPlansCatalogJson(null, EGO_OLE_PLANS);
   });
+  const [vendorPlansVersion, setVendorPlansVersion] = useState<number>(0);
+  const [planSyncWarning, setPlanSyncWarning] = useState<string | null>(null);
+  const vendorPlanDefinitionsRef = useRef<VendorPlanDefinition[]>(vendorPlanDefinitions);
+  const vendorPlansVersionRef = useRef<number>(0);
+  useEffect(() => {
+    vendorPlanDefinitionsRef.current = vendorPlanDefinitions;
+  }, [vendorPlanDefinitions]);
+  useEffect(() => {
+    vendorPlansVersionRef.current = vendorPlansVersion;
+  }, [vendorPlansVersion]);
   const [planPayments, setPlanPayments] = useState<PlanPayment[]>(() =>
     readLocalJson<PlanPayment[]>(LOCAL_PLAN_PAYMENTS_KEY, [])
   );
@@ -1640,9 +1684,32 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const myVendorPayoutBank = useMemo<VendorPayoutBankDetails | null>(() => {
     if (!activeActorId) return null;
+    const vAcct = vendors.find((v) => v.id === activeActorId) || currentVendor;
+    const vStall = fsStalls.find(
+      (s) => s.vendorId === activeActorId || s.ownerId === activeActorId
+    );
+    const checkValid = (
+      bName?: string,
+      aNum?: string,
+      aName?: string
+    ): VendorPayoutBankDetails | null => {
+      const cleanBank = (bName || '').trim();
+      const cleanNum = cleanAccountDigits(aNum);
+      const cleanName = (aName || '').trim();
+      if (!cleanBank || !cleanNum || !cleanName) return null;
+      if (!isAdmin && !isAppOwner && isOwnerSafePayAccount(cleanNum, paymentSettings.accountNumber)) {
+        return null;
+      }
+      return { bankName: cleanBank, accountNumber: cleanNum, accountName: cleanName };
+    };
+    const fromStall = checkValid(vStall?.bankName, vStall?.accountNumber, vStall?.accountName);
+    if (fromStall) return fromStall;
+    const fromVendor = checkValid(vAcct?.bankName, vAcct?.accountNumber, vAcct?.accountName);
+    if (fromVendor) return fromVendor;
     const map = readLocalJson<Record<string, VendorPayoutBankDetails>>(LOCAL_VENDOR_PAYOUT_BANKS_KEY, {});
-    return map[activeActorId] || null;
-  }, [activeActorId]);
+    const entry = map[activeActorId];
+    return entry ? checkValid(entry.bankName, entry.accountNumber, entry.accountName) : null;
+  }, [activeActorId, currentVendor, isAdmin, isAppOwner, paymentSettings.accountNumber, fsStalls, vendors]);
 
   // Reactive online/offline state tracking
   useEffect(() => {
@@ -1999,6 +2066,32 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
     }
 
+    // Sync Vendor Price Plans from Supabase app_settings / site_settings
+    const remotePlansFromApp =
+      !appSettingsRes.missingTable && appSettingsRes.rows.length > 0
+        ? parseVendorPlansFromRows(appSettingsRes.rows)
+        : null;
+    const remotePlansFromSite =
+      !siteSettingsRes.missingTable && siteSettingsRes.rows.length > 0
+        ? parseVendorPlansFromRows(siteSettingsRes.rows)
+        : null;
+    const latestSupabasePlans =
+      remotePlansFromApp && remotePlansFromSite
+        ? remotePlansFromSite.version > remotePlansFromApp.version
+          ? remotePlansFromSite
+          : remotePlansFromApp
+        : remotePlansFromApp || remotePlansFromSite;
+    if (latestSupabasePlans && latestSupabasePlans.plans.length > 0) {
+      const incomingVer = Number(latestSupabasePlans.version || 0);
+      if (incomingVer > 0 && incomingVer >= vendorPlansVersionRef.current) {
+        vendorPlansVersionRef.current = incomingVer;
+        vendorPlanDefinitionsRef.current = latestSupabasePlans.plans;
+        setVendorPlansVersion(incomingVer);
+        setVendorPlanDefinitions(latestSupabasePlans.plans);
+        writeLocalJson(LOCAL_VENDOR_PLANS_CONFIG_KEY, latestSupabasePlans.plans);
+      }
+    }
+
     if (!appSettingsRes.missingTable && appSettingsRes.rows.length > 0) {
       for (const row of appSettingsRes.rows) {
         const key = String(row.key || row.id || '').trim();
@@ -2208,43 +2301,167 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (v.id) mergedMap.set(v.id, v);
     }
 
-    // Bug 2 migration: ensure NO non-admin vendor keeps an email as display/full/brand name
-    const vendorsToMigrate: Array<{ id: string; nextName: string; nextBrand: string }> = [];
+    // Clean up invalid names (email / phone-only / "Unnamed Vendor") + one-time Glory Nwugo (08138611838) & Mama Nkechi backfill + strip wrong 2087484005 bank
+    const GLORY_BACKFILL_KEY = 'egoole_backfill_glory_08138611838_v1';
+    const NKECHI_BANK_BACKFILL_KEY = 'egoole_backfill_bank_nkechi_v1';
+    const gloryBackfillDone = (() => {
+      try {
+        return localStorage.getItem(GLORY_BACKFILL_KEY) === '1';
+      } catch {
+        return false;
+      }
+    })();
+    const nkechiBackfillDone = (() => {
+      try {
+        return localStorage.getItem(NKECHI_BANK_BACKFILL_KEY) === '1';
+      } catch {
+        return false;
+      }
+    })();
+    // Always scrub wrong SafePay account (2087484005) from local vendor payout bank cache
+    try {
+      const localBankMap = readLocalJson<Record<string, VendorPayoutBankDetails>>(LOCAL_VENDOR_PAYOUT_BANKS_KEY, {});
+      let localBankChanged = false;
+      for (const [k, entry] of Object.entries(localBankMap)) {
+        if (!entry || isOwnerSafePayAccount(entry.accountNumber, paymentSettings.accountNumber)) {
+          delete localBankMap[k];
+          localBankChanged = true;
+        }
+      }
+      if (localBankChanged) {
+        writeLocalJson(LOCAL_VENDOR_PAYOUT_BANKS_KEY, localBankMap);
+      }
+    } catch {
+      // ignore
+    }
+
+    const vendorsToMigrate: Array<{
+      id: string;
+      nextName?: string;
+      nextBrand?: string;
+      needsFix?: boolean;
+      clearBank?: boolean;
+    }> = [];
+    const gloryVendorMatchedIds = new Set<string>();
+    const nkechiVendorMatchedIds = new Set<string>();
     for (const v of mergedMap.values()) {
       if (v.role === 'admin') continue;
-      const emailLower = (v.email || '').trim().toLowerCase();
-      const isBad = (s?: string) => {
-        const clean = (s || '').trim();
-        if (!clean) return false;
-        return clean.includes('@') || (Boolean(emailLower) && clean.toLowerCase() === emailLower);
-      };
-      if (isBad(v.fullName) || isBad(v.displayName) || isBad(v.brandName)) {
-        const fallback = v.phone ? `Unnamed Vendor - ${v.phone}` : 'Unnamed Vendor';
-        const nextFull = !isBad(v.fullName) && v.fullName?.trim() ? v.fullName.trim() : fallback;
-        const nextBrand = !isBad(v.brandName) && v.brandName?.trim() ? v.brandName.trim() : fallback;
-        mergedMap.set(v.id, {
-          ...v,
-          fullName: nextFull,
-          displayName: nextFull,
-          brandName: nextBrand,
-          needsNameFix: true,
-        });
-        vendorsToMigrate.push({ id: v.id, nextName: nextFull, nextBrand });
+      const hasWrongBank = isOwnerSafePayAccount(v.accountNumber, paymentSettings.accountNumber);
+      let nextV = v;
+      const mig: {
+        id: string;
+        nextName?: string;
+        nextBrand?: string;
+        needsFix?: boolean;
+        clearBank?: boolean;
+      } = { id: v.id };
+      let shouldMigrate = false;
+
+      if (hasWrongBank) {
+        nextV = { ...nextV, bankName: undefined, accountNumber: undefined, accountName: undefined };
+        mig.clearBank = true;
+        shouldMigrate = true;
+      }
+
+      if (isGlorySmoothiesPhone(v.phone)) {
+        gloryVendorMatchedIds.add(v.id);
+        const targetReal = 'Glory Nwugo';
+        const targetBrand = "Glory's Fresh Smoothies";
+        const needsGloryUpdate =
+          !gloryBackfillDone ||
+          isInvalidDisplayName(v.fullName, v.email) ||
+          isInvalidDisplayName(v.brandName, v.email);
+        if (needsGloryUpdate && (v.fullName !== targetReal || v.brandName !== targetBrand || v.needsNameFix)) {
+          nextV = {
+            ...nextV,
+            fullName: targetReal,
+            displayName: targetBrand,
+            brandName: targetBrand,
+            needsNameFix: false,
+          };
+          mig.nextName = targetReal;
+          mig.nextBrand = targetBrand;
+          mig.needsFix = false;
+          shouldMigrate = true;
+        }
+      } else if (isMamaNkechiName(v.fullName) || isMamaNkechiName(v.brandName)) {
+        nkechiVendorMatchedIds.add(v.id);
+        const targetReal = 'Nkechi Okafor';
+        const targetBrand = 'Mama Nkechi Grains & Oil';
+        const needsNkechiUpdate =
+          !nkechiBackfillDone ||
+          isInvalidDisplayName(v.fullName, v.email) ||
+          isInvalidDisplayName(v.brandName, v.email);
+        if (needsNkechiUpdate && (v.fullName !== targetReal || v.brandName !== targetBrand || v.needsNameFix)) {
+          nextV = {
+            ...nextV,
+            fullName: targetReal,
+            displayName: targetBrand,
+            brandName: targetBrand,
+            needsNameFix: false,
+          };
+          mig.nextName = targetReal;
+          mig.nextBrand = targetBrand;
+          mig.needsFix = false;
+          shouldMigrate = true;
+        }
+      } else {
+        const badFull = isInvalidDisplayName(v.fullName, v.email);
+        const badBrand = isInvalidDisplayName(v.brandName, v.email);
+        if (badFull || badBrand) {
+          const cleanFull = !badFull ? (v.fullName || '').trim() : '';
+          const cleanBrand = !badBrand ? (v.brandName || '').trim() : '';
+          const nextFull = cleanFull || cleanBrand || 'Market Vendor';
+          const nextBrand = cleanBrand || cleanFull || 'Market Vendor';
+          const stillNeedsFix = !cleanFull && !cleanBrand;
+          nextV = {
+            ...nextV,
+            fullName: cleanFull || undefined,
+            displayName: nextFull,
+            brandName: nextBrand,
+            needsNameFix: stillNeedsFix || undefined,
+          };
+          mig.nextName = nextFull;
+          mig.nextBrand = nextBrand;
+          mig.needsFix = stillNeedsFix;
+          shouldMigrate = true;
+        }
+      }
+
+      if (shouldMigrate) {
+        mergedMap.set(v.id, nextV);
+        vendorsToMigrate.push(mig);
       }
     }
     if (vendorsToMigrate.length > 0 && isAdmin) {
       for (const mig of vendorsToMigrate) {
-        void updateResilient('vendors', mig.id, {
-          fullName: mig.nextName,
-          full_name: mig.nextName,
-          displayName: mig.nextName,
-          display_name: mig.nextName,
-          brandName: mig.nextBrand,
-          brand_name: mig.nextBrand,
-          name: mig.nextBrand,
-          needsNameFix: true,
-          needs_name_fix: true,
-        }).catch(() => {});
+        const patch: Record<string, unknown> = {};
+        if (mig.nextName !== undefined) {
+          patch.fullName = mig.nextName;
+          patch.full_name = mig.nextName;
+          patch.displayName = mig.nextName;
+          patch.display_name = mig.nextName;
+        }
+        if (mig.nextBrand !== undefined) {
+          patch.brandName = mig.nextBrand;
+          patch.brand_name = mig.nextBrand;
+          patch.name = mig.nextBrand;
+        }
+        if (mig.needsFix !== undefined) {
+          patch.needsNameFix = mig.needsFix;
+          patch.needs_name_fix = mig.needsFix;
+        }
+        if (mig.clearBank) {
+          patch.bankName = '';
+          patch.bank_name = '';
+          patch.accountNumber = '';
+          patch.account_number = '';
+          patch.accountName = '';
+          patch.account_name = '';
+        }
+        if (Object.keys(patch).length > 0) {
+          void updateResilient('vendors', mig.id, patch).catch(() => {});
+        }
       }
     }
 
@@ -2257,6 +2474,95 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     if (!stallsRes.missingTable && !stallsRes.error) {
       if (stallsRes.rows.length > 0) {
         resolvedStalls = mergeFetchedStalls(stallsRes.rows);
+        // Backfill Glory Nwugo, Mama Nkechi, and strip wrong 2087484005 bank from any stall
+        let stallsChanged = false;
+        resolvedStalls = resolvedStalls.map((s) => {
+          let nextS = s;
+          const patch: Record<string, unknown> = {};
+
+          if (isOwnerSafePayAccount(s.accountNumber, paymentSettings.accountNumber)) {
+            nextS = { ...nextS, bankName: undefined, accountNumber: undefined, accountName: undefined };
+            patch.bankName = '';
+            patch.bank_name = '';
+            patch.accountNumber = '';
+            patch.account_number = '';
+            patch.accountName = '';
+            patch.account_name = '';
+            stallsChanged = true;
+          }
+
+          const isGloryStall =
+            isGlorySmoothiesPhone(s.phone) ||
+            (s.vendorId ? gloryVendorMatchedIds.has(s.vendorId) : false) ||
+            gloryVendorMatchedIds.has(s.ownerId);
+          const isNkechiStall =
+            isMamaNkechiName(s.vendorName) ||
+            isMamaNkechiName(s.stallName) ||
+            isMamaNkechiName(s.brandName) ||
+            (s.vendorId ? nkechiVendorMatchedIds.has(s.vendorId) : false) ||
+            nkechiVendorMatchedIds.has(s.ownerId);
+
+          if (
+            isGloryStall &&
+            (!gloryBackfillDone ||
+              isInvalidDisplayName(s.vendorName) ||
+              isInvalidDisplayName(s.stallName)) &&
+            (s.vendorName !== 'Glory Nwugo' || s.stallName !== "Glory's Fresh Smoothies")
+          ) {
+            nextS = {
+              ...nextS,
+              vendorName: 'Glory Nwugo',
+              stallName: "Glory's Fresh Smoothies",
+              brandName: "Glory's Fresh Smoothies",
+            };
+            patch.owner_name = 'Glory Nwugo';
+            patch.vendorName = 'Glory Nwugo';
+            patch.vendor_name = 'Glory Nwugo';
+            patch.stall_name = "Glory's Fresh Smoothies";
+            patch.stallName = "Glory's Fresh Smoothies";
+            patch.name = "Glory's Fresh Smoothies";
+            stallsChanged = true;
+          } else if (
+            isNkechiStall &&
+            (!nkechiBackfillDone ||
+              isInvalidDisplayName(s.vendorName) ||
+              isInvalidDisplayName(s.stallName)) &&
+            (s.vendorName !== 'Nkechi Okafor' || s.stallName !== 'Mama Nkechi Grains & Oil')
+          ) {
+            nextS = {
+              ...nextS,
+              vendorName: 'Nkechi Okafor',
+              stallName: 'Mama Nkechi Grains & Oil',
+              brandName: 'Mama Nkechi Grains & Oil',
+            };
+            patch.owner_name = 'Nkechi Okafor';
+            patch.vendorName = 'Nkechi Okafor';
+            patch.vendor_name = 'Nkechi Okafor';
+            patch.stall_name = 'Mama Nkechi Grains & Oil';
+            patch.stallName = 'Mama Nkechi Grains & Oil';
+            patch.name = 'Mama Nkechi Grains & Oil';
+            stallsChanged = true;
+          }
+
+          if (Object.keys(patch).length > 0 && isAdmin) {
+            void updateResilient('stalls', s.id, patch).catch(() => {});
+          }
+          return nextS;
+        });
+        if (stallsChanged || !gloryBackfillDone) {
+          try {
+            localStorage.setItem(GLORY_BACKFILL_KEY, '1');
+          } catch {
+            // ignore
+          }
+        }
+        if (stallsChanged || !nkechiBackfillDone) {
+          try {
+            localStorage.setItem(NKECHI_BANK_BACKFILL_KEY, '1');
+          } catch {
+            // ignore
+          }
+        }
         setFsStalls(resolvedStalls);
         writeLocalJson(LOCAL_STALLS_KEY, resolvedStalls);
       } else if (allowSeed) {
@@ -3575,6 +3881,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Password must be at least 6 characters.');
       }
 
+      const lockout = await checkAccountLockout(`admin:${cleanEmail}`);
+      if (lockout.locked) {
+        throw new Error(lockout.message || 'Account temporarily locked. Please wait 15 minutes.');
+      }
+
       // 1. Try Supabase Auth Email/Password login first
       const { data, error } = await supabase.auth.signInWithPassword({
         email: cleanEmail,
@@ -3590,8 +3901,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           adminEmailInfo.adminEmails.includes(cleanEmail) ||
           storedAdminAccounts.some((a) => a.email === cleanEmail && a.status === 'active');
         if (!isAllowedAdmin) {
+          await recordLoginAttemptResult(`admin:${cleanEmail}`, false);
           throw new Error('This account does not have Admin permissions.');
         }
+        await recordLoginAttemptResult(`admin:${cleanEmail}`, true);
         const session: AdminCredentialSession = {
           id: data.user.id,
           email: cleanEmail,
@@ -3616,8 +3929,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
         const ok = await verifySecretHash(rawPassword, localMatch.secretSalt, localMatch.secretHash);
         if (!ok) {
-          throw new Error('Invalid admin email or password.');
+          const failState = await recordLoginAttemptResult(`admin:${cleanEmail}`, false);
+          throw new Error(
+            failState.locked
+              ? failState.message || 'Account locked for 15 minutes after 5 wrong attempts.'
+              : `Invalid admin email or password. (${failState.remainingAttempts} tries left before 15-min lock)`
+          );
         }
+        await recordLoginAttemptResult(`admin:${cleanEmail}`, true);
         const session: AdminCredentialSession = {
           id: localMatch.id,
           email: cleanEmail,
@@ -3630,7 +3949,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return session;
       }
 
-      throw new Error(error?.message || 'Invalid admin email or password.');
+      const failState = await recordLoginAttemptResult(`admin:${cleanEmail}`, false);
+      throw new Error(
+        failState.locked
+          ? failState.message || 'Account locked for 15 minutes after 5 wrong attempts.'
+          : `${error?.message || 'Invalid admin email or password.'} (${failState.remainingAttempts} tries left)`
+      );
     },
     [adminEmailInfo.adminEmails, storedAdminAccounts]
   );
@@ -3646,8 +3970,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isValidAdminEmail(cleanEmail)) {
         throw new Error('Please enter a valid admin email address.');
       }
-      if (!isValidAdminPassword(rawPassword)) {
-        throw new Error('Password must be at least 6 characters.');
+      const pwCheck = validateStrongPassword(rawPassword);
+      if (!pwCheck.ok) {
+        throw new Error(pwCheck.message || 'Use a stronger password (8+ chars, uppercase, lowercase, and number).');
       }
 
       const displayName = (payload.displayName || '').trim() || cleanEmail.split('@')[0] || 'EGO OLE Admin';
@@ -3806,6 +4131,25 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     await supabase.auth.signOut().catch(() => {});
     setUser(null);
   }, []);
+
+  // Auto-logout idle Admin & Vendor sessions after 30 minutes of inactivity
+  useEffect(() => {
+    if (!isAdmin && !currentVendor) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const resetIdleTimer = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        void signOutUser();
+      }, IDLE_LOGOUT_MS);
+    };
+    const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll'];
+    events.forEach((evt) => window.addEventListener(evt, resetIdleTimer, { passive: true }));
+    resetIdleTimer();
+    return () => {
+      if (timer) clearTimeout(timer);
+      events.forEach((evt) => window.removeEventListener(evt, resetIdleTimer));
+    };
+  }, [isAdmin, currentVendor, signOutUser]);
 
   // Admin Invites & Phone Admin Creation
   const syncInviteToSupabase = useCallback(async (inviteRecord: AdminInvite) => {
@@ -4394,15 +4738,24 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // Phone + PIN / Password Vendor & Admin Login
   const signUpWithPhonePin = useCallback(
     async (payload: {
-      brandName: string;
+      fullName?: string;
+      brandName?: string;
       phone: string;
       pin: string;
       confirmPin: string;
     }): Promise<VendorAccount> => {
-      const cleanName = (payload.brandName || '').trim().slice(0, 80);
+      const cleanFullName = (payload.fullName || '').trim().slice(0, 80);
+      const rawBrand = (payload.brandName || '').trim().slice(0, 80);
+      if (!cleanFullName) throw new Error('Real Name is required');
+      if (isInvalidDisplayName(cleanFullName)) {
+        throw new Error('Real Name cannot be an email address or phone number.');
+      }
+      if (rawBrand && isInvalidDisplayName(rawBrand)) {
+        throw new Error('Brand Name cannot be an email address or phone number.');
+      }
+      const cleanName = rawBrand || cleanFullName;
       const cleanPhone = normalizeVendorPhone(payload.phone);
       const cleanPin = (payload.pin || '').trim();
-      if (cleanName.length < 2) throw new Error('Brand / Stall Name must be at least 2 characters.');
       if (!isValidTenPlusPhone(cleanPhone)) throw new Error('Enter a valid 10-15 digit phone number.');
       if (!isValidPin(cleanPin)) throw new Error('PIN must be 4 digits.');
       if (cleanPin !== (payload.confirmPin || '').trim()) throw new Error('PINs do not match.');
@@ -4413,6 +4766,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const vendor: VendorAccount = {
         id: vendorId,
+        fullName: cleanFullName,
+        displayName: cleanName,
         brandName: cleanName,
         phone: cleanPhone,
         role: 'vendor',
@@ -4451,12 +4806,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         name: vendor.brandName,
         actorId: vendor.id,
       });
-      // Template 12: Auto-send New Vendor Joined (Brand Name only, never personal name or phone)
+      // Template 12: Reuse existing New Vendor Join push with Brand by Real Name (or Real Name if no Brand)
       void sendAutomatedTemplatePush({
         templateNumber: 12,
         state: 'South East',
-        brandName: vendor.brandName,
-        marketName: 'Online Stall',
+        location: vendor.marketName || 'South East',
+        realName: vendor.fullName || vendor.displayName,
+        brandName:
+          vendor.brandName &&
+          vendor.fullName &&
+          vendor.brandName.trim().toLowerCase() !== vendor.fullName.trim().toLowerCase()
+            ? vendor.brandName
+            : undefined,
+        marketName: vendor.marketName || 'Online Stall',
         marketType: 'Online',
         url: '/stalls',
         dedupeKey: `vendor_join_${vendor.id}`,
@@ -4475,6 +4837,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       if (rawPin.length < 4) {
         throw new Error('Please enter your PIN / password.');
+      }
+
+      const lockoutKey = `phone:${cleanPhone}`;
+      const lockout = await checkAccountLockout(lockoutKey);
+      if (lockout.locked) {
+        throw new Error(lockout.message || 'Account temporarily locked after 5 wrong attempts. Try again in 15 minutes.');
       }
 
       const vendorId = makeVendorDocId(cleanPhone);
@@ -4498,6 +4866,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       if (!matchedVendor) {
+        await recordLoginAttemptResult(lockoutKey, false);
         throw new Error('No account found with this phone number.');
       }
       if (
@@ -4523,9 +4892,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ? await verifySecretHash(rawPin, authEntry.pinSalt, authEntry.pinHash)
             : await verifyPinHash(rawPin, authEntry.pinSalt, authEntry.pinHash);
         if (!ok) {
-          throw new Error('Incorrect PIN or password.');
+          const failState = await recordLoginAttemptResult(lockoutKey, false);
+          throw new Error(
+            failState.locked
+              ? failState.message || 'Account locked for 15 minutes after 5 wrong attempts.'
+              : `Incorrect PIN or password. (${failState.remainingAttempts} tries left before 15-min lock)`
+          );
         }
       }
+
+      await recordLoginAttemptResult(lockoutKey, true);
 
       setCurrentBuyer(null);
       try {
@@ -4763,8 +5139,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const adminCreateVendorAccount = useCallback(
     async (payload: {
-      fullName?: string;
-      brandName: string;
+      fullName: string;
+      brandName?: string;
       phone: string;
       whatsapp?: string;
       marketId?: string;
@@ -4774,22 +5150,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isAdmin && !isAppOwner) {
         throw new Error('Only Owner or Admin can create vendor accounts.');
       }
-      const cleanName = (payload.brandName || '').trim().slice(0, 80);
       const cleanFullName = (payload.fullName || '').trim().slice(0, 80);
+      const rawBrandName = (payload.brandName || '').trim().slice(0, 80);
       const cleanPhone = normalizeVendorPhone(payload.phone);
       const cleanWhatsapp = (payload.whatsapp || '').trim()
         ? normalizeVendorPhone(payload.whatsapp || '')
         : cleanPhone;
 
+      if (!cleanFullName) {
+        throw new Error('Real Name is required');
+      }
       if (cleanFullName.length < 2) {
-        throw new Error('Full Name is required (at least 2 characters).');
+        throw new Error('Real Name is required');
       }
-      if (cleanFullName.includes('@')) {
-        throw new Error('Full Name cannot be an email address. Enter the vendor\'s real name (e.g. Glory).');
+      if (isInvalidDisplayName(cleanFullName)) {
+        throw new Error('Real Name cannot be an email address or phone number. Enter the vendor\'s real name (e.g. Glory Nwugo).');
       }
-      if (cleanName.includes('@')) {
-        throw new Error('Business Name cannot be an email address.');
+      if (rawBrandName && isInvalidDisplayName(rawBrandName)) {
+        throw new Error('Brand Name cannot be an email address or phone number.');
       }
+      const cleanName = rawBrandName || cleanFullName;
 
       const rawPin = (payload.pin || '').trim();
       const autoGenerated = !rawPin;
@@ -4799,10 +5179,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         return String(100000 + (buf[0] % 900000));
       };
       const cleanPin = rawPin || randomSixDigit();
-
-      if (cleanName.length < 2) {
-        throw new Error('Business Name must be at least 2 characters.');
-      }
       if (!isValidTenPlusPhone(cleanPhone)) {
         throw new Error('Enter a valid 10-15 digit phone number.');
       }
@@ -4949,21 +5325,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Only Owner or Admin can edit vendor details.');
       }
       const cleanFullName = (payload.fullName || '').trim().slice(0, 80);
-      if (cleanFullName.length < 2) {
-        throw new Error('Full Name is required (at least 2 characters).');
+      if (!cleanFullName || cleanFullName.length < 2) {
+        throw new Error('Real Name is required');
       }
-      if (cleanFullName.includes('@')) {
-        throw new Error('Full Name cannot be an email address. Enter the vendor\'s real name.');
+      if (isInvalidDisplayName(cleanFullName)) {
+        throw new Error('Real Name cannot be an email address or phone number.');
       }
       const existingVendor = vendors.find((v) => v.id === payload.vendorId);
-      const cleanBrandCandidate = (payload.brandName ?? existingVendor?.brandName ?? cleanFullName).trim().slice(0, 80);
-      if (cleanBrandCandidate.includes('@')) {
-        throw new Error('Business Name cannot be an email address.');
+      const rawBrandInput =
+        payload.brandName !== undefined ? payload.brandName.trim().slice(0, 80) : '';
+      if (rawBrandInput && isInvalidDisplayName(rawBrandInput)) {
+        throw new Error('Brand Name cannot be an email address or phone number.');
       }
+      // If Brand Name was cleared/left empty, fall back cleanly to Real Name
       const cleanBrand =
-        !cleanBrandCandidate || cleanBrandCandidate.startsWith('Unnamed Vendor')
-          ? cleanFullName
-          : cleanBrandCandidate;
+        payload.brandName !== undefined
+          ? rawBrandInput || cleanFullName
+          : !isInvalidDisplayName(existingVendor?.brandName, existingVendor?.email)
+            ? (existingVendor?.brandName || '').trim()
+            : cleanFullName;
+      const hasDistinctBrand = cleanBrand.toLowerCase() !== cleanFullName.toLowerCase();
       const cleanPhone = payload.phone
         ? normalizeVendorPhone(payload.phone)
         : existingVendor?.phone || '';
@@ -4972,8 +5353,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await updateResilient('vendors', payload.vendorId, {
         fullName: cleanFullName,
         full_name: cleanFullName,
-        displayName: cleanFullName,
-        display_name: cleanFullName,
+        displayName: cleanBrand,
+        display_name: cleanBrand,
         brandName: cleanBrand,
         brand_name: cleanBrand,
         name: cleanBrand,
@@ -4982,17 +5363,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ...(cleanPhone ? { phone: cleanPhone, whatsapp: cleanPhone, whatsapp_number: cleanPhone } : {}),
       });
 
-      // Propagate updated real name to every stall owned by this vendor
+      // Propagate updated Real Name (and Brand Name if changed) to every stall owned by this vendor
       const linkedStalls = fsStalls.filter(
         (s) => s.vendorId === payload.vendorId || s.ownerId === payload.vendorId
       );
       if (linkedStalls.length > 0) {
         await ensureTableColumnsLoaded('stalls');
         for (const st of linkedStalls) {
+          const nextStallName = payload.brandName !== undefined ? cleanBrand : st.stallName;
           await updateResilient('stalls', st.id, {
             owner_name: cleanFullName,
             vendorName: cleanFullName,
             vendor_name: cleanFullName,
+            stall_name: nextStallName,
+            stallName: nextStallName,
+            name: nextStallName,
             ...(cleanPhone ? { owner_phone: cleanPhone, phone: cleanPhone } : {}),
           }).catch(() => {});
         }
@@ -5002,6 +5387,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ? {
                   ...s,
                   vendorName: cleanFullName,
+                  ...(payload.brandName !== undefined
+                    ? {
+                        stallName: cleanBrand,
+                        brandName: hasDistinctBrand ? cleanBrand : undefined,
+                      }
+                    : {}),
                   ...(cleanPhone ? { phone: cleanPhone } : {}),
                 }
               : s
@@ -5042,8 +5433,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : prev
         );
       }
+      void logAdminAuditEvent({
+        actorId: activeActorId || 'admin',
+        actorName: activeAdminAccount?.displayName || user?.displayName || 'Admin',
+        actorRole: isAppOwner ? 'owner' : 'admin',
+        action: 'update_vendor_details',
+        targetType: 'vendor',
+        targetId: payload.vendorId,
+        summary: `Updated vendor profile "${cleanBrand}" (Real Name: ${cleanFullName}).`,
+      });
     },
-    [isAdmin, isAppOwner, vendors, fsStalls, currentVendor]
+    [isAdmin, isAppOwner, vendors, fsStalls, currentVendor, activeActorId, activeAdminAccount?.displayName, user?.displayName]
   );
 
   const adminSetVendorStatus = useCallback(
@@ -5051,6 +5451,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!isAdmin) throw new Error('Admin access required.');
       await updateResilient('vendors', vendorId, { status });
       setVendors((prev) => prev.map((v) => (v.id === vendorId ? { ...v, status } : v)));
+      void logAdminAuditEvent({
+        actorId: activeActorId || 'admin',
+        actorName: activeAdminAccount?.displayName || user?.displayName || 'Admin',
+        actorRole: isAppOwner ? 'owner' : 'admin',
+        action: status === 'suspended' ? 'suspend_vendor' : 'activate_vendor',
+        targetType: 'vendor',
+        targetId: vendorId,
+        summary: `Set vendor ${vendorId} status to ${status}.`,
+      });
       if (currentVendor?.id === vendorId) {
         if (status === 'suspended') {
           setCurrentVendor(null);
@@ -5245,6 +5654,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       description: string;
       categories: ItemCategory[];
       planId?: string;
+      bankName?: string;
+      accountNumber?: string;
+      accountName?: string;
     }): Promise<string> => {
       if (!activeActorId) throw new Error('Please log in first to save your stall.');
       if (isPureBuyerSession({ isAdmin, currentVendor, currentBuyer, activeActorId })) {
@@ -5328,6 +5740,31 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error(
           'Selected vendor was not found in the Supabase vendors table. Please select or create the vendor first.'
         );
+      }
+
+      // Enforce live plan maxStalls when a non-admin vendor creates a NEW stall
+      if (!existing && !isAdminContext) {
+        const vendorStallCount = stalls.filter(
+          (s) =>
+            !s.isDeleted &&
+            (s.vendorId === confirmedVendorDbId || s.ownerId === confirmedVendorDbId)
+        ).length;
+        const activeSub = vendorPlans.find(
+          (p) => p.ownerId === confirmedVendorDbId && p.status === 'active'
+        );
+        const liveStatus = computeVendorPlanStatus(
+          matchedVendorObj || currentVendor,
+          activeSub,
+          Date.now(),
+          vendorPlanDefinitionsRef.current
+        );
+        if (liveStatus.maxStalls >= 0 && vendorStallCount >= liveStatus.maxStalls) {
+          throw new Error(
+            `Your ${liveStatus.plan.name} plan allows a maximum of ${liveStatus.maxStalls} ${
+              liveStatus.maxStalls === 1 ? 'stall' : 'stalls'
+            }. Upgrade your plan to add more stalls.`
+          );
+        }
       }
 
       if (payload.planId) {
@@ -5427,13 +5864,67 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? existing.ownerId
           : confirmedVendorDbId;
 
+      const resolvedRealVendorName = (payload.vendorName || '').trim().slice(0, 80);
+      if (!resolvedRealVendorName || isInvalidDisplayName(resolvedRealVendorName)) {
+        throw new Error('Real Name is required');
+      }
+      const rawBrandOrStall = (payload.stallName || '').trim().slice(0, 100);
+      if (rawBrandOrStall && isInvalidDisplayName(rawBrandOrStall)) {
+        throw new Error('Brand Name cannot be an email address or phone number.');
+      }
+      const resolvedStoreName = rawBrandOrStall || resolvedRealVendorName;
+      const stallHasDistinctBrand =
+        Boolean(rawBrandOrStall) &&
+        rawBrandOrStall.toLowerCase() !== resolvedRealVendorName.toLowerCase();
+
+      const bankFieldsProvided =
+        payload.bankName !== undefined ||
+        payload.accountNumber !== undefined ||
+        payload.accountName !== undefined;
+      const cleanBankName = bankFieldsProvided
+        ? (payload.bankName || '').trim()
+        : existing?.bankName || '';
+      const cleanAcctNum = bankFieldsProvided
+        ? cleanAccountDigits(payload.accountNumber)
+        : cleanAccountDigits(existing?.accountNumber);
+      const cleanAcctName = bankFieldsProvided
+        ? (payload.accountName || '').trim()
+        : existing?.accountName || '';
+      if (cleanAcctNum && isOwnerSafePayAccount(cleanAcctNum, paymentSettings.accountNumber)) {
+        throw new Error("Enter the vendor's own account number, not the EGO OLE SafePay account.");
+      }
+
+      const isAdminSaving = isAdmin || isAppOwner;
+      const incomingCoverClean = (payload.image || '').trim();
+      const incomingProfileClean = (payload.profileImage || '').trim();
+      if (!existing && !isAdminSaving) {
+        const normalizedCandidateName = sanitizePlainText(resolvedStoreName, 120).toLowerCase();
+        const duplicateStall = stalls.find((s) => {
+          if (s.status === 'archived') return false;
+          const sameName = (s.stallName || '').trim().toLowerCase() === normalizedCandidateName;
+          const sameCover = Boolean(incomingCoverClean) && (s.image || '').trim() === incomingCoverClean;
+          const sameProfile =
+            Boolean(incomingProfileClean) && (s.profileImage || '').trim() === incomingProfileClean;
+          return sameName && (sameCover || sameProfile);
+        });
+        if (duplicateStall) {
+          throw new Error(
+            'A stall with this exact name and picture already exists. Duplicate or impersonating stalls are blocked.'
+          );
+        }
+      }
+
       const cleanStall: Stall = {
         id: stallId,
-        slug: existing?.slug || makeStallSlug(payload.stallName || payload.vendorName, stallId),
+        slug: existing?.slug || makeStallSlug(resolvedStoreName, stallId),
         vendorId: confirmedVendorDbId,
-        vendorName: (payload.vendorName || '').trim().slice(0, 80),
-        stallName: (payload.stallName || payload.vendorName || '').trim().slice(0, 100),
+        vendorName: resolvedRealVendorName,
+        stallName: resolvedStoreName,
+        brandName: stallHasDistinctBrand ? rawBrandOrStall : undefined,
         phone: (payload.phone || '').trim().slice(0, 20),
+        bankName: bankFieldsProvided ? cleanBankName : existing?.bankName,
+        accountNumber: bankFieldsProvided ? cleanAcctNum : existing?.accountNumber,
+        accountName: bankFieldsProvided ? cleanAcctName : existing?.accountName,
         marketId: resolvedMarketId,
         marketName,
         state,
@@ -5458,7 +5949,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           Array.isArray(payload.categories) && payload.categories.length > 0
             ? payload.categories.map((c) => categoryDirectory.resolveEffectiveCategory(c))
             : ['Foodstuff'],
-        approvalStatus: existing?.approvalStatus || 'approved',
+        approvalStatus: isAdminSaving
+          ? existing?.approvalStatus || 'approved'
+          : existing?.approvalStatus || 'pending',
         pictureHidden: existing?.pictureHidden || false,
         townOrMarket: cleanCustomLocation || payload.townOrMarket?.trim() || marketName,
         pickupAvailable: payload.pickupAvailable !== false,
@@ -5504,15 +5997,57 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         );
       }
 
-      // Link stall_id back onto vendors table best-effort
-      updateResilient('vendors', confirmedVendorDbId, {
+      // Link stall_id (& optional bank details) back onto vendors table best-effort
+      const vendorSyncPatch: Record<string, unknown> = {
         stall_id: confirmedStall.id,
         stallId: confirmedStall.id,
-      }).catch(() => {});
+      };
+      if (bankFieldsProvided) {
+        vendorSyncPatch.bank_name = cleanBankName;
+        vendorSyncPatch.bankName = cleanBankName;
+        vendorSyncPatch.account_number = cleanAcctNum;
+        vendorSyncPatch.accountNumber = cleanAcctNum;
+        vendorSyncPatch.account_name = cleanAcctName;
+        vendorSyncPatch.accountName = cleanAcctName;
+        try {
+          const bankMap = readLocalJson<Record<string, VendorPayoutBankDetails>>(LOCAL_VENDOR_PAYOUT_BANKS_KEY, {});
+          if (cleanBankName && cleanAcctNum.length >= 10 && cleanAcctName) {
+            const bankEntry: VendorPayoutBankDetails = {
+              bankName: cleanBankName,
+              accountNumber: cleanAcctNum,
+              accountName: cleanAcctName,
+              updatedAtMs: nowMs,
+            };
+            bankMap[confirmedStall.id] = bankEntry;
+            bankMap[confirmedVendorDbId] = bankEntry;
+            if (safeOwnerId) bankMap[safeOwnerId] = bankEntry;
+          } else {
+            delete bankMap[confirmedStall.id];
+            delete bankMap[confirmedVendorDbId];
+            if (safeOwnerId) delete bankMap[safeOwnerId];
+          }
+          writeLocalJson(LOCAL_VENDOR_PAYOUT_BANKS_KEY, bankMap);
+        } catch {
+          // ignore
+        }
+      }
+      updateResilient('vendors', confirmedVendorDbId, vendorSyncPatch).catch(() => {});
 
       setVendors((prev) => {
         const next = prev.map((v) =>
-          v.id === confirmedVendorDbId ? { ...v, stallId: confirmedStall.id } : v
+          v.id === confirmedVendorDbId
+            ? {
+                ...v,
+                stallId: confirmedStall.id,
+                ...(bankFieldsProvided
+                  ? {
+                      bankName: cleanBankName || undefined,
+                      accountNumber: cleanAcctNum || undefined,
+                      accountName: cleanAcctName || undefined,
+                    }
+                  : {}),
+              }
+            : v
         );
         writeLocalJson(LOCAL_VENDORS_KEY, next);
         return next;
@@ -5578,6 +6113,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       emitAppNotification,
       refreshStallsFromSupabase,
       vendorPlanDefinitions,
+      paymentSettings.accountNumber,
     ]
   );
 
@@ -5816,6 +6352,56 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error(VENDOR_OWN_STALL_ONLY_MSG);
       }
 
+      // Enforce live plan productLimit and maxPhotosPerProduct immediately for non-admin vendors
+      if (!isAdmin && !isAppOwner) {
+        const ownerVendorId = targetStall.vendorId || targetStall.ownerId || activeActorId;
+        const ownerVendorObj =
+          vendors.find((v) => v.id === ownerVendorId) || currentVendor;
+        const ownerSub = vendorPlans.find(
+          (p) => p.ownerId === ownerVendorId && p.status === 'active'
+        );
+        const liveStatus = computeVendorPlanStatus(
+          ownerVendorObj,
+          ownerSub,
+          Date.now(),
+          vendorPlanDefinitionsRef.current
+        );
+
+        if (!existing && liveStatus.productLimit >= 0) {
+          const currentCount = stallItems.filter(
+            (si) => si.stallId === targetStall.id && si.status === 'active' && !si.isDeleted
+          ).length;
+          if (currentCount >= liveStatus.productLimit) {
+            throw new Error(
+              `Your ${liveStatus.plan.name} plan is limited to ${liveStatus.productLimit} ${
+                liveStatus.productLimit === 1 ? 'product' : 'products'
+              }. Upgrade your plan to add more.`
+            );
+          }
+        }
+
+        const nextPhotoCount =
+          (payload.photo?.trim() ? 1 : 0) +
+          (Array.isArray(payload.extraPhotos)
+            ? payload.extraPhotos.filter((p) => Boolean(p && p.trim())).length
+            : Array.isArray(existing?.extraPhotos)
+              ? existing.extraPhotos.filter((p) => Boolean(p && p.trim())).length
+              : 0);
+        const prevPhotoCount = existing
+          ? (existing.photo?.trim() ? 1 : 0) +
+            (Array.isArray(existing.extraPhotos)
+              ? existing.extraPhotos.filter((p) => Boolean(p && p.trim())).length
+              : 0)
+          : 0;
+        if (nextPhotoCount > liveStatus.maxPhotosPerProduct && nextPhotoCount > prevPhotoCount) {
+          throw new Error(
+            `Your ${liveStatus.plan.name} plan allows up to ${liveStatus.maxPhotosPerProduct} ${
+              liveStatus.maxPhotosPerProduct === 1 ? 'picture' : 'pictures'
+            } per product. Remove extra pictures or upgrade your plan.`
+          );
+        }
+      }
+
       const oldEffectivePrice = existing
         ? getEffectivePriceBounds(existing).hasValidPrice
           ? getEffectivePriceBounds(existing).minPrice
@@ -5931,11 +6517,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           oldPrice: newRecord.previousPrice,
           newPrice: newRecord.price,
         });
-        // Template 3: Auto-send New Product Alert (only if published)
+        // Template 3: Reuse existing New Product push with exact Location, Vendor Display Name, Product Name, Price
         if (!newRecord.hiddenByAdmin) {
+          const productPushLocation =
+            resolveMarketCity(targetStall) ||
+            (targetStall.customLocation || '').split(',')[0]?.trim() ||
+            targetStall.state ||
+            'South East';
           void sendAutomatedTemplatePush({
             templateNumber: 3,
             state: targetStall.state,
+            location: productPushLocation,
+            realName: targetStall.vendorName,
+            brandName: targetStall.brandName,
             stallName: targetStall.stallName,
             productName: newRecord.itemName,
             marketName: targetStall.marketName,
@@ -6495,16 +7089,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const cleanName = (payload.name || '').trim().slice(0, 80);
       const cleanPhone = normalizeVendorPhone(payload.phone);
       const pinUsed = (payload.pin || '').trim() || cleanPhone.slice(-4) || '1234';
-      const cleanStallName = (payload.stallName || payload.marketOrStall || '').trim().slice(0, 100);
+      const rawBrandOrStall = (payload.stallName || payload.marketOrStall || '').trim().slice(0, 100);
       const cleanWhat = (payload.whatTheySell || 'General Market Goods').trim().slice(0, 240);
 
-      if (cleanName.length < 2) throw new Error('Full Name must be at least 2 characters.');
-      if (cleanStallName.length < 2) {
-        throw new Error('Stall / Brand Name is required (at least 2 characters).');
+      if (!cleanName || cleanName.length < 2) throw new Error('Real Name is required');
+      if (isInvalidDisplayName(cleanName)) {
+        throw new Error('Real Name cannot be an email address or phone number.');
       }
-      if (cleanStallName.includes('@')) {
-        throw new Error('Stall / Brand Name cannot be an email address.');
+      if (rawBrandOrStall && isInvalidDisplayName(rawBrandOrStall)) {
+        throw new Error('Brand Name cannot be an email address or phone number.');
       }
+      const cleanStallName = rawBrandOrStall || cleanName;
+      const onboardingHasDistinctBrand =
+        Boolean(rawBrandOrStall) &&
+        rawBrandOrStall.toLowerCase() !== cleanName.toLowerCase();
       if (!isValidTenPlusPhone(cleanPhone)) throw new Error('Please enter a valid 10-15 digit phone number.');
       if (!isValidPin(pinUsed)) throw new Error('PIN must be 4 digits.');
 
@@ -6521,6 +7119,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const vendor: VendorAccount = {
         id: vendorId,
+        fullName: cleanName,
+        displayName: cleanStallName,
         brandName: cleanStallName,
         phone: cleanPhone,
         role: 'vendor',
@@ -6548,6 +7148,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         vendorId,
         vendorName: cleanName,
         stallName: cleanStallName,
+        brandName: onboardingHasDistinctBrand ? rawBrandOrStall : undefined,
         phone: cleanPhone,
         marketId: market?.id || 'mkt_eke_awka',
         marketName: payload.marketName || market?.name || 'Eke Awka Market',
@@ -6584,12 +7185,25 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
       setVendorRequests((prev) => [req, ...prev]);
 
-      // Template 12: Auto-send New Vendor Joined (Brand/Stall Name ONLY, never personal name)
+      // Template 12: Reuse existing New Vendor Join push with Brand by Real Name (or Real Name if no Brand)
+      const vendorJoinLocation =
+        resolveMarketCity(confirmedStall) ||
+        (confirmedStall.customLocation || '').split(',')[0]?.trim() ||
+        confirmedStall.state ||
+        'South East';
       void sendAutomatedTemplatePush({
         templateNumber: 12,
         state: confirmedStall.state,
-        stallName: confirmedStall.stallName,
-        brandName: vendor.brandName,
+        location: vendorJoinLocation,
+        realName: vendor.fullName || confirmedStall.vendorName,
+        brandName:
+          confirmedStall.brandName ||
+          (vendor.brandName &&
+          vendor.fullName &&
+          vendor.brandName.trim().toLowerCase() !== vendor.fullName.trim().toLowerCase()
+            ? vendor.brandName
+            : undefined),
+        stallName: confirmedStall.brandName ? confirmedStall.stallName : undefined,
         marketName: confirmedStall.marketName,
         marketType:
           confirmedStall.stallLocationType === 'online' ? 'Online' : 'Physical Market',
@@ -6632,6 +7246,24 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // =========================================================================
 
   const persistOrderRecord = useCallback(async (order: Order) => {
+    const existingOrder = [...fsOrders, ...localOrders].find((o) => o.id === order.id);
+    if (existingOrder) {
+      // Immutability lock: core financial & identity fields can NEVER be modified after order creation
+      if (
+        existingOrder.orderCode !== order.orderCode ||
+        Number(existingOrder.totalAmount) !== Number(order.totalAmount) ||
+        Number(existingOrder.productPrice) !== Number(order.productPrice) ||
+        Number(existingOrder.unitPrice) !== Number(order.unitPrice) ||
+        Number(existingOrder.quantity) !== Number(order.quantity) ||
+        Number(existingOrder.deliveryFee) !== Number(order.deliveryFee) ||
+        Number(existingOrder.safePayFee) !== Number(order.safePayFee) ||
+        existingOrder.stallId !== order.stallId ||
+        existingOrder.vendorOwnerId !== order.vendorOwnerId ||
+        (existingOrder.escrowBankName || '') !== (order.escrowBankName || '')
+      ) {
+        throw new Error('Order amount, EGOLE ID, and bank details are locked and cannot be edited after creation.');
+      }
+    }
     setFsOrders((prev) =>
       prev.some((o) => o.id === order.id)
         ? prev.map((o) => (o.id === order.id ? order : o))
@@ -6646,7 +7278,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       upsertResilient('deliveries', serializeDeliveryRow(order)),
       upsertResilient('orders', serializeDeliveryRow(order)),
     ]);
-  }, []);
+  }, [fsOrders, localOrders]);
 
   const createOrder = useCallback(
     async (payload: {
@@ -6675,6 +7307,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }): Promise<Order> => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         throw new Error('Internet connection is required to place an order. Please reconnect and try again.');
+      }
+      if (payload.paymentType === 'direct') {
+        const ownerVendor = vendors.find(
+          (v) => v.id === payload.stall.vendorId || v.id === payload.stall.ownerId
+        );
+        const resolvedBank = resolveVendorDirectPayBank(
+          payload.stall,
+          ownerVendor,
+          paymentSettings.accountNumber
+        );
+        if (!resolvedBank) {
+          throw new Error(VENDOR_MISSING_BANK_MSG);
+        }
       }
       const safeQty = Math.max(1, Math.round(payload.quantity || 1));
       const unitPrice = Math.max(1, Math.round(payload.item.price || 1));
@@ -6738,12 +7383,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         deliveryOption: payload.deliveryOption,
         deliveryStatus: 'preparing',
         escrowStatus: payload.paymentType === 'safe_pay' ? 'held' : 'not_applicable',
-        paidAtMs: payload.paidAtMs || (payload.paymentType === 'safe_pay' ? ts : undefined),
+        paidAtMs: payload.paymentType === 'safe_pay' ? payload.paidAtMs || ts : undefined,
         snapshotTimestamp: ts,
         receiptImageUrl: payload.receiptImageUrl,
+        // Direct Pay buyer CANNOT mark order as 'paid' — only receipt upload or awaiting transfer
         directPayStatus:
-          payload.directPayStatus ||
-          (payload.paymentType === 'direct' ? 'awaiting_transfer' : undefined),
+          payload.paymentType === 'direct'
+            ? payload.receiptImageUrl
+              ? 'receipt_uploaded'
+              : 'awaiting_transfer'
+            : undefined,
       };
 
       await persistOrderRecord(order);
@@ -6765,10 +7414,45 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           stallId: payload.stall.id,
           stallSlug: payload.stall.slug,
         });
+      } else if (payload.paymentType === 'direct') {
+        const vendorPushMsg = `Buyer ${order.buyerName} don pay ₦${Math.round(order.totalAmount).toLocaleString('en-NG')} for ${order.itemName} - EGOLE ID: ${order.orderCode} - Check your bank alert and confirm`;
+        const vendorOrderUrl = `/vendor?tab=orders&order=${encodeURIComponent(order.orderCode)}`;
+        const targetVendorId = payload.stall.vendorId || payload.stall.ownerId;
+        emitAppNotification({
+          type: 'order_placed',
+          title: `EGO OLE? - Payment Alert (${order.orderCode})`,
+          message: vendorPushMsg,
+          vendorId: targetVendorId,
+          vendorName: payload.stall.stallName,
+          stallId: payload.stall.id,
+          stallSlug: payload.stall.slug,
+        });
+        void fetch('/api/push/custom-send', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            title: `EGO OLE? - Payment Alert (${order.orderCode})`,
+            message: vendorPushMsg,
+            audience: 'vendors',
+            targetVendorId,
+            targetStallId: payload.stall.id,
+            orderCode: order.orderCode,
+            eventType: 'payment_received',
+            url: vendorOrderUrl,
+          }),
+        }).catch(() => {});
       }
       return order;
     },
-    [activeActorId, guestSubscriberId, paymentSettings.bankName, persistOrderRecord, emitAppNotification]
+    [
+      activeActorId,
+      guestSubscriberId,
+      paymentSettings.bankName,
+      paymentSettings.accountNumber,
+      vendors,
+      persistOrderRecord,
+      emitAppNotification,
+    ]
   );
 
   const recordWhatsAppInquiryOrder = useCallback(
@@ -6891,6 +7575,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     async (orderId: string) => {
       const target = orders.find((o) => o.id === orderId);
       if (!target) throw new Error('Order not found.');
+      const ownsOrder =
+        isAdmin ||
+        isAppOwner ||
+        (Boolean(currentVendor?.id) &&
+          (target.vendorOwnerId === currentVendor?.id ||
+            stalls.some(
+              (s) =>
+                s.id === target.stallId &&
+                (s.vendorId === currentVendor?.id || s.ownerId === currentVendor?.id)
+            )));
+      if (!ownsOrder) {
+        throw new Error('Only the owning vendor or Admin can confirm payment for this order.');
+      }
       const now = Date.now();
       const next: Order = {
         ...target,
@@ -6902,16 +7599,97 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         paidAtMs: target.paidAtMs || now,
       };
       await persistOrderRecord(next);
+      const buyerConfirmMsg = 'Vendor don confirm your payment, e dey package your order';
       emitAppNotification({
         type: 'order_confirmed',
-        title: `Payment Confirmed (${target.orderCode})`,
-        message: `${target.stallName} confirmed receipt of ${formatNairaPlain(target.totalAmount)} for ${target.itemName} (Order ID: ${target.orderCode}). Your order is now PAID!`,
+        title: `EGO OLE? - Payment Confirmed (${target.orderCode})`,
+        message: buyerConfirmMsg,
         vendorId: target.vendorOwnerId,
         vendorName: target.stallName,
         stallId: target.stallId,
       });
+      void fetch('/api/push/custom-send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: `EGO OLE? - Payment Confirmed (${target.orderCode})`,
+          message: buyerConfirmMsg,
+          audience: 'buyers',
+          targetOwnerId: target.buyerOwnerId,
+          targetStallId: target.stallId,
+          orderCode: target.orderCode,
+          eventType: 'payment_confirmed',
+          url: '/transactions',
+        }),
+      }).catch(() => {});
     },
-    [orders, persistOrderRecord, emitAppNotification]
+    [orders, isAdmin, isAppOwner, currentVendor?.id, stalls, persistOrderRecord, emitAppNotification]
+  );
+
+  const vendorReportFakePayment = useCallback(
+    async (orderId: string, reason: string) => {
+      const target = orders.find((o) => o.id === orderId);
+      if (!target) throw new Error('Order not found.');
+      const ownsOrder =
+        isAdmin ||
+        isAppOwner ||
+        (Boolean(currentVendor?.id) &&
+          (target.vendorOwnerId === currentVendor?.id ||
+            stalls.some(
+              (s) =>
+                s.id === target.stallId &&
+                (s.vendorId === currentVendor?.id || s.ownerId === currentVendor?.id)
+            )));
+      if (!ownsOrder) {
+        throw new Error('Only the owning vendor or Admin can report a fake payment.');
+      }
+      const cleanReason =
+        sanitizePlainText(reason, 360) || 'No bank credit alert received for this claimed transfer.';
+      const now = Date.now();
+      const next: Order = {
+        ...target,
+        directPayStatus: 'fake_payment_reported',
+        deliveryStatus: 'disputed',
+        fakePaymentReason: cleanReason,
+        fakePaymentReportedAtMs: now,
+      };
+      await persistOrderRecord(next);
+      await reportFakePaymentEvent({
+        orderId: target.id,
+        orderCode: target.orderCode,
+        stallId: target.stallId,
+        stallName: target.stallName,
+        vendorId: currentVendor?.id || target.vendorOwnerId || '',
+        vendorName: currentVendor?.brandName || target.vendorName || target.stallName,
+        buyerName: target.buyerName,
+        buyerPhone: target.buyerPhone,
+        amount: target.totalAmount,
+        reason: cleanReason,
+        receiptImageUrl: target.receiptImageUrl,
+      });
+      const alertMsg = `ALERT: Vendor ${target.stallName} reported FAKE PAYMENT on ${target.orderCode} (₦${Math.round(target.totalAmount).toLocaleString('en-NG')}) by ${target.buyerName}. Reason: ${cleanReason}`;
+      emitAppNotification({
+        type: 'order_placed',
+        title: `Fake Payment Reported (${target.orderCode})`,
+        message: alertMsg,
+        vendorId: target.vendorOwnerId,
+        vendorName: target.stallName,
+        stallId: target.stallId,
+      });
+      void fetch('/api/push/custom-send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: `Fake Payment Alert (${target.orderCode})`,
+          message: alertMsg,
+          audience: 'all',
+          targetRole: 'admin',
+          eventType: 'fake_payment_reported',
+          url: '/admin',
+        }),
+      }).catch(() => {});
+    },
+    [orders, isAdmin, isAppOwner, currentVendor, stalls, persistOrderRecord, emitAppNotification]
   );
 
   const buyerConfirmDelivery = useCallback(
@@ -6997,24 +7775,174 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const saveVendorPayoutBank = useCallback(
     async (payload: VendorPayoutBankDetails): Promise<VendorPayoutBankDetails> => {
       if (!activeActorId) throw new Error('Please log in first.');
+      if (isPureBuyerSession({ isAdmin: isAdmin || isAppOwner, currentVendor, currentBuyer, activeActorId })) {
+        throw new Error('Buyers are not allowed to change vendor bank details.');
+      }
+      if (!currentVendor && !isAdmin && !isAppOwner) {
+        throw new Error('Only the logged-in vendor or Admin can change payout bank details.');
+      }
+      const cleanDigits = cleanAccountDigits(payload.accountNumber);
       const clean: VendorPayoutBankDetails = {
-        bankName: payload.bankName.trim(),
-        accountName: payload.accountName.trim(),
-        accountNumber: payload.accountNumber.trim(),
+        bankName: sanitizePlainText(payload.bankName, 100),
+        accountName: sanitizePlainText(payload.accountName, 120),
+        accountNumber: cleanDigits,
         updatedAtMs: Date.now(),
       };
+      if (!clean.bankName || clean.accountNumber.length < 10 || !clean.accountName) {
+        throw new Error('Enter Bank Name, valid Account Number (10+ digits), and Account Name.');
+      }
+      if (!isAdmin && !isAppOwner && isOwnerSafePayAccount(clean.accountNumber, paymentSettings.accountNumber)) {
+        throw new Error('Enter your own bank account number, not the EGO OLE SafePay account.');
+      }
       const isBlacklisted = blacklistedAccounts.some(
         (b) => b.accountNumber === clean.accountNumber || (clean.accountNumber && b.accountNumber.endsWith(clean.accountNumber.slice(-10)))
       );
       if (isBlacklisted) {
         throw new Error('This bank account has been flagged and blacklisted. Payout registration not permitted.');
       }
+
+      const targetVendorId = currentVendor?.id || activeActorId;
+      const existingVendor = vendors.find((v) => v.id === targetVendorId) || currentVendor;
+      const oldBank = existingVendor?.accountNumber
+        ? {
+            bankName: existingVendor.bankName || '',
+            accountNumber: existingVendor.accountNumber || '',
+            accountName: existingVendor.accountName || '',
+          }
+        : null;
+      const linkedStalls = stalls.filter(
+        (s) => s.vendorId === targetVendorId || s.ownerId === targetVendorId
+      );
+
+      // Save to local cache keyed by vendor ID and linked stall IDs
       const map = readLocalJson<Record<string, VendorPayoutBankDetails>>(LOCAL_VENDOR_PAYOUT_BANKS_KEY, {});
       map[activeActorId] = clean;
+      map[targetVendorId] = clean;
+      for (const ls of linkedStalls) {
+        map[ls.id] = clean;
+      }
       writeLocalJson(LOCAL_VENDOR_PAYOUT_BANKS_KEY, map);
+
+      // Sync to Supabase vendors + linked stalls so buyers on ALL devices see vendor's real bank
+      const bankPatch = {
+        bankName: clean.bankName,
+        bank_name: clean.bankName,
+        accountNumber: clean.accountNumber,
+        account_number: clean.accountNumber,
+        accountName: clean.accountName,
+        account_name: clean.accountName,
+      };
+      await updateResilient('vendors', targetVendorId, bankPatch).catch(() => {});
+      for (const ls of linkedStalls) {
+        await updateResilient('stalls', ls.id, bankPatch).catch(() => {});
+      }
+
+      setVendors((prev) => {
+        const next = prev.map((v) =>
+          v.id === targetVendorId
+            ? {
+                ...v,
+                bankName: clean.bankName,
+                accountNumber: clean.accountNumber,
+                accountName: clean.accountName,
+              }
+            : v
+        );
+        writeLocalJson(LOCAL_VENDORS_KEY, next);
+        return next;
+      });
+      if (linkedStalls.length > 0) {
+        const linkedIds = new Set(linkedStalls.map((ls) => ls.id));
+        setFsStalls((prev) => {
+          const next = prev.map((s) =>
+            linkedIds.has(s.id)
+              ? {
+                  ...s,
+                  bankName: clean.bankName,
+                  accountNumber: clean.accountNumber,
+                  accountName: clean.accountName,
+                }
+              : s
+          );
+          writeLocalJson(LOCAL_STALLS_KEY, next);
+          return next;
+        });
+      }
+
+      // Security alert + immutable bank change history log
+      const actorRole: 'vendor' | 'admin' | 'owner' = isAppOwner
+        ? 'owner'
+        : isAdmin
+          ? 'admin'
+          : 'vendor';
+      const actorName =
+        activeAdminAccount?.displayName ||
+        currentVendor?.fullName ||
+        currentVendor?.brandName ||
+        user?.displayName ||
+        'Vendor';
+      void logVendorBankChangeEvent({
+        vendorId: targetVendorId,
+        vendorName: existingVendor?.brandName || existingVendor?.fullName || actorName,
+        stallId: linkedStalls[0]?.id,
+        changedById: activeActorId,
+        changedByName: actorName,
+        changedByRole: actorRole,
+        oldBank,
+        newBank: {
+          bankName: clean.bankName,
+          accountNumber: clean.accountNumber,
+          accountName: clean.accountName,
+        },
+      });
+      if (actorRole === 'admin' || actorRole === 'owner') {
+        void logAdminAuditEvent({
+          actorId: activeActorId,
+          actorName,
+          actorRole,
+          action: 'update_vendor_bank',
+          targetType: 'vendor',
+          targetId: targetVendorId,
+          summary: `Changed bank details for ${existingVendor?.brandName || targetVendorId} to ${clean.bankName} (****${clean.accountNumber.slice(-4)}).`,
+        });
+      }
+      emitAppNotification({
+        type: 'admin_broadcast',
+        title: 'Security Alert: Bank Details Changed',
+        message: BANK_CHANGED_ALERT_MESSAGE,
+        vendorId: targetVendorId,
+        vendorName: existingVendor?.brandName || actorName,
+        stallId: linkedStalls[0]?.id,
+      });
+      void fetch('/api/push/custom-send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: 'EGO OLE Security Alert',
+          message: BANK_CHANGED_ALERT_MESSAGE,
+          audience: 'vendors',
+          targetVendorId,
+          eventType: 'bank_changed',
+          url: '/vendor',
+        }),
+      }).catch(() => {});
+
       return clean;
     },
-    [activeActorId, blacklistedAccounts]
+    [
+      activeActorId,
+      activeAdminAccount?.displayName,
+      blacklistedAccounts,
+      currentBuyer,
+      currentVendor,
+      emitAppNotification,
+      isAdmin,
+      isAppOwner,
+      paymentSettings.accountNumber,
+      stalls,
+      user?.displayName,
+      vendors,
+    ]
   );
 
   const submitVendorKyc = useCallback(
@@ -7411,28 +8339,303 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [activateStarterPlan, openPlanPaymentModal, vendorPlan, vendorPlanDefinitions]
   );
 
+  const applyPlanCatalogUpdate = useCallback(
+    (nextPlans: VendorPlanDefinition[], nextVersion: number) => {
+      const normalized = normalizeVendorPlansArray(nextPlans, EGO_OLE_PLANS);
+      vendorPlanDefinitionsRef.current = normalized;
+      if (nextVersion > 0) {
+        vendorPlansVersionRef.current = nextVersion;
+        setVendorPlansVersion(nextVersion);
+      }
+      setVendorPlanDefinitions(normalized);
+      writeLocalJson(LOCAL_VENDOR_PLANS_CONFIG_KEY, normalized);
+      // Keep any open payment modal synced to the latest price/limits immediately
+      setActivePlanModalPlan((prev) => {
+        if (!prev) return null;
+        return normalized.find((p) => p.id === prev.id) || prev;
+      });
+      // Update cached limits on active in-memory vendorPlan subscriptions immediately
+      setVendorPlans((prev) =>
+        prev.map((sub) => {
+          const matched = normalized.find((p) => p.id === sub.planId);
+          if (!matched) return sub;
+          return {
+            ...sub,
+            planName: matched.name,
+            planPrice: matched.priceDisplay,
+            productLimit: matched.productLimit,
+          };
+        })
+      );
+      return normalized;
+    },
+    []
+  );
+
+  const refreshVendorPlans = useCallback(async (): Promise<VendorPlanDefinition[]> => {
+    let serverSnap: { plans: VendorPlanDefinition[]; version: number } | null = null;
+    let supabaseSnap: { plans: VendorPlanDefinition[]; version: number } | null = null;
+
+    try {
+      const resp = await fetch('/api/plans', { cache: 'no-store' });
+      if (resp.ok) {
+        const data = (await resp.json()) as {
+          ok?: boolean;
+          plans?: unknown;
+          version?: number;
+        };
+        if (data?.ok && Array.isArray(data.plans) && data.plans.length > 0) {
+          serverSnap = {
+            plans: normalizeVendorPlansArray(data.plans, EGO_OLE_PLANS),
+            version: Number(data.version || 0),
+          };
+        }
+      }
+    } catch {
+      // ignore offline/transient fetch error
+    }
+
+    try {
+      const supa = await fetchVendorPlansFromSupabase();
+      if (supa?.snapshot?.plans?.length) {
+        supabaseSnap = {
+          plans: normalizeVendorPlansArray(supa.snapshot.plans, EGO_OLE_PLANS),
+          version: Number(supa.snapshot.version || 0),
+        };
+      }
+    } catch {
+      // ignore offline/transient supabase error
+    }
+
+    let winner: { plans: VendorPlanDefinition[]; version: number } | null = null;
+    if (serverSnap && supabaseSnap) {
+      winner = supabaseSnap.version > serverSnap.version ? supabaseSnap : serverSnap;
+    } else {
+      winner = serverSnap || supabaseSnap;
+    }
+
+    if (winner && winner.plans.length > 0) {
+      if (winner.version > 0 && winner.version >= vendorPlansVersionRef.current) {
+        return applyPlanCatalogUpdate(winner.plans, winner.version);
+      }
+      if (winner.version === 0 && vendorPlansVersionRef.current === 0) {
+        return applyPlanCatalogUpdate(winner.plans, 0);
+      }
+    }
+    return vendorPlanDefinitionsRef.current;
+  }, [applyPlanCatalogUpdate]);
+
+  // Fetch latest saved vendor plans on app mount so reloads always display database values
+  useEffect(() => {
+    void refreshVendorPlans();
+  }, [refreshVendorPlans]);
+
+  const persistFullPlansCatalog = useCallback(
+    async (
+      targetPlans: VendorPlanDefinition[],
+      singlePlanAction?:
+        | { type: 'upsert'; plan: VendorPlanDefinition }
+        | { type: 'status'; planId: string; isActive: boolean }
+        | { type: 'delete'; planId: string }
+    ): Promise<{ plans: VendorPlanDefinition[]; version: number }> => {
+      const nowVersion = Math.max(Date.now(), vendorPlansVersionRef.current + 1);
+      const normalizedTarget = normalizeVendorPlansArray(targetPlans, EGO_OLE_PLANS);
+
+      let serverOk = false;
+      let serverError = '';
+      let serverPlans = normalizedTarget;
+      let serverVersion = nowVersion;
+
+      // 1. Save to durable server JSON store (/api/plans) with verification read-back
+      try {
+        let resp: Response;
+        if (singlePlanAction?.type === 'upsert') {
+          resp = await fetch('/api/plans', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ plan: singlePlanAction.plan, version: nowVersion }),
+          });
+        } else if (singlePlanAction?.type === 'status') {
+          resp = await fetch(`/api/plans/${encodeURIComponent(singlePlanAction.planId)}/status`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ isActive: singlePlanAction.isActive, version: nowVersion }),
+          });
+        } else if (singlePlanAction?.type === 'delete') {
+          resp = await fetch(`/api/plans/${encodeURIComponent(singlePlanAction.planId)}`, {
+            method: 'DELETE',
+          });
+        } else {
+          resp = await fetch('/api/plans', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ plans: normalizedTarget, version: nowVersion }),
+          });
+        }
+
+        const data = (await resp.json().catch(() => ({}))) as {
+          ok?: boolean;
+          plans?: unknown;
+          version?: number;
+          error?: string;
+        };
+        if (resp.ok && data.ok && Array.isArray(data.plans) && data.plans.length > 0) {
+          serverOk = true;
+          serverPlans = normalizeVendorPlansArray(data.plans, EGO_OLE_PLANS);
+          serverVersion = Number(data.version || nowVersion);
+        } else {
+          serverError = data.error || `Server returned HTTP ${resp.status}`;
+        }
+      } catch (err) {
+        serverError = err instanceof Error ? err.message : 'Unable to reach server plans endpoint.';
+      }
+
+      // 2. Save to Supabase app_settings / site_settings for cross-device live sync
+      let supabaseOk = false;
+      let supabaseError = '';
+      try {
+        const supaRes = await saveVendorPlansToSupabase(
+          serverOk ? serverPlans : normalizedTarget,
+          serverVersion
+        );
+        if (supaRes.ok && supaRes.snapshot?.plans?.length) {
+          supabaseOk = true;
+        } else {
+          supabaseError = supaRes.error || 'Supabase did not confirm saving vendor plans.';
+        }
+      } catch (err) {
+        supabaseError = err instanceof Error ? err.message : String(err);
+      }
+
+      // Never silently fail! If BOTH stores failed, throw the real error reason
+      if (!serverOk && !supabaseOk) {
+        const reason = [
+          serverError ? `Server: ${serverError}` : '',
+          supabaseError ? `Database: ${supabaseError}` : '',
+        ]
+          .filter(Boolean)
+          .join(' | ');
+        throw new Error(reason || 'Failed to save plan to database. Please try again.');
+      }
+
+      if (serverOk && !supabaseOk && supabaseError) {
+        setPlanSyncWarning(
+          `Plan saved on server and persisted on reload, but cloud sync reported: ${supabaseError}`
+        );
+      } else if (!serverOk && supabaseOk && serverError) {
+        setPlanSyncWarning(
+          `Plan saved to cloud database, but server sync reported: ${serverError}`
+        );
+      } else {
+        setPlanSyncWarning(null);
+      }
+
+      const applied = applyPlanCatalogUpdate(
+        serverOk ? serverPlans : normalizedTarget,
+        serverVersion
+      );
+      return { plans: applied, version: serverVersion };
+    },
+    [applyPlanCatalogUpdate]
+  );
+
   const saveVendorPlanDefinition = useCallback(
     async (plan: VendorPlanDefinition): Promise<VendorPlanDefinition[]> => {
-      if (!isAdmin) throw new Error('Admin access required to save price plans.');
-      const next = vendorPlanDefinitions.some((p) => p.id === plan.id)
-        ? vendorPlanDefinitions.map((p) => (p.id === plan.id ? plan : p))
-        : [...vendorPlanDefinitions, plan];
-      setVendorPlanDefinitions(next);
-      writeLocalJson(LOCAL_VENDOR_PLANS_CONFIG_KEY, next);
-      return next;
+      if (!isAdmin && !isAppOwner) {
+        throw new Error('Admin access required to save price plans.');
+      }
+      const normalizedPlan = normalizeVendorPlan(
+        { ...plan, updatedAtMs: Date.now() },
+        vendorPlanDefinitionsRef.current.find((p) => p.id === plan.id)
+      );
+      const currentList = vendorPlanDefinitionsRef.current;
+      const nextList = currentList.some((p) => p.id === normalizedPlan.id)
+        ? currentList.map((p) => (p.id === normalizedPlan.id ? normalizedPlan : p))
+        : [...currentList, normalizedPlan];
+      const result = await persistFullPlansCatalog(nextList, {
+        type: 'upsert',
+        plan: normalizedPlan,
+      });
+      void logAdminAuditEvent({
+        actorId: activeActorId || 'admin',
+        actorName: activeAdminAccount?.displayName || user?.displayName || 'Admin',
+        actorRole: isAppOwner ? 'owner' : 'admin',
+        action: 'save_plan',
+        targetType: 'plan',
+        targetId: normalizedPlan.id,
+        summary: `Updated plan "${normalizedPlan.name}" (₦${Math.round(normalizedPlan.amountNaira).toLocaleString('en-NG')}, max ${normalizedPlan.productLimit} products, ${normalizedPlan.maxStalls ?? 1} stalls).`,
+      });
+      return result.plans;
     },
-    [isAdmin, vendorPlanDefinitions]
+    [isAdmin, isAppOwner, persistFullPlansCatalog, activeActorId, activeAdminAccount?.displayName, user?.displayName]
+  );
+
+  const toggleVendorPlanActive = useCallback(
+    async (planId: string, isActive: boolean): Promise<VendorPlanDefinition[]> => {
+      if (!isAdmin && !isAppOwner) {
+        throw new Error('Admin access required to update plan status.');
+      }
+      const currentList = vendorPlanDefinitionsRef.current;
+      const existing = currentList.find((p) => p.id === planId);
+      if (!existing) {
+        throw new Error(`Plan "${planId}" not found.`);
+      }
+      const nextList = currentList.map((p) =>
+        p.id === planId ? { ...p, isActive, updatedAtMs: Date.now() } : p
+      );
+      const result = await persistFullPlansCatalog(nextList, {
+        type: 'status',
+        planId,
+        isActive,
+      });
+      void logAdminAuditEvent({
+        actorId: activeActorId || 'admin',
+        actorName: activeAdminAccount?.displayName || user?.displayName || 'Admin',
+        actorRole: isAppOwner ? 'owner' : 'admin',
+        action: isActive ? 'activate_plan' : 'deactivate_plan',
+        targetType: 'plan',
+        targetId: planId,
+        summary: `${isActive ? 'Activated' : 'Deactivated'} plan "${existing.name}".`,
+      });
+      return result.plans;
+    },
+    [isAdmin, isAppOwner, persistFullPlansCatalog, activeActorId, activeAdminAccount?.displayName, user?.displayName]
   );
 
   const deleteVendorPlanDefinition = useCallback(
-    async (planId: string): Promise<VendorPlanDefinition[]> => {
-      if (!isAdmin) throw new Error('Admin access required to delete price plans.');
-      const next = vendorPlanDefinitions.filter((p) => p.id !== planId);
-      setVendorPlanDefinitions(next);
-      writeLocalJson(LOCAL_VENDOR_PLANS_CONFIG_KEY, next);
-      return next;
+    async (
+      planId: string,
+      mode: 'deactivate' | 'delete' = 'delete'
+    ): Promise<VendorPlanDefinition[]> => {
+      if (!isAdmin && !isAppOwner) {
+        throw new Error('Admin access required to delete price plans.');
+      }
+      if (mode === 'deactivate') {
+        return toggleVendorPlanActive(planId, false);
+      }
+      const currentList = vendorPlanDefinitionsRef.current;
+      if (currentList.length <= 1) {
+        throw new Error('Cannot delete the last remaining plan. Deactivate or edit it instead.');
+      }
+      const removedPlan = currentList.find((p) => p.id === planId);
+      const nextList = currentList.filter((p) => p.id !== planId);
+      // NEVER delete vendors already on that plan — only update the catalog
+      const result = await persistFullPlansCatalog(nextList, {
+        type: 'delete',
+        planId,
+      });
+      void logAdminAuditEvent({
+        actorId: activeActorId || 'admin',
+        actorName: activeAdminAccount?.displayName || user?.displayName || 'Admin',
+        actorRole: isAppOwner ? 'owner' : 'admin',
+        action: 'delete_plan',
+        targetType: 'plan',
+        targetId: planId,
+        summary: `Deleted plan "${removedPlan?.name || planId}" from catalog.`,
+      });
+      return result.plans;
     },
-    [isAdmin, vendorPlanDefinitions]
+    [isAdmin, isAppOwner, persistFullPlansCatalog, toggleVendorPlanActive, activeActorId, activeAdminAccount?.displayName, user?.displayName]
   );
 
   const submitBankTransferPlanPayment = useCallback(
@@ -8364,7 +9567,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       refreshAppInstalls,
       planPricingOverrides: null,
       vendorPlanDefinitions,
+      vendorPlansVersion,
+      planSyncWarning,
+      refreshVendorPlans,
       saveVendorPlanDefinition,
+      toggleVendorPlanActive,
       deleteVendorPlanDefinition,
       planPayments,
       activePlanModalPlan,
@@ -8410,6 +9617,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       vendorRespondToOrder,
       vendorMarkOrderDelivered,
       vendorConfirmDirectPayment,
+      vendorReportFakePayment,
       buyerConfirmDelivery,
       buyerReportOrderIssue,
       adminResolveOrderDispute,
@@ -8580,7 +9788,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       recordDownloadClick,
       refreshAppInstalls,
       vendorPlanDefinitions,
+      vendorPlansVersion,
+      planSyncWarning,
+      refreshVendorPlans,
       saveVendorPlanDefinition,
+      toggleVendorPlanActive,
       deleteVendorPlanDefinition,
       planPayments,
       activePlanModalPlan,
@@ -8626,6 +9838,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       vendorRespondToOrder,
       vendorMarkOrderDelivered,
       vendorConfirmDirectPayment,
+      vendorReportFakePayment,
       buyerConfirmDelivery,
       buyerReportOrderIssue,
       adminResolveOrderDispute,

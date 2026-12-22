@@ -180,26 +180,97 @@ export function resolveVendorBrandName(input: {
   stallName?: string | null;
   brandName?: string | null;
   businessName?: string | null;
+  realName?: string | null;
+  fullName?: string | null;
   state?: string | null;
 }): string {
-  const stateLabel = (input.state || '').trim() || 'South East';
   const isUnsafe = (value?: string | null): boolean => {
     const clean = (value || '').trim();
     if (!clean || clean.length < 2) return true;
     if (clean.includes('@')) return true;
     if (/^unnamed vendor/i.test(clean)) return true;
+    if (/^a vendor\b/i.test(clean)) return true;
     if (/^vendor[\s_-]*\d*$/i.test(clean)) return true;
     if (/^\+?\d[\d\s-]{6,}$/.test(clean)) return true;
     return false;
   };
 
-  const candidates = [input.stallName, input.brandName, input.businessName];
+  const candidates = [
+    input.brandName,
+    input.stallName,
+    input.businessName,
+    input.realName,
+    input.fullName,
+  ];
   for (const cand of candidates) {
     if (!isUnsafe(cand)) {
       return (cand || '').trim();
     }
   }
-  return `A Vendor in ${stateLabel}`;
+  return '';
+}
+
+export function buildVendorJoinPushCopy(params: {
+  location: string;
+  realName?: string | null;
+  brandName?: string | null;
+  stallName?: string | null;
+}): { title: string; message: string } {
+  const loc = (params.location || '').trim() || 'South East';
+  const cleanUnsafe = (value?: string | null): string => {
+    const clean = (value || '').trim();
+    if (!clean || clean.length < 2) return '';
+    if (clean.includes('@')) return '';
+    if (/^unnamed vendor/i.test(clean)) return '';
+    if (/^a vendor\b/i.test(clean)) return '';
+    if (/^market vendor$/i.test(clean)) return '';
+    if (/^\+?\d[\d\s-]{6,}$/.test(clean)) return '';
+    return clean;
+  };
+  const real = cleanUnsafe(params.realName);
+  const rawBrand = cleanUnsafe(params.brandName) || cleanUnsafe(params.stallName);
+  const hasDistinctBrand = Boolean(
+    rawBrand && real && rawBrand.toLowerCase() !== real.toLowerCase()
+  );
+
+  const who = hasDistinctBrand
+    ? `${rawBrand} by ${real}`
+    : real || rawBrand || 'New Vendor';
+  const title = `New Vendor Join For ${loc}!`;
+  const message = `New Vendor Join For ${loc}! ${who} don join EGO OLE for ${loc}. Welcome am, check their stall now.`;
+  return { title, message };
+}
+
+export function buildNewProductPushCopy(params: {
+  location: string;
+  vendorDisplayName?: string | null;
+  realName?: string | null;
+  brandName?: string | null;
+  stallName?: string | null;
+  productName?: string | null;
+  price?: number | string | null;
+}): { title: string; message: string } {
+  const loc = (params.location || '').trim() || 'South East';
+  const cleanUnsafe = (value?: string | null): string => {
+    const clean = (value || '').trim();
+    if (!clean || clean.length < 2) return '';
+    if (clean.includes('@')) return '';
+    if (/^unnamed vendor/i.test(clean)) return '';
+    if (/^a vendor\b/i.test(clean)) return '';
+    if (/^\+?\d[\d\s-]{6,}$/.test(clean)) return '';
+    return clean;
+  };
+  const vendorDisp =
+    cleanUnsafe(params.vendorDisplayName) ||
+    cleanUnsafe(params.brandName) ||
+    cleanUnsafe(params.stallName) ||
+    cleanUnsafe(params.realName) ||
+    'Trusted Vendor';
+  const product = (params.productName || '').trim() || 'Fresh Item';
+  const priceText = formatPushPrice(params.price);
+  const title = `New Product for ${loc}!`;
+  const message = `New Product for ${loc}! ${vendorDisp} just add ${product} for ₦${priceText} for ${loc}. Check am now.`;
+  return { title, message };
 }
 
 export interface PushTemplateVariables {
@@ -430,9 +501,9 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 3,
     category: 'products_prices',
     categoryLabel: 'B. PRODUCTS & PRICES',
-    title: 'EGO OLE? - New Product For {{state}}!',
+    title: 'New Product for {{state}}!',
     message:
-      'New {{product_name}} don enter EGO OLE? {{state}} from {{vendor_name}} for {{market_name}} ({{market_type}}). Price: ₦{{price}}. Know Before You Buy!',
+      'New Product for {{state}}! {{vendor_name}} just add {{product_name}} for ₦{{price}} for {{state}}. Check am now.',
     defaultAudience: 'all',
     triggerType: 'auto_event',
     triggerLabel: 'Auto: New Product Added',
@@ -556,13 +627,13 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 12,
     category: 'products_prices',
     categoryLabel: 'B. PRODUCTS & PRICES',
-    title: 'EGO OLE? - New Vendor Join For {{state}}!',
+    title: 'New Vendor Join For {{state}}!',
     message:
-      'New vendor {{vendor_name}} don join EGO OLE? {{state}} for {{market_name}} ({{market_type}}). Welcome am, check their stall now. Know Before You Buy!',
+      'New Vendor Join For {{state}}! {{vendor_name}} don join EGO OLE for {{state}}. Welcome am, check their stall now.',
     defaultAudience: 'all',
     triggerType: 'auto_event',
     triggerLabel: 'Auto: New Vendor Joined',
-    scheduleDescription: 'Auto-sent once when a new vendor signs up (Brand Name only)',
+    scheduleDescription: 'Auto-sent once when a new vendor joins (Brand by Real Name, or Real Name if no Brand)',
     enabled: true,
   },
 

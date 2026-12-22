@@ -1,0 +1,22 @@
+{
+  "lockouts": {},
+  "otps": {},
+  "auditLogs": [],
+  "bankChangeLogs": [],
+  "fakePaymentReports": [],
+  "backups": [
+    {
+      "id": "bkp_1797968881436_8307b3",
+      "filename": "backup_2026-12-22.json",
+      "dateKey": "2026-12-22",
+      "sizeBytes": 22051,
+      "filesIncluded": [
+        "adverts.json",
+        "scheduled_pushes.json",
+        "app_installs.json"
+      ],
+      "trigger": "auto-daily",
+      "createdAtMs": 1797968881436
+    }
+  ]
+}

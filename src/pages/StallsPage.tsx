@@ -17,6 +17,7 @@ import {
   getEffectiveStallLocationType,
   getStallDisplayLocation,
   getStallLocationBadgeText,
+  getStoreDisplayInfo,
   isOnlineStall,
 } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
@@ -406,9 +407,25 @@ export const StallsPage: React.FC = () => {
 
                   <div className="flex-1 p-2.5 sm:p-3.5 flex flex-col justify-between gap-2 min-w-0">
                     <div className="space-y-0.5 min-w-0">
-                      <h2 className="text-xs sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-1 leading-snug">
-                        {stall.stallName}
-                      </h2>
+                      {(() => {
+                        const storeDisp = getStoreDisplayInfo({
+                          realName: stall.vendorName,
+                          brandName: stall.brandName || stall.stallName,
+                          stallName: stall.stallName,
+                        });
+                        return (
+                          <>
+                            <h2 className="text-xs sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-1 leading-snug">
+                              {storeDisp.mainName}
+                            </h2>
+                            {storeDisp.byline && (
+                              <p className="text-[10px] sm:text-xs font-semibold text-[#666666] dark:text-[#BBBBBB] truncate">
+                                {storeDisp.byline}
+                              </p>
+                            )}
+                          </>
+                        );
+                      })()}
                       {isOnlineStall(stall) ? (
                         <div className="space-y-0.5">
                           <span className="inline-block rounded bg-[#D4AF37] px-1.5 py-0.5 text-[9px] sm:text-[10px] font-extrabold text-[#0A0A0A]">

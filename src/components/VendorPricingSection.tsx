@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
-import { Camera, Check, Clock, Crown } from 'lucide-react';
+import { Camera, Check, Clock, Crown, Package, Store } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import {
   computeVendorPlanStatus,
   formatDurationLabelFromHours,
+  getBillingTypeLabel,
+  inferBillingTypeFromPlan,
   VendorPlanDefinition,
 } from '../lib/vendorPlans';
 import { Button } from './ui/button';
@@ -206,8 +208,24 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
                       </span>
                     </div>
                     <div className="inline-flex items-center gap-1 rounded-md bg-[#F5F5F5] dark:bg-[#1A1A1A] px-2 py-1 text-[11px] font-bold text-[#333333] dark:text-[#F5F5F5]">
+                      <Package className="h-3 w-3 text-[#D4AF37] shrink-0" />
+                      <span>
+                        {plan.productLimit < 0
+                          ? 'Unlimited products'
+                          : `Max ${plan.productLimit} ${plan.productLimit === 1 ? 'product' : 'products'}`}
+                      </span>
+                    </div>
+                    <div className="inline-flex items-center gap-1 rounded-md bg-[#F5F5F5] dark:bg-[#1A1A1A] px-2 py-1 text-[11px] font-bold text-[#333333] dark:text-[#F5F5F5]">
+                      <Store className="h-3 w-3 text-[#D4AF37] shrink-0" />
+                      <span>
+                        {(plan.maxStalls ?? 1) < 0
+                          ? 'Unlimited stalls'
+                          : `Max ${plan.maxStalls ?? 1} ${(plan.maxStalls ?? 1) === 1 ? 'stall' : 'stalls'}`}
+                      </span>
+                    </div>
+                    <div className="inline-flex items-center gap-1 rounded-md bg-[#F5F5F5] dark:bg-[#1A1A1A] px-2 py-1 text-[11px] font-bold text-[#333333] dark:text-[#F5F5F5]">
                       <Clock className="h-3 w-3 text-[#D4AF37] shrink-0" />
-                      <span>{durationText}</span>
+                      <span>{getBillingTypeLabel(inferBillingTypeFromPlan(plan))} · {durationText}</span>
                     </div>
                   </div>
                 </div>
@@ -243,8 +261,12 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
                   : isCurrentPlan
                     ? plan.amountNaira <= 0
                       ? 'Current Plan'
-                      : `Renew (${plan.buttonLabel})`
-                    : plan.buttonLabel}
+                      : `Renew (${plan.priceDisplay})`
+                    : activeActorId && plan.amountNaira > planStatus.plan.amountNaira
+                      ? `Upgrade — ${plan.buttonLabel}`
+                      : activeActorId && plan.amountNaira < planStatus.plan.amountNaira
+                        ? `Downgrade — ${plan.buttonLabel}`
+                        : plan.buttonLabel}
               </Button>
             </Card>
           );

@@ -3,10 +3,12 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  ExternalLink,
   ImagePlus,
   MessageCircle,
   Minus,
   Plus,
+  ShieldCheck,
   Upload,
   X,
 } from 'lucide-react';
@@ -15,8 +17,16 @@ import {
   getAvailableDeliveryOptions,
   SOUTH_EAST_STATES,
 } from '../lib/deliveryUtils';
+import {
+  buildCopyAllPaymentText,
+  getBankAppLaunchInfo,
+  launchBankAppDeepLink,
+  resolveVendorDirectPayBank,
+  VENDOR_MISSING_BANK_MSG,
+} from '../lib/bankUtils';
 import { generateEgoOrderId } from '../lib/orderSnapshot';
-import { formatNaira, formatWhatsAppUrl } from '../lib/utils';
+import { VENDOR_SAFETY_WARNING_TEXT } from '../lib/security';
+import { formatNaira, formatWhatsAppUrl, getStoreDisplayInfo } from '../lib/utils';
 import {
   Order,
   OrderDeliveryType,
@@ -24,11 +34,8 @@ import {
   SEState,
   Stall,
   StallItem,
-  VendorPayoutBankDetails,
 } from '../types/market';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
-
-const LOCAL_VENDOR_PAYOUT_BANKS_KEY = 'ego_ole_vendor_payout_banks_v1';
 
 interface DirectPayModalProps {
   open: boolean;
@@ -39,21 +46,6 @@ interface DirectPayModalProps {
   selectedVariant?: ProductPriceVariant | null;
 }
 
-function readVendorBankDetails(stall: Stall): VendorPayoutBankDetails | null {
-  try {
-    const raw = localStorage.getItem(LOCAL_VENDOR_PAYOUT_BANKS_KEY);
-    if (!raw) return null;
-    const map = JSON.parse(raw) as Record<string, VendorPayoutBankDetails>;
-    const keys = [stall.ownerId, stall.vendorId, stall.id].filter(Boolean) as string[];
-    for (const k of keys) {
-      if (map[k]?.accountNumber && map[k]?.bankName) return map[k];
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
 export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   open,
   onOpenChange,
@@ -62,7 +54,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   initialQty = 1,
   selectedVariant,
 }) => {
-  const { paymentSettings, createOrder, currentVendor, user } = useMarket();
+  const { paymentSettings, createOrder, currentVendor, user, vendors } = useMarket();
   const deliveryOptions = useMemo(() => getAvailableDeliveryOptions(stall), [stall]);
 
   const [qty, setQty] = useState(Math.max(1, initialQty));
@@ -82,6 +74,8 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
   const [copiedAcct, setCopiedAcct] = useState(false);
+  const [copiedAll, setCopiedAll] = useState(false);
+  const [bankAppNotice, setBankAppNotice] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
 
   const unitPrice = selectedVariant ? selectedVariant.price : item.price;
@@ -91,40 +85,82 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   const subtotal = unitPrice * qty;
   const totalAmount = subtotal + deliveryFee;
 
-  const showVendorAcct = paymentSettings.showVendorAccountToBuyer !== false;
   const showWhatsAppOrder = paymentSettings.showWhatsAppOrder !== false;
 
-  const vendorBank = useMemo(() => readVendorBankDetails(stall), [stall]);
-  const bankName = vendorBank?.bankName || paymentSettings.bankName || 'UBA Bank';
-  const accountNumber = vendorBank?.accountNumber || paymentSettings.accountNumber || '2087484005';
-  const accountName =
-    vendorBank?.accountName ||
-    stall.vendorName ||
-    stall.stallName ||
-    paymentSettings.accountName;
+  const ownerVendor = useMemo(
+    () => vendors.find((v) => v.id === stall.vendorId || v.id === stall.ownerId) || null,
+    [vendors, stall.vendorId, stall.ownerId]
+  );
+  const vendorBank = useMemo(
+    () => resolveVendorDirectPayBank(stall, ownerVendor, paymentSettings.accountNumber),
+    [stall, ownerVendor, paymentSettings.accountNumber]
+  );
+  const bankName = vendorBank?.bankName || '';
+  const accountNumber = vendorBank?.accountNumber || '';
+  const accountName = vendorBank?.accountName || '';
+  const bankAppInfo = useMemo(() => getBankAppLaunchInfo(bankName), [bankName]);
 
-  const vendorDisplayName = stall.vendorName || stall.stallName;
+  const payStoreDisp = getStoreDisplayInfo({
+    realName: stall.vendorName,
+    brandName: stall.brandName || stall.stallName,
+    stallName: stall.stallName,
+  });
+  const vendorDisplayName = payStoreDisp.mainName;
   const lockedWaText = `Hello ${vendorDisplayName}, I want to order ${item.itemName} for ${formatNaira(
     totalAmount
-  )} from EGO OLE? (Order ID: ${orderCode}${qty > 1 ? `, Qty: ${qty}` : ''})`;
+  )} from EGO OLE? (EGOLE ID: ${orderCode}${qty > 1 ? `, Qty: ${qty}` : ''})`;
 
-  const narrationInstruction = `Transfer ${formatNaira(
-    totalAmount
-  )} to ${vendorDisplayName} Account: ${accountNumber}, ${bankName}. VERY IMPORTANT: Put this for Transfer Narration / Remark: ${orderCode}. If you no put am, vendor no go know say na you.`;
+  const copyAllPayload = useMemo(
+    () =>
+      vendorBank
+        ? buildCopyAllPaymentText({
+            orderCode,
+            bankName,
+            accountName,
+            accountNumber,
+            amount: totalAmount,
+          })
+        : '',
+    [vendorBank, orderCode, bankName, accountName, accountNumber, totalAmount]
+  );
 
-  const handleCopyText = async (val: string, kind: 'id' | 'acct') => {
+  const handleCopyText = async (val: string, kind: 'id' | 'acct' | 'all') => {
     try {
       await navigator.clipboard.writeText(val);
       if (kind === 'id') {
         setCopiedId(true);
         window.setTimeout(() => setCopiedId(false), 2000);
-      } else {
+      } else if (kind === 'acct') {
         setCopiedAcct(true);
         window.setTimeout(() => setCopiedAcct(false), 2000);
+      } else {
+        setCopiedAll(true);
+        window.setTimeout(() => setCopiedAll(false), 2200);
       }
     } catch {
       // ignore clipboard errors
     }
+  };
+
+  const handlePayWithBankApp = async () => {
+    if (!vendorBank) return;
+    try {
+      await navigator.clipboard.writeText(`${accountNumber} | ${orderCode}`);
+    } catch {
+      // ignore
+    }
+    setCopiedAcct(true);
+    setCopiedId(true);
+    window.setTimeout(() => {
+      setCopiedAcct(false);
+      setCopiedId(false);
+    }, 2200);
+    setBankAppNotice(
+      bankAppInfo.deepLink
+        ? `Account ${accountNumber} & EGOLE ID ${orderCode} copied. Opening ${bankAppInfo.bankShortName}...`
+        : `Account ${accountNumber} & EGOLE ID ${orderCode} copied. Open your banking app to transfer.`
+    );
+    launchBankAppDeepLink(bankName);
   };
 
   const handleReceiptUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -151,6 +187,10 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   const handleSubmitDirectPay = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!vendorBank) {
+      setError(VENDOR_MISSING_BANK_MSG);
+      return;
+    }
     if (!buyerName.trim()) {
       setError('Please enter your name so the vendor knows who paid.');
       return;
@@ -217,6 +257,13 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
         </div>
 
         <div className="p-5 space-y-4">
+          <div
+            role="alert"
+            className="rounded-xl border border-[#D4AF37] bg-[#FFFBEB] dark:bg-[#1E1A0D] px-3.5 py-2.5 text-[11px] font-extrabold text-[#78350F] dark:text-[#FDE68A] flex items-start gap-2"
+          >
+            <ShieldCheck className="h-4 w-4 text-[#B45309] dark:text-[#D4AF37] shrink-0 mt-0.5" />
+            <span>{VENDOR_SAFETY_WARNING_TEXT}</span>
+          </div>
           {createdOrder ? (
             <div className="space-y-4 text-center py-2">
               <div className="mx-auto h-12 w-12 rounded-full bg-[#16A34A]/15 flex items-center justify-center">
@@ -291,7 +338,8 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                       {selectedVariant ? ` (${selectedVariant.label})` : ''}
                     </p>
                     <p className="text-xs text-[#666666] dark:text-[#AAAAAA]">
-                      {formatNaira(unitPrice)} each · {stall.stallName}
+                      {formatNaira(unitPrice)} each · {payStoreDisp.mainName}
+                      {payStoreDisp.byline ? ` (${payStoreDisp.byline})` : ''}
                     </p>
                   </div>
                   <div className="inline-flex items-center gap-2 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-1.5 py-1">
@@ -353,20 +401,20 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                 </div>
               </div>
 
-              {/* Account Details & Narration Warning */}
-              {showVendorAcct ? (
+              {/* Vendor Direct Bank Details (NEVER falls back to EGO OLE SafePay account) */}
+              {vendorBank ? (
                 <div className="rounded-xl border-2 border-[#D4AF37] bg-[#FFFBEB] dark:bg-[#191506] p-3.5 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-[11px] font-black uppercase tracking-wider text-[#8A6213] dark:text-[#D4AF37]">
-                      Bank Transfer Details
+                      EGOLE ID: {orderCode}
                     </span>
                     <button
                       type="button"
                       onClick={() => void handleCopyText(orderCode, 'id')}
-                      className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold cursor-pointer"
                     >
                       {copiedId ? <Check className="h-3 w-3 text-[#25D366]" /> : <Copy className="h-3 w-3" />}
-                      Copy ID: {orderCode}
+                      {copiedId ? 'Copied ID' : 'Copy ID'}
                     </button>
                   </div>
 
@@ -382,28 +430,73 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between rounded-lg bg-[#FFFFFF] dark:bg-[#0A0A0A] border border-[#D4AF37]/50 px-3 py-2">
-                    <span className="font-mono text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      {accountNumber}
-                    </span>
+                    <div>
+                      <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block">Account Number</span>
+                      <span className="font-mono text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        {accountNumber}
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => void handleCopyText(accountNumber, 'acct')}
-                      className="inline-flex items-center gap-1 text-xs font-extrabold text-[#8A6213] dark:text-[#D4AF37] cursor-pointer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#D4AF37]/15 text-xs font-extrabold text-[#8A6213] dark:text-[#D4AF37] cursor-pointer"
                     >
                       {copiedAcct ? <Check className="h-3.5 w-3.5 text-[#16A34A]" /> : <Copy className="h-3.5 w-3.5" />}
-                      {copiedAcct ? 'Copied' : 'Copy'}
+                      {copiedAcct ? 'Copied' : 'Copy Account'}
                     </button>
                   </div>
 
-                  <p className="text-xs font-bold leading-relaxed text-[#7C2D12] dark:text-[#FDE68A] bg-[#FEF3C7] dark:bg-[#291E05] border border-[#D4AF37]/40 rounded-lg p-2.5">
-                    {narrationInstruction}
+                  <div className="grid grid-cols-2 gap-2 text-xs pt-0.5">
+                    <div>
+                      <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block">Amount</span>
+                      <span className="font-mono font-extrabold text-[#0A0A0A] dark:text-[#D4AF37]">
+                        ₦{Math.round(totalAmount).toLocaleString('en-NG')}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block">Narration</span>
+                      <span className="font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        {orderCode}
+                      </span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyText(copyAllPayload, 'all')}
+                    className="w-full h-10 rounded-lg bg-[#0A0A0A] hover:bg-[#1F1F1F] text-[#D4AF37] text-xs font-black tracking-wide inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {copiedAll ? <Check className="h-4 w-4 text-[#25D366]" /> : <Copy className="h-4 w-4" />}
+                    {copiedAll ? 'COPIED ALL FOR PAYMENT!' : 'COPY ALL FOR PAYMENT'}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => void handlePayWithBankApp()}
+                    className="w-full h-10 rounded-lg border-2 border-[#0A0A0A] dark:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-extrabold inline-flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    {bankAppInfo.label}
+                  </button>
+
+                  {bankAppNotice && (
+                    <p className="text-[11px] font-bold text-[#15803D] dark:text-[#4ADE80]">
+                      {bankAppNotice}
+                    </p>
+                  )}
+
+                  <p className="text-[11px] font-bold leading-relaxed text-[#7C2D12] dark:text-[#FDE68A] bg-[#FEF3C7] dark:bg-[#291E05] border border-[#D4AF37]/40 rounded-lg p-2">
+                    Money goes directly to vendor&apos;s account — NOT EGO OLE SafePay. Put <span className="font-mono font-black">{orderCode}</span> in Narration.
                   </p>
                 </div>
               ) : (
-                <div className="rounded-xl border border-[#D4AF37]/50 bg-[#F9F9F9] dark:bg-[#141414] p-3 text-xs font-semibold text-[#333333] dark:text-[#E5E5E5]">
-                  Vendor bank account details are currently hidden by Admin. Submit your order with Order ID{' '}
-                  <span className="font-mono font-extrabold text-[#0A0A0A] dark:text-[#D4AF37]">{orderCode}</span>{' '}
-                  or tap Order via WhatsApp below to complete payment directly with the vendor.
+                <div className="rounded-xl border-2 border-[#DC2626]/60 bg-[#FEF2F2] dark:bg-[#2A0E0E] p-4 space-y-2 text-center">
+                  <p className="text-sm font-extrabold text-[#DC2626] dark:text-[#FCA5A5]">
+                    {VENDOR_MISSING_BANK_MSG}
+                  </p>
+                  <p className="text-xs text-[#7F1D1D] dark:text-[#FECACA]">
+                    Direct Pay is unavailable until {vendorDisplayName} adds their own bank account. Please use EGO OLE SafePay or chat vendor on WhatsApp.
+                  </p>
                 </div>
               )}
 
@@ -528,12 +621,10 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
               <div className="flex flex-col gap-2 pt-1">
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || !vendorBank}
                   className="w-full h-11 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-sm font-extrabold cursor-pointer disabled:opacity-50"
                 >
-                  {submitting
-                    ? 'Submitting Order...'
-                    : `I Have Paid · Submit Order ${orderCode}`}
+                  {submitting ? 'Submitting Payment...' : 'I Don Pay, Upload Receipt'}
                 </button>
                 {showWhatsAppOrder && (
                   <a

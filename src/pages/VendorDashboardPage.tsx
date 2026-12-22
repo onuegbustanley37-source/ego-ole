@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, Banknote, Camera, Check, Clock, Copy, Download, ExternalLink, FileText, ImagePlus, Landmark, Link2, Lock, LogOut, MessageCircle, Pencil, Phone, PhoneCall, Plus, Printer, ShieldCheck, Sparkles, Tag, Trash2, Wallet, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Banknote, Bell, Camera, Check, Clock, Copy, Download, ExternalLink, FileText, ImagePlus, Landmark, Link2, Lock, LogOut, MessageCircle, Pencil, Phone, PhoneCall, Plus, Printer, ShieldCheck, Sparkles, Tag, Trash2, Wallet, X, XCircle } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import {
   formatCategoryDisplay,
@@ -16,6 +16,8 @@ import {
 } from '../lib/phoneAuth';
 import { resolveMarketCity, SE_CITIES, SE_CITY_STATE_MAP, SE_STATES, STATE_LGAS } from '../data/igboMarkets';
 import { MARKET_DAYS } from '../lib/igboCalendar';
+import { isOwnerSafePayAccount, NIGERIAN_BANKS } from '../lib/bankUtils';
+import { VENDOR_SAFETY_WARNING_TEXT } from '../lib/security';
 import {
   compressImageForStorageUpload,
   formatUploadErrorMessage,
@@ -145,6 +147,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     vendorRespondToOrder,
     vendorMarkOrderDelivered,
     vendorConfirmDirectPayment,
+    vendorReportFakePayment,
     paymentSettings,
     vendorKycRecords,
     submitVendorKyc,
@@ -393,6 +396,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const [orderActionError, setOrderActionError] = useState<string | null>(null);
   const [orderSearchQuery, setOrderSearchQuery] = useState('');
   const [copiedConfirmOrderId, setCopiedConfirmOrderId] = useState<string | null>(null);
+  const [fakePayReportOrderId, setFakePayReportOrderId] = useState<string | null>(null);
+  const [fakePayReason, setFakePayReason] = useState('');
 
   // Vendor Wallet Statement Modal & KYC Verification State
   const [statementModalOpen, setStatementModalOpen] = useState(false);
@@ -415,6 +420,140 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         (activeActorId && o.vendorOwnerId === activeActorId)
     );
   }, [orders, myStall, activeActorId]);
+
+  type VendorInAppAlert = {
+    id: string;
+    title: string;
+    message: string;
+    orderCode?: string;
+    read: boolean;
+    createdAtMs: number;
+    fromServer: boolean;
+    isConfirmed?: boolean;
+  };
+  const [serverVendorAlerts, setServerVendorAlerts] = useState<VendorInAppAlert[]>([]);
+  const [localReadAlertIds, setLocalReadAlertIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('ego_ole_vendor_read_alerts_v1');
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    const vendorIdParam = myStall?.vendorId || currentVendor?.id || activeActorId || '';
+    const stallIdParam = myStall?.id || '';
+    if (!vendorIdParam && !stallIdParam) return;
+    let cancelled = false;
+    const loadAlerts = async () => {
+      try {
+        const qs = new URLSearchParams();
+        if (vendorIdParam) qs.set('vendorId', vendorIdParam);
+        if (stallIdParam) qs.set('stallId', stallIdParam);
+        const resp = await fetch(`/api/notifications/in-app?${qs.toString()}`);
+        if (!resp.ok) return;
+        const data = (await resp.json()) as {
+          ok?: boolean;
+          notifications?: Array<{
+            id: string;
+            eventType?: string;
+            title: string;
+            message: string;
+            orderCode?: string;
+            read?: boolean;
+            createdAtMs?: number;
+          }>;
+        };
+        if (!cancelled && Array.isArray(data.notifications)) {
+          setServerVendorAlerts(
+            data.notifications
+              .filter((n) => n.eventType !== 'payment_confirmed')
+              .map((n) => ({
+                id: n.id,
+                title: n.title,
+                message: n.message,
+                orderCode: n.orderCode,
+                read: Boolean(n.read),
+                createdAtMs: n.createdAtMs || Date.now(),
+                fromServer: true,
+              }))
+          );
+        }
+      } catch {
+        // offline fallback handled by Supabase-synced myStallOrders below
+      }
+    };
+    void loadAlerts();
+    const timer = window.setInterval(() => void loadAlerts(), 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [myStall?.id, myStall?.vendorId, currentVendor?.id, activeActorId]);
+
+  const vendorNotifications = useMemo<VendorInAppAlert[]>(() => {
+    const readSet = new Set(localReadAlertIds);
+    const byOrder = new Map<string, VendorInAppAlert>();
+    for (const srv of serverVendorAlerts) {
+      const key = srv.orderCode || srv.id;
+      byOrder.set(key, {
+        ...srv,
+        read: srv.read || readSet.has(srv.id),
+      });
+    }
+    for (const ord of myStallOrders) {
+      if (ord.paymentType !== 'direct') continue;
+      if (byOrder.has(ord.orderCode)) {
+        const existing = byOrder.get(ord.orderCode)!;
+        byOrder.set(ord.orderCode, {
+          ...existing,
+          isConfirmed: ord.directPayStatus === 'paid' || ord.paymentConfirmedByVendor,
+        });
+        continue;
+      }
+      const alertId = `ord_alert_${ord.orderCode}`;
+      byOrder.set(ord.orderCode, {
+        id: alertId,
+        title: `EGO OLE? - Payment Alert (${ord.orderCode})`,
+        message: `Buyer ${ord.buyerName} don pay ₦${Math.round(ord.totalAmount).toLocaleString('en-NG')} for ${ord.itemName} - EGOLE ID: ${ord.orderCode} - Check your bank alert and confirm`,
+        orderCode: ord.orderCode,
+        read: readSet.has(alertId) || Boolean(ord.paymentConfirmedByVendor),
+        createdAtMs: ord.paidAtMs || ord.snapshotTimestamp || Date.now(),
+        fromServer: false,
+        isConfirmed: ord.directPayStatus === 'paid' || ord.paymentConfirmedByVendor,
+      });
+    }
+    return Array.from(byOrder.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);
+  }, [serverVendorAlerts, myStallOrders, localReadAlertIds]);
+
+  const unreadVendorAlertCount = useMemo(
+    () => vendorNotifications.filter((n) => !n.read && !n.isConfirmed).length,
+    [vendorNotifications]
+  );
+
+  const handleMarkVendorAlertRead = (alert: VendorInAppAlert) => {
+    setLocalReadAlertIds((prev) => {
+      if (prev.includes(alert.id)) return prev;
+      const next = [alert.id, ...prev].slice(0, 200);
+      try {
+        localStorage.setItem('ego_ole_vendor_read_alerts_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+    if (alert.fromServer) {
+      setServerVendorAlerts((prev) =>
+        prev.map((a) => (a.id === alert.id ? { ...a, read: true } : a))
+      );
+      void fetch('/api/notifications/in-app/read', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: alert.id }),
+      }).catch(() => {});
+    }
+  };
 
   const ownerIdsForWallet = useMemo(
     () =>
@@ -555,12 +694,30 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
 
   useEffect(() => {
-    if (myVendorPayoutBank) {
-      setPayoutBankName(myVendorPayoutBank.bankName || '');
-      setPayoutAccountNumber(myVendorPayoutBank.accountNumber || '');
-      setPayoutAccountName(myVendorPayoutBank.accountName || '');
+    const orderParam = (searchParams.get('order') || '').trim();
+    if (orderParam) {
+      setOrderSearchQuery(orderParam);
+      window.setTimeout(() => {
+        const el = document.getElementById('vendor-orders-section');
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 250);
     }
-  }, [myVendorPayoutBank]);
+  }, [searchParams]);
+
+  useEffect(() => {
+    const srcBankName = myVendorPayoutBank?.bankName || myStall?.bankName || '';
+    const srcAcctNum = myVendorPayoutBank?.accountNumber || myStall?.accountNumber || '';
+    const srcAcctName = myVendorPayoutBank?.accountName || myStall?.accountName || '';
+    if (srcAcctNum && !isOwnerSafePayAccount(srcAcctNum, paymentSettings.accountNumber)) {
+      setPayoutBankName(srcBankName);
+      setPayoutAccountNumber(srcAcctNum);
+      setPayoutAccountName(srcAcctName);
+    } else {
+      setPayoutBankName('');
+      setPayoutAccountNumber('');
+      setPayoutAccountName('');
+    }
+  }, [myVendorPayoutBank, myStall?.bankName, myStall?.accountNumber, myStall?.accountName, paymentSettings.accountNumber]);
 
   const handleSavePayoutBank = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -570,8 +727,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       setPayoutError('Please enter your bank name.');
       return;
     }
-    if (cleanDigits(payoutAccountNumber).length < 10) {
-      setPayoutError('Please enter a valid 10-digit account number.');
+    const cleanNum = cleanDigits(payoutAccountNumber);
+    if (cleanNum.length < 10) {
+      setPayoutError('Please enter a valid 10-digit account number (or Opay/Moniepoint/PalmPay number).');
+      return;
+    }
+    if (isOwnerSafePayAccount(cleanNum, paymentSettings.accountNumber)) {
+      setPayoutError('Enter your own bank account number, not the EGO OLE SafePay account.');
       return;
     }
     if (payoutAccountName.trim().length < 2) {
@@ -582,12 +744,12 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     try {
       await saveVendorPayoutBank({
         bankName: payoutBankName.trim(),
-        accountNumber: cleanDigits(payoutAccountNumber).slice(0, 12),
+        accountNumber: cleanNum.slice(0, 12),
         accountName: payoutAccountName.trim(),
       });
-      setPayoutMsg('Payout bank details saved privately for EGO OLE Safe Pay payouts.');
+      setPayoutMsg('Vendor bank details saved for Direct Pay transfers and EGO OLE Safe Pay payouts.');
     } catch (err) {
-      setPayoutError(err instanceof Error ? err.message : 'Unable to save payout details.');
+      setPayoutError(err instanceof Error ? err.message : 'Unable to save bank details.');
     } finally {
       setPayoutSaving(false);
     }
@@ -979,7 +1141,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         setExtraPhotos((prev) => {
           const next = [...prev];
           next[slotIdx] = publicUrl;
-          return next.filter(Boolean).slice(0, 9);
+          return next.filter(Boolean);
         });
       } else {
         const maxNewSlots = Math.max(0, maxAllowed - (itemPhoto ? 1 : 0) - extraPhotos.length);
@@ -1004,15 +1166,18 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           );
           processedList.push(publicUrl);
         }
+        const maxExtraCount = Math.max(0, maxAllowed - 1);
         if (!itemPhoto && processedList.length > 0) {
           setItemPhoto(processedList[0]);
           if (processedList.length > 1) {
             setExtraPhotos((prev) =>
-              [...prev, ...processedList.slice(1)].filter(Boolean).slice(0, 9)
+              [...prev, ...processedList.slice(1)].filter(Boolean).slice(0, maxExtraCount)
             );
           }
         } else {
-          setExtraPhotos((prev) => [...prev, ...processedList].filter(Boolean).slice(0, 9));
+          setExtraPhotos((prev) =>
+            [...prev, ...processedList].filter(Boolean).slice(0, maxExtraCount)
+          );
         }
       }
     } catch (err) {
@@ -1109,8 +1274,12 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     e.preventDefault();
     setFormError(null);
     setStallStatusMsg(null);
-    if (stallName.trim().length < 2 || vendorName.trim().length < 2 || phone.trim().length < 7) {
-      setFormError('Please enter a valid stall name, vendor name, and WhatsApp phone number.');
+    if (!vendorName.trim() || vendorName.trim().length < 2) {
+      setFormError('Real Name is required');
+      return;
+    }
+    if (phone.trim().length < 7) {
+      setFormError('Please enter a valid WhatsApp phone number.');
       return;
     }
 
@@ -1166,8 +1335,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     try {
       await saveVendorStall({
         stallId: myStall?.id,
-        vendorName,
-        stallName,
+        vendorName: vendorName.trim(),
+        stallName: stallName.trim() || vendorName.trim(),
         phone,
         marketId: effectiveMarketIdForSave,
         image,
@@ -1284,13 +1453,39 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       return;
     }
 
+    const maxAllowedExtras = Math.max(0, maxPhotosAllowed - 1);
     const effectiveMainPhoto = itemPhoto.trim() || extraPhotos.find(Boolean)?.trim() || '';
-    const remainingExtras = itemPhoto.trim()
-      ? extraPhotos.filter(Boolean).slice(0, 9)
-      : extraPhotos.filter(Boolean).slice(1, 10);
+    const rawRemainingExtras = itemPhoto.trim()
+      ? extraPhotos.filter(Boolean)
+      : extraPhotos.filter(Boolean).slice(1);
     const editingExistingTarget = editingStallItemId
       ? myItems.find((si) => si.id === editingStallItemId)
       : undefined;
+    const prevSavedPhotoCount = editingExistingTarget
+      ? (editingExistingTarget.photo?.trim() ? 1 : 0) +
+        (Array.isArray(editingExistingTarget.extraPhotos)
+          ? editingExistingTarget.extraPhotos.filter(Boolean).length
+          : 0)
+      : 0;
+    const totalSubmittedPhotos = (effectiveMainPhoto ? 1 : 0) + rawRemainingExtras.length;
+    if (!isAdmin && totalSubmittedPhotos > maxPhotosAllowed && totalSubmittedPhotos > prevSavedPhotoCount) {
+      setProductPhotoError(
+        `Your ${planStatus.plan.name} plan allows up to ${maxPhotosAllowed} ${
+          maxPhotosAllowed === 1 ? 'picture' : 'pictures'
+        } per product. Remove extra pictures or upgrade your plan.`
+      );
+      setFormError(
+        `Your ${planStatus.plan.name} plan allows up to ${maxPhotosAllowed} ${
+          maxPhotosAllowed === 1 ? 'picture' : 'pictures'
+        } per product.`
+      );
+      setPhotoLimitModalOpen(true);
+      return;
+    }
+    const remainingExtras =
+      !isAdmin && !editingExistingTarget
+        ? rawRemainingExtras.slice(0, maxAllowedExtras)
+        : rawRemainingExtras;
     const editingLegacyWithoutPhoto = Boolean(
       editingExistingTarget &&
         !editingExistingTarget.photo?.trim() &&
@@ -1592,7 +1787,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         inStock,
         qty: inStock ? Math.max(1, Number(itemQty) || 1) : 0,
         photo: enhancedPhoto,
-        extraPhotos: extraPhotos.filter(Boolean).slice(0, 9),
+        extraPhotos: extraPhotos.filter(Boolean).slice(0, Math.max(0, maxPhotosAllowed - 1)),
         tags: suggestion.suggestedTags.slice(0, 5),
         description: suggestion.suggestedDescription.trim(),
         availableDays,
@@ -1761,6 +1956,14 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
   return (
     <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8 space-y-8">
+      {/* Anti-Scam Safety Banner */}
+      <div
+        role="alert"
+        className="rounded-xl border-2 border-[#D4AF37] bg-[#FFFBEB] dark:bg-[#1E1A0D] px-4 py-3 text-xs sm:text-sm font-extrabold text-[#78350F] dark:text-[#FDE68A] flex items-start gap-2.5"
+      >
+        <ShieldCheck className="h-5 w-5 text-[#B45309] dark:text-[#D4AF37] shrink-0 mt-0.5" />
+        <span>{VENDOR_SAFETY_WARNING_TEXT}</span>
+      </div>
       {/* Vendor Dashboard Header — Black #0A0A0A with Gold #D4AF37 CTA */}
       <div className="rounded-2xl bg-[#0A0A0A] text-[#FFFFFF] border-b-2 border-[#D4AF37] p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
@@ -2211,28 +2414,18 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           />
 
           <form onSubmit={handleSaveStall} className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">Stall Name</label>
-              <Input
-                required
-                value={stallName}
-                onChange={(e) => setStallName(e.target.value)}
-                placeholder="e.g. Jossy Cakes & Small Chops"
-              />
-            </div>
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">Vendor Name</label>
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">Real Name *</label>
                 <Input
                   required
                   value={vendorName}
                   onChange={(e) => setVendorName(e.target.value)}
-                  placeholder="Your full name"
+                  placeholder="e.g. Glory Nwugo"
                 />
               </div>
               <div className="space-y-1.5">
-                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">WhatsApp / Phone</label>
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">WhatsApp / Phone *</label>
                 <Input
                   required
                   value={phone}
@@ -2240,6 +2433,17 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                   placeholder="+234803..."
                 />
               </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                Brand Name (Optional - leave empty if you no get brand name)
+              </label>
+              <Input
+                value={stallName}
+                onChange={(e) => setStallName(e.target.value)}
+                placeholder="e.g. Glory's Fresh Smoothies"
+              />
             </div>
 
             <label className="flex items-center gap-2.5 rounded-xl border border-[#25D366]/40 bg-[#25D366]/10 px-3 py-2 cursor-pointer">
@@ -2802,7 +3006,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           </form>
         </Card>
 
-        {/* Private Payout Bank Account (Safe Pay Payouts Only — Never visible to buyers) */}
+        {/* Vendor Bank Details (Used for Direct Pay Buyer Transfers & Safe Pay Payouts) */}
         <Card className="p-4 sm:p-6 space-y-4 border-2 border-[#D4AF37]">
           <div className="flex items-start gap-3">
             <div className="h-9 w-9 rounded-xl bg-[#0A0A0A] text-[#D4AF37] flex items-center justify-center shrink-0">
@@ -2810,13 +3014,14 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             </div>
             <div>
               <h2 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                Payout Bank Account (Private)
+                Vendor Bank Details
               </h2>
               <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
-                Used only by EGO OLE to release your Safe Pay payouts after delivery.{' '}
+                Used for{' '}
                 <strong className="text-[#0A0A0A] dark:text-[#D4AF37]">
-                  Never displayed to buyers on your stall page.
-                </strong>
+                  Direct Pay transfers from buyers
+                </strong>{' '}
+                and EGO OLE Safe Pay payouts after delivery. For Opay, Moniepoint, or PalmPay, you can enter your phone-linked account number.
               </p>
             </div>
           </div>
@@ -2828,16 +3033,22 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               </label>
               <Input
                 required
+                list="egoole-nigerian-banks"
                 value={payoutBankName}
                 onChange={(e) => setPayoutBankName(e.target.value)}
-                placeholder="e.g. Access Bank, UBA, GTBank, OPay"
+                placeholder="Select or type (e.g. Opay, Moniepoint, PalmPay, UBA, Access, GTB, FirstBank)"
               />
+              <datalist id="egoole-nigerian-banks">
+                {NIGERIAN_BANKS.map((bank) => (
+                  <option key={bank} value={bank} />
+                ))}
+              </datalist>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  Account Number
+                  Account Number (Your Own)
                 </label>
                 <Input
                   required
@@ -2845,7 +3056,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                   maxLength={12}
                   value={payoutAccountNumber}
                   onChange={(e) => setPayoutAccountNumber(cleanDigits(e.target.value).slice(0, 12))}
-                  placeholder="10-digit account number"
+                  placeholder="Vendor's own account number"
                   className="font-mono"
                 />
               </div>
@@ -2866,15 +3077,15 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               <p className="text-xs font-bold text-[#DC2626] dark:text-[#F87171]">{payoutError}</p>
             )}
             {payoutMsg && (
-              <p className="text-xs font-semibold text-[#D4AF37] flex items-center gap-1.5">
+              <p className="text-xs font-semibold text-[#15803D] dark:text-[#4ADE80] flex items-center gap-1.5">
                 <Check className="h-4 w-4 shrink-0" />
                 {payoutMsg}
               </p>
             )}
 
             <Button type="submit" disabled={payoutSaving} className="w-full">
-              <Lock className="h-4 w-4" />
-              {payoutSaving ? 'Saving Payout Account...' : 'Save Private Payout Account'}
+              <Landmark className="h-4 w-4" />
+              {payoutSaving ? 'Saving Bank Details...' : 'Save Vendor Bank Details'}
             </Button>
           </form>
         </Card>
@@ -4001,9 +4212,103 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             </form>
           </div>
 
+          {/* Vendor In-App Notifications List (Visible even if phone was offline when buyer paid) */}
+          {myStall && (
+            <Card id="vendor-notifications-section" className="p-4 sm:p-5 space-y-3 border-2 border-[#D4AF37]/80 bg-[#FFFBEB]/60 dark:bg-[#161206]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="relative h-8 w-8 rounded-lg bg-[#0A0A0A] text-[#D4AF37] flex items-center justify-center shrink-0">
+                    <Bell className="h-4 w-4" />
+                    {unreadVendorAlertCount > 0 && (
+                      <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#DC2626] text-[#FFFFFF] text-[10px] font-mono font-extrabold flex items-center justify-center">
+                        {unreadVendorAlertCount}
+                      </span>
+                    )}
+                  </div>
+                  <div>
+                    <h3 className="text-sm sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Notifications ({vendorNotifications.length})
+                    </h3>
+                    <p className="text-[11px] text-[#555555] dark:text-[#CCCCCC]">
+                      Direct Pay &amp; order alerts saved here even if your phone was offline.
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {vendorNotifications.length === 0 ? (
+                <p className="text-xs text-[#555555] dark:text-[#CCCCCC]">
+                  No payment notifications yet. When a buyer clicks &ldquo;I Don Pay&rdquo;, their alert shows up here immediately.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+                  {vendorNotifications.slice(0, 20).map((alert) => (
+                    <div
+                      key={alert.id}
+                      className={`rounded-lg border p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${
+                        alert.isConfirmed
+                          ? 'border-[#16A34A]/40 bg-[#F0FDF4] dark:bg-[#052E16]/30'
+                          : alert.read
+                            ? 'border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A]'
+                            : 'border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A]'
+                      }`}
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {!alert.read && !alert.isConfirmed && (
+                            <span className="h-2 w-2 rounded-full bg-[#DC2626] shrink-0" />
+                          )}
+                          <span className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            {alert.title}
+                          </span>
+                          {alert.isConfirmed && (
+                            <span className="text-[10px] font-extrabold text-[#15803D] dark:text-[#4ADE80]">
+                              CONFIRMED
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#333333] dark:text-[#E5E5E5] leading-snug">
+                          {alert.message}
+                        </p>
+                        <p className="text-[10px] text-[#777777] dark:text-[#AAAAAA]">
+                          {new Date(alert.createdAtMs).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {alert.orderCode && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleMarkVendorAlertRead(alert);
+                              setOrderSearchQuery(alert.orderCode || '');
+                              const el = document.getElementById('vendor-orders-section');
+                              if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }}
+                            className="h-8 px-3 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-[11px] font-extrabold cursor-pointer whitespace-nowrap"
+                          >
+                            {alert.isConfirmed ? 'View Order' : 'View & Confirm'}
+                          </button>
+                        )}
+                        {!alert.read && (
+                          <button
+                            type="button"
+                            onClick={() => handleMarkVendorAlertRead(alert)}
+                            className="h-8 px-2.5 rounded-lg border border-[#CCCCCC] dark:border-[#333333] text-[11px] font-bold text-[#333333] dark:text-[#CCCCCC] cursor-pointer whitespace-nowrap"
+                          >
+                            Mark read
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </Card>
+          )}
+
           {/* Incoming Orders & Locked Price Confirmation (Message 2) */}
           {myStall && (
-            <Card className="p-4 sm:p-6 space-y-4 border-2 border-[#D4AF37]">
+            <Card id="vendor-orders-section" className="p-4 sm:p-6 space-y-4 border-2 border-[#D4AF37]">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
@@ -4392,18 +4697,22 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                               </span>
                               <span
                                 className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded ${
-                                  ord.paymentConfirmedByVendor || ord.directPayStatus === 'paid'
-                                    ? 'bg-[#16A34A] text-[#FFFFFF]'
-                                    : ord.receiptImageUrl
-                                      ? 'bg-[#2563EB] text-[#FFFFFF]'
-                                      : 'bg-[#D4AF37] text-[#0A0A0A]'
+                                  ord.directPayStatus === 'fake_payment_reported'
+                                    ? 'bg-red-700 text-[#FFFFFF]'
+                                    : ord.paymentConfirmedByVendor || ord.directPayStatus === 'paid'
+                                      ? 'bg-[#16A34A] text-[#FFFFFF]'
+                                      : ord.receiptImageUrl
+                                        ? 'bg-[#2563EB] text-[#FFFFFF]'
+                                        : 'bg-[#D4AF37] text-[#0A0A0A]'
                                 }`}
                               >
-                                {ord.paymentConfirmedByVendor || ord.directPayStatus === 'paid'
-                                  ? 'PAID (Confirmed)'
-                                  : ord.receiptImageUrl
-                                    ? 'Receipt Uploaded'
-                                    : 'Awaiting Transfer'}
+                                {ord.directPayStatus === 'fake_payment_reported'
+                                  ? 'Fake Payment Reported'
+                                  : ord.paymentConfirmedByVendor || ord.directPayStatus === 'paid'
+                                    ? 'PAID (Confirmed)'
+                                    : ord.receiptImageUrl
+                                      ? 'Receipt Uploaded'
+                                      : 'Awaiting Transfer'}
                               </span>
                             </div>
 
@@ -4420,31 +4729,110 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                               </div>
                             )}
 
-                            {!ord.paymentConfirmedByVendor && ord.directPayStatus !== 'paid' && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                disabled={isBusy}
-                                onClick={async () => {
-                                  setOrderActionError(null);
-                                  setOrderActionBusyId(ord.id);
-                                  try {
-                                    await vendorConfirmDirectPayment(ord.id);
-                                  } catch (err) {
-                                    setOrderActionError(
-                                      err instanceof Error
-                                        ? err.message
-                                        : 'Unable to confirm payment received.'
-                                    );
-                                  } finally {
-                                    setOrderActionBusyId(null);
-                                  }
-                                }}
-                                className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold text-xs"
-                              >
-                                <Check className="h-3.5 w-3.5" />
-                                CONFIRM PAYMENT RECEIVED
-                              </Button>
+                            {ord.directPayStatus === 'fake_payment_reported' ? (
+                              <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-bold text-red-800">
+                                Fake Payment Reported to Admin
+                                {ord.fakePaymentReason ? ` — ${ord.fakePaymentReason}` : ''}
+                              </div>
+                            ) : !ord.paymentConfirmedByVendor && ord.directPayStatus !== 'paid' && (
+                              <div className="space-y-2">
+                                <div className="flex flex-wrap gap-2">
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={isBusy}
+                                    onClick={async () => {
+                                      setOrderActionError(null);
+                                      setOrderActionBusyId(ord.id);
+                                      try {
+                                        await vendorConfirmDirectPayment(ord.id);
+                                      } catch (err) {
+                                        setOrderActionError(
+                                          err instanceof Error
+                                            ? err.message
+                                            : 'Unable to confirm payment received.'
+                                        );
+                                      } finally {
+                                        setOrderActionBusyId(null);
+                                      }
+                                    }}
+                                    className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold text-xs"
+                                  >
+                                    <Check className="h-3.5 w-3.5" />
+                                    CONFIRM PAYMENT RECEIVED
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={isBusy}
+                                    onClick={() => {
+                                      setFakePayReportOrderId(
+                                        fakePayReportOrderId === ord.id ? null : ord.id
+                                      );
+                                      setFakePayReason('');
+                                    }}
+                                    className="border-red-400 text-red-700 hover:bg-red-50 font-extrabold text-xs"
+                                  >
+                                    <AlertTriangle className="h-3.5 w-3.5" />
+                                    Report Fake Payment
+                                  </Button>
+                                </div>
+                                {fakePayReportOrderId === ord.id && (
+                                  <div className="rounded-lg border border-red-200 bg-red-50 p-2.5 space-y-2">
+                                    <label className="block text-[11px] font-bold text-red-900">
+                                      Tell Admin why you suspect fake payment:
+                                    </label>
+                                    <input
+                                      type="text"
+                                      value={fakePayReason}
+                                      onChange={(e) => setFakePayReason(e.target.value)}
+                                      placeholder="e.g. No bank alert received / edited receipt"
+                                      className="w-full h-9 rounded-md border border-red-300 bg-white px-2.5 text-xs text-[#0A0A0A]"
+                                    />
+                                    <div className="flex gap-2">
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        disabled={isBusy}
+                                        onClick={async () => {
+                                          setOrderActionError(null);
+                                          setOrderActionBusyId(ord.id);
+                                          try {
+                                            await vendorReportFakePayment(
+                                              ord.id,
+                                              fakePayReason.trim() ||
+                                                'No credit alert received for claimed transfer.'
+                                            );
+                                            setFakePayReportOrderId(null);
+                                            setFakePayReason('');
+                                          } catch (err) {
+                                            setOrderActionError(
+                                              err instanceof Error
+                                                ? err.message
+                                                : 'Unable to submit fake payment report.'
+                                            );
+                                          } finally {
+                                            setOrderActionBusyId(null);
+                                          }
+                                        }}
+                                        className="bg-red-700 hover:bg-red-800 text-white font-extrabold text-xs"
+                                      >
+                                        Send Report to Admin
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={() => setFakePayReportOrderId(null)}
+                                        className="text-xs"
+                                      >
+                                        Cancel
+                                      </Button>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
                             )}
                           </div>
                         )}

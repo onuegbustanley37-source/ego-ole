@@ -12,6 +12,8 @@ import {
 import {
   audienceToStateLabel,
   type AutoPushSettings,
+  buildNewProductPushCopy,
+  buildVendorJoinPushCopy,
   DEFAULT_AUTO_PUSH_SETTINGS,
   getPushTemplateByNumber,
   matchesTimePeriodCategory,
@@ -2138,6 +2140,9 @@ const dispatchedAutomatedKeys = new Set<string>();
 export async function sendAutomatedTemplatePush(params: {
   templateNumber: 3 | 4 | 5 | 9 | 12 | 19;
   state?: string | null;
+  location?: string | null;
+  realName?: string | null;
+  fullName?: string | null;
   stallName?: string | null;
   brandName?: string | null;
   businessName?: string | null;
@@ -2180,15 +2185,21 @@ export async function sendAutomatedTemplatePush(params: {
     }
 
     const stateLabel = (params.state || '').trim() || 'South East';
+    const locationLabel = (params.location || '').trim() || stateLabel;
     const marketTypeLabel = normalizeMarketTypeLabel(params.marketType);
-    const safeBrandName = resolveVendorBrandName({
-      stallName: params.stallName,
-      brandName: params.brandName,
-      businessName: params.businessName,
-      state: stateLabel,
-    });
+    const resolvedRealName = (params.realName || params.fullName || '').trim();
+    const safeBrandName =
+      resolveVendorBrandName({
+        stallName: params.stallName,
+        brandName: params.brandName,
+        businessName: params.businessName,
+        realName: resolvedRealName,
+        state: stateLabel,
+      }) ||
+      resolvedRealName ||
+      'Trusted Vendor';
     const templateVars = {
-      state: stateLabel,
+      state: locationLabel,
       vendorName: safeBrandName,
       productName: params.productName,
       marketName: params.marketName,
@@ -2197,8 +2208,30 @@ export async function sendAutomatedTemplatePush(params: {
       price: params.price,
     };
 
-    const renderedTitle = renderPushTemplateText(activeTmpl.title, templateVars);
-    const renderedMessage = renderPushTemplateText(activeTmpl.message, templateVars);
+    let renderedTitle = renderPushTemplateText(activeTmpl.title, templateVars);
+    let renderedMessage = renderPushTemplateText(activeTmpl.message, templateVars);
+
+    if (params.templateNumber === 12) {
+      const copy = buildVendorJoinPushCopy({
+        location: locationLabel,
+        realName: resolvedRealName,
+        brandName: params.brandName,
+        stallName: params.stallName,
+      });
+      renderedTitle = copy.title;
+      renderedMessage = copy.message;
+    } else if (params.templateNumber === 3) {
+      const copy = buildNewProductPushCopy({
+        location: locationLabel,
+        brandName: params.brandName,
+        stallName: params.stallName,
+        realName: resolvedRealName,
+        productName: params.productName,
+        price: params.price,
+      });
+      renderedTitle = copy.title;
+      renderedMessage = copy.message;
+    }
 
     // State + Online rule: Online -> All South East, Physical Market -> Vendor's state
     const targetAudience: PushAudience = resolveTargetAudienceForEvent({
