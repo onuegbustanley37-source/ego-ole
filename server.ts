@@ -3699,6 +3699,8 @@ async function startServer() {
       'security_store.json',
       'scheduled_pushes.json',
       'app_installs.json',
+      'stalls_snapshot.json',
+      'products_snapshot.json',
     ];
     const snapshot: Record<string, unknown> = {};
     const included: string[] = [];
@@ -4044,9 +4046,28 @@ async function startServer() {
     res.json({ ok: true, backups: store.backups });
   });
 
-  app.post('/api/security/backup', (_req: Request, res: Response) => {
+  app.post('/api/security/backup', (req: Request, res: Response) => {
     try {
-      const backup = runDataBackup('manual');
+      const trigger =
+        typeof req.body?.trigger === 'string' && req.body.trigger.trim()
+          ? req.body.trigger.trim().slice(0, 50)
+          : 'manual';
+      const dataDir = path.resolve(__dirname, 'data');
+      if (Array.isArray(req.body?.stalls)) {
+        fs.writeFileSync(
+          path.resolve(dataDir, 'stalls_snapshot.json'),
+          JSON.stringify(req.body.stalls, null, 2),
+          'utf8'
+        );
+      }
+      if (Array.isArray(req.body?.products)) {
+        fs.writeFileSync(
+          path.resolve(dataDir, 'products_snapshot.json'),
+          JSON.stringify(req.body.products, null, 2),
+          'utf8'
+        );
+      }
+      const backup = runDataBackup(trigger);
       res.status(201).json({ ok: true, backup });
     } catch (err) {
       console.error('[POST /api/security/backup Error]', err);

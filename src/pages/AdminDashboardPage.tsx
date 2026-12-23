@@ -104,6 +104,7 @@ import {
   getSafeVendorDisplayName,
   getStoreDisplayInfo,
   isEmailLikeString,
+  isGlorySmoothiesPhone,
   isInvalidDisplayName,
   makeSafeId,
   SUPER_ADMIN_EMAIL,
@@ -298,6 +299,9 @@ export const AdminDashboardPage: React.FC = () => {
     adminReviewVendorKyc,
     bankPartnerInquiries,
     vendorLoanApplications,
+    recreateStallFromOrphanedProducts,
+    relinkAllOrphanedProducts,
+    relinkProductsToStall,
   } = useMarket();
 
   const [searchParams] = useSearchParams();
@@ -5479,6 +5483,34 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           )}
 
+          {orphanedProducts.length > 0 && (
+            <Card className="p-4 border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-extrabold text-amber-900 dark:text-amber-200">
+                  Orphaned Products Found: {orphanedProducts.length} product(s) unlinked from active stalls.
+                </p>
+                <p className="text-xs text-[#555555] dark:text-[#CCCCCC]">
+                  Click re-link to restore them to their correct vendor stalls automatically.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={async () => {
+                  try {
+                    const res = await relinkAllOrphanedProducts();
+                    setModMsg(`All ${res.relinkedCount} orphaned product(s) successfully re-linked and restored to their stalls!`);
+                  } catch (err) {
+                    setModError(err instanceof Error ? err.message : 'Relink failed');
+                  }
+                }}
+                className="bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-xs shrink-0"
+              >
+                Re-link Orphaned Products To Their Stall
+              </Button>
+            </Card>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: All Stalls List */}
           <Card className="lg:col-span-5 min-w-0 p-4 space-y-4">
@@ -5585,6 +5617,47 @@ export const AdminDashboardPage: React.FC = () => {
                         Manage Products
                       </button>
                     </div>
+                    {(() => {
+                      const orphanedForStall = orphanedProducts.filter((p) => {
+                        const isGlory =
+                          stall.id === 'stall_glory_smoothies_awka' ||
+                          isGlorySmoothiesPhone(stall.phone) ||
+                          /glory/i.test(stall.stallName) ||
+                          /glory/i.test(stall.vendorName);
+                        if (isGlory && (p.id.startsWith('si_glory_') || /parfait|smoothie/i.test(p.itemName))) {
+                          return true;
+                        }
+                        return (
+                          p.ownerId === stall.vendorId ||
+                          p.ownerId === stall.ownerId ||
+                          p.stallId === stall.id
+                        );
+                      });
+                      if (itemCount === 0 && orphanedForStall.length > 0) {
+                        return (
+                          <div className="mt-1.5 p-2 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/50 flex items-center justify-between gap-2">
+                            <span className="text-[10px] font-extrabold text-amber-800 dark:text-amber-200">
+                              ⚠️ Orphaned Products: {orphanedForStall.length} products
+                            </span>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await relinkProductsToStall(stall.id, orphanedForStall.map((p) => p.id));
+                                  setModMsg(`Re-linked ${orphanedForStall.length} orphaned product(s) to ${stall.stallName}!`);
+                                } catch (err) {
+                                  setModError(err instanceof Error ? err.message : 'Re-link failed');
+                                }
+                              }}
+                              className="text-[10px] font-black uppercase tracking-wider bg-amber-600 hover:bg-amber-700 text-white px-2 py-1 rounded cursor-pointer shrink-0"
+                            >
+                              Click to Re-link
+                            </button>
+                          </div>
+                        );
+                      }
+                      return null;
+                    })()}
                   </div>
                 );
               })}

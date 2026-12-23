@@ -6,6 +6,34 @@
   "fakePaymentReports": [],
   "backups": [
     {
+      "id": "bkp_1797976201548_bc4803",
+      "filename": "backup_2026-12-22_1797976201547.json",
+      "dateKey": "2026-12-22",
+      "sizeBytes": 30984,
+      "filesIncluded": [
+        "adverts.json",
+        "security_store.json",
+        "scheduled_pushes.json",
+        "app_installs.json"
+      ],
+      "trigger": "manual",
+      "createdAtMs": 1797976201548
+    },
+    {
+      "id": "bkp_1797971873614_18b997",
+      "filename": "backup_2026-12-22_1797971873614.json",
+      "dateKey": "2026-12-22",
+      "sizeBytes": 30548,
+      "filesIncluded": [
+        "adverts.json",
+        "security_store.json",
+        "scheduled_pushes.json",
+        "app_installs.json"
+      ],
+      "trigger": "manual",
+      "createdAtMs": 1797971873615
+    },
+    {
       "id": "bkp_1797968881436_8307b3",
       "filename": "backup_2026-12-22.json",
       "dateKey": "2026-12-22",

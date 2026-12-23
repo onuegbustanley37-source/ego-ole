@@ -706,6 +706,8 @@ interface MarketContextValue {
     marketName?: string;
     phone?: string;
   }) => Promise<Stall>;
+  relinkAllOrphanedProducts: () => Promise<{ relinkedCount: number; restoredStallsCount: number }>;
+  relinkProductsToStall: (stallId: string, productIds: string[]) => Promise<void>;
 
   vendorRequests: VendorOnboardingRequest[];
   submitVendorOnboardingRequest: (
@@ -1841,40 +1843,63 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const mergeFetchedStalls = useCallback((rows: Record<string, unknown>[]): Stall[] => {
-    const cachedList = readLocalJson<Stall[]>(LOCAL_STALLS_KEY, []);
-    const cachedById = new Map<string, Stall>(cachedList.map((s) => [s.id, s]));
-    return rows.map((row) => {
+    const cachedList = readLocalJson<Stall[]>(LOCAL_STALLS_KEY, SEED_STALLS);
+    const resultMap = new Map<string, Stall>();
+    // Seed stalls as permanent base
+    for (const s of SEED_STALLS) {
+      if (s.id) resultMap.set(s.id, s);
+    }
+    // Cached local stalls
+    for (const s of cachedList) {
+      if (s.id) resultMap.set(s.id, s);
+    }
+    // Remote rows overlay
+    for (const row of rows) {
       const norm = normalizeStallRow(row);
-      const prev = cachedById.get(norm.id);
-      if (!prev) return norm;
-      return {
-        ...prev,
-        ...norm,
-        slug: row.slug ? norm.slug : prev.slug,
-        vendorId: row.vendorId || row.vendor_id ? norm.vendorId : prev.vendorId,
-        marketId: row.marketId || row.market_id ? norm.marketId : prev.marketId,
-        state: row.state ? norm.state : prev.state,
-        lga: row.lga ? norm.lga : prev.lga,
-        marketDay: row.marketDay || row.market_day ? norm.marketDay : prev.marketDay,
-        ownerId:
-          row.ownerId || row.owner_id || row.vendorId || row.vendor_id
-            ? norm.ownerId
-            : prev.ownerId,
-        image: norm.image || prev.image,
-        profileImage: norm.profileImage ?? prev.profileImage,
-        updatedAtMs: norm.updatedAtMs ?? prev.updatedAtMs,
-      };
-    });
+      if (!norm.id) continue;
+      const prev = resultMap.get(norm.id);
+      if (!prev) {
+        resultMap.set(norm.id, norm);
+      } else {
+        resultMap.set(norm.id, {
+          ...prev,
+          ...norm,
+          slug: row.slug ? norm.slug : prev.slug,
+          vendorId: row.vendorId || row.vendor_id ? norm.vendorId : prev.vendorId,
+          marketId: row.marketId || row.market_id ? norm.marketId : prev.marketId,
+          state: row.state ? norm.state : prev.state,
+          lga: row.lga ? norm.lga : prev.lga,
+          marketDay: row.marketDay || row.market_day ? norm.marketDay : prev.marketDay,
+          ownerId:
+            row.ownerId || row.owner_id || row.vendorId || row.vendor_id
+              ? norm.ownerId
+              : prev.ownerId,
+          image: norm.image || prev.image,
+          profileImage: norm.profileImage ?? prev.profileImage,
+          updatedAtMs: norm.updatedAtMs ?? prev.updatedAtMs,
+        });
+      }
+    }
+    return Array.from(resultMap.values());
   }, []);
 
   const mergeFetchedProducts = useCallback(
     (rows: Record<string, unknown>[], currentStalls: Stall[]): StallItem[] => {
-      const cachedList = readLocalJson<StallItem[]>(LOCAL_STALL_ITEMS_KEY, []);
-      const cachedById = new Map<string, StallItem>(cachedList.map((p) => [p.id, p]));
+      const cachedList = readLocalJson<StallItem[]>(LOCAL_STALL_ITEMS_KEY, SEED_STALL_ITEMS);
+      const resultMap = new Map<string, StallItem>();
+      // Seed products as permanent base
+      for (const p of SEED_STALL_ITEMS) {
+        if (p.id) resultMap.set(p.id, p);
+      }
+      // Cached local products
+      for (const p of cachedList) {
+        if (p.id) resultMap.set(p.id, p);
+      }
       const stallById = new Map<string, Stall>(currentStalls.map((s) => [s.id, s]));
-      return rows.map((row) => {
+      for (const row of rows) {
         const norm = normalizeProductRow(row);
-        const prev = cachedById.get(norm.id);
+        if (!norm.id) continue;
+        const prev = resultMap.get(norm.id);
         const parentStall = stallById.get(norm.stallId);
         const prevPriceVal = prev?.price || 0;
         const detectedRemoteDrop =
@@ -1888,7 +1913,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               : prev?.previousPrice && prev.previousPrice > norm.price
                 ? prev.previousPrice
                 : norm.price;
-        return {
+        resultMap.set(norm.id, {
           ...(prev || {}),
           ...norm,
           category: row.category ? norm.category : prev?.category || norm.category,
@@ -1932,8 +1957,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           updatedAtMs: hasPriceChanged
             ? Math.max(norm.updatedAtMs || 0, Date.now())
             : norm.updatedAtMs ?? prev?.updatedAtMs,
-        };
-      });
+        });
+      }
+      return Array.from(resultMap.values());
     },
     []
   );
@@ -5663,6 +5689,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error(BUYER_CANNOT_CHANGE_PICTURE_MSG);
       }
 
+      // Auto-backup stalls & products before changes
+      try {
+        void fetch('/api/security/backup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            trigger: 'pre-stall-change',
+            stalls: fsStalls,
+            products: fsStallItems,
+          }),
+        }).catch(() => {});
+      } catch {
+        // ignore
+      }
+
       const stallId =
         payload.stallId ||
         `stall_${makeSafeId(payload.stallName || payload.vendorName)}_${Date.now().toString(36).slice(-4)}`;
@@ -6340,6 +6381,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Please enter a valid price above ₦0.');
       }
 
+      // Auto-backup before product change
+      try {
+        void fetch('/api/security/backup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            trigger: 'pre-product-change',
+            stalls: fsStalls,
+            products: fsStallItems,
+          }),
+        }).catch(() => {});
+      } catch {
+        // ignore
+      }
+
       const prevPrice = Math.round(Number(payload.previousPrice) || primaryPrice);
       const resolvedCategory = categoryDirectory.resolveEffectiveCategory(
         payload.category || 'Foodstuff'
@@ -6959,6 +7015,117 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return newStall;
     },
     [isAdmin, isAppOwner, fsStallItems, activeActorId, trashRegistry, persistTrashRegistry]
+  );
+
+  const relinkAllOrphanedProducts = useCallback(
+    async (): Promise<{ relinkedCount: number; restoredStallsCount: number }> => {
+      if (!isAdmin && !isAppOwner) throw new Error('Admin access required.');
+      const activeStalls = stalls.length > 0 ? stalls : fsStalls;
+      const activeStallIds = new Set(activeStalls.map((s) => s.id));
+
+      const orphans = fsStallItems.filter(
+        (si) =>
+          si.status === 'active' &&
+          !trashRegistry.products[si.id] &&
+          !activeStallIds.has(si.stallId)
+      );
+
+      if (orphans.length === 0) return { relinkedCount: 0, restoredStallsCount: 0 };
+
+      let relinkedCount = 0;
+      let restoredStallsCount = 0;
+      const remainingOrphans: StallItem[] = [];
+
+      for (const orphan of orphans) {
+        let matchedStall: Stall | undefined;
+
+        const orphanVendor = orphan.ownerId ? vendors.find((v) => v.id === orphan.ownerId) : undefined;
+        if (
+          orphan.id.startsWith('si_glory_') ||
+          /parfait|smoothie/i.test(orphan.itemName) ||
+          isGlorySmoothiesPhone(orphanVendor?.phone)
+        ) {
+          matchedStall = activeStalls.find(
+            (s) =>
+              s.id === 'stall_glory_smoothies_awka' ||
+              isGlorySmoothiesPhone(s.phone) ||
+              /glory/i.test(s.stallName) ||
+              /glory/i.test(s.vendorName)
+          );
+        }
+
+        if (!matchedStall && orphan.ownerId) {
+          matchedStall = activeStalls.find(
+            (s) => s.vendorId === orphan.ownerId || s.ownerId === orphan.ownerId
+          );
+        }
+
+        if (matchedStall) {
+          await updateResilient('products', orphan.id, {
+            stall_id: matchedStall.id,
+            stallId: matchedStall.id,
+          });
+          orphan.stallId = matchedStall.id;
+          relinkedCount++;
+        } else {
+          remainingOrphans.push(orphan);
+        }
+      }
+
+      if (remainingOrphans.length > 0) {
+        const groups = new Map<string, StallItem[]>();
+        for (const ro of remainingOrphans) {
+          const key = ro.stallId || 'unknown_stall';
+          const arr = groups.get(key) || [];
+          arr.push(ro);
+          groups.set(key, arr);
+        }
+        for (const [, prods] of groups.entries()) {
+          const first = prods[0];
+          const isGlory = prods.some((p) => /smoothie|parfait/i.test(p.itemName));
+          const stallName = isGlory
+            ? "Glory's Fresh Smoothies"
+            : first.itemName
+              ? `${first.itemName} Stall`
+              : 'Restored Vendor Stall';
+          await recreateStallFromOrphanedProducts({
+            stallName,
+            productIds: prods.map((p) => p.id),
+          });
+          restoredStallsCount++;
+          relinkedCount += prods.length;
+        }
+      }
+
+      await refreshProductsFromSupabase();
+      await refreshStallsFromSupabase();
+      return { relinkedCount, restoredStallsCount };
+    },
+    [
+      isAdmin,
+      isAppOwner,
+      stalls,
+      fsStalls,
+      fsStallItems,
+      trashRegistry,
+      recreateStallFromOrphanedProducts,
+      refreshProductsFromSupabase,
+      refreshStallsFromSupabase,
+    ]
+  );
+
+  const relinkProductsToStall = useCallback(
+    async (stallId: string, productIds: string[]): Promise<void> => {
+      if (!isAdmin && !isAppOwner) throw new Error('Admin access required.');
+      for (const pid of productIds) {
+        await updateResilient('products', pid, { stall_id: stallId, stallId });
+      }
+      setFsStallItems((prev) =>
+        prev.map((si) => (productIds.includes(si.id) ? { ...si, stallId } : si))
+      );
+      await refreshProductsFromSupabase();
+    },
+    [isAdmin, isAppOwner, refreshProductsFromSupabase]
   );
 
   const permanentlyDeleteStall = useCallback(
@@ -9607,6 +9774,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       permanentlyDeleteVendor,
       permanentlyDeleteProduct,
       recreateStallFromOrphanedProducts,
+      relinkAllOrphanedProducts,
+      relinkProductsToStall,
       vendorRequests,
       submitVendorOnboardingRequest,
       approveVendorOnboardingRequest,
@@ -9828,6 +9997,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       permanentlyDeleteVendor,
       permanentlyDeleteProduct,
       recreateStallFromOrphanedProducts,
+      relinkAllOrphanedProducts,
+      relinkProductsToStall,
       vendorRequests,
       submitVendorOnboardingRequest,
       approveVendorOnboardingRequest,

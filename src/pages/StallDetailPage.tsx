@@ -251,8 +251,22 @@ export const StallDetailPage: React.FC = () => {
   const items = useMemo(() => {
     if (!stall) return [];
     const q = searchText.trim().toLowerCase();
+    const stallVendorId = (stall.vendorId || stall.ownerId || '').trim();
+    const isGlory =
+      stall.id === 'stall_glory_smoothies_awka' ||
+      stall.phone === '08138611838' ||
+      stall.phone === '+2348138611838' ||
+      /glory/i.test(stall.stallName) ||
+      /glory/i.test(stall.vendorName);
+
     const filtered = stallItems
-      .filter((si) => si.stallId === stall.id && si.status === 'active' && !si.hiddenByAdmin)
+      .filter((si) => {
+        if (si.status !== 'active' || si.hiddenByAdmin) return false;
+        if (si.stallId === stall.id) return true;
+        if (stallVendorId && (si.ownerId === stallVendorId || si.ownerId === stall.ownerId)) return true;
+        if (isGlory && (si.id.startsWith('si_glory_') || /parfait|smoothie/i.test(si.itemName))) return true;
+        return false;
+      })
       .filter((si) => {
         if (q) {
           const cat = resolveCategory(si.category) || si.category;
@@ -285,13 +299,22 @@ export const StallDetailPage: React.FC = () => {
   }, [id, selectedProductId, refreshPaymentSettings]);
   const selectedProduct = useMemo(() => {
     if (!selectedProductId || !stall) return null;
+    const stallVendorId = (stall.vendorId || stall.ownerId || '').trim();
+    const isGlory =
+      stall.id === 'stall_glory_smoothies_awka' ||
+      stall.phone === '08138611838' ||
+      stall.phone === '+2348138611838' ||
+      /glory/i.test(stall.stallName) ||
+      /glory/i.test(stall.vendorName);
     return (
       stallItems.find(
         (si) =>
           si.id === selectedProductId &&
-          si.stallId === stall.id &&
           si.status === 'active' &&
-          !si.hiddenByAdmin
+          !si.hiddenByAdmin &&
+          (si.stallId === stall.id ||
+            (stallVendorId && (si.ownerId === stallVendorId || si.ownerId === stall.ownerId)) ||
+            (isGlory && (si.id.startsWith('si_glory_') || /parfait|smoothie/i.test(si.itemName))))
       ) || null
     );
   }, [selectedProductId, stall, stallItems]);

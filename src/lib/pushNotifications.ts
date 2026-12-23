@@ -370,7 +370,7 @@ export function bootstrapOneSignal(
 
     const timeoutId = window.setTimeout(() => {
       const timeoutMsg = 'OneSignal SDK initialization timed out after 12s. Check network connectivity or CDN access.';
-      console.error('[OneSignal Init Error]', timeoutMsg);
+      console.warn('[OneSignal Init Warning]', timeoutMsg);
       finish(false, timeoutMsg);
     }, 12000);
 
@@ -392,7 +392,7 @@ export function bootstrapOneSignal(
           finish(false, originMsg);
           return;
         }
-        console.error('[OneSignal Init Error]', msg, err);
+        console.warn('[OneSignal Init Warning]', msg, err);
         finish(false, msg);
       });
 
@@ -404,7 +404,7 @@ export function bootstrapOneSignal(
         () => {
           window.clearTimeout(timeoutId);
           const loadErr = 'Failed to load OneSignal SDK script from https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.page.js';
-          console.error('[OneSignal Init Error]', loadErr);
+          console.warn('[OneSignal Init Warning]', loadErr);
           finish(false, loadErr);
         },
         { once: true }
