@@ -506,6 +506,7 @@ interface MarketContextValue {
     marketId: string;
     image: string;
     profileImage?: string;
+    stallNumber?: string;
     areaName?: string;
     landmark?: string;
     latitude?: number;
@@ -5662,6 +5663,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       marketId: string;
       image: string;
       profileImage?: string;
+      stallNumber?: string;
       areaName?: string;
       landmark?: string;
       latitude?: number;
@@ -5952,19 +5954,36 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const isAdminSaving = isAdmin || isAppOwner;
       const incomingCoverClean = (payload.image || '').trim();
       const incomingProfileClean = (payload.profileImage || '').trim();
-      if (!existing && !isAdminSaving) {
+      const incomingPhoneNorm = normalizeVendorPhone(payload.phone || '');
+      const incomingStallNumLower = (payload.stallNumber || '').trim().toLowerCase();
+      if (!existing) {
         const normalizedCandidateName = sanitizePlainText(resolvedStoreName, 120).toLowerCase();
         const duplicateStall = stalls.find((s) => {
-          if (s.status === 'archived') return false;
+          if (s.isDeleted || s.status === 'archived') return false;
           const sameName = (s.stallName || '').trim().toLowerCase() === normalizedCandidateName;
+          const samePhone =
+            Boolean(incomingPhoneNorm) &&
+            normalizeVendorPhone(s.phone || '') === incomingPhoneNorm;
+          const sameMarket =
+            (s.marketId || '') === resolvedMarketId ||
+            (s.marketName || '').trim().toLowerCase() === marketName.trim().toLowerCase();
+          const sameStallNumber =
+            Boolean(incomingStallNumLower) &&
+            (s.stallNumber || '').trim().toLowerCase() === incomingStallNumLower;
           const sameCover = Boolean(incomingCoverClean) && (s.image || '').trim() === incomingCoverClean;
           const sameProfile =
             Boolean(incomingProfileClean) && (s.profileImage || '').trim() === incomingProfileClean;
-          return sameName && (sameCover || sameProfile);
+          if (sameName && (sameMarket || samePhone || sameCover || sameProfile)) {
+            return true;
+          }
+          if (samePhone && sameMarket && (sameStallNumber || (s.vendorName || '').trim().toLowerCase() === resolvedRealVendorName.toLowerCase())) {
+            return true;
+          }
+          return false;
         });
         if (duplicateStall) {
           throw new Error(
-            'A stall with this exact name and picture already exists. Duplicate or impersonating stalls are blocked.'
+            `Stall "${duplicateStall.stallName}" already exists (${duplicateStall.marketName}). Duplicate stalls are not allowed.`
           );
         }
       }
@@ -5987,7 +6006,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         marketDay,
         image: (payload.image || (existing ? existing.image : '')).trim(),
         profileImage: (payload.profileImage ?? (existing ? existing.profileImage : '')) || '',
-        areaName: cleanCustomLocation || payload.areaName?.trim() || existing?.areaName || '',
+        stallNumber: payload.stallNumber?.trim() || existing?.stallNumber || undefined,
+        areaName: cleanCustomLocation || payload.areaName?.trim() || payload.stallNumber?.trim() || existing?.areaName || '',
         landmark: payload.landmark?.trim() || existing?.landmark || '',
         latitude: payload.latitude ?? existing?.latitude,
         longitude: payload.longitude ?? existing?.longitude,

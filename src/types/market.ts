@@ -100,6 +100,7 @@ export interface Stall {
   marketDay: MarketDay;
   image: string;
   profileImage?: string;
+  stallNumber?: string;
   areaName?: string;
   landmark?: string;
   latitude?: number;
