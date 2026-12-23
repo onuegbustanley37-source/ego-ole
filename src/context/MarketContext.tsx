@@ -1354,11 +1354,25 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
   const [fsOrders, setFsOrders] = useState<Order[]>(() => {
     const list = readLocalJson<Order[]>(LOCAL_FS_ORDERS_KEY, []);
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list)
+      ? list.filter(
+          (o) =>
+            o &&
+            o.totalAmount > 0 &&
+            !/^(ORD-245756|ORD-291787)$/i.test(o.orderCode || '')
+        )
+      : [];
   });
   const [localOrders, setLocalOrders] = useState<Order[]>(() => {
     const list = readLocalJson<Order[]>(LOCAL_ORDERS_KEY, []);
-    return Array.isArray(list) ? list : [];
+    return Array.isArray(list)
+      ? list.filter(
+          (o) =>
+            o &&
+            o.totalAmount > 0 &&
+            !/^(ORD-245756|ORD-291787)$/i.test(o.orderCode || '')
+        )
+      : [];
   });
   const [fsAdverts, setFsAdverts] = useState<Advert[]>([]);
   const [advertMonthlyPrice, setAdvertMonthlyPrice] = useState<number>(() => {
@@ -5971,8 +5985,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         state,
         lga,
         marketDay,
-        image: (payload.image || existing?.image || '/src/assets/images/stall_foodstuff_grains_1796057905689.jpg').trim(),
-        profileImage: (payload.profileImage ?? existing?.profileImage) || '',
+        image: (payload.image || (existing ? existing.image : '')).trim(),
+        profileImage: (payload.profileImage ?? (existing ? existing.profileImage : '')) || '',
         areaName: cleanCustomLocation || payload.areaName?.trim() || existing?.areaName || '',
         landmark: payload.landmark?.trim() || existing?.landmark || '',
         latitude: payload.latitude ?? existing?.latitude,

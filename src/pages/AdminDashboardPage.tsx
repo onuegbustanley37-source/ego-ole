@@ -2290,16 +2290,22 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
-  const selectableVendors = useMemo(
-    () =>
-      vendors.filter(
-        (v) =>
-          v.role !== 'admin' &&
-          !v.id.startsWith('adm_') &&
-          v.id !== activeActorId
-      ),
-    [vendors, activeActorId]
-  );
+  const selectableVendors = useMemo(() => {
+    const seenPhones = new Set<string>();
+    const seenIds = new Set<string>();
+    const list: typeof vendors = [];
+    for (const v of vendors) {
+      if (v.role === 'admin' || v.id.startsWith('adm_') || v.id === activeActorId) continue;
+      const cleanPhone = (v.phone || '').replace(/\D/g, '');
+      const phoneKey = cleanPhone ? cleanPhone.slice(-10) : '';
+      if (seenIds.has(v.id)) continue;
+      if (phoneKey && seenPhones.has(phoneKey)) continue;
+      if (phoneKey) seenPhones.add(phoneKey);
+      seenIds.add(v.id);
+      list.push(v);
+    }
+    return list;
+  }, [vendors, activeActorId]);
 
   const openCreateStallForVendor = (preselectedVendor?: {
     id: string;
@@ -5724,7 +5730,7 @@ export const AdminDashboardPage: React.FC = () => {
                         (s) => s.vendorId === v.id || s.ownerId === v.id
                       );
                       const displayVendorName = getSafeVendorDisplayName(v);
-                      const stallLabel = existingStallForVendor?.stallName || 'No stall yet';
+                      const stallLabel = existingStallForVendor ? `Has stall - ${existingStallForVendor.stallName}` : 'No stall yet';
                       return (
                         <option key={v.id} value={v.id}>
                           {displayVendorName} · {v.phone} · {stallLabel}
@@ -5732,6 +5738,19 @@ export const AdminDashboardPage: React.FC = () => {
                       );
                     })}
                   </select>
+
+                  {stallTargetVendorId && (() => {
+                    const selV = selectableVendors.find((v) => v.id === stallTargetVendorId);
+                    const selStall = selV ? stalls.find((s) => s.vendorId === selV.id || s.ownerId === selV.id) : null;
+                    if (selStall) {
+                      return (
+                        <div className="rounded-lg border border-amber-400 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs font-bold text-amber-900 dark:text-amber-200">
+                          ⚠️ This vendor already has a stall (&quot;{selStall.stallName}&quot;). Create another?
+                        </div>
+                      );
+                    }
+                    return null;
+                  })()}
 
                   {inlineCreatedVendorNote && (
                     <div className="rounded-lg border border-[#D4AF37] bg-[#D4AF37]/15 px-3 py-2 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
@@ -6147,6 +6166,69 @@ export const AdminDashboardPage: React.FC = () => {
                         sizeClass="h-14 w-14"
                       />
                     </div>
+                  </div>
+                </div>
+
+                {/* 5-Picture Audit Panel (Cover, Avatar, Parfait, Smoothie, Detox / Products) */}
+                <div className="rounded-xl border border-[#D4AF37]/40 bg-[#FFFBEB] dark:bg-[#1A1506] p-4 space-y-3">
+                  <p className="text-xs font-black uppercase tracking-wider text-[#8A6213] dark:text-[#D4AF37]">
+                    Stall &amp; Product 5-Picture Audit (Verified Isolation)
+                  </p>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                    {/* 1. Cover */}
+                    <div className="rounded-lg border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-2 space-y-1 text-center">
+                      <p className="text-[10px] font-bold text-[#666666]">1. Cover</p>
+                      <div className="h-16 w-full rounded overflow-hidden bg-[#0A0A0A]">
+                        <MarketImage
+                          src={selectedStall.image}
+                          alt="Cover"
+                          className="w-full h-full"
+                          fallbackLabel="No Cover"
+                        />
+                      </div>
+                      <span className="text-[9px] font-mono text-[#444444] dark:text-[#AAAAAA] truncate block">
+                        {selectedStall.image ? (selectedStall.image.includes('1796057906091') ? '⚠️ WRONG' : 'Custom') : 'Empty (Initials)'}
+                      </span>
+                    </div>
+                    {/* 2. Avatar */}
+                    <div className="rounded-lg border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-2 space-y-1 text-center">
+                      <p className="text-[10px] font-bold text-[#666666]">2. Avatar</p>
+                      <div className="h-16 w-full rounded overflow-hidden bg-[#0A0A0A] flex items-center justify-center">
+                        <StallProfileAvatar src={selectedStall.profileImage} alt="Avatar" sizeClass="h-12 w-12" />
+                      </div>
+                      <span className="text-[9px] font-mono text-[#444444] dark:text-[#AAAAAA] truncate block">
+                        {selectedStall.profileImage ? (selectedStall.profileImage.includes('1796057906091') ? '⚠️ WRONG' : 'Custom') : 'Empty (Initials)'}
+                      </span>
+                    </div>
+                    {/* Products 3, 4, 5 */}
+                    {(() => {
+                      const prods = stallItems.filter(
+                        (si) =>
+                          si.stallId === selectedStall.id ||
+                          si.ownerId === selectedStall.vendorId ||
+                          si.ownerId === selectedStall.ownerId
+                      );
+                      return [0, 1, 2].map((idx) => {
+                        const prod = prods[idx];
+                        const prodLabels = ['3. Parfait', '4. Smoothie', '5. Detox'];
+                        return (
+                          <div key={idx} className="rounded-lg border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-2 space-y-1 text-center">
+                            <p className="text-[10px] font-bold text-[#666666] truncate">{prodLabels[idx]}</p>
+                            <div className="h-16 w-full rounded overflow-hidden bg-[#0A0A0A]">
+                              <MarketImage
+                                src={prod?.photo || ''}
+                                alt={prod?.itemName || 'Product'}
+                                className="w-full h-full"
+                                fallbackLabel="No Photo"
+                              />
+                            </div>
+                            <span className="text-[9px] font-mono text-[#444444] dark:text-[#AAAAAA] truncate block">
+                              {prod ? (prod.photo ? (prod.photo.includes('1796057906091') ? '⚠️ WRONG' : 'Custom') : 'Empty (Initials)') : 'No Product'}
+                            </span>
+                          </div>
+                        );
+                      });
+                    })()}
                   </div>
                 </div>
 

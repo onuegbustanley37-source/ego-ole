@@ -1432,15 +1432,25 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
   const approvalStatus: Stall['approvalStatus'] =
     rawApproval === 'pending' || rawApproval === 'rejected' ? rawApproval : 'approved';
 
-  const resolvedCover =
+  const rawStallPhone = str(row.owner_phone ?? row.phone ?? row.whatsapp) || '';
+  const stallPhoneDigits = rawStallPhone.replace(/\D/g, '');
+  const isGloryStall =
+    str(row.id) === 'stall_glory_smoothies_awka' ||
+    stallPhoneDigits === '08138611838' ||
+    stallPhoneDigits === '2348138611838' ||
+    (stallPhoneDigits.length >= 10 && stallPhoneDigits.endsWith('8138611838'));
+
+  const rawResolvedCover =
     [row.cover_image_url, row.image_url, row.cover_image, row.coverImage, row.image]
       .map((v) => str(v).trim())
       .find(Boolean) || '';
+  const resolvedCover = isGloryStall && rawResolvedCover.includes('1796057906091') ? '' : rawResolvedCover;
 
-  const resolvedProfile =
+  const rawResolvedProfile =
     [row.profile_image_url, row.profile_image, row.profileImage]
       .map((v) => str(v).trim())
-      .find(Boolean) || undefined;
+      .find(Boolean) || '';
+  const resolvedProfile = isGloryStall && rawResolvedProfile.includes('1796057906091') ? '' : rawResolvedProfile;
 
   const resolvedLocation = str(
     row.customLocation ?? row.custom_location ?? row.location ?? row.townOrMarket ?? row.town_or_market ?? row.areaName ?? row.area_name
@@ -1466,12 +1476,6 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
   const resolvedMarketName = detectedOnline
     ? resolvedLocation || 'Online Stall - Delivery / Events'
     : rawMarketName || resolvedLocation || 'Southeast Market';
-  const rawStallPhone = str(row.owner_phone ?? row.phone ?? row.whatsapp) || '';
-  const stallPhoneDigits = rawStallPhone.replace(/\D/g, '');
-  const isGloryStall =
-    stallPhoneDigits === '08138611838' ||
-    stallPhoneDigits === '2348138611838' ||
-    (stallPhoneDigits.length >= 10 && stallPhoneDigits.endsWith('8138611838'));
   const isBadStallPerson = (val: string) => {
     const clean = val.trim();
     if (!clean) return true;
@@ -1714,10 +1718,19 @@ export function normalizeProductRow(row: Record<string, unknown>): StallItem {
     }
   }
 
-  const resolvedPhoto =
+  const rawProdId = str(row.id);
+  const rawStallId = str(row.stall_id ?? row.stallId);
+  const rawOwnerId = str(row.owner_id ?? row.ownerId);
+  const isGloryProduct =
+    rawProdId.startsWith('si_glory_') ||
+    rawStallId === 'stall_glory_smoothies_awka' ||
+    rawOwnerId === 'seed_vendor_glory';
+
+  const rawResolvedPhoto =
     [row.image_url, row.photo, row.image]
       .map((v) => str(v).trim())
       .find(Boolean) || '';
+  const resolvedPhoto = isGloryProduct && rawResolvedPhoto.includes('1796057906091') ? '' : rawResolvedPhoto;
 
   return {
     id: str(row.id) || `prod_${Date.now()}`,
