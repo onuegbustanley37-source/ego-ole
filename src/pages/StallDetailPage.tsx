@@ -9,6 +9,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Eye,
   EyeOff,
   Heart,
@@ -634,28 +635,50 @@ export const StallDetailPage: React.FC = () => {
               <ArrowLeft className="h-4 w-4" />
               All Online Stalls
             </Link>
-            {isAdmin && (
-              <Link
-                to={`/admin?tab=stalls&stallId=${encodeURIComponent(stall.id)}&manageProducts=1`}
-                className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold transition-colors shrink-0"
-              >
-                <Package className="h-4 w-4" />
-                Manage Products
-              </Link>
-            )}
+            <div className="flex flex-wrap items-center gap-2">
+              {isAdmin && (
+                <>
+                  <Link
+                    to={`/admin?tab=stalls&stallId=${encodeURIComponent(stall.id)}&editStall=1`}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-[#D4AF37] bg-[#141414] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] text-xs font-extrabold transition-colors shrink-0"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                    Edit Stall
+                  </Link>
+                  <Link
+                    to={`/admin?tab=stalls&stallId=${encodeURIComponent(stall.id)}&manageProducts=1`}
+                    className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold transition-colors shrink-0"
+                  >
+                    <Package className="h-4 w-4" />
+                    Manage Products
+                  </Link>
+                </>
+              )}
+              {!isAdmin && isStallOwner && !isPureBuyer && (
+                <Link
+                  to="/vendor/dashboard#edit-stall"
+                  className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold transition-colors shrink-0"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  Edit Stall
+                </Link>
+              )}
+            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="relative lg:col-span-5 rounded-2xl overflow-hidden border border-[#D4AF37]/40 bg-[#FFFFFF] flex items-center justify-center">
+            <div className="relative lg:col-span-5 rounded-2xl overflow-hidden border border-[#D4AF37]/40 bg-[#FFFFFF] flex items-center justify-center min-h-[220px]">
               <MarketImage
+                key={`cover-${stall.id}-${stall.pictureHidden ? 'hidden' : stall.image || 'empty'}`}
                 src={stall.pictureHidden ? '' : stall.image}
                 alt={stall.stallName}
                 fallbackLabel="No Picture Yet"
-                className="w-full h-auto object-contain object-center"
+                className="w-full h-auto min-h-[220px] object-contain object-center"
               />
               {!stall.pictureHidden && stall.profileImage && (
                 <div className="absolute bottom-3 left-3">
                   <StallProfileAvatar
+                    key={`avatar-${stall.id}-${stall.profileImage}`}
                     src={stall.profileImage}
                     alt={`${stall.stallName} profile`}
                     sizeClass="h-16 w-16"
@@ -772,6 +795,18 @@ export const StallDetailPage: React.FC = () => {
                       </span>
                     );
                   })()}
+                  {stall.stallNumber && (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FFFFFF]/90">
+                      <Package className="h-3.5 w-3.5 text-[#D4AF37]" />
+                      Stall: {stall.stallNumber}
+                    </span>
+                  )}
+                  {stall.openingHours && (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#FFFFFF]/90">
+                      <Clock className="h-3.5 w-3.5 text-[#D4AF37]" />
+                      {stall.openingHours}
+                    </span>
+                  )}
                 </div>
 
                 {(stall.landmark || stall.showExactLocation === false) && (

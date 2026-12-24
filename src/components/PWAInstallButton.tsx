@@ -34,12 +34,12 @@ export const PWAInstallButton: React.FC = () => {
         type="button"
         onClick={() => void handleClick()}
         size="sm"
-        className="h-8 sm:h-9 px-2.5 text-xs font-bold"
+        aria-label="Install EGO OLE App"
+        className="h-7 w-7 sm:h-9 sm:w-auto px-0 sm:px-2.5 text-xs font-bold shrink-0"
         title="Install EGO OLE App - Free"
       >
-        <Smartphone className="h-3.5 w-3.5" />
+        <Smartphone className="h-3.5 w-3.5 shrink-0" />
         <span className="hidden sm:inline">Install App</span>
-        <span className="sm:hidden">Install</span>
       </Button>
 
       <InstallInstructionsModal

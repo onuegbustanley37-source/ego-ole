@@ -9,12 +9,14 @@ import {
   ChevronRight,
   ExternalLink,
   MapPin,
+  Megaphone,
   Store,
   Truck,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { stallOffersDelivery } from '../lib/deliveryUtils';
 import { SEHighlightsCarousel } from '../components/SEHighlightsCarousel';
+import { EgoOleSplashLockup } from '../components/EgoOleSplashLockup';
 import { resolveMarketCity, resolveMarketTown, SE_CITY_FILTERS, SE_STATES } from '../data/igboMarkets';
 import {
   formatInDaysLabel,
@@ -1117,17 +1119,11 @@ export const HomePage: React.FC = () => {
         </div>
 
         <div className="rounded-2xl overflow-hidden py-5 px-4 sm:py-6 sm:px-6 bg-[#0F0F0F] border-2 border-[#D4AF37] text-[#FFFFFF] shadow-xl flex flex-col items-center text-center">
-          {/* 1. Big EGO OLE Logo (unchanged size) */}
-          <div className="relative flex items-center justify-center shrink-0">
-            <img
-              src="/my-uploaded-logo.png"
-              alt="EGO OLE"
-              className="w-[120px] h-[120px] object-contain animate-ego-logo"
-            />
-          </div>
+          {/* 1. Sharp Original EGO OLE Logo + Readable Tagline */}
+          <EgoOleSplashLockup variant="hero" />
 
           {/* 2. Main white headline */}
-          <p className="text-xs sm:text-sm font-semibold text-[#FFFFFF] mt-2 animate-ego-desc">
+          <p className="text-xs sm:text-sm font-semibold text-[#FFFFFF] mt-3 animate-ego-desc">
             Live Market Prices Across All Markets in South East
           </p>
 
@@ -1151,13 +1147,6 @@ export const HomePage: React.FC = () => {
           >
             <Link to="/markets">Browse Markets →</Link>
           </Button>
-        </div>
-
-        {/* Small Gold trust tag relocated below hero */}
-        <div className="mt-2.5 flex items-center justify-center">
-          <span className="inline-flex items-center rounded-full border border-[#D4AF37]/40 bg-[#0F0F0F] px-3 py-0.5 text-[10px] sm:text-[11px] font-bold tracking-widest uppercase text-[#D4AF37]">
-            KNOW BEFORE YOU BUY
-          </span>
         </div>
       </section>
 
@@ -1341,8 +1330,29 @@ export const HomePage: React.FC = () => {
           ))}
         </div>
 
+        {/* Advertise Here CTA — directly under the advert banner and carousel dots, before Markets / Set Alerts */}
+        <div className="mt-2.5">
+          <Link
+            to="/advertise"
+            className="w-full flex items-center justify-between gap-3 rounded-xl border border-[#D4AF37]/70 bg-[#0A0A0A] hover:bg-[#161616] hover:border-[#D4AF37] px-3.5 py-2.5 text-[#FFFFFF] shadow-sm transition-colors"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#D4AF37]/15 border border-[#D4AF37]/50 text-[#D4AF37] shrink-0">
+                <Megaphone className="h-3.5 w-3.5" />
+              </span>
+              <span className="text-xs sm:text-sm font-extrabold text-[#D4AF37] truncate">
+                Advertise Here on EGO OLE
+              </span>
+            </span>
+            <span className="inline-flex items-center gap-1 rounded-lg bg-[#D4AF37] px-2.5 py-1 text-[11px] font-extrabold text-[#0A0A0A] whitespace-nowrap shrink-0">
+              Book Space
+              <ArrowRight className="h-3 w-3" />
+            </span>
+          </Link>
+        </div>
+
         {/* Quick Action Row: 2x2 grid on mobile, horizontal row on sm+ */}
-        <div className="grid grid-cols-2 sm:flex sm:flex-row items-center gap-2 mt-[20px]">
+        <div className="grid grid-cols-2 sm:flex sm:flex-row items-center gap-2 mt-3.5">
           <Link
             to="/markets"
             className="inline-flex items-center justify-center gap-1.5 h-9 sm:h-8 px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-extrabold whitespace-nowrap shrink-0 w-full sm:w-auto"
@@ -1480,16 +1490,6 @@ export const HomePage: React.FC = () => {
             ))}
           </div>
         )}
-        {/* Advertise Here link relocated below categories/filters */}
-        <div className="flex items-center justify-end pt-0.5">
-          <Link
-            to="/advertise"
-            className="inline-flex items-center gap-1 rounded bg-[#1A1A1A] hover:bg-[#262626] border border-[#333333] px-2.5 py-1 text-[10px] font-semibold text-[#D4AF37]"
-          >
-            <span>Advertise Here</span>
-            <ExternalLink className="h-2.5 w-2.5 text-[#D4AF37]" />
-          </Link>
-        </div>
       </section>
 
       {/* 2. Markets: Today's Market Day FIRST + 4-Day Cycle */}

@@ -8,6 +8,7 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from
 import { bootstrapOneSignal } from './lib/pushNotifications';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
+import { SplashScreen } from './components/SplashScreen';
 import { MarketProvider, useMarket } from './context/MarketContext';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
 import { AdminInviteAcceptPage } from './pages/AdminInviteAcceptPage';
@@ -80,6 +81,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <MarketProvider>
+        <SplashScreen />
         <BrowserRouter>
           <VendorAutoRedirect />
           <OwnerAutoRedirect />

@@ -65,9 +65,12 @@ export default defineConfig(({ command, mode }) => {
         includeAssets: [
           'my-uploaded-logo.png',
           'logo.png',
+          'logo-512.png',
+          'logo-1024.png',
           'apple-touch-icon.png',
           'pwa-192x192.png',
           'pwa-512x512.png',
+          'pwa-1024x1024.png',
           'pwa-maskable-192x192.png',
           'pwa-maskable-512x512.png',
           'sw-push.js',

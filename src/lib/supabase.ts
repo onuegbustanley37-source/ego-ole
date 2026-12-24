@@ -1425,6 +1425,85 @@ export async function ensureVendorExistsInSupabase(
   return null;
 }
 
+export async function ensureStallExistsInSupabase(
+  stall: Stall,
+  fallbackVendor?: (VendorAccount & { pinSalt?: string; pinHash?: string }) | null
+): Promise<string> {
+  const cleanId = (stall.id || '').trim();
+  if (!cleanId) {
+    throw new Error('Cannot save product without a valid stall ID.');
+  }
+
+  await ensureTableColumnsLoaded('stalls');
+
+  // 1. Check exact stall ID in Supabase stalls table
+  try {
+    const exactRes = await withTimeout(
+      supabase.from('stalls').select('id').eq('id', cleanId).maybeSingle(),
+      8000,
+      'Timed out checking stall in Supabase.'
+    );
+    if (!exactRes.error && exactRes.data && typeof exactRes.data === 'object' && 'id' in exactRes.data) {
+      return String((exactRes.data as { id: unknown }).id);
+    }
+  } catch {
+    // ignore and try UUID / upsert fallback
+  }
+
+  // 2. Check deterministic UUID version in Supabase stalls table
+  if (!isUuidString(cleanId)) {
+    try {
+      const uuidCandidate = toDeterministicUuid(cleanId);
+      const uuidRes = await withTimeout(
+        supabase.from('stalls').select('id').eq('id', uuidCandidate).maybeSingle(),
+        8000,
+        'Timed out checking stall UUID in Supabase.'
+      );
+      if (!uuidRes.error && uuidRes.data && typeof uuidRes.data === 'object' && 'id' in uuidRes.data) {
+        return String((uuidRes.data as { id: unknown }).id);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  // 3. Ensure vendor exists first if stalls table has vendor_id FK
+  const rawVendorId = (stall.vendorId || stall.ownerId || '').trim();
+  let confirmedVendorId: string | null = null;
+  if (rawVendorId && !rawVendorId.startsWith('adm_')) {
+    const safeVendorObj: VendorAccount =
+      fallbackVendor && fallbackVendor.role !== 'admin'
+        ? fallbackVendor
+        : {
+            id: rawVendorId,
+            fullName: stall.vendorName || stall.stallName || 'Market Vendor',
+            displayName: stall.stallName || stall.vendorName || 'Market Stall',
+            brandName: stall.brandName || stall.stallName || stall.vendorName || 'Market Stall',
+            phone: stall.phone || '',
+            role: 'vendor',
+            status: 'active',
+            ownerId: stall.ownerId || rawVendorId,
+          };
+    try {
+      confirmedVendorId = await ensureVendorExistsInSupabase(rawVendorId, safeVendorObj);
+    } catch {
+      confirmedVendorId = null;
+    }
+  }
+
+  // 4. Create the stall record in Supabase stalls table before writing products
+  const stallToSave: Stall = {
+    ...stall,
+    vendorId: confirmedVendorId || stall.vendorId || rawVendorId || undefined,
+    updatedAtMs: stall.updatedAtMs || Date.now(),
+  };
+  const savedRows = await upsertResilient('stalls', serializeStallRow(stallToSave));
+  if (savedRows.length > 0 && savedRows[0]?.id) {
+    return String(savedRows[0].id);
+  }
+  return cleanId;
+}
+
 const LOCAL_STALL_COVERAGE_META_KEY = 'ego_ole_stall_coverage_meta_v1';
 
 export interface LocalStallCoverageMeta {
@@ -1432,6 +1511,10 @@ export interface LocalStallCoverageMeta {
   lga?: string;
   town?: string;
   stallNumber?: string;
+  openingHours?: string;
+  description?: string;
+  image?: string;
+  profileImage?: string;
   targetAudienceArea?: DeliveryCoverageLevel;
   offersDelivery?: boolean;
   deliveryFee?: number;
@@ -1447,6 +1530,7 @@ export interface LocalStallCoverageMeta {
   deliveryInStateFee?: number;
   deliveryOtherSEEnabled?: boolean;
   deliveryOtherSEFee?: number;
+  updatedAtMs?: number;
 }
 
 function readLocalStallCoverageMeta(): Record<string, LocalStallCoverageMeta> {
@@ -1470,6 +1554,10 @@ export function writeLocalStallCoverageMeta(stall: Stall): void {
       lga: stall.lga,
       town: stall.town,
       stallNumber: stall.stallNumber,
+      openingHours: stall.openingHours,
+      description: stall.description,
+      image: stall.image,
+      profileImage: stall.profileImage,
       targetAudienceArea: stall.targetAudienceArea,
       offersDelivery: stall.offersDelivery,
       deliveryFee: stall.deliveryFee,
@@ -1485,6 +1573,7 @@ export function writeLocalStallCoverageMeta(stall: Stall): void {
       deliveryInStateFee: Number(stall.deliveryInStateFee) || 0,
       deliveryOtherSEEnabled: Boolean(stall.deliveryOtherSEEnabled),
       deliveryOtherSEFee: Number(stall.deliveryOtherSEFee) || 0,
+      updatedAtMs: stall.updatedAtMs || Date.now(),
     };
     window.localStorage.setItem(LOCAL_STALL_COVERAGE_META_KEY, JSON.stringify(current));
   } catch {
@@ -1595,6 +1684,28 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
 
   const stallIdStr = str(row.id) || `stall_${Date.now()}`;
   const localCov = readLocalStallCoverageMeta()[stallIdStr];
+  const rowUpdatedMs = parseTimestampMs(
+    row.updatedAtMs ?? row.updated_at_ms ?? row.updated_at ?? row.updatedAt ?? row.created_at
+  );
+  const canUseLocalFallback = Boolean(
+    localCov && (!rowUpdatedMs || (localCov.updatedAtMs && localCov.updatedAtMs >= rowUpdatedMs))
+  );
+  const sanitizedLocalCover =
+    canUseLocalFallback && localCov?.image !== undefined
+      ? isGloryStall && localCov.image.includes('1796057906091')
+        ? ''
+        : localCov.image
+      : undefined;
+  const sanitizedLocalProfile =
+    canUseLocalFallback && localCov?.profileImage !== undefined
+      ? isGloryStall && localCov.profileImage.includes('1796057906091')
+        ? ''
+        : localCov.profileImage
+      : undefined;
+  const finalCoverImage =
+    resolvedCover || (sanitizedLocalCover !== undefined ? sanitizedLocalCover : '');
+  const finalProfileImage =
+    resolvedProfile || (sanitizedLocalProfile !== undefined ? sanitizedLocalProfile : '');
   const rawTown = str(row.town) || localCov?.town || undefined;
   const rawTargetAudience = (str(row.targetAudienceArea ?? row.target_audience_area) ||
     localCov?.targetAudienceArea ||
@@ -1667,8 +1778,8 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     lga: str(row.lga) || localCov?.lga || (detectedOnline ? '' : 'Awka South'),
     town: rawTown,
     marketDay: normalizeMarketDay(row.marketDay ?? row.market_day),
-    image: resolvedCover,
-    profileImage: resolvedProfile,
+    image: finalCoverImage,
+    profileImage: finalProfileImage,
     stallNumber: str(row.stallNumber ?? row.stall_number) || localCov?.stallNumber || undefined,
     areaName: str(row.areaName ?? row.area_name ?? row.custom_location ?? row.location) || undefined,
     landmark: str(row.landmark) || undefined,
@@ -1680,7 +1791,8 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     stallLocationType,
     shopType: str(row.shopType ?? row.shop_type) || undefined,
     customLocation: str(row.customLocation ?? row.custom_location) || (detectedOnline || stallLocationType === 'other' ? resolvedLocation : undefined),
-    description: str(row.description) || '',
+    openingHours: str(row.openingHours ?? row.opening_hours) || localCov?.openingHours || undefined,
+    description: str(row.description) || (canUseLocalFallback ? localCov?.description || '' : '') || '',
     categories: strArray(row.items ?? row.categories, ['Foodstuff']),
     approvalStatus,
     pictureHidden: bool(row.pictureHidden ?? row.picture_hidden, false),
@@ -1809,6 +1921,7 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     ...(s.shopType ? { shopType: s.shopType, shop_type: s.shopType } : {}),
     ...(s.stallNumber ? { stallNumber: s.stallNumber, stall_number: s.stallNumber } : {}),
     ...(s.customLocation ? { customLocation: s.customLocation, custom_location: s.customLocation } : {}),
+    ...(s.openingHours !== undefined ? { openingHours: s.openingHours, opening_hours: s.openingHours } : {}),
     categories: itemsList,
     approvalStatus: s.approvalStatus || 'approved',
     approval_status: s.approvalStatus || 'approved',

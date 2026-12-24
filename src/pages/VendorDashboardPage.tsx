@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowRight, Banknote, Bell, Camera, Check, Clock, Copy, Download, ExternalLink, FileText, ImagePlus, Landmark, Link2, Lock, LogOut, MessageCircle, Pencil, Phone, PhoneCall, Plus, Printer, ShieldCheck, Sparkles, Tag, Trash2, Wallet, X, XCircle } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import {
@@ -120,8 +120,10 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 }) => {
   const { itemId: routeItemId } = useParams<{ itemId?: string }>();
   const [searchParams] = useSearchParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const productFormRef = useRef<HTMLDivElement | null>(null);
+  const editStallSectionRef = useRef<HTMLDivElement | null>(null);
 
   const {
     user,
@@ -309,6 +311,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const planExpired = planStatus.isExpired;
 
   // Stall Form State
+  const [isStallEditorOpen, setIsStallEditorOpen] = useState(true);
   const [stallName, setStallName] = useState('');
   const [vendorName, setVendorName] = useState('');
   const [phone, setPhone] = useState('+234');
@@ -320,6 +323,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   );
   const [customTownInput, setCustomTownInput] = useState('');
   const [marketId, setMarketId] = useState(initialVendorMarket?.id || 'mkt_eke_awka');
+  const [stallNumber, setStallNumber] = useState('');
+  const [openingHours, setOpeningHours] = useState('');
   const [pickupAvailable, setPickupAvailable] = useState(true);
   const [pickupLocation, setPickupLocation] = useState('');
   const [deliveryConfig, setDeliveryConfig] = useState<SouthEastDeliveryFormValue>(
@@ -719,6 +724,15 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   }, [searchParams]);
 
   useEffect(() => {
+    if (location.hash === '#edit-stall') {
+      setIsStallEditorOpen(true);
+      window.setTimeout(() => {
+        editStallSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 180);
+    }
+  }, [location.hash]);
+
+  useEffect(() => {
     const srcBankName = myVendorPayoutBank?.bankName || myStall?.bankName || '';
     const srcAcctNum = myVendorPayoutBank?.accountNumber || myStall?.accountNumber || '';
     const srcAcctName = myVendorPayoutBank?.accountName || myStall?.accountName || '';
@@ -895,6 +909,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           setSelectedTown(townsForLga[0] || '');
           setCustomTownInput('');
         }
+        setStallNumber(myStall.stallNumber || '');
+        setOpeningHours(myStall.openingHours || '');
         setPickupAvailable(myStall.pickupAvailable !== false);
         setPickupLocation(myStall.pickupLocation || myStall.landmark || '');
         setDeliveryConfig({
@@ -952,6 +968,12 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         if (prevServerMarketIdRef.current !== serverSelectValue) {
           prevServerMarketIdRef.current = serverSelectValue;
           setMarketId(serverSelectValue);
+        }
+        if (myStall.openingHours !== undefined && myStall.openingHours !== openingHours) {
+          setOpeningHours(myStall.openingHours || '');
+        }
+        if (myStall.stallNumber !== undefined && myStall.stallNumber !== stallNumber) {
+          setStallNumber(myStall.stallNumber || '');
         }
       }
     } else if (currentVendor) {
@@ -1471,6 +1493,21 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       markets.find((m) => m.id === effectiveMarketIdForSave)?.town ||
       customLga;
 
+    const cleanBankName = payoutBankName.trim();
+    const cleanBankNum = cleanDigits(payoutAccountNumber).slice(0, 12);
+    const cleanBankAcctName = payoutAccountName.trim();
+    if (cleanBankNum && isOwnerSafePayAccount(cleanBankNum, paymentSettings.accountNumber)) {
+      setFormError('Enter your own bank account number, not the EGO OLE SafePay account.');
+      return;
+    }
+    if (
+      (cleanBankName || cleanBankNum || cleanBankAcctName) &&
+      (!cleanBankName || cleanBankNum.length < 10 || !cleanBankAcctName)
+    ) {
+      setFormError('To update Bank Details, fill Bank Name, 10-digit Account Number, and Account Name.');
+      return;
+    }
+
     const deliverySaveFields = buildDeliverySaveFields();
 
     setStallSaving(true);
@@ -1496,6 +1533,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         showExactLocation,
         isHomeBased: derivedLocationType === 'home_shop' ? true : isHomeBased,
         locationType: derivedLocationType,
+        stallNumber: stallNumber.trim() || undefined,
+        openingHours: openingHours.trim(),
         customLocation:
           marketId === '__unlisted_market__' ? submittedPendingMarketName : undefined,
         customState,
@@ -1504,6 +1543,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         townOrMarket: effectiveTown,
         pickupAvailable,
         pickupLocation: pickupLocation.trim() || landmark.trim() || effectiveTown,
+        ...(cleanBankName && cleanBankNum.length >= 10 && cleanBankAcctName
+          ? {
+              bankName: cleanBankName,
+              accountNumber: cleanBankNum,
+              accountName: cleanBankAcctName,
+            }
+          : {}),
         ...deliverySaveFields,
         unlistedMarket: isSubmittingUnlisted
           ? {
@@ -2163,6 +2209,22 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             </Button>
           )}
           {myStall && (
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setIsStallEditorOpen(true);
+                window.setTimeout(() => {
+                  editStallSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }, 60);
+              }}
+              className="border border-[#D4AF37] bg-[#1A1A1A] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] font-extrabold"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Edit Stall
+            </Button>
+          )}
+          {myStall && (
             <Button asChild size="sm" className="border border-[#D4AF37] bg-transparent text-[#D4AF37] hover:bg-[#D4AF37]/10 font-bold">
               <Link to={`/stall/${myStall.slug || myStall.id}`}>
                 View Public Stall
@@ -2466,18 +2528,48 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             initialMode !== 'dashboard' && myStall ? 'order-2 lg:order-1' : ''
           }`}
         >
-        <Card className="p-4 sm:p-6 space-y-5">
-          <div className="flex items-center gap-3">
-            <BrandLogo sizeClass="h-9 w-9" />
-            <div>
-              <h2 className="text-lg font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                {myStall ? 'My Stall' : '1. My Stall — Create Stall'}
-              </h2>
-              <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
-                Connect your online storefront to a physical Igbo market.
-              </p>
+        <Card id="edit-stall" ref={editStallSectionRef} className="p-4 sm:p-6 space-y-5 scroll-mt-24">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <BrandLogo sizeClass="h-9 w-9" />
+              <div>
+                <h2 className="text-lg font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  {myStall ? 'My Stall' : '1. My Stall — Create Stall'}
+                </h2>
+                <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
+                  {myStall
+                    ? 'Edit your cover photo, avatar, hours, delivery coverage, or bank details anytime.'
+                    : 'Connect your online storefront to a physical Igbo market.'}
+                </p>
+              </div>
             </div>
+            {myStall && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsStallEditorOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold cursor-pointer"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  {isStallEditorOpen ? 'Hide Editor' : 'Edit Stall'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const inv = document.getElementById('vendor-inventory');
+                    if (inv) inv.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="inline-flex items-center gap-1 h-9 px-3 rounded-lg border border-[#333333]/25 dark:border-[#FFFFFF]/25 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D4AF37] cursor-pointer"
+                >
+                  <Camera className="h-3.5 w-3.5 text-[#D4AF37]" />
+                  Product Photos ({myItems.length})
+                </button>
+              </div>
+            )}
           </div>
+
+          {(!myStall || isStallEditorOpen) && (
+          <>
 
           <StallPictureUploader
             stallId={myStall?.id || makeSafeId(stallName || phone || vendorName || 'stall')}
@@ -2569,14 +2661,38 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               </div>
             </div>
 
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Brand Name (Optional - leave empty if you no get brand name)
+                </label>
+                <Input
+                  value={stallName}
+                  onChange={(e) => setStallName(e.target.value)}
+                  placeholder="e.g. Glory's Fresh Smoothies"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Stall Number (Optional)
+                </label>
+                <Input
+                  value={stallNumber}
+                  onChange={(e) => setStallNumber(e.target.value)}
+                  placeholder="e.g. Line B, Shop 14"
+                />
+              </div>
+            </div>
+
             <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                Brand Name (Optional - leave empty if you no get brand name)
+              <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5 text-[#D4AF37]" />
+                Opening Hours (Optional)
               </label>
               <Input
-                value={stallName}
-                onChange={(e) => setStallName(e.target.value)}
-                placeholder="e.g. Glory's Fresh Smoothies"
+                value={openingHours}
+                onChange={(e) => setOpeningHours(e.target.value)}
+                placeholder="e.g. Mon - Sat, 7:00 AM - 6:30 PM"
               />
             </div>
 
@@ -3029,9 +3145,11 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             )}
 
             <Button type="submit" disabled={stallSaving} className="w-full">
-              {stallSaving ? 'Saving Stall...' : myStall ? 'Update Stall' : 'Create Stall'}
+              {stallSaving ? 'Saving Changes...' : myStall ? 'Save Changes' : 'Create Stall'}
             </Button>
           </form>
+          </>
+          )}
         </Card>
 
         {/* Vendor Bank Details (Used for Direct Pay Buyer Transfers & Safe Pay Payouts) */}
@@ -5029,7 +5147,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           )}
 
           {/* Listed Items */}
-          <Card className="p-4 sm:p-6 space-y-4">
+          <Card id="vendor-inventory" className="p-4 sm:p-6 space-y-4 scroll-mt-24">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
                 Your Live Inventory ({myItems.length})

@@ -39,6 +39,7 @@ import {
   deleteByColumnResilient,
   deleteResilient,
   ensureBestEffortSupabaseSession,
+  ensureStallExistsInSupabase,
   ensureTableColumnsLoaded,
   ensureVendorExistsInSupabase,
   fetchPaymentSettingsFromSupabase,
@@ -566,6 +567,7 @@ interface MarketContextValue {
       marketDay: MarketDay;
       location?: string;
     };
+    openingHours?: string;
     description: string;
     categories: ItemCategory[];
     planId?: string;
@@ -1906,6 +1908,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!prev) {
         resultMap.set(norm.id, norm);
       } else {
+        const prevIsNewer = Boolean(
+          prev.updatedAtMs && norm.updatedAtMs && prev.updatedAtMs > norm.updatedAtMs
+        );
+        const hasCoverCol =
+          row.cover_image_url !== undefined ||
+          row.image_url !== undefined ||
+          row.cover_image !== undefined ||
+          row.coverImage !== undefined ||
+          row.image !== undefined;
+        const hasProfileCol =
+          row.profile_image_url !== undefined ||
+          row.profile_image !== undefined ||
+          row.profileImage !== undefined;
         resultMap.set(norm.id, {
           ...prev,
           ...norm,
@@ -1919,9 +1934,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             row.ownerId || row.owner_id || row.vendorId || row.vendor_id
               ? norm.ownerId
               : prev.ownerId,
-          image: norm.image || prev.image,
-          profileImage: norm.profileImage ?? prev.profileImage,
-          updatedAtMs: norm.updatedAtMs ?? prev.updatedAtMs,
+          image: prevIsNewer
+            ? prev.image
+            : norm.image || (hasCoverCol ? norm.image : prev.image),
+          profileImage: prevIsNewer
+            ? prev.profileImage
+            : norm.profileImage || (hasProfileCol ? norm.profileImage : prev.profileImage),
+          openingHours: prevIsNewer
+            ? prev.openingHours || norm.openingHours
+            : norm.openingHours || prev.openingHours,
+          description: prevIsNewer
+            ? prev.description || norm.description
+            : row.description !== undefined
+              ? norm.description
+              : norm.description || prev.description,
+          updatedAtMs: Math.max(norm.updatedAtMs || 0, prev.updatedAtMs || 0) || undefined,
         });
       }
     }
@@ -5733,6 +5760,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         marketDay: MarketDay;
         location?: string;
       };
+      openingHours?: string;
       description: string;
       categories: ItemCategory[];
       planId?: string;
@@ -5799,14 +5827,23 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       let candidateVendorId = '';
 
       if (isAdminContext) {
-        candidateVendorId = (payload.targetVendorId || existing?.vendorId || '').trim();
+        candidateVendorId = (
+          payload.targetVendorId ||
+          existing?.vendorId ||
+          existing?.ownerId ||
+          (existing ? `vnd_${makeSafeId(existing.phone || existing.vendorName || stallId)}` : '')
+        ).trim();
         if (!candidateVendorId) {
           throw new Error('Please select a vendor first');
         }
         if (isAdminActorId(candidateVendorId)) {
-          throw new Error(
-            'Admin ID cannot be used as vendor_id. Please select a vendor from the vendors list.'
-          );
+          if (existing) {
+            candidateVendorId = `vnd_${makeSafeId(existing.phone || existing.vendorName || stallId)}`;
+          } else {
+            throw new Error(
+              'Admin ID cannot be used as vendor_id. Please select a vendor from the vendors list.'
+            );
+          }
         }
       } else {
         if (!currentVendor || currentVendor.role !== 'vendor') {
@@ -5827,7 +5864,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       const matchedVendorObj =
         vendors.find((v) => v.role !== 'admin' && v.id === candidateVendorId) ||
-        (!isAdminContext ? currentVendor : null);
+        (!isAdminContext
+          ? currentVendor
+          : existing
+            ? {
+                id: candidateVendorId,
+                fullName: (payload.vendorName || existing.vendorName || 'Market Vendor').trim(),
+                displayName: (payload.stallName || existing.stallName || existing.vendorName || 'Market Stall').trim(),
+                brandName: (payload.stallName || existing.brandName || existing.stallName || 'Market Stall').trim(),
+                phone: normalizeVendorPhone(payload.phone || existing.phone || ''),
+                role: 'vendor' as const,
+                status: 'active' as const,
+                ownerId: candidateVendorId,
+              }
+            : null);
 
       const confirmedVendorDbId = await ensureVendorExistsInSupabase(
         candidateVendorId,
@@ -6057,9 +6107,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         lga,
         town: resolvedTown,
         marketDay,
-        image: (payload.image || (existing ? existing.image : '')).trim(),
-        profileImage: (payload.profileImage ?? (existing ? existing.profileImage : '')) || '',
-        stallNumber: payload.stallNumber?.trim() || existing?.stallNumber || undefined,
+        image:
+          payload.image !== undefined
+            ? payload.image.trim()
+            : existing
+              ? (existing.image || '').trim()
+              : '',
+        profileImage:
+          payload.profileImage !== undefined
+            ? payload.profileImage.trim()
+            : existing?.profileImage || '',
+        stallNumber:
+          payload.stallNumber !== undefined
+            ? payload.stallNumber.trim() || undefined
+            : existing?.stallNumber || undefined,
         areaName: cleanCustomLocation || payload.areaName?.trim() || payload.stallNumber?.trim() || existing?.areaName || '',
         landmark: payload.landmark?.trim() || existing?.landmark || '',
         latitude: payload.latitude ?? existing?.latitude,
@@ -6074,6 +6135,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         stallLocationType: resolvedStallLocationType,
         shopType: payload.shopType?.trim() || (isOnlineStallPayload ? 'Online Vendor' : existing?.shopType),
         customLocation: isOnlineStallPayload || isOtherMarketPayload ? cleanCustomLocation : undefined,
+        openingHours:
+          payload.openingHours !== undefined
+            ? payload.openingHours.trim().slice(0, 120) || undefined
+            : existing?.openingHours,
         description: (payload.description || '').trim().slice(0, 500),
         categories:
           Array.isArray(payload.categories) && payload.categories.length > 0
@@ -6141,15 +6206,33 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (savedRows.length === 0) {
         throw new Error('Supabase did not confirm saving your stall. Check "stalls" table columns and RLS policy.');
       }
+      const normalizedSaved = normalizeStallRow(savedRows[0]);
       const confirmedStall: Stall = {
         ...cleanStall,
-        ...normalizeStallRow(savedRows[0]),
+        ...normalizedSaved,
         slug: cleanStall.slug,
         vendorId: confirmedVendorDbId,
+        vendorName: cleanStall.vendorName,
+        stallName: cleanStall.stallName,
+        brandName: cleanStall.brandName,
+        phone: cleanStall.phone,
         marketId: cleanStall.marketId,
+        marketName: cleanStall.marketName,
         state: cleanStall.state,
         lga: cleanStall.lga,
         town: cleanStall.town,
+        stallNumber: cleanStall.stallNumber,
+        openingHours: cleanStall.openingHours || normalizedSaved.openingHours,
+        description: cleanStall.description || normalizedSaved.description,
+        image: payload.image !== undefined ? cleanStall.image : normalizedSaved.image || cleanStall.image,
+        profileImage:
+          payload.profileImage !== undefined
+            ? cleanStall.profileImage
+            : normalizedSaved.profileImage || cleanStall.profileImage,
+        categories: cleanStall.categories,
+        bankName: cleanStall.bankName,
+        accountNumber: cleanStall.accountNumber,
+        accountName: cleanStall.accountName,
         targetAudienceArea: cleanStall.targetAudienceArea,
         offersDelivery: cleanStall.offersDelivery,
         deliveryInMarketEnabled: cleanStall.deliveryInMarketEnabled,
@@ -6301,13 +6384,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const updateStallPictures = useCallback(
     async (payload: { stallId: string; image: string; profileImage: string }) => {
       if (!activeActorId) throw new Error('Please log in first.');
-      if (isPureBuyerSession({ isAdmin, currentVendor, currentBuyer, activeActorId })) {
+      if (isPureBuyerSession({ isAdmin: isAdmin || isAppOwner, currentVendor, currentBuyer, activeActorId })) {
         throw new Error(BUYER_CANNOT_CHANGE_PICTURE_MSG);
       }
       const target = stalls.find((s) => s.id === payload.stallId);
       if (!target) throw new Error('Stall not found.');
       const perm = canVendorOrAdminEditStall({
-        isAdmin,
+        isAdmin: isAdmin || isAppOwner,
         currentVendor,
         currentBuyer,
         activeActorId,
@@ -6316,13 +6399,39 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!perm.allowed) {
         throw new Error(perm.reason || VENDOR_OWN_STALL_ONLY_MSG);
       }
-      const nextImage = (payload.image || target.image || '').trim();
-      const nextProfile = (payload.profileImage || target.profileImage || '').trim();
+      const nowMs = Date.now();
+      const nextImage =
+        payload.image !== undefined ? payload.image.trim() : (target.image || '').trim();
+      const nextProfile =
+        payload.profileImage !== undefined
+          ? payload.profileImage.trim()
+          : (target.profileImage || '').trim();
       const nextStall: Stall = {
         ...target,
         image: nextImage,
         profileImage: nextProfile,
+        updatedAtMs: nowMs,
       };
+
+      const candidateVendorId = (target.vendorId || target.ownerId || '').trim();
+      if (candidateVendorId && candidateVendorId !== 'seed_vendor' && !candidateVendorId.startsWith('adm_')) {
+        const matchedVendor = vendors.find((v) => v.role !== 'admin' && v.id === candidateVendorId);
+        await ensureVendorExistsInSupabase(
+          candidateVendorId,
+          matchedVendor || {
+            id: candidateVendorId,
+            fullName: target.vendorName || 'Market Vendor',
+            displayName: target.stallName || target.vendorName || 'Market Stall',
+            brandName: target.brandName || target.stallName || 'Market Stall',
+            phone: target.phone || '',
+            role: 'vendor',
+            status: 'active',
+            ownerId: candidateVendorId,
+          }
+        ).catch(() => null);
+      }
+
+      writeLocalStallCoverageMeta(nextStall);
       const savedRows = await upsertResilient('stalls', serializeStallRow(nextStall));
       if (savedRows.length === 0) {
         throw new Error('Supabase did not store stall picture. Verify "stalls" table columns and RLS policy.');
@@ -6339,13 +6448,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         );
       }
 
+      setFsStalls((prev) => {
+        const next = prev.some((s) => s.id === target.id)
+          ? prev.map((s) => (s.id === target.id ? nextStall : s))
+          : [nextStall, ...prev];
+        writeLocalJson(LOCAL_STALLS_KEY, next);
+        return next;
+      });
+
       try {
         await refreshStallsFromSupabase();
       } catch {
-        setFsStalls((prev) => prev.map((s) => (s.id === target.id ? nextStall : s)));
+        // local state & localStorage already reflect confirmed picture update
       }
     },
-    [activeActorId, stalls, currentVendor, currentBuyer, isAdmin, refreshStallsFromSupabase]
+    [activeActorId, stalls, vendors, currentVendor, currentBuyer, isAdmin, isAppOwner, refreshStallsFromSupabase]
   );
 
   const approvePendingMarket = useCallback(
@@ -6491,13 +6608,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       hiddenByAdmin?: boolean;
     }) => {
       if (!activeActorId) throw new Error('Please log in first to add or edit products.');
-      if (isPureBuyerSession({ isAdmin, currentVendor, currentBuyer, activeActorId })) {
+      const adminPrivilege = isAdmin || isAppOwner;
+      if (isPureBuyerSession({ isAdmin: adminPrivilege, currentVendor, currentBuyer, activeActorId })) {
         throw new Error(BUYER_CANNOT_CHANGE_PICTURE_MSG);
       }
       const targetStall = stalls.find((s) => s.id === payload.stallId);
       if (!targetStall) throw new Error('Target stall not found.');
       const perm = canVendorOrAdminEditStall({
-        isAdmin,
+        isAdmin: adminPrivilege,
         currentVendor,
         currentBuyer,
         activeActorId,
@@ -6626,12 +6744,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         priceVariants: cleanedVariants.length > 0 ? cleanedVariants : undefined,
         inStock: payload.inStock !== false,
         qty: Math.max(0, Math.round(Number(payload.qty) || 10)),
-        photo: (payload.photo || existing?.photo || targetStall.image || '').trim(),
+        photo: (payload.photo !== undefined ? payload.photo : existing?.photo || '').trim(),
         extraPhotos: payload.extraPhotos ?? existing?.extraPhotos,
         tags: payload.tags ?? existing?.tags,
         description: payload.description?.trim() ?? existing?.description,
         hiddenByAdmin:
-          isAdmin && typeof payload.hiddenByAdmin === 'boolean'
+          adminPrivilege && typeof payload.hiddenByAdmin === 'boolean'
             ? payload.hiddenByAdmin
             : existing?.hiddenByAdmin || false,
         aiRedesigned: Boolean(payload.aiRedesigned ?? existing?.aiRedesigned),
@@ -6661,8 +6779,32 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           { table: 'products', row: serializedProduct },
         ]);
       } else {
-        // Save to Supabase database FIRST so all users worldwide see the same verified product & price
-        const savedProductRows = await upsertResilient('products', serializedProduct);
+        // Ensure parent stall exists in Supabase stalls table before inserting/updating product (prevents products_stall_id_fkey)
+        const ownerVendorObj =
+          vendors.find((v) => v.role !== 'admin' && v.id === (targetStall.vendorId || targetStall.ownerId)) ||
+          (!adminPrivilege ? currentVendor : null);
+        const confirmedStallDbId = await ensureStallExistsInSupabase(targetStall, ownerVendorObj);
+        const effectiveDbStallId = confirmedStallDbId || targetStall.id;
+        const dbProductRow = serializeProductRow({
+          ...newRecord,
+          stallId: effectiveDbStallId,
+        });
+
+        let savedProductRows: Record<string, unknown>[];
+        try {
+          savedProductRows = await upsertResilient('products', dbProductRow);
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          if (/products_stall_id_fkey|foreign key/i.test(errMsg)) {
+            await upsertResilient(
+              'stalls',
+              serializeStallRow({ ...targetStall, id: effectiveDbStallId })
+            );
+            savedProductRows = await upsertResilient('products', dbProductRow);
+          } else {
+            throw err;
+          }
+        }
         if (savedProductRows.length === 0) {
           throw new Error('Supabase did not confirm saving this product. Check "products" table columns and RLS policy.');
         }
@@ -6832,13 +6974,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const updateProductPhoto = useCallback(
     async (stallItemId: string, photo: string, extraPhotos?: string[]) => {
       if (!activeActorId) throw new Error('Please log in first.');
-      if (isPureBuyerSession({ isAdmin, currentVendor, currentBuyer, activeActorId })) {
+      const adminPrivilege = isAdmin || isAppOwner;
+      if (isPureBuyerSession({ isAdmin: adminPrivilege, currentVendor, currentBuyer, activeActorId })) {
         throw new Error(BUYER_CANNOT_CHANGE_PICTURE_MSG);
       }
       const targetItem = stallItems.find((si) => si.id === stallItemId);
       const targetStall = targetItem ? stalls.find((s) => s.id === targetItem.stallId) : undefined;
       const perm = canVendorOrAdminEditStall({
-        isAdmin,
+        isAdmin: adminPrivilege,
         currentVendor,
         currentBuyer,
         activeActorId,
@@ -6855,6 +6998,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? extraPhotos.map((p) => (p || '').trim()).filter((p) => p.length > 0).slice(0, 9)
         : undefined;
 
+      // Ensure parent stall exists in Supabase before updating/inserting product row (prevents products_stall_id_fkey)
+      let effectiveDbStallId = targetStall?.id || targetItem?.stallId || '';
+      if (targetStall) {
+        const ownerVendorObj =
+          vendors.find((v) => v.role !== 'admin' && v.id === (targetStall.vendorId || targetStall.ownerId)) ||
+          (!adminPrivilege ? currentVendor : null);
+        effectiveDbStallId = (await ensureStallExistsInSupabase(targetStall, ownerVendorObj)) || targetStall.id;
+      }
+
       const nowMs = Date.now();
       let updatedRow = await updateResilient('products', stallItemId, {
         image_url: safePhoto,
@@ -6864,16 +7016,29 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
 
       if (!updatedRow && targetItem) {
-        const upserted = await upsertResilient(
-          'products',
-          serializeProductRow({
-            ...targetItem,
-            photo: safePhoto,
-            updatedAtMs: nowMs,
-            ...(safeExtra !== undefined ? { extraPhotos: safeExtra } : {}),
-          })
-        );
-        updatedRow = upserted[0] ?? null;
+        const productPayload = serializeProductRow({
+          ...targetItem,
+          stallId: effectiveDbStallId || targetItem.stallId,
+          photo: safePhoto,
+          updatedAtMs: nowMs,
+          ...(safeExtra !== undefined ? { extraPhotos: safeExtra } : {}),
+        });
+        try {
+          const upserted = await upsertResilient('products', productPayload);
+          updatedRow = upserted[0] ?? null;
+        } catch (err) {
+          const errMsg = err instanceof Error ? err.message : String(err);
+          if (targetStall && /products_stall_id_fkey|foreign key/i.test(errMsg)) {
+            await upsertResilient(
+              'stalls',
+              serializeStallRow({ ...targetStall, id: effectiveDbStallId || targetStall.id })
+            );
+            const upserted = await upsertResilient('products', productPayload);
+            updatedRow = upserted[0] ?? null;
+          } else {
+            throw err;
+          }
+        }
       }
 
       if (updatedRow && safePhoto) {
@@ -6885,35 +7050,39 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
+      setFsStallItems((prev) => {
+        const next = prev.map((si) =>
+          si.id === stallItemId
+            ? {
+                ...si,
+                photo: safePhoto,
+                updatedAtMs: nowMs,
+                ...(safeExtra !== undefined ? { extraPhotos: safeExtra } : {}),
+              }
+            : si
+        );
+        writeLocalJson(LOCAL_STALL_ITEMS_KEY, next);
+        return next;
+      });
+
       try {
         await refreshProductsFromSupabase();
       } catch {
-        setFsStallItems((prev) =>
-          prev.map((si) =>
-            si.id === stallItemId
-              ? {
-                  ...si,
-                  photo: safePhoto,
-                  updatedAtMs: nowMs,
-                  ...(safeExtra !== undefined ? { extraPhotos: safeExtra } : {}),
-                }
-              : si
-          )
-        );
+        // state & localStorage already updated
       }
       setCart((prev) =>
         prev.map((ci) => (ci.stallItemId === stallItemId ? { ...ci, photo: safePhoto } : ci))
       );
     },
-    [activeActorId, stallItems, stalls, currentVendor, currentBuyer, isAdmin, refreshProductsFromSupabase]
+    [activeActorId, stallItems, stalls, vendors, currentVendor, currentBuyer, isAdmin, isAppOwner, refreshProductsFromSupabase]
   );
 
   const adminUpdateProductPhoto = useCallback(
     async (stallItemId: string, photo: string) => {
-      if (!activeActorId || !isAdmin) throw new Error(ONLY_ADMIN_CAN_CHANGE_MSG);
+      if (!activeActorId || (!isAdmin && !isAppOwner)) throw new Error(ONLY_ADMIN_CAN_CHANGE_MSG);
       await updateProductPhoto(stallItemId, photo);
     },
-    [activeActorId, isAdmin, updateProductPhoto]
+    [activeActorId, isAdmin, isAppOwner, updateProductPhoto]
   );
 
   // Categories & Moderation
@@ -7257,15 +7426,23 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const relinkProductsToStall = useCallback(
     async (stallId: string, productIds: string[]): Promise<void> => {
       if (!isAdmin && !isAppOwner) throw new Error('Admin access required.');
+      const targetStall = stalls.find((s) => s.id === stallId);
+      let effectiveStallId = stallId;
+      if (targetStall) {
+        const ownerVendorObj = vendors.find(
+          (v) => v.role !== 'admin' && v.id === (targetStall.vendorId || targetStall.ownerId)
+        );
+        effectiveStallId = (await ensureStallExistsInSupabase(targetStall, ownerVendorObj)) || stallId;
+      }
       for (const pid of productIds) {
-        await updateResilient('products', pid, { stall_id: stallId, stallId });
+        await updateResilient('products', pid, { stall_id: effectiveStallId, stallId: effectiveStallId });
       }
       setFsStallItems((prev) =>
         prev.map((si) => (productIds.includes(si.id) ? { ...si, stallId } : si))
       );
       await refreshProductsFromSupabase();
     },
-    [isAdmin, isAppOwner, refreshProductsFromSupabase]
+    [isAdmin, isAppOwner, stalls, vendors, refreshProductsFromSupabase]
   );
 
   const permanentlyDeleteStall = useCallback(

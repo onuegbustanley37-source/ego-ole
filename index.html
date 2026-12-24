@@ -42,14 +42,15 @@
 
     <!-- PWA & Mobile Meta -->
     <link rel="manifest" href="/manifest.json" />
-    <meta name="theme-color" content="#0B1D3A" />
+    <meta name="theme-color" content="#0A1931" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="EGO OLE" />
-    <link rel="icon" type="image/png" href="/my-uploaded-logo.png" />
-    <link rel="shortcut icon" type="image/png" href="/my-uploaded-logo.png" />
-    <link rel="apple-touch-icon" sizes="180x180" href="/my-uploaded-logo.png" />
+    <link rel="icon" type="image/png" sizes="512x512" href="/pwa-512x512.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="shortcut icon" type="image/png" href="/pwa-512x512.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -177,7 +178,25 @@
   <body
     class="bg-[#FFFFFF] text-[#0A0A0A] dark:bg-[#0A0A0A] dark:text-[#FFFFFF] antialiased selection:bg-[#D9A441]/30 selection:text-[#0A0A0A]"
   >
-    <div id="root"></div>
+    <div id="root">
+      <div
+        style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0A1931;padding:24px;text-align:center;"
+      >
+        <img
+          src="/logo-1024.png"
+          srcset="/logo-512.png 1x, /logo-1024.png 2x"
+          alt="EGO OLE - Know Before You Buy"
+          width="220"
+          height="220"
+          style="width:100%;max-width:220px;height:auto;object-fit:contain;image-rendering:crisp-edges;"
+        />
+        <p
+          style="margin:16px 0 0;font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-weight:700;font-size:14px;letter-spacing:0.22em;text-transform:uppercase;color:#F5D77A;"
+        >
+          KNOW BEFORE YOU BUY!
+        </p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

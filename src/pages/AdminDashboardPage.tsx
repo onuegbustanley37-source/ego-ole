@@ -106,6 +106,7 @@ import {
   formatWhatsAppUrl,
   getAdvertComputedStatus,
   getAdvertDaysRemaining,
+  getEffectiveStallLocationType,
   getLocalYmdDate,
   getSafeVendorDisplayName,
   getStoreDisplayInfo,
@@ -115,6 +116,7 @@ import {
   makeSafeId,
   SUPER_ADMIN_EMAIL,
 } from '../lib/utils';
+import { stallOffersDelivery } from '../lib/deliveryUtils';
 import {
   buildAdminInviteCopyMessage,
   buildAdminInviteWhatsAppUrl,
@@ -288,6 +290,7 @@ export const AdminDashboardPage: React.FC = () => {
     adminDeleteStall,
     setStallItemHidden,
     adminUpdateProductPhoto,
+    updateStallPictures,
     saveVendorStall,
     saveStallItem,
     deleteVendorStallItem,
@@ -477,8 +480,9 @@ export const AdminDashboardPage: React.FC = () => {
   const [vendorError, setVendorError] = useState<string | null>(null);
   const [newVendorPlanId, setNewVendorPlanId] = useState<string>('starter');
 
-  // Admin Create Stall for Vendor State (always starts completely empty)
+  // Admin Create / Edit Stall State (Create always starts completely empty; Edit pre-fills selected stall)
   const [showCreateStallForm, setShowCreateStallForm] = useState(false);
+  const [editingStallId, setEditingStallId] = useState<string | null>(null);
   const [selectedVendorPlanId, setSelectedVendorPlanId] = useState<string>('');
   const [stallFormName, setStallFormName] = useState('');
   const [stallFormVendorName, setStallFormVendorName] = useState('');
@@ -490,6 +494,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [stallFormMarketId, setStallFormMarketId] = useState('');
   const [stallFormStallNumber, setStallFormStallNumber] = useState('');
   const [stallFormShopType, setStallFormShopType] = useState('');
+  const [stallFormOpeningHours, setStallFormOpeningHours] = useState('');
   const [stallFormCustomLocation, setStallFormCustomLocation] = useState('');
   const [stallFormCategory, setStallFormCategory] = useState('');
   const [stallFormDescription, setStallFormDescription] = useState('');
@@ -498,6 +503,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [stallFormBankName, setStallFormBankName] = useState('');
   const [stallFormAccountNumber, setStallFormAccountNumber] = useState('');
   const [stallFormAccountName, setStallFormAccountName] = useState('');
+  const handledUrlEditStallRef = useRef<string>('');
   const [editStallBankName, setEditStallBankName] = useState('');
   const [editStallAccountNumber, setEditStallAccountNumber] = useState('');
   const [editStallAccountName, setEditStallAccountName] = useState('');
@@ -974,10 +980,21 @@ export const AdminDashboardPage: React.FC = () => {
     }
     const paramStallId = searchParams.get('stallId');
     const paramManageProducts = searchParams.get('manageProducts');
+    const paramEditStall = searchParams.get('editStall');
     if (paramStallId && stalls.some((s) => s.id === paramStallId)) {
+      const targetStall = stalls.find((s) => s.id === paramStallId);
       setSelectedStallId(paramStallId);
       setActiveTab('stalls');
-      setShowCreateStallForm(false);
+      if (paramEditStall === '1' && targetStall && (isAdmin || isAppOwner)) {
+        const editToken = `${paramStallId}:editStall`;
+        if (handledUrlEditStallRef.current !== editToken) {
+          handledUrlEditStallRef.current = editToken;
+          openEditStallForm(targetStall);
+        }
+      } else {
+        setShowCreateStallForm(false);
+        setEditingStallId(null);
+      }
       if (paramManageProducts === '1') {
         setShowAddProductForm(true);
         setPendingScrollToManageProducts(true);
@@ -987,7 +1004,7 @@ export const AdminDashboardPage: React.FC = () => {
     } else if (stalls.length === 0 && selectedStallId) {
       setSelectedStallId('');
     }
-  }, [stalls, selectedStallId, searchParams]);
+  }, [stalls, selectedStallId, searchParams, isAdmin, isAppOwner]);
 
   useEffect(() => {
     setEditingProductId(null);
@@ -2033,6 +2050,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const openManageProductsForStall = (stall: Stall, autoOpenAdd = true) => {
     setShowCreateStallForm(false);
+    setEditingStallId(null);
     setSelectedStallId(stall.id);
     setModMsg(null);
     setModError(null);
@@ -2300,6 +2318,7 @@ export const AdminDashboardPage: React.FC = () => {
 
   const openCreateStallForVendor = () => {
     setActiveTab('stalls');
+    setEditingStallId(null);
     setShowCreateStallForm(true);
     setStallFormError(null);
     setModMsg(null);
@@ -2317,6 +2336,7 @@ export const AdminDashboardPage: React.FC = () => {
     setStallFormMarketId('');
     setStallFormStallNumber('');
     setStallFormShopType('');
+    setStallFormOpeningHours('');
     setStallFormCustomLocation('');
     setStallFormDescription('');
     setSelectedVendorPlanId('');
@@ -2328,14 +2348,158 @@ export const AdminDashboardPage: React.FC = () => {
     setStallFormDeliveryConfig(EMPTY_SOUTH_EAST_DELIVERY_VALUE);
   };
 
+  const openEditStallForm = (stall: Stall) => {
+    if (!isAdmin && !isAppOwner) return;
+    setActiveTab('stalls');
+    setSelectedStallId(stall.id);
+    setEditingStallId(stall.id);
+    setShowCreateStallForm(true);
+    setStallFormError(null);
+    setModMsg(null);
+    setModError(null);
+
+    const linkedMarket = markets.find((m) => m.id === stall.marketId);
+    const stallState: SEState =
+      stall.state && SE_STATES_IN_ORDER.includes(stall.state)
+        ? stall.state
+        : linkedMarket?.state || 'Anambra';
+    const stateLgas = STATE_LGAS[stallState] || [];
+    const candidateLga = (stall.lga || linkedMarket?.lga || '').trim();
+    const resolvedLga =
+      stateLgas.find((l) => l.toLowerCase() === candidateLga.toLowerCase()) ||
+      stateLgas[0] ||
+      '';
+
+    const availableTowns = resolvedLga
+      ? getTownsForStateAndLga(stallState, resolvedLga, markets)
+      : [];
+    const rawTown = (stall.town || stall.townOrMarket || linkedMarket?.town || '').trim();
+    const matchedTown = availableTowns.find((t) => t.toLowerCase() === rawTown.toLowerCase());
+
+    const locType = getEffectiveStallLocationType(stall);
+    let resolvedMarketId = '';
+    let resolvedCustomLoc = '';
+    if (locType === 'online_only' || stall.stallLocationType === 'online') {
+      resolvedMarketId = '__online_stall__';
+      resolvedCustomLoc = stall.customLocation || stall.areaName || stall.marketName || rawTown || 'Online Delivery';
+    } else if (locType === 'home_shop' || stall.isHomeBased) {
+      resolvedMarketId = '__home_shop__';
+      resolvedCustomLoc = stall.customLocation || stall.areaName || stall.marketName || rawTown || 'Home Shop';
+    } else if (stall.marketId && markets.some((m) => m.id === stall.marketId)) {
+      resolvedMarketId = stall.marketId;
+      resolvedCustomLoc = stall.customLocation || '';
+    } else {
+      resolvedMarketId = '__other_market__';
+      resolvedCustomLoc = stall.customLocation || stall.marketName || stall.areaName || rawTown || '';
+    }
+
+    const matchedVendor = vendors.find(
+      (v) => v.role !== 'admin' && (v.id === stall.vendorId || v.id === stall.ownerId)
+    );
+    const resolvedPlan = sanitizePlanId(
+      stall.plan || matchedVendor?.currentPlan || matchedVendor?.plan || 'starter'
+    );
+
+    const safeAcct = cleanAccountDigits(stall.accountNumber);
+    const hasOwnBank = Boolean(
+      safeAcct && !isOwnerSafePayAccount(safeAcct, paymentSettings.accountNumber)
+    );
+
+    const offersDeliv = stallOffersDelivery(stall);
+    const inMktEnabled = Boolean(stall.deliveryInMarketEnabled);
+    const inTownEnabled = Boolean(stall.deliveryInTownEnabled);
+    const inLgaEnabled = Boolean(stall.deliveryInLgaEnabled);
+    const inStateEnabled = Boolean(stall.deliveryInStateEnabled);
+    const inSeEnabled = Boolean(stall.deliveryOtherSEEnabled);
+    const fallbackFee =
+      typeof stall.deliveryFee === 'number' && stall.deliveryFee > 0 ? String(stall.deliveryFee) : '';
+
+    setStallFormVendorName(stall.vendorName || matchedVendor?.fullName || '');
+    setStallFormName(
+      stall.brandName || (stall.stallName && stall.stallName !== stall.vendorName ? stall.stallName : stall.stallName || '')
+    );
+    setStallFormPhone(cleanDigits(stall.phone || matchedVendor?.phone || '').slice(0, 15));
+    setStallFormCategory(stall.categories?.[0] || '');
+    setStallFormState(stallState);
+    setStallFormLga(resolvedLga);
+    if (matchedTown) {
+      setStallFormTown(matchedTown);
+      setStallFormCustomTown('');
+    } else if (rawTown) {
+      setStallFormTown('__other_town__');
+      setStallFormCustomTown(rawTown);
+    } else if (availableTowns.length > 0) {
+      setStallFormTown(availableTowns[0]);
+      setStallFormCustomTown('');
+    } else {
+      setStallFormTown('');
+      setStallFormCustomTown('');
+    }
+    setStallFormMarketId(resolvedMarketId);
+    setStallFormCustomLocation(resolvedCustomLoc);
+    setStallFormStallNumber(stall.stallNumber || '');
+    setStallFormShopType(stall.shopType || '');
+    setStallFormOpeningHours(stall.openingHours || '');
+    setStallFormDescription(stall.description || '');
+    setSelectedVendorPlanId(resolvedPlan);
+    setStallFormCoverImage(stall.image || '');
+    setStallFormProfileImage(stall.profileImage || '');
+    setStallFormBankName(hasOwnBank ? stall.bankName || '' : '');
+    setStallFormAccountNumber(hasOwnBank ? safeAcct : '');
+    setStallFormAccountName(hasOwnBank ? stall.accountName || '' : '');
+    setStallFormDeliveryConfig({
+      targetAudienceArea: stall.targetAudienceArea || 'market_only',
+      offersDelivery: offersDeliv,
+      deliveryInMarketEnabled: inMktEnabled,
+      deliveryInMarketFee:
+        typeof stall.deliveryInMarketFee === 'number' && (inMktEnabled || stall.deliveryInMarketFee > 0)
+          ? String(stall.deliveryInMarketFee)
+          : inMktEnabled
+            ? fallbackFee
+            : '',
+      deliveryInTownEnabled: inTownEnabled,
+      deliveryInTownFee:
+        typeof stall.deliveryInTownFee === 'number' && (inTownEnabled || stall.deliveryInTownFee > 0)
+          ? String(stall.deliveryInTownFee)
+          : '',
+      deliveryInLgaEnabled: inLgaEnabled,
+      deliveryInLgaFee:
+        typeof stall.deliveryInLgaFee === 'number' && (inLgaEnabled || stall.deliveryInLgaFee > 0)
+          ? String(stall.deliveryInLgaFee)
+          : '',
+      deliveryInStateEnabled: inStateEnabled,
+      deliveryInStateFee:
+        typeof stall.deliveryInStateFee === 'number' && (inStateEnabled || stall.deliveryInStateFee > 0)
+          ? String(stall.deliveryInStateFee)
+          : '',
+      deliveryOtherSEEnabled: inSeEnabled,
+      deliveryOtherSEFee:
+        typeof stall.deliveryOtherSEFee === 'number' && (inSeEnabled || stall.deliveryOtherSEFee > 0)
+          ? String(stall.deliveryOtherSEFee)
+          : '',
+      deliveryAreas: stall.deliveryAreas || '',
+      estimatedDeliveryTime: stall.estimatedDeliveryTime || '',
+      deliveryNote: stall.deliveryNote || '',
+    });
+  };
+
   const handleAdminCreateStallSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setStallFormError(null);
     setModError(null);
     setModMsg(null);
 
+    const isEditing = Boolean(editingStallId);
+    const editingTargetStall = isEditing
+      ? stalls.find((s) => s.id === editingStallId)
+      : undefined;
+
     if (!isAdmin && !isAppOwner) {
-      setStallFormError('Only Owner or Admin can create stalls for vendors here.');
+      setStallFormError('Only Owner or Admin can create or edit stalls here.');
+      return;
+    }
+    if (isEditing && !editingTargetStall) {
+      setStallFormError('The stall you are editing could not be found.');
       return;
     }
 
@@ -2345,6 +2509,7 @@ export const AdminDashboardPage: React.FC = () => {
     const cleanPhone = normalizeVendorPhone(stallFormPhone);
     const cleanCategory = stallFormCategory.trim();
     const cleanStallNumber = stallFormStallNumber.trim();
+    const cleanOpeningHours = stallFormOpeningHours.trim();
     const chosenState = stallFormState;
     const chosenLga = stallFormLga.trim();
     const effectiveTown =
@@ -2413,7 +2578,9 @@ export const AdminDashboardPage: React.FC = () => {
       setStallFormError('Please enable at least one Delivery Coverage option and set its Delivery Fee.');
       return;
     }
-    if (!selectedVendorPlanId.trim()) {
+    const effectivePlanId =
+      selectedVendorPlanId.trim() || (isEditing ? editingTargetStall?.plan || 'starter' : '');
+    if (!effectivePlanId) {
       setStallFormError('Please select a Vendor Plan.');
       return;
     }
@@ -2433,13 +2600,18 @@ export const AdminDashboardPage: React.FC = () => {
       setStallFormError("Enter the vendor's own account number, not the EGO OLE SafePay account.");
       return;
     }
+    if ((cleanBankName || cleanAcctNum || cleanAcctName) && (!cleanBankName || cleanAcctNum.length < 10 || !cleanAcctName)) {
+      setStallFormError('To save Vendor Bank Details, fill Bank Name, 10+ digit Account Number, and Account Name (or clear all three).');
+      return;
+    }
 
-    // Prevent duplicating any existing stall
+    // Prevent duplicating any OTHER existing stall (skip the exact stall currently being edited)
     const candidateNameLower = cleanStallName.toLowerCase();
     const candidateVendorLower = cleanVendorName.toLowerCase();
     const candidateMarketLower = marketLabelForDesc.trim().toLowerCase();
     const candidateStallNumLower = cleanStallNumber.toLowerCase();
     const duplicateExisting = stalls.find((s) => {
+      if (isEditing && s.id === editingStallId) return false;
       if (s.isDeleted || s.status === 'archived') return false;
       const sNameLower = (s.stallName || '').trim().toLowerCase();
       const sVendorLower = (s.vendorName || '').trim().toLowerCase();
@@ -2468,7 +2640,11 @@ export const AdminDashboardPage: React.FC = () => {
       const existingVendorByPhone = vendors.find(
         (v) => v.role !== 'admin' && normalizeVendorPhone(v.phone) === cleanPhone
       );
+      const currentEditingVendorId =
+        editingTargetStall?.vendorId || editingTargetStall?.ownerId || '';
+
       if (
+        !isEditing &&
         existingVendorByPhone &&
         (existingVendorByPhone.fullName || '').trim().toLowerCase() !== candidateVendorLower
       ) {
@@ -2479,7 +2655,23 @@ export const AdminDashboardPage: React.FC = () => {
         return;
       }
 
-      let targetVendorId = existingVendorByPhone?.id || '';
+      if (
+        isEditing &&
+        existingVendorByPhone &&
+        currentEditingVendorId &&
+        existingVendorByPhone.id !== currentEditingVendorId &&
+        (existingVendorByPhone.fullName || '').trim().toLowerCase() !== candidateVendorLower
+      ) {
+        setStallFormError(
+          `Phone number ${cleanPhone} already belongs to another vendor (${getSafeVendorDisplayName(existingVendorByPhone)}).`
+        );
+        setStallFormBusy(false);
+        return;
+      }
+
+      let targetVendorId = isEditing
+        ? currentEditingVendorId || existingVendorByPhone?.id || ''
+        : existingVendorByPhone?.id || '';
       let generatedPinNote = '';
 
       if (!targetVendorId) {
@@ -2489,11 +2681,26 @@ export const AdminDashboardPage: React.FC = () => {
           phone: cleanPhone,
           whatsapp: cleanPhone,
           marketId: chosenMarketId || undefined,
-          planId: selectedVendorPlanId,
+          planId: effectivePlanId,
         });
         targetVendorId = createdVendor.id;
         if (createdVendor.generatedPin) {
           generatedPinNote = ` Login PIN: ${createdVendor.generatedPin}.`;
+        }
+      } else if (isEditing) {
+        // Keep linked vendor profile aligned when edited by Admin if record exists in vendors list
+        const linkedVendor = vendors.find((v) => v.id === targetVendorId && v.role !== 'admin');
+        if (linkedVendor) {
+          try {
+            await adminUpdateVendorDetails({
+              vendorId: linkedVendor.id,
+              fullName: cleanVendorName,
+              brandName: rawBrandOrStall || cleanVendorName,
+              phone: cleanPhone,
+            });
+          } catch {
+            // Non-fatal: stall update continues even if vendor directory sync hits duplicate phone/name rule
+          }
         }
       }
 
@@ -2536,12 +2743,19 @@ export const AdminDashboardPage: React.FC = () => {
             .join(' · ')
         : '';
 
-      const createdStallId = await saveVendorStall({
+      const savedStallId = await saveVendorStall({
+        stallId: isEditing ? editingStallId || undefined : undefined,
         targetVendorId,
         vendorName: cleanVendorName,
         stallName: cleanStallName,
         phone: cleanPhone,
-        marketId: isHomeShopSelection ? '__home_shop__' : isOnlineStallSelection ? '__online_stall__' : isOtherMarketSelection ? '__other_market__' : chosenMarketId,
+        marketId: isHomeShopSelection
+          ? '__home_shop__'
+          : isOnlineStallSelection
+            ? '__online_stall__'
+            : isOtherMarketSelection
+              ? '__other_market__'
+              : chosenMarketId,
         customState: chosenState,
         customLga: chosenLga,
         town: effectiveTown,
@@ -2560,20 +2774,24 @@ export const AdminDashboardPage: React.FC = () => {
         isHomeBased: isHomeShopSelection || stallFormShopType === 'Home-Based',
         shopType: stallFormShopType || (isOnlineStallSelection ? 'Online Vendor' : undefined),
         stallNumber: cleanStallNumber || undefined,
-        customLocation: isOnlineStallSelection || isOtherMarketSelection || isHomeShopSelection ? cleanCustomLocation : undefined,
+        openingHours: cleanOpeningHours,
+        customLocation:
+          isOnlineStallSelection || isOtherMarketSelection || isHomeShopSelection
+            ? cleanCustomLocation
+            : undefined,
         areaName:
           isOnlineStallSelection || isOtherMarketSelection || isHomeShopSelection
             ? cleanCustomLocation
             : cleanStallNumber || effectiveTown || undefined,
         image: stallFormCoverImage.trim(),
-        profileImage: stallFormProfileImage.trim() || undefined,
+        profileImage: isEditing ? stallFormProfileImage.trim() : stallFormProfileImage.trim() || undefined,
         description:
           stallFormDescription.trim() ||
           (isOnlineStallSelection
             ? `${cleanStallName} — Online Stall (${cleanCustomLocation}).`
             : `Fresh goods from ${cleanStallName} in ${effectiveTown}, ${chosenState}.`),
         categories: [cleanCategory],
-        planId: selectedVendorPlanId,
+        planId: effectivePlanId,
         bankName: cleanBankName,
         accountNumber: cleanAcctNum,
         accountName: cleanAcctName,
@@ -2594,10 +2812,13 @@ export const AdminDashboardPage: React.FC = () => {
         deliveryNote: builtDeliveryNote,
       });
 
-      setSelectedStallId(createdStallId);
+      setSelectedStallId(savedStallId);
+      setEditingStallId(null);
       setShowCreateStallForm(false);
       setModMsg(
-        `New stall "${cleanStallName}" created for ${cleanVendorName} (${cleanPhone}) in ${effectiveTown}, ${chosenLga}, ${chosenState} and saved to Supabase.${generatedPinNote}`
+        isEditing
+          ? `Stall "${cleanStallName}" updated successfully in place — changes are live on the customer stall page immediately.`
+          : `New stall "${cleanStallName}" created for ${cleanVendorName} (${cleanPhone}) in ${effectiveTown}, ${chosenLga}, ${chosenState} and saved to Supabase.${generatedPinNote}`
       );
       setStallFormVendorName('');
       setStallFormName('');
@@ -2610,6 +2831,7 @@ export const AdminDashboardPage: React.FC = () => {
       setStallFormMarketId('');
       setStallFormStallNumber('');
       setStallFormShopType('');
+      setStallFormOpeningHours('');
       setStallFormCustomLocation('');
       setStallFormDescription('');
       setSelectedVendorPlanId('');
@@ -5629,7 +5851,7 @@ export const AdminDashboardPage: React.FC = () => {
                         })()}
                       </div>
                     </button>
-                    <div className="flex items-center justify-between gap-2 pl-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pl-1">
                       <span
                         className={`text-[11px] font-bold ${
                           itemCount === 0
@@ -5639,14 +5861,24 @@ export const AdminDashboardPage: React.FC = () => {
                       >
                         {itemCount} {itemCount === 1 ? 'product' : 'products'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => openManageProductsForStall(stall, true)}
-                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold cursor-pointer shrink-0"
-                      >
-                        <Package className="h-3.5 w-3.5" />
-                        Manage Products
-                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => openEditStallForm(stall)}
+                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0A0A0A] dark:text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] text-xs font-extrabold cursor-pointer shrink-0"
+                        >
+                          <Pencil className="h-3 w-3" />
+                          Edit Stall
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openManageProductsForStall(stall, true)}
+                          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold cursor-pointer shrink-0"
+                        >
+                          <Package className="h-3.5 w-3.5" />
+                          Manage Products
+                        </button>
+                      </div>
                     </div>
                     {(() => {
                       const orphanedForStall = orphanedProducts.filter((p) => {
@@ -5706,15 +5938,22 @@ export const AdminDashboardPage: React.FC = () => {
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
                   <div>
                     <h2 className="text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Create Stall for Vendor
+                      {editingStallId
+                        ? `Edit Stall${stallFormName || stallFormVendorName ? `: ${stallFormName || stallFormVendorName}` : ''}`
+                        : 'Create Stall for Vendor'}
                     </h2>
                     <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
-                      Type the new vendor and store details fresh below to create a new vendor store.
+                      {editingStallId
+                        ? 'Update photos, store info, location, opening hours, delivery fees, or bank details. Save Changes updates this exact stall in place.'
+                        : 'Type the new vendor and store details fresh below to create a new vendor store.'}
                     </p>
                   </div>
                   <button
                     type="button"
-                    onClick={() => setShowCreateStallForm(false)}
+                    onClick={() => {
+                      setShowCreateStallForm(false);
+                      setEditingStallId(null);
+                    }}
                     className="h-9 px-3 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/25 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] hover:border-[#D4AF37] cursor-pointer self-start sm:self-auto"
                   >
                     Back to Viewer
@@ -6017,6 +6256,17 @@ export const AdminDashboardPage: React.FC = () => {
                     </div>
                     <div className="space-y-1 sm:col-span-2">
                       <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        Opening Hours (Optional)
+                      </label>
+                      <Input
+                        autoComplete="off"
+                        value={stallFormOpeningHours}
+                        onChange={(e) => setStallFormOpeningHours(e.target.value)}
+                        placeholder="e.g. Mon - Sat, 7:00 AM - 6:30 PM"
+                      />
+                    </div>
+                    <div className="space-y-1 sm:col-span-2">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
                         Stall Description (Optional)
                       </label>
                       <Input
@@ -6058,18 +6308,113 @@ export const AdminDashboardPage: React.FC = () => {
 
                   <div className="space-y-2">
                     <p className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Stall Cover &amp; Profile Photo
+                      Stall Cover &amp; Profile / Avatar Photo
                     </p>
                     <StallPictureUploader
-                      stallId={makeSafeId(stallFormName || stallFormVendorName || 'new_stall')}
+                      stallId={editingStallId || makeSafeId(stallFormName || stallFormVendorName || 'new_stall')}
                       stallName={stallFormName || stallFormVendorName || 'New Vendor Stall'}
                       coverImage={stallFormCoverImage}
                       profileImage={stallFormProfileImage}
                       canEdit={true}
                       onChangeCover={setStallFormCoverImage}
                       onChangeProfile={setStallFormProfileImage}
+                      onSavePictures={
+                        editingStallId
+                          ? async (cover, profile) => {
+                              await updateStallPictures({
+                                stallId: editingStallId,
+                                image: cover,
+                                profileImage: profile,
+                              });
+                            }
+                          : undefined
+                      }
                     />
                   </div>
+
+                  {editingStallId && (() => {
+                    const editTarget = stalls.find((s) => s.id === editingStallId);
+                    if (!editTarget) return null;
+                    const editProducts = stallItems.filter(
+                      (si) =>
+                        si.stallId === editTarget.id ||
+                        si.ownerId === editTarget.vendorId ||
+                        si.ownerId === editTarget.ownerId
+                    );
+                    return (
+                      <div className="rounded-xl border border-[#D4AF37]/40 bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3.5 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
+                              <Camera className="h-3.5 w-3.5 text-[#D4AF37]" />
+                              Stall Product Photos ({editProducts.length})
+                            </p>
+                            <p className="text-[11px] text-[#555555] dark:text-[#CCCCCC]">
+                              Upload or clear photos directly for this stall&apos;s products — updates show immediately for buyers.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => openManageProductsForStall(editTarget, false)}
+                            className="h-8 px-2.5 rounded-lg border border-[#D4AF37] text-[11px] font-bold text-[#0A0A0A] dark:text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] cursor-pointer"
+                          >
+                            Manage Full Products
+                          </button>
+                        </div>
+                        {editProducts.length === 0 ? (
+                          <p className="text-xs text-[#666666] dark:text-[#AAAAAA]">
+                            No products on this stall yet. Save changes or click Manage Full Products to add products.
+                          </p>
+                        ) : (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {editProducts.map((prod) => (
+                              <div
+                                key={prod.id}
+                                className="flex items-center gap-2.5 rounded-lg border border-[#E5E5E5] dark:border-[#333333] p-2"
+                              >
+                                <div className="h-12 w-12 rounded-md overflow-hidden bg-[#0A0A0A] shrink-0">
+                                  <MarketImage
+                                    src={prod.photo}
+                                    alt={prod.itemName}
+                                    className="w-full h-full"
+                                    fallbackLabel={prod.itemName}
+                                  />
+                                </div>
+                                <div className="min-w-0 flex-1 space-y-1">
+                                  <p className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                                    {prod.itemName}
+                                  </p>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <label className="inline-flex items-center gap-1 h-7 px-2 rounded bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-[10px] font-extrabold cursor-pointer">
+                                      <Upload className="h-3 w-3" />
+                                      Upload Photo
+                                      <input
+                                        type="file"
+                                        accept="image/*"
+                                        className="sr-only"
+                                        disabled={modBusy}
+                                        onChange={(ev) => handleAdminReplaceProductPhoto(prod.id, ev)}
+                                      />
+                                    </label>
+                                    {prod.photo && (
+                                      <button
+                                        type="button"
+                                        disabled={modBusy}
+                                        onClick={() => handleAdminDeleteProductPhoto(prod.id)}
+                                        className="h-7 px-2 rounded border border-[#DC2626] text-[#DC2626] text-[10px] font-bold hover:bg-[#DC2626]/10 cursor-pointer"
+                                      >
+                                        Clear
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Vendor Bank Details (Optional — EMPTY by default, NEVER auto-fill with Owner/SafePay bank) */}
                   <div className="rounded-xl border border-[#D4AF37]/50 bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3.5 space-y-2.5">
@@ -6146,7 +6491,10 @@ export const AdminDashboardPage: React.FC = () => {
                   <div className="flex flex-wrap items-center justify-end gap-3 pt-2">
                     <button
                       type="button"
-                      onClick={() => setShowCreateStallForm(false)}
+                      onClick={() => {
+                        setShowCreateStallForm(false);
+                        setEditingStallId(null);
+                      }}
                       className="h-10 px-4 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/25 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer"
                     >
                       Cancel
@@ -6157,7 +6505,13 @@ export const AdminDashboardPage: React.FC = () => {
                       className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold px-6"
                     >
                       <Store className="h-4 w-4" />
-                      {stallFormBusy ? 'Saving Stall...' : 'Save Stall'}
+                      {stallFormBusy
+                        ? editingStallId
+                          ? 'Saving Changes...'
+                          : 'Saving Stall...'
+                        : editingStallId
+                          ? 'Save Changes'
+                          : 'Save Stall'}
                     </Button>
                   </div>
                 </form>
@@ -6199,6 +6553,17 @@ export const AdminDashboardPage: React.FC = () => {
                     })()}
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {(isAdmin || isAppOwner) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => openEditStallForm(selectedStall)}
+                        className="border border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0A0A0A] dark:text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] font-extrabold w-full sm:w-auto"
+                      >
+                        <Pencil className="h-4 w-4" />
+                        Edit Stall
+                      </Button>
+                    )}
                     <Button
                       type="button"
                       size="sm"
@@ -6214,7 +6579,7 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Read-only Stall Cover & Profile View */}
+                {/* Stall Cover & Profile View */}
                 <div className="rounded-xl border border-[#F5F5F5] dark:border-[#333333] overflow-hidden bg-[#0A0A0A]">
                   <div className="relative h-48 sm:h-56 w-full">
                     <MarketImage
@@ -6236,6 +6601,22 @@ export const AdminDashboardPage: React.FC = () => {
                       />
                     </div>
                   </div>
+                  {(selectedStall.description || selectedStall.openingHours || selectedStall.stallNumber) && (
+                    <div className="p-3 bg-[#FFFFFF] dark:bg-[#111111] border-t border-[#F5F5F5] dark:border-[#333333] text-xs space-y-1">
+                      {selectedStall.description && (
+                        <p className="text-[#333333] dark:text-[#E5E5E5]">{selectedStall.description}</p>
+                      )}
+                      <div className="flex flex-wrap gap-3 text-[11px] font-semibold text-[#555555] dark:text-[#CCCCCC]">
+                        {selectedStall.stallNumber && <span>Stall: {selectedStall.stallNumber}</span>}
+                        {selectedStall.openingHours && (
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="h-3 w-3 text-[#D4AF37]" />
+                            {selectedStall.openingHours}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* 5-Picture Audit Panel (Cover, Avatar, Parfait, Smoothie, Detox / Products) */}

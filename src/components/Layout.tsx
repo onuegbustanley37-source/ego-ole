@@ -193,17 +193,18 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Compact Sticky Header: Search + Location + Cart + Bell always visible on top while scrolling */}
       <header className="sticky top-0 z-40 border-b border-[#333333] bg-[#0A0A0A]/95 backdrop-blur-md text-[#FFFFFF]">
         {/* Primary Row */}
-        <div className="mx-auto flex h-12 sm:h-14 max-w-7xl items-center justify-between gap-1.5 sm:gap-3 px-2.5 sm:px-6">
-          {/* Brand Logo */}
+        <div className="mx-auto flex h-12 sm:h-14 max-w-7xl items-center justify-between gap-1 sm:gap-2 md:gap-3 px-2 sm:px-6">
+          {/* Brand Logo: icon-only linking Home on mobile (<768px); full EGO OLE text kept on md+ tablet/desktop */}
           <Link
             to="/"
             aria-label="EGO OLE Home"
             className="flex items-center gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-full"
           >
-            {location.pathname !== '/' && (
-              <BrandLogo sizeClass="h-8 w-8 sm:h-9 sm:w-9 shrink-0" />
-            )}
-            <span className="text-xs sm:text-sm font-extrabold tracking-tight text-[#FFFFFF] whitespace-nowrap">
+            <BrandLogo
+              sizeClass="h-7 w-7 md:h-9 md:w-9 shrink-0"
+              className={location.pathname === '/' ? 'md:hidden' : ''}
+            />
+            <span className="hidden md:inline text-xs sm:text-sm font-extrabold tracking-tight text-[#FFFFFF] whitespace-nowrap">
               EGO OLE
             </span>
           </Link>
@@ -242,13 +243,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
           </form>
 
           {/* Right Actions: Location + Cart + Bell + Theme + Auth/Role Controls */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setLocationPickerOpen((prev) => !prev)}
               aria-expanded={locationPickerOpen}
               aria-label="Change market location"
-              className="inline-flex items-center gap-1 h-8 sm:h-9 px-1.5 sm:px-2 rounded-lg border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D4AF37] text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer max-w-[78px] sm:max-w-[112px]"
+              className="inline-flex items-center gap-0.5 sm:gap-1 h-7 md:h-9 px-1 sm:px-2 rounded-lg border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D4AF37] text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer max-w-[60px] sm:max-w-[112px] shrink-0"
             >
               <MapPin className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-[#D4AF37] shrink-0" />
               <span className="truncate">{locationShortLabel}</span>
@@ -262,9 +263,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 type="button"
                 onClick={() => setCartDrawerOpen(true)}
                 aria-label="Open market cart"
-                className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer shrink-0"
+                className="relative flex h-7 w-7 md:h-9 md:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer shrink-0"
               >
-                <ShoppingCart className="h-4 w-4" />
+                <ShoppingCart className="h-3.5 w-3.5 md:h-4 md:w-4" />
                 {cartCount > 0 && (
                   <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#0A0A0A] border border-[#D4AF37] px-1 text-[10px] font-mono font-bold text-[#D4AF37]">
                     {cartCount}
@@ -276,9 +277,9 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <Link
               to="/notifications"
               aria-label={`Open notifications (${totalUnread} unread)`}
-              className="relative flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer shrink-0"
+              className="relative flex h-7 w-7 md:h-9 md:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer shrink-0"
             >
-              <Bell className="h-4 w-4" />
+              <Bell className="h-3.5 w-3.5 md:h-4 md:w-4" />
               {totalUnread > 0 && (
                 <span className="absolute -top-1.5 -right-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] border border-[#0A0A0A] px-1 text-[10px] font-mono font-extrabold text-[#FFFFFF]">
                   {totalUnread}
@@ -290,7 +291,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="hidden xs:flex sm:flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-lg bg-[#161616] border border-[#333333] text-[#D4AF37] hover:border-[#D4AF37] transition-colors cursor-pointer shrink-0"
+              className="hidden sm:flex h-8 w-8 md:h-9 md:w-9 items-center justify-center rounded-lg bg-[#161616] border border-[#333333] text-[#D4AF37] hover:border-[#D4AF37] transition-colors cursor-pointer shrink-0"
             >
               {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
@@ -303,10 +304,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               disabled={checkingUpdate}
               title={`Refresh / Check for Update (v${APP_VERSION})`}
               aria-label="Refresh / Check for Update"
-              className="inline-flex items-center gap-1 h-8 sm:h-9 px-1.5 sm:px-2 xl:px-2.5 rounded-lg bg-[#161616] border border-[#333333] text-[#D4AF37] hover:border-[#D4AF37] text-[10px] sm:text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer shrink-0 disabled:opacity-60"
+              className="inline-flex items-center justify-center gap-1 h-7 w-7 md:h-9 md:w-auto md:px-2 xl:px-2.5 rounded-lg bg-[#161616] border border-[#333333] text-[#D4AF37] hover:border-[#D4AF37] text-[10px] sm:text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer shrink-0 disabled:opacity-60"
             >
               <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${checkingUpdate ? 'animate-spin' : ''}`} />
-              <span className="xl:hidden">Update</span>
+              <span className="hidden md:inline xl:hidden">Update</span>
               <span className="hidden xl:inline">Refresh / Check for Update</span>
             </button>
 
@@ -403,20 +404,20 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 </Button>
               </div>
             ) : (
-              <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0">
                 <button
                   type="button"
                   onClick={openBuyerSignIn}
-                  className="inline-flex items-center gap-1 h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg border border-[#D4AF37]/60 bg-[#161616] text-[#FFFFFF] hover:border-[#D4AF37] hover:text-[#D4AF37] text-[10px] sm:text-xs font-bold whitespace-nowrap cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1 h-7 md:h-9 px-1.5 sm:px-2.5 rounded-lg border border-[#D4AF37]/60 bg-[#161616] text-[#FFFFFF] hover:border-[#D4AF37] hover:text-[#D4AF37] text-[10px] sm:text-xs font-bold whitespace-nowrap cursor-pointer transition-colors shrink-0"
                 >
-                  <LogIn className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
+                  <LogIn className="hidden sm:inline h-3.5 w-3.5 shrink-0" />
                   <span className="hidden sm:inline">Buyer Sign In</span>
                   <span className="sm:hidden">Sign In</span>
                 </button>
                 <button
                   type="button"
                   onClick={openVendorLogin}
-                  className="inline-flex items-center gap-1 h-8 sm:h-9 px-2 sm:px-2.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-[10px] sm:text-xs font-extrabold whitespace-nowrap cursor-pointer transition-colors"
+                  className="inline-flex items-center gap-1 h-7 md:h-9 px-1.5 sm:px-2.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-[10px] sm:text-xs font-extrabold whitespace-nowrap cursor-pointer transition-colors shrink-0"
                 >
                   <Store className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
                   <span className="hidden md:inline">Vendor Login - For Sellers</span>

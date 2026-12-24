@@ -111,6 +111,7 @@ export interface Stall {
   stallLocationType?: 'online' | 'other' | 'physical';
   shopType?: string;
   customLocation?: string;
+  openingHours?: string;
   description: string;
   categories: ItemCategory[];
   approvalStatus?: 'pending' | 'approved' | 'rejected';

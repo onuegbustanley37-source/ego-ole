@@ -7,8 +7,8 @@
   "scope": "/",
   "display": "standalone",
   "orientation": "portrait-primary",
-  "theme_color": "#0B1D3A",
-  "background_color": "#0B1D3A",
+  "theme_color": "#0A1931",
+  "background_color": "#0A1931",
   "categories": ["shopping", "food", "business"],
   "prefer_related_applications": false,
   "icons": [
@@ -21,6 +21,12 @@
     {
       "src": "/pwa-512x512.png",
       "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-1024x1024.png",
+      "sizes": "1024x1024",
       "type": "image/png",
       "purpose": "any"
     },
