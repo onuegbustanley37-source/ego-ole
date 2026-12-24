@@ -288,7 +288,7 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
     'image_url',
     'status',
   ],
-  products: ['id', 'stall_id', 'name', 'price', 'image_url', 'description'],
+  products: ['id', 'stall_id', 'name', 'price', 'category', 'unit', 'image_url', 'description'],
   vendors: ['id', 'phone', 'brand_name', 'stall_id', 'plan_id'],
   profiles: ['id', 'role', 'full_name', 'phone', 'whatsapp_number', 'stall_id'],
   orders: ['id', 'stall_id', 'buyer_id', 'buyer_phone', 'vendor_phone', 'total_amount', 'status', 'payload'],
@@ -2014,8 +2014,8 @@ export function normalizeProductRow(row: Record<string, unknown>): StallItem {
     stallId: str(row.stall_id ?? row.stallId) || '',
     itemId: str(row.itemId ?? row.item_id) || `item_${str(row.id) || Date.now()}`,
     itemName: str(row.name ?? row.itemName ?? row.item_name ?? row.title) || 'Market Product',
-    category: str(row.category) || 'Foodstuff',
-    unit: str(row.unit) || 'unit',
+    category: str(row.category ?? row.product_category) || 'Foodstuff',
+    unit: str(row.unit ?? row.product_unit) || 'unit',
     price,
     previousPrice,
     priceVaries: bool(row.priceVaries ?? row.price_varies, false),
@@ -2053,13 +2053,11 @@ export function serializeProductRow(p: StallItem): Record<string, unknown> {
     stall_id: p.stallId,
     name: p.itemName,
     price: p.price,
+    category: p.category,
+    unit: p.unit,
     image_url: photoUrl,
     description: p.description || '',
   };
-  const known = tableColumnsCache.get('products');
-  if (!known || known.size === 0) {
-    return base;
-  }
   const extended: Record<string, unknown> = {
     ...base,
     stallId: p.stallId,
@@ -2067,8 +2065,6 @@ export function serializeProductRow(p: StallItem): Record<string, unknown> {
     item_id: p.itemId,
     itemName: p.itemName,
     item_name: p.itemName,
-    category: p.category,
-    unit: p.unit,
     previousPrice: p.previousPrice,
     previous_price: p.previousPrice,
     priceVaries: Boolean(p.priceVaries),
@@ -2105,6 +2101,10 @@ export function serializeProductRow(p: StallItem): Record<string, unknown> {
     updated_at_ms: p.updatedAtMs || Date.now(),
     updated_at: new Date(p.updatedAtMs || Date.now()).toISOString(),
   };
+  const known = tableColumnsCache.get('products');
+  if (!known || known.size === 0) {
+    return extended;
+  }
   return filterPayloadToKnownColumns('products', extended);
 }
 

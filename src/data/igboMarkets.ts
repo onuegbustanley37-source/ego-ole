@@ -65,6 +65,7 @@ export const SE_CITY_STATE_MAP: Record<
 };
 
 export const ITEM_CATEGORIES: ItemCategory[] = [
+  'Food/Drinks',
   'Cakes',
   'Small Chops',
   'Snacks',
@@ -2225,11 +2226,11 @@ export const SEED_STALL_ITEMS: StallItem[] = [
     id: 'si_glory_parfait_awka',
     stallId: 'stall_glory_smoothies_awka',
     itemId: 'item_fruit_parfait',
-    itemName: 'Fresh Fruit Parfait (Granola & Greek Yogurt)',
-    category: 'Beverages & Drinks',
+    itemName: 'Parfait',
+    category: 'Food/Drinks',
     unit: 'cup',
     price: 5000,
-    previousPrice: 5500,
+    previousPrice: 5000,
     qty: 50,
     marketId: 'online_stall',
     marketName: 'Online Stall - Awka Delivery & Events',

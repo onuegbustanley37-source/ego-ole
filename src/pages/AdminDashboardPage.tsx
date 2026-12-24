@@ -432,6 +432,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [newProductPhotoUploading, setNewProductPhotoUploading] = useState(false);
   const [newProductPublished, setNewProductPublished] = useState(true);
   const [addProductBusy, setAddProductBusy] = useState(false);
+  const addProductLockRef = useRef(false);
   const [pendingScrollToManageProducts, setPendingScrollToManageProducts] = useState(false);
   const [deleteTargetProduct, setDeleteTargetProduct] = useState<StallItem | null>(null);
   const [deleteProductBusy, setDeleteProductBusy] = useState(false);
@@ -2086,6 +2087,7 @@ export const AdminDashboardPage: React.FC = () => {
   const handleAdminAddProductSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedStall) return;
+    if (addProductLockRef.current || addProductBusy) return;
     const cleanName = newProductName.trim();
     if (cleanName.length < 2) {
       setModError('Please enter a product name (at least 2 characters).');
@@ -2099,6 +2101,7 @@ export const AdminDashboardPage: React.FC = () => {
     const cleanCategory = newProductCategory.trim() || selectedStall.categories?.[0] || 'Foodstuff';
     const cleanUnit = newProductUnit.trim() || 'unit';
 
+    addProductLockRef.current = true;
     setModError(null);
     setModMsg(null);
     setAddProductBusy(true);
@@ -2137,6 +2140,7 @@ export const AdminDashboardPage: React.FC = () => {
     } catch (err) {
       setModError(err instanceof Error ? err.message : 'Unable to add product.');
     } finally {
+      addProductLockRef.current = false;
       setAddProductBusy(false);
     }
   };

@@ -973,6 +973,123 @@ const LOCAL_VENDOR_LOANS_KEY = 'ego_ole_vendor_loan_applications_v1';
 const LOCAL_BLACKLISTED_BANKS_KEY = 'ego_ole_blacklisted_banks_v1';
 const LOCAL_FS_ORDERS_KEY = 'ego_ole_fs_orders_v1';
 const LOCAL_LAST_SYNC_KEY = 'ego_ole_last_sync_ms_v1';
+const LOCAL_PRODUCT_META_KEY = 'ego_ole_product_meta_v1';
+const GLORY_PARFAIT_DEDUPE_KEY = 'ego_ole_glory_parfait_dedupe_v1';
+
+interface SavedProductMeta {
+  category: string;
+  unit: string;
+  itemName?: string;
+  stallId?: string;
+  price?: number;
+  updatedAtMs: number;
+}
+
+function readProductMetaMap(): Record<string, SavedProductMeta> {
+  return readLocalJson<Record<string, SavedProductMeta>>(LOCAL_PRODUCT_META_KEY, {});
+}
+
+function saveProductMetaEntry(ids: string[], meta: SavedProductMeta): void {
+  const current = readProductMetaMap();
+  for (const id of ids) {
+    if (!id) continue;
+    current[id] = meta;
+    current[toDeterministicUuid(id)] = meta;
+  }
+  writeLocalJson(LOCAL_PRODUCT_META_KEY, current);
+}
+
+function isGloryParfaitCandidate(item: StallItem): boolean {
+  const sid = (item.stallId || '').toLowerCase();
+  const oid = (item.ownerId || '').toLowerCase();
+  const name = (item.itemName || '').toLowerCase();
+  const isGloryStall =
+    sid === 'stall_glory_smoothies_awka' ||
+    sid.includes('glory') ||
+    oid === 'seed_vendor_glory' ||
+    item.id.startsWith('si_glory_');
+  return isGloryStall && /parfait/i.test(name);
+}
+
+function collapseDuplicateProductAliases(
+  items: StallItem[]
+): { cleaned: StallItem[]; droppedDuplicateIds: string[] } {
+  const canonicalByKey = new Map<string, StallItem>();
+  const droppedDuplicateIds: string[] = [];
+
+  // Prefer deterministic UUID or entry with uploaded photo & non-fallback category/unit
+  const scoreItem = (si: StallItem): number => {
+    let score = 0;
+    if (si.photo && si.photo.trim()) score += 40;
+    if (si.category && si.category !== 'Foodstuff') score += 20;
+    if (si.unit && si.unit !== 'unit') score += 10;
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(si.id)) score += 5;
+    if (si.id === 'si_glory_parfait_awka') score += 2;
+    return score;
+  };
+
+  for (const si of items) {
+    if (!si.id) continue;
+    // Collapse deterministic UUID vs original string ID
+    const aliasUuid = toDeterministicUuid(si.id);
+    const key = isGloryParfaitCandidate(si)
+      ? `glory_parfait::${si.stallId}`
+      : `id::${aliasUuid}`;
+
+    const existing = canonicalByKey.get(key);
+    if (!existing) {
+      canonicalByKey.set(key, si);
+      continue;
+    }
+
+    const siScore = scoreItem(si);
+    const exScore = scoreItem(existing);
+    const winner = siScore >= exScore ? si : existing;
+    const loser = winner === si ? existing : si;
+
+    if (loser.id && loser.id !== winner.id) {
+      droppedDuplicateIds.push(loser.id);
+    }
+
+    // Merge best non-empty photo & metadata from loser into winner
+    canonicalByKey.set(key, {
+      ...winner,
+      photo: winner.photo?.trim() || loser.photo?.trim() || '',
+      extraPhotos:
+        winner.extraPhotos && winner.extraPhotos.length > 0
+          ? winner.extraPhotos
+          : loser.extraPhotos,
+      category:
+        winner.category && winner.category !== 'Foodstuff'
+          ? winner.category
+          : loser.category || winner.category,
+      unit:
+        winner.unit && winner.unit !== 'unit'
+          ? winner.unit
+          : loser.unit || winner.unit,
+      description: winner.description || loser.description,
+    });
+  }
+
+  // Enforce canonical Glory Parfait fields on the single kept Glory Parfait item
+  const cleaned = Array.from(canonicalByKey.entries()).map(([key, item]) => {
+    if (key.startsWith('glory_parfait::')) {
+      return {
+        ...item,
+        itemName: 'Parfait',
+        category: 'Food/Drinks',
+        unit: 'cup',
+        price: 5000,
+        previousPrice: 5000,
+        hiddenByAdmin: false,
+        status: 'active' as const,
+      };
+    }
+    return item;
+  });
+
+  return { cleaned, droppedDuplicateIds };
+}
 
 function readLocalJson<T>(key: string, fallback: T): T {
   try {
@@ -1460,6 +1577,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [planSyncWarning, setPlanSyncWarning] = useState<string | null>(null);
   const vendorPlanDefinitionsRef = useRef<VendorPlanDefinition[]>(vendorPlanDefinitions);
   const vendorPlansVersionRef = useRef<number>(0);
+  const inFlightProductSaveRef = useRef<Map<string, Promise<void>>>(new Map());
+  const recentProductSaveRef = useRef<Map<string, { ts: number; itemId: string }>>(new Map());
   useEffect(() => {
     vendorPlanDefinitionsRef.current = vendorPlanDefinitions;
   }, [vendorPlanDefinitions]);
@@ -1958,20 +2077,42 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const mergeFetchedProducts = useCallback(
     (rows: Record<string, unknown>[], currentStalls: Stall[]): StallItem[] => {
       const cachedList = readLocalJson<StallItem[]>(LOCAL_STALL_ITEMS_KEY, SEED_STALL_ITEMS);
+      const productMetaMap = readProductMetaMap();
       const resultMap = new Map<string, StallItem>();
+      const aliasToExistingKey = new Map<string, string>();
+      const registerItemInMap = (item: StallItem) => {
+        resultMap.set(item.id, item);
+        aliasToExistingKey.set(item.id, item.id);
+        aliasToExistingKey.set(toDeterministicUuid(item.id), item.id);
+      };
+
       // Seed products as permanent base
       for (const p of SEED_STALL_ITEMS) {
-        if (p.id) resultMap.set(p.id, p);
+        if (p.id) registerItemInMap(p);
       }
       // Cached local products
       for (const p of cachedList) {
-        if (p.id) resultMap.set(p.id, p);
+        if (!p.id) continue;
+        const existingKey = aliasToExistingKey.get(p.id) || aliasToExistingKey.get(toDeterministicUuid(p.id));
+        if (existingKey && existingKey !== p.id) {
+          resultMap.delete(existingKey);
+        }
+        registerItemInMap(p);
       }
       const stallById = new Map<string, Stall>(currentStalls.map((s) => [s.id, s]));
       for (const row of rows) {
         const norm = normalizeProductRow(row);
         if (!norm.id) continue;
-        const prev = resultMap.get(norm.id);
+        const matchedKey =
+          aliasToExistingKey.get(norm.id) || aliasToExistingKey.get(toDeterministicUuid(norm.id));
+        const prev = matchedKey ? resultMap.get(matchedKey) : resultMap.get(norm.id);
+        if (matchedKey && matchedKey !== norm.id) {
+          resultMap.delete(matchedKey);
+        }
+        const savedMeta =
+          productMetaMap[norm.id] ||
+          (matchedKey ? productMetaMap[matchedKey] : undefined) ||
+          productMetaMap[toDeterministicUuid(norm.id)];
         const parentStall = stallById.get(norm.stallId);
         const prevPriceVal = prev?.price || 0;
         const detectedRemoteDrop =
@@ -1985,11 +2126,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               : prev?.previousPrice && prev.previousPrice > norm.price
                 ? prev.previousPrice
                 : norm.price;
-        resultMap.set(norm.id, {
+        registerItemInMap({
           ...(prev || {}),
           ...norm,
-          category: row.category ? norm.category : prev?.category || norm.category,
-          unit: row.unit ? norm.unit : prev?.unit || norm.unit,
+          category:
+            row.category || row.product_category
+              ? norm.category
+              : prev?.category || savedMeta?.category || norm.category,
+          unit:
+            row.unit || row.product_unit
+              ? norm.unit
+              : prev?.unit || savedMeta?.unit || norm.unit,
           previousPrice: resolvedPreviousPrice,
           pricingMode:
             row.pricingMode || row.pricing_mode
@@ -2031,7 +2178,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : norm.updatedAtMs ?? prev?.updatedAtMs,
         });
       }
-      return Array.from(resultMap.values());
+      return collapseDuplicateProductAliases(Array.from(resultMap.values())).cleaned;
     },
     []
   );
@@ -2679,6 +2826,49 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     // Products (Auto-seed 12 staple products if empty on initial boot; preserve cached products if remote empty)
     if (!productsRes.missingTable && !productsRes.error) {
       if (productsRes.rows.length > 0) {
+        // Delete any existing duplicate Glory Parfait rows directly in Supabase products table (keep 1 canonical Parfait ₦5,000/cup Food/Drinks)
+        let gloryParfaitDedupeDone = false;
+        try {
+          gloryParfaitDedupeDone = localStorage.getItem(GLORY_PARFAIT_DEDUPE_KEY) === '1';
+        } catch {
+          gloryParfaitDedupeDone = false;
+        }
+        const normalizedRemote = productsRes.rows.map(normalizeProductRow);
+        const gloryParfaitRemote = normalizedRemote.filter((it) => isGloryParfaitCandidate(it));
+        if (!gloryParfaitDedupeDone || gloryParfaitRemote.length > 1) {
+          if (gloryParfaitRemote.length > 0) {
+            const { cleaned, droppedDuplicateIds } = collapseDuplicateProductAliases(gloryParfaitRemote);
+            for (const dupId of droppedDuplicateIds) {
+              try {
+                await deleteResilient('products', dupId);
+              } catch {
+                // ignore if policy prevents anonymous delete
+              }
+            }
+            if (cleaned.length > 0) {
+              const canonicalGloryParfait = cleaned[0];
+              saveProductMetaEntry([canonicalGloryParfait.id, 'si_glory_parfait_awka'], {
+                category: 'Food/Drinks',
+                unit: 'cup',
+                itemName: 'Parfait',
+                stallId: canonicalGloryParfait.stallId,
+                price: 5000,
+                updatedAtMs: canonicalGloryParfait.updatedAtMs || Date.now(),
+              });
+              try {
+                await upsertResilient('products', serializeProductRow(canonicalGloryParfait));
+              } catch {
+                // ignore if policy prevents anonymous update
+              }
+            }
+          }
+          try {
+            localStorage.setItem(GLORY_PARFAIT_DEDUPE_KEY, '1');
+          } catch {
+            // ignore
+          }
+        }
+
         const loadedProducts = mergeFetchedProducts(productsRes.rows, resolvedStalls);
         setFsStallItems(loadedProducts);
         writeLocalJson(LOCAL_STALL_ITEMS_KEY, loadedProducts);
@@ -2935,23 +3125,32 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const rawMergedStallItems = useMemo<StallItem[]>(() => {
     const map = new Map<string, StallItem>();
-    const fsItemIds = new Set(fsStallItems.map((si) => si.id));
+    const fsItemIds = new Set<string>();
+    for (const si of fsStallItems) {
+      fsItemIds.add(si.id);
+      fsItemIds.add(toDeterministicUuid(si.id));
+    }
+    const gloryHasLiveParfait = fsStallItems.some(
+      (si) => si.status === 'active' && !si.isDeleted && isGloryParfaitCandidate(si)
+    );
     for (const si of SEED_STALL_ITEMS) {
       const mod = seedItemOverrides[si.id];
       if (mod?.deleted) continue;
       if (fsItemIds.has(si.id) || fsItemIds.has(toDeterministicUuid(si.id))) continue;
+      if (si.id === 'si_glory_parfait_awka' && gloryHasLiveParfait) continue;
       map.set(si.id, mod ? { ...si, ...mod } : si);
     }
     for (const si of fsStallItems) {
       map.set(si.id, si);
     }
-    return Array.from(map.values()).filter(
+    const activeOnly = Array.from(map.values()).filter(
       (si) =>
         si.status === 'active' &&
         !trashRegistry.products[si.id] &&
         !trashRegistry.stalls[si.stallId] &&
         !si.isDeleted
     );
+    return collapseDuplicateProductAliases(activeOnly).cleaned;
   }, [fsStallItems, seedItemOverrides, trashRegistry.products, trashRegistry.stalls]);
 
   const trashedStalls = useMemo<Stall[]>(() => {
@@ -6655,13 +6854,45 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const prevPrice = Math.round(Number(payload.previousPrice) || primaryPrice);
-      const resolvedCategory = categoryDirectory.resolveEffectiveCategory(
-        payload.category || 'Foodstuff'
-      );
+      const rawCatInput = (payload.category || 'Foodstuff').trim();
+      const resolvedCategory =
+        categoryDirectory.resolveEffectiveCategory(rawCatInput) || rawCatInput;
+      const cleanUnit = (payload.unit || 'unit').trim().slice(0, 40) || 'unit';
+
+      const idempotencyKey = !payload.stallItemId
+        ? `${targetStall.id}::${cleanName.toLowerCase()}::${primaryPrice}`
+        : null;
+
+      if (idempotencyKey) {
+        const existingInFlight = inFlightProductSaveRef.current.get(idempotencyKey);
+        if (existingInFlight) {
+          await existingInFlight;
+          return;
+        }
+        const recent = recentProductSaveRef.current.get(idempotencyKey);
+        if (recent && Date.now() - recent.ts < 10_000) {
+          return;
+        }
+        const alreadySavedRecently = fsStallItems.some(
+          (si) =>
+            si.status === 'active' &&
+            !si.isDeleted &&
+            si.stallId === targetStall.id &&
+            si.itemName.trim().toLowerCase() === cleanName.toLowerCase() &&
+            si.price === primaryPrice &&
+            Date.now() - (si.updatedAtMs || 0) < 10_000
+        );
+        if (alreadySavedRecently) {
+          return;
+        }
+      }
+
       const stallItemId =
         payload.stallItemId ||
         `si_${makeSafeId(cleanName)}_${Date.now().toString(36).slice(-4)}`;
-      const existing = stallItems.find((si) => si.id === stallItemId);
+      const existing = stallItems.find(
+        (si) => si.id === stallItemId || toDeterministicUuid(si.id) === stallItemId
+      );
       if (existing && !isAdmin && existing.stallId !== targetStall.id) {
         throw new Error(VENDOR_OWN_STALL_ONLY_MSG);
       }
@@ -6733,7 +6964,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         itemId: payload.itemId || existing?.itemId || `item_${makeSafeId(cleanName)}`,
         itemName: cleanName,
         category: resolvedCategory,
-        unit: (payload.unit || 'unit').trim().slice(0, 40),
+        unit: cleanUnit,
         price: primaryPrice,
         previousPrice: effectivePrevPrice,
         priceVaries: Boolean(payload.priceVaries),
@@ -6765,121 +6996,177 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         updatedAtMs: nowMs,
       };
 
-      const serializedProduct = serializeProductRow(newRecord);
-
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        const pendingQueue = readLocalJson<
-          Array<{ table: 'products' | 'stalls' | 'markets'; row: Record<string, unknown> }>
-        >('ego_ole_offline_sync_queue_v1', []);
-        const filteredQueue = pendingQueue.filter(
-          (q) => !(q.table === 'products' && q.row.id === stallItemId)
-        );
-        writeLocalJson('ego_ole_offline_sync_queue_v1', [
-          ...filteredQueue,
-          { table: 'products', row: serializedProduct },
-        ]);
-      } else {
-        // Ensure parent stall exists in Supabase stalls table before inserting/updating product (prevents products_stall_id_fkey)
-        const ownerVendorObj =
-          vendors.find((v) => v.role !== 'admin' && v.id === (targetStall.vendorId || targetStall.ownerId)) ||
-          (!adminPrivilege ? currentVendor : null);
-        const confirmedStallDbId = await ensureStallExistsInSupabase(targetStall, ownerVendorObj);
-        const effectiveDbStallId = confirmedStallDbId || targetStall.id;
-        const dbProductRow = serializeProductRow({
-          ...newRecord,
-          stallId: effectiveDbStallId,
-        });
-
-        let savedProductRows: Record<string, unknown>[];
-        try {
-          savedProductRows = await upsertResilient('products', dbProductRow);
-        } catch (err) {
-          const errMsg = err instanceof Error ? err.message : String(err);
-          if (/products_stall_id_fkey|foreign key/i.test(errMsg)) {
-            await upsertResilient(
-              'stalls',
-              serializeStallRow({ ...targetStall, id: effectiveDbStallId })
-            );
-            savedProductRows = await upsertResilient('products', dbProductRow);
-          } else {
-            throw err;
-          }
-        }
-        if (savedProductRows.length === 0) {
-          throw new Error('Supabase did not confirm saving this product. Check "products" table columns and RLS policy.');
-        }
-        if (newRecord.photo) {
-          const normalizedSaved = normalizeProductRow(savedProductRows[0]);
-          if ((normalizedSaved.photo || '').trim() !== newRecord.photo.trim()) {
-            throw new Error(
-              'Supabase saved the product, but did not save image_url. Ensure your Supabase "products" table has an image_url column.'
-            );
-          }
-        }
-      }
-
-      setFsStallItems((prev) => {
-        const next = prev.some((si) => si.id === stallItemId)
-          ? prev.map((si) => (si.id === stallItemId ? newRecord : si))
-          : [newRecord, ...prev];
-        writeLocalJson(LOCAL_STALL_ITEMS_KEY, next);
-        return next;
-      });
-
-      if (typeof navigator === 'undefined' || navigator.onLine) {
-        try {
-          await refreshProductsFromSupabase();
-        } catch {
-          // state & localStorage already reflect confirmed Supabase row
-        }
-      }
-
-      if (!existing) {
-        emitAppNotification({
-          type: 'new_item',
-          title: `New Price: ${newRecord.itemName}`,
-          message: `${formatNairaPlain(newRecord.price)} at ${targetStall.stallName} (${targetStall.marketName})`,
-          vendorId: targetStall.vendorId || targetStall.ownerId,
-          vendorName: targetStall.stallName,
-          vendorPhoto: targetStall.profileImage || targetStall.image,
-          vendorPhone: targetStall.phone,
+      const executeSave = async () => {
+        let confirmedId = stallItemId;
+        const serializedProduct = serializeProductRow(newRecord);
+        saveProductMetaEntry([stallItemId], {
+          category: resolvedCategory,
+          unit: cleanUnit,
+          itemName: cleanName,
           stallId: targetStall.id,
-          stallSlug: targetStall.slug,
-          stallLocation: formatStallLocationLabel(targetStall),
-          marketId: targetStall.marketId,
-          marketName: targetStall.marketName,
-          marketDay: targetStall.marketDay,
-          stallItemId: newRecord.id,
-          productName: newRecord.itemName,
-          productPhoto: newRecord.photo,
-          oldPrice: newRecord.previousPrice,
-          newPrice: newRecord.price,
+          price: primaryPrice,
+          updatedAtMs: nowMs,
         });
-        // Template 3: Reuse existing New Product push with exact Location, Vendor Display Name, Product Name, Price
-        if (!newRecord.hiddenByAdmin) {
-          const productPushLocation =
-            resolveMarketCity(targetStall) ||
-            (targetStall.customLocation || '').split(',')[0]?.trim() ||
-            targetStall.state ||
-            'South East';
-          void sendAutomatedTemplatePush({
-            templateNumber: 3,
-            state: targetStall.state,
-            location: productPushLocation,
-            realName: targetStall.vendorName,
-            brandName: targetStall.brandName,
-            stallName: targetStall.stallName,
-            productName: newRecord.itemName,
-            marketName: targetStall.marketName,
-            marketType:
-              targetStall.stallLocationType === 'online' ? 'Online' : 'Physical Market',
-            marketLocation: targetStall.customLocation || targetStall.marketName,
-            price: newRecord.price,
-            url: targetStall.slug ? `/stall/${targetStall.slug}` : '/markets',
-            dedupeKey: `product_add_${newRecord.id}`,
+
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          const pendingQueue = readLocalJson<
+            Array<{ table: 'products' | 'stalls' | 'markets'; row: Record<string, unknown> }>
+          >('ego_ole_offline_sync_queue_v1', []);
+          const filteredQueue = pendingQueue.filter(
+            (q) => !(q.table === 'products' && q.row.id === stallItemId)
+          );
+          writeLocalJson('ego_ole_offline_sync_queue_v1', [
+            ...filteredQueue,
+            { table: 'products', row: serializedProduct },
+          ]);
+        } else {
+          // Ensure parent stall exists in Supabase stalls table before inserting/updating product (prevents products_stall_id_fkey)
+          const ownerVendorObj =
+            vendors.find((v) => v.role !== 'admin' && v.id === (targetStall.vendorId || targetStall.ownerId)) ||
+            (!adminPrivilege ? currentVendor : null);
+          const confirmedStallDbId = await ensureStallExistsInSupabase(targetStall, ownerVendorObj);
+          const effectiveDbStallId = confirmedStallDbId || targetStall.id;
+          const dbProductRow = serializeProductRow({
+            ...newRecord,
+            stallId: effectiveDbStallId,
+          });
+
+          let savedProductRows: Record<string, unknown>[];
+          try {
+            savedProductRows = await upsertResilient('products', dbProductRow);
+          } catch (err) {
+            const errMsg = err instanceof Error ? err.message : String(err);
+            if (/products_stall_id_fkey|foreign key/i.test(errMsg)) {
+              await upsertResilient(
+                'stalls',
+                serializeStallRow({ ...targetStall, id: effectiveDbStallId })
+              );
+              savedProductRows = await upsertResilient('products', dbProductRow);
+            } else {
+              throw err;
+            }
+          }
+          if (savedProductRows.length === 0) {
+            throw new Error('Supabase did not confirm saving this product. Check "products" table columns and RLS policy.');
+          }
+          if (typeof savedProductRows[0]?.id === 'string' && savedProductRows[0].id.trim()) {
+            confirmedId = String(savedProductRows[0].id).trim();
+          }
+          if (newRecord.photo) {
+            const normalizedSaved = normalizeProductRow(savedProductRows[0]);
+            if ((normalizedSaved.photo || '').trim() !== newRecord.photo.trim()) {
+              throw new Error(
+                'Supabase saved the product, but did not save image_url. Ensure your Supabase "products" table has an image_url column.'
+              );
+            }
+          }
+        }
+
+        const confirmedRecord: StallItem = {
+          ...newRecord,
+          id: confirmedId,
+          category: resolvedCategory,
+          unit: cleanUnit,
+        };
+
+        saveProductMetaEntry([stallItemId, confirmedId], {
+          category: resolvedCategory,
+          unit: cleanUnit,
+          itemName: cleanName,
+          stallId: targetStall.id,
+          price: primaryPrice,
+          updatedAtMs: nowMs,
+        });
+
+        setFsStallItems((prev) => {
+          const targetUuid = toDeterministicUuid(confirmedId);
+          const filtered = prev.filter(
+            (si) =>
+              si.id !== stallItemId &&
+              si.id !== confirmedId &&
+              toDeterministicUuid(si.id) !== targetUuid
+          );
+          const next = collapseDuplicateProductAliases([confirmedRecord, ...filtered]).cleaned;
+          writeLocalJson(LOCAL_STALL_ITEMS_KEY, next);
+          return next;
+        });
+
+        if (idempotencyKey) {
+          recentProductSaveRef.current.set(idempotencyKey, {
+            ts: Date.now(),
+            itemId: confirmedId,
           });
         }
-      } else if (newRecord.price < existing.price) {
+
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          try {
+            await refreshProductsFromSupabase();
+          } catch {
+            // state & localStorage already reflect confirmed Supabase row
+          }
+        }
+
+        if (!existing) {
+          emitAppNotification({
+            type: 'new_item',
+            title: `New Price: ${confirmedRecord.itemName}`,
+            message: `${formatNairaPlain(confirmedRecord.price)} at ${targetStall.stallName} (${targetStall.marketName})`,
+            vendorId: targetStall.vendorId || targetStall.ownerId,
+            vendorName: targetStall.stallName,
+            vendorPhoto: targetStall.profileImage || targetStall.image,
+            vendorPhone: targetStall.phone,
+            stallId: targetStall.id,
+            stallSlug: targetStall.slug,
+            stallLocation: formatStallLocationLabel(targetStall),
+            marketId: targetStall.marketId,
+            marketName: targetStall.marketName,
+            marketDay: targetStall.marketDay,
+            stallItemId: confirmedRecord.id,
+            productName: confirmedRecord.itemName,
+            productPhoto: confirmedRecord.photo,
+            oldPrice: confirmedRecord.previousPrice,
+            newPrice: confirmedRecord.price,
+          });
+          // Template 3: Reuse existing New Product push with exact Location, Vendor Display Name, Product Name, Price
+          if (!confirmedRecord.hiddenByAdmin) {
+            const productPushLocation =
+              resolveMarketCity(targetStall) ||
+              (targetStall.customLocation || '').split(',')[0]?.trim() ||
+              targetStall.state ||
+              'South East';
+            void sendAutomatedTemplatePush({
+              templateNumber: 3,
+              state: targetStall.state,
+              location: productPushLocation,
+              realName: targetStall.vendorName,
+              brandName: targetStall.brandName,
+              stallName: targetStall.stallName,
+              productName: confirmedRecord.itemName,
+              marketName: targetStall.marketName,
+              marketType:
+                targetStall.stallLocationType === 'online' ? 'Online' : 'Physical Market',
+              marketLocation: targetStall.customLocation || targetStall.marketName,
+              price: confirmedRecord.price,
+              url: targetStall.slug ? `/stall/${targetStall.slug}` : '/markets',
+              dedupeKey: `product_add_${confirmedRecord.id}`,
+            });
+          }
+        }
+      };
+
+      const savePromise = executeSave();
+      if (idempotencyKey) {
+        inFlightProductSaveRef.current.set(idempotencyKey, savePromise);
+      }
+      try {
+        await savePromise;
+      } finally {
+        if (idempotencyKey) {
+          inFlightProductSaveRef.current.delete(idempotencyKey);
+        }
+      }
+
+      if (existing && newRecord.price < existing.price) {
         emitAppNotification({
           type: 'price_drop',
           title: `Price Drop: ${newRecord.itemName}`,

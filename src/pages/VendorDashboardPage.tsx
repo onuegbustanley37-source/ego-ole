@@ -382,6 +382,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const [photoLimitModalOpen, setPhotoLimitModalOpen] = useState(false);
   const [availableDays, setAvailableDays] = useState<MarketDay[]>(['Eke', 'Orie', 'Afor', 'Nkwo']);
   const [itemSaving, setItemSaving] = useState(false);
+  const saveProductLockRef = useRef(false);
   const [itemStatusMsg, setItemStatusMsg] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [inventoryBusyId, setInventoryBusyId] = useState<string | null>(null);
@@ -393,6 +394,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiSaving, setAiSaving] = useState(false);
+  const aiSaveLockRef = useRef(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiDraft, setAiDraft] = useState<AiStallRedesignDraft | null>(null);
 
@@ -1610,6 +1612,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const handleSaveProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!myStall) return;
+    if (saveProductLockRef.current || itemSaving) return;
     setFormError(null);
     setProductPhotoError(null);
     setItemStatusMsg(null);
@@ -1786,6 +1789,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     }
 
     const savedName = itemName.trim();
+    saveProductLockRef.current = true;
     setItemSaving(true);
     try {
       await saveStallItem({
@@ -1797,7 +1801,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             : undefined,
         itemName: savedName,
         category: effectiveCategory,
-        unit: itemUnit || 'unit',
+        unit: itemUnit.trim() || 'unit',
         price: pricingResult.price,
         previousPrice: pricingResult.previousPrice,
         priceVaries: pricingResult.priceVaries,
@@ -1832,6 +1836,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           : friendly
       );
     } finally {
+      saveProductLockRef.current = false;
       setItemSaving(false);
     }
   };
@@ -1912,6 +1917,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
   const handleAiAccept = async (draft: AiStallRedesignDraft) => {
     if (!myStall) return;
+    if (aiSaveLockRef.current || aiSaving) return;
     const { enhancedPhoto, suggestion } = draft;
     applyAiDraftToForm(draft);
 
@@ -1954,6 +1960,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       acceptVaries = true;
     }
 
+    aiSaveLockRef.current = true;
     setAiSaving(true);
     setAiError(null);
     try {
@@ -1966,7 +1973,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             : undefined,
         itemName: suggestion.suggestedTitle.trim(),
         category: effectiveCat,
-        unit: itemUnit || 'unit',
+        unit: itemUnit.trim() || 'unit',
         price: acceptPrice,
         previousPrice: acceptPrevPrice,
         priceVaries: acceptVaries,
@@ -2000,6 +2007,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         err instanceof Error ? err.message : 'Unable to save AI Redesigned product right now.'
       );
     } finally {
+      aiSaveLockRef.current = false;
       setAiSaving(false);
     }
   };
@@ -4342,7 +4350,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               >
                 {editingStallItemId ? <Check className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
                 {itemSaving
-                  ? 'Saving Product...'
+                  ? 'Saving...'
                   : editingStallItemId
                     ? 'Save Product Changes'
                     : onboardingPending
