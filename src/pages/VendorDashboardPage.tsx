@@ -1638,11 +1638,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     }
 
     if (atStarterLimit) {
-      setFormError(
-        `${planStatus.plan.name} plan is limited to ${planStatus.productLimit} ${
-          planStatus.productLimit === 1 ? 'product' : 'products'
-        }. Upgrade to add more.`
-      );
+      setFormError('You have reached your plan limit, upgrade to add more products');
       openPlanPaymentModal(nextUpgradePlan.id);
       return;
     }

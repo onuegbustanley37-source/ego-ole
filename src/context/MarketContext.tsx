@@ -6917,11 +6917,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             (si) => si.stallId === targetStall.id && si.status === 'active' && !si.isDeleted
           ).length;
           if (currentCount >= liveStatus.productLimit) {
-            throw new Error(
-              `Your ${liveStatus.plan.name} plan is limited to ${liveStatus.productLimit} ${
-                liveStatus.productLimit === 1 ? 'product' : 'products'
-              }. Upgrade your plan to add more.`
-            );
+            throw new Error('You have reached your plan limit, upgrade to add more products');
           }
         }
 
