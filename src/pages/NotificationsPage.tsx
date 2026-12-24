@@ -163,24 +163,6 @@ export const NotificationsPage: React.FC = () => {
             </Button>
           </div>
         </div>
-
-        {/* WhatsApp Opt-In Callout if not enabled yet */}
-        {!userNotificationPrefs.whatsappOptIn && (
-          <div className="mt-4 rounded-xl border border-[#25D366]/40 bg-[#25D366]/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-start sm:items-center gap-2.5 text-xs sm:text-sm text-[#FFFFFF]">
-              <MessageCircle className="h-5 w-5 text-[#25D366] shrink-0 mt-0.5 sm:mt-0" />
-              <span>
-                Turn on <strong>WhatsApp Price Updates</strong> to get instant market alerts even when you are not inside the app.
-              </span>
-            </div>
-            <Link
-              to="/profile"
-              className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90 text-xs font-extrabold shrink-0"
-            >
-              Enable WhatsApp Alerts
-            </Link>
-          </div>
-        )}
       </div>
 
       {/* Controls & Filter Bar */}

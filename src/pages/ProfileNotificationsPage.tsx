@@ -13,7 +13,6 @@ import {
   MessageCircle,
   Save,
   Send,
-  ShieldCheck,
   Store,
   User,
 } from 'lucide-react';
@@ -23,7 +22,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '../components/ui/card'
 import { Input } from '../components/ui/input';
 import { useMarket } from '../context/MarketContext';
 import { MARKET_DAYS } from '../lib/igboCalendar';
-import { SMART_WA_DAILY_LIMIT, getTodayIsoDate } from '../lib/notifications';
 import { getOneSignalInitState } from '../lib/pushNotifications';
 import { NotificationChannelPrefs, VENDOR_WHATSAPP_ONBOARDING_URL } from '../types/market';
 
@@ -93,13 +91,6 @@ export const ProfileNotificationsPage: React.FC = () => {
   const [displayName, setDisplayName] = useState(
     userNotificationPrefs.displayName || currentVendor?.brandName || 'Market Shopper'
   );
-  const [whatsappNumber, setWhatsappNumber] = useState(
-    userNotificationPrefs.whatsappNumber || currentVendor?.phone || ''
-  );
-  const [whatsappOptIn, setWhatsappOptIn] = useState(userNotificationPrefs.whatsappOptIn);
-  const [whatsappFrequency, setWhatsappFrequency] = useState<'smart_limit' | 'all'>(
-    userNotificationPrefs.whatsappFrequency
-  );
   const [scope, setScope] = useState<'followed_only' | 'all_markets'>(userNotificationPrefs.scope);
   const [marketSearch, setMarketSearch] = useState('');
   const [saving, setSaving] = useState(false);
@@ -140,28 +131,17 @@ export const ProfileNotificationsPage: React.FC = () => {
 
   useEffect(() => {
     setDisplayName(userNotificationPrefs.displayName || currentVendor?.brandName || 'Market Shopper');
-    setWhatsappNumber(userNotificationPrefs.whatsappNumber || currentVendor?.phone || '');
-    setWhatsappOptIn(userNotificationPrefs.whatsappOptIn);
-    setWhatsappFrequency(userNotificationPrefs.whatsappFrequency);
     setScope(userNotificationPrefs.scope);
   }, [userNotificationPrefs, currentVendor]);
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
-    const cleanPhone = whatsappNumber.replace(/[^\d+]/g, '').trim();
-    if (whatsappOptIn && cleanPhone.replace(/\D/g, '').length < 10) {
-      setErrorMsg('Please enter a valid 10+ digit WhatsApp number to receive WhatsApp alerts.');
-      return;
-    }
 
     setSaving(true);
     try {
       await updateUserNotificationPrefs({
         displayName: displayName.trim() || 'Market Shopper',
-        whatsappNumber: cleanPhone,
-        whatsappOptIn,
-        whatsappFrequency,
         scope,
       });
       setSavedNotice('Notification preferences saved across your profile.');
@@ -173,22 +153,15 @@ export const ProfileNotificationsPage: React.FC = () => {
     }
   };
 
-  const handleChannelToggle = async (
-    channel: 'app' | 'whatsapp',
-    key: keyof NotificationChannelPrefs
-  ) => {
-    const current = userNotificationPrefs[channel][key];
+  const handleChannelToggle = async (key: keyof NotificationChannelPrefs) => {
+    const current = userNotificationPrefs.app[key];
     await updateUserNotificationPrefs({
-      [channel]: {
-        ...userNotificationPrefs[channel],
+      app: {
+        ...userNotificationPrefs.app,
         [key]: !current,
       },
     });
   };
-
-  const todayYmd = getTodayIsoDate();
-  const waSentToday =
-    userNotificationPrefs.waDailyDate === todayYmd ? userNotificationPrefs.waDailyCount : 0;
 
   const filteredMarkets = markets.filter((m) => {
     const q = marketSearch.trim().toLowerCase();
@@ -235,7 +208,7 @@ export const ProfileNotificationsPage: React.FC = () => {
             Profile &gt; Notifications
           </h1>
           <p className="text-xs sm:text-sm text-[#555555] dark:text-[#CCCCCC]">
-            Control how EGO OLE sends price drops, new items, and 6:00 AM market day reminders on App &amp; WhatsApp.
+            Control how EGO OLE sends price drops, new items, and 6:00 AM market day reminders in-app and via push alerts.
           </p>
         </div>
         {notificationPermission !== 'granted' && notificationPermission !== 'unsupported' && (
@@ -266,7 +239,7 @@ export const ProfileNotificationsPage: React.FC = () => {
               <span
                 className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase ${
                   isPushEnabledForUser
-                    ? 'bg-[#25D366] text-[#FFFFFF]'
+                    ? 'bg-[#16A34A] text-[#FFFFFF]'
                     : 'bg-[#E5E5E5] dark:bg-[#262626] text-[#555555] dark:text-[#CCCCCC]'
                 }`}
               >
@@ -297,7 +270,7 @@ export const ProfileNotificationsPage: React.FC = () => {
               onClick={() => void handleTogglePushSwitch()}
               className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
                 isPushEnabledForUser
-                  ? 'bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90'
+                  ? 'bg-[#16A34A] text-[#FFFFFF] hover:bg-[#16A34A]/90'
                   : 'bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] hover:bg-[#1A1A1A]'
               }`}
             >
@@ -443,129 +416,57 @@ export const ProfileNotificationsPage: React.FC = () => {
       {/* Buyer Safe Pay Orders & Delivery Confirmation */}
       <BuyerSafePayOrdersSection />
 
-      {/* WhatsApp & Profile Card */}
+      {/* Shopper Profile Card */}
       <Card className="border-2 border-[#0A0A0A] dark:border-[#333333]">
         <CardHeader className="bg-[#0A0A0A] text-[#FFFFFF] rounded-t-xl">
           <CardTitle className="flex items-center gap-2 text-lg">
             <User className="h-5 w-5 text-[#D4AF37]" />
-            <span>Shopper Profile & WhatsApp Updates</span>
+            <span>Shopper Profile</span>
           </CardTitle>
         </CardHeader>
         <CardContent className="p-5 sm:p-6">
           <form onSubmit={handleSaveProfile} className="space-y-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="text-xs font-extrabold uppercase tracking-wide text-[#333333] dark:text-[#F5F5F5]">
-                  Your Name
-                </label>
-                <Input
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="e.g. Chinedu Okafor"
-                  className="h-11"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-extrabold uppercase tracking-wide text-[#333333] dark:text-[#F5F5F5] flex items-center gap-1.5">
-                  <MessageCircle className="h-3.5 w-3.5 text-[#25D366]" />
-                  <span>WhatsApp Number</span>
-                </label>
-                <Input
-                  type="tel"
-                  inputMode="tel"
-                  value={whatsappNumber}
-                  onChange={(e) => setWhatsappNumber(e.target.value)}
-                  placeholder="e.g. 0803 123 4567"
-                  className="h-11 font-mono"
-                />
-              </div>
+            <div className="max-w-md space-y-1.5">
+              <label className="text-xs font-extrabold uppercase tracking-wide text-[#333333] dark:text-[#F5F5F5]">
+                Your Name
+              </label>
+              <Input
+                value={displayName}
+                onChange={(e) => setDisplayName(e.target.value)}
+                placeholder="e.g. Chinedu Okafor"
+                className="h-11"
+              />
             </div>
 
-            <label className="flex items-start gap-3 rounded-xl border-2 border-[#25D366]/40 bg-[#25D366]/10 p-3.5 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={whatsappOptIn}
-                onChange={(e) => setWhatsappOptIn(e.target.checked)}
-                className="mt-0.5 h-5 w-5 accent-[#25D366] rounded cursor-pointer"
-              />
-              <div>
-                <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  Send me price updates on WhatsApp
-                </p>
-                <p className="text-xs text-[#333333] dark:text-[#CCCCCC]">
-                  Receive instant price drops, restocks, and 6:00 AM market reminders on your WhatsApp number.
-                </p>
-              </div>
-            </label>
-
-            {/* Anti-Spam & Scope Controls */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold uppercase tracking-wide text-[#8A6213] dark:text-[#D4AF37] flex items-center gap-1.5">
-                    <ShieldCheck className="h-4 w-4" />
-                    Anti-Spam WhatsApp Limit
-                  </span>
-                  <span className="text-[11px] font-mono text-[#555555] dark:text-[#CCCCCC]">
-                    Today: {waSentToday}/{whatsappFrequency === 'smart_limit' ? SMART_WA_DAILY_LIMIT : '∞'}
-                  </span>
-                </div>
-                <label className="flex items-start gap-2.5 text-xs cursor-pointer">
-                  <input
-                    type="radio"
-                    name="waFreq"
-                    checked={whatsappFrequency === 'smart_limit'}
-                    onChange={() => setWhatsappFrequency('smart_limit')}
-                    className="mt-0.5 accent-[#D4AF37]"
-                  />
-                  <span>
-                    <strong>Smart Limit (Max 3/day)</strong> — groups multiple updates from the same vendor within 1 hour into 1 clean message.
-                  </span>
-                </label>
-                <label className="flex items-start gap-2.5 text-xs cursor-pointer">
-                  <input
-                    type="radio"
-                    name="waFreq"
-                    checked={whatsappFrequency === 'all'}
-                    onChange={() => setWhatsappFrequency('all')}
-                    className="mt-0.5 accent-[#D4AF37]"
-                  />
-                  <span>
-                    <strong>All updates</strong> — receive every eligible price and stock alert without daily cap.
-                  </span>
-                </label>
-              </div>
-
-              <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] p-4 space-y-2.5">
-                <span className="text-xs font-extrabold uppercase tracking-wide text-[#8A6213] dark:text-[#D4AF37] block">
-                  Who Can Notify You
+            {/* Notification Scope Controls */}
+            <div className="max-w-md rounded-xl border border-[#E5E5E5] dark:border-[#333333] p-4 space-y-2.5">
+              <span className="text-xs font-extrabold uppercase tracking-wide text-[#8A6213] dark:text-[#D4AF37] block">
+                Who Can Notify You
+              </span>
+              <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                <input
+                  type="radio"
+                  name="notifScope"
+                  checked={scope === 'all_markets'}
+                  onChange={() => setScope('all_markets')}
+                  className="mt-0.5 accent-[#D4AF37]"
+                />
+                <span>
+                  <strong>All Markets & Vendors</strong> — get Southeast market price drops plus followed vendors.
                 </span>
-                <label className="flex items-start gap-2.5 text-xs cursor-pointer">
-                  <input
-                    type="radio"
-                    name="notifScope"
-                    checked={scope === 'all_markets'}
-                    onChange={() => setScope('all_markets')}
-                    className="mt-0.5 accent-[#D4AF37]"
-                  />
-                  <span>
-                    <strong>All Markets & Vendors</strong> — get Southeast market price drops plus followed vendors.
-                  </span>
-                </label>
-                <label className="flex items-start gap-2.5 text-xs cursor-pointer">
-                  <input
-                    type="radio"
-                    name="notifScope"
-                    checked={scope === 'followed_only'}
-                    onChange={() => setScope('followed_only')}
-                    className="mt-0.5 accent-[#D4AF37]"
-                  />
-                  <span>
-                    <strong>Followed Vendors & Saved Items Only</strong> — strict alerts only from vendors, products, or markets you follow.
-                  </span>
-                </label>
-              </div>
+              </label>
+              <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                <input
+                  type="radio"
+                  name="notifScope"
+                  checked={scope === 'followed_only'}
+                  onChange={() => setScope('followed_only')}
+                  className="mt-0.5 accent-[#D4AF37]"
+                />
+                <span>
+                  <strong>Followed Vendors & Saved Items Only</strong> — strict alerts only from vendors, products, or markets you follow.
+                </span>
+              </label>
             </div>
 
             {errorMsg && (
@@ -575,7 +476,7 @@ export const ProfileNotificationsPage: React.FC = () => {
             )}
 
             {savedNotice && (
-              <div className="rounded-xl border border-[#25D366] bg-[#25D366]/10 px-4 py-2.5 text-xs font-bold text-[#14532D] dark:text-[#25D366] flex items-center gap-2">
+              <div className="rounded-xl border border-[#16A34A] bg-[#16A34A]/10 px-4 py-2.5 text-xs font-bold text-[#14532D] dark:text-[#25D366] flex items-center gap-2">
                 <Check className="h-4 w-4" />
                 <span>{savedNotice}</span>
               </div>
@@ -589,24 +490,23 @@ export const ProfileNotificationsPage: React.FC = () => {
         </CardContent>
       </Card>
 
-      {/* App vs WhatsApp Separate Channel Toggles */}
+      {/* Notification Types (In-App Only) */}
       <Card className="border-2 border-[#E5E5E5] dark:border-[#333333]">
         <CardHeader>
           <CardTitle className="text-lg font-extrabold">
-            App & WhatsApp Notification Types
+            Notification Types
           </CardTitle>
         </CardHeader>
         <CardContent className="p-0">
           <div className="divide-y divide-[#E5E5E5] dark:divide-[#333333]">
             {CHANNEL_ROWS.map((row) => {
               const appOn = userNotificationPrefs.app[row.key];
-              const waOn = userNotificationPrefs.whatsapp[row.key];
               return (
                 <div
                   key={row.key}
                   className="p-4 sm:px-6 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                 >
-                  <div>
+                  <div className="min-w-0 pr-4">
                     <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
                       {row.label}
                     </p>
@@ -615,25 +515,14 @@ export const ProfileNotificationsPage: React.FC = () => {
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
-                      onClick={() => void handleChannelToggle('app', row.key)}
-                      className={`h-9 px-3.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
+                      onClick={() => void handleChannelToggle(row.key)}
+                      className={`h-10 px-5 rounded-xl text-xs font-extrabold transition-colors cursor-pointer ${
                         appOn
-                          ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                          ? 'bg-[#16A34A] text-[#FFFFFF]'
                           : 'bg-[#F5F5F5] dark:bg-[#1F1F1F] text-[#555555] dark:text-[#AAAAAA]'
                       }`}
                     >
                       In-App: {appOn ? 'ON' : 'OFF'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleChannelToggle('whatsapp', row.key)}
-                      className={`h-9 px-3.5 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
-                        waOn
-                          ? 'bg-[#25D366] text-[#FFFFFF]'
-                          : 'bg-[#F5F5F5] dark:bg-[#1F1F1F] text-[#555555] dark:text-[#AAAAAA]'
-                      }`}
-                    >
-                      WhatsApp: {waOn ? 'ON' : 'OFF'}
                     </button>
                   </div>
                 </div>
@@ -711,9 +600,9 @@ export const ProfileNotificationsPage: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => void toggleMarketReminder(mkt.id, !enabled)}
-                      className={`h-8 px-3 rounded-lg text-xs font-extrabold shrink-0 cursor-pointer ${
+                      className={`h-9 px-4 rounded-lg text-xs font-extrabold shrink-0 cursor-pointer ${
                         enabled
-                          ? 'bg-[#25D366] text-[#FFFFFF]'
+                          ? 'bg-[#16A34A] text-[#FFFFFF]'
                           : 'bg-[#F5F5F5] dark:bg-[#1F1F1F] text-[#555555] dark:text-[#AAAAAA]'
                       }`}
                     >

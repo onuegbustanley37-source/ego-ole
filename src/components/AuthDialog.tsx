@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, MessageCircle, Phone, PhoneCall, ShoppingBag, Store, User } from 'lucide-react';
+import { ArrowRight, Phone, PhoneCall, ShoppingBag, Store, User } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import {
   ADMIN_SUPPORT_PHONE_DISPLAY,
@@ -27,9 +27,7 @@ export const AuthDialog: React.FC = () => {
 
   const [buyerName, setBuyerName] = useState(userNotificationPrefs.displayName || '');
   const [phone, setPhone] = useState('');
-  const [waOptIn, setWaOptIn] = useState<boolean>(
-    userNotificationPrefs.whatsappOptIn !== false
-  );
+
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -56,7 +54,6 @@ export const AuthDialog: React.FC = () => {
         await enterVendorWithPhone(digits);
         await updateUserNotificationPrefs({
           whatsappNumber: digits,
-          whatsappOptIn: waOptIn,
         });
         setPhone('');
         setAuthModalOpen(false);
@@ -65,7 +62,6 @@ export const AuthDialog: React.FC = () => {
         await signInBuyer({
           name: buyerName.trim(),
           phone: digits,
-          whatsappOptIn: waOptIn,
         });
         setPhone('');
         setAuthModalOpen(false);
@@ -181,18 +177,7 @@ export const AuthDialog: React.FC = () => {
               />
             </div>
 
-            <label className="flex items-start gap-2.5 rounded-xl border border-[#25D366]/50 bg-[#25D366]/10 p-3 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={waOptIn}
-                onChange={(e) => setWaOptIn(e.target.checked)}
-                className="mt-0.5 h-4 w-4 accent-[#25D366] cursor-pointer"
-              />
-              <span className="text-xs font-bold text-[#0A0A0A] flex items-center gap-1.5 leading-snug">
-                <MessageCircle className="h-3.5 w-3.5 text-[#25D366] shrink-0" />
-                Send me market price updates on WhatsApp
-              </span>
-            </label>
+
 
             {errorMsg && (
               <div

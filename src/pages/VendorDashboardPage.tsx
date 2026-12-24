@@ -156,7 +156,6 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     deleteVendorStallItem,
     vendorRequests,
     vendorPlanDefinitions,
-    userNotificationPrefs,
     updateUserNotificationPrefs,
     myVendorPayoutBank,
     saveVendorPayoutBank,
@@ -315,7 +314,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const [stallName, setStallName] = useState('');
   const [vendorName, setVendorName] = useState('');
   const [phone, setPhone] = useState('+234');
-  const [waUpdatesOptIn, setWaUpdatesOptIn] = useState(userNotificationPrefs.whatsappOptIn);
+
   const [customState, setCustomState] = useState<SEState>(initialVendorState);
   const [customLga, setCustomLga] = useState<string>(STATE_LGAS[initialVendorState][0]);
   const [selectedTown, setSelectedTown] = useState<string>(
@@ -1571,7 +1570,6 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       await updateUserNotificationPrefs({
         displayName: vendorName.trim() || stallName.trim(),
         whatsappNumber: phone.trim(),
-        whatsappOptIn: waUpdatesOptIn,
       });
       if (extraCustom.length > 0) {
         setSelectedCats(finalCategories.slice(0, 12));
@@ -2700,17 +2698,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               />
             </div>
 
-            <label className="flex items-center gap-2.5 rounded-xl border border-[#25D366]/40 bg-[#25D366]/10 px-3 py-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={waUpdatesOptIn}
-                onChange={(e) => setWaUpdatesOptIn(e.target.checked)}
-                className="h-4 w-4 accent-[#25D366] cursor-pointer"
-              />
-              <span className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                Send me price updates on WhatsApp
-              </span>
-            </label>
+
 
             <div className="space-y-3">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
