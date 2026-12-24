@@ -71,6 +71,7 @@ import {
   updateResilient,
   upsertResilient,
   uploadStallImageToStorage,
+  writeLocalStallCoverageMeta,
 } from '../lib/supabase';
 import {
   getLagosTodayParts,
@@ -159,6 +160,7 @@ import {
   DEFAULT_PUSH_SETTINGS_CONFIG,
   DEFAULT_TRENDING_HERO_CONFIG,
   DEFAULT_USER_NOTIFICATION_PREFERENCES,
+  DeliveryCoverageLevel,
   ItemCategory,
   ManagedAdminItem,
   Market,
@@ -270,6 +272,8 @@ export interface SubmitVendorOnboardingPayload {
   pin?: string;
   city?: SECity;
   state?: SEState;
+  lga?: string;
+  town?: string;
   marketId?: string;
   marketName?: string;
   unlistedMarketName?: string;
@@ -278,6 +282,22 @@ export interface SubmitVendorOnboardingPayload {
   whatTheySell: string;
   categories?: ItemCategory[];
   stallImage?: string;
+  targetAudienceArea?: DeliveryCoverageLevel;
+  offersDelivery?: boolean;
+  deliveryFee?: number;
+  deliveryAreas?: string;
+  estimatedDeliveryTime?: string;
+  deliveryInMarketEnabled?: boolean;
+  deliveryInMarketFee?: number;
+  deliveryInTownEnabled?: boolean;
+  deliveryInTownFee?: number;
+  deliveryInLgaEnabled?: boolean;
+  deliveryInLgaFee?: number;
+  deliveryInStateEnabled?: boolean;
+  deliveryInStateFee?: number;
+  deliveryOtherSEEnabled?: boolean;
+  deliveryOtherSEFee?: number;
+  deliveryNote?: string;
 }
 
 export interface SubmitVendorOnboardingResult {
@@ -519,11 +539,21 @@ interface MarketContextValue {
     customLocation?: string;
     customState?: SEState;
     customLga?: string;
+    town?: string;
     townOrMarket?: string;
+    targetAudienceArea?: DeliveryCoverageLevel;
     pickupAvailable?: boolean;
     pickupLocation?: string;
+    offersDelivery?: boolean;
+    deliveryFee?: number;
+    deliveryAreas?: string;
+    estimatedDeliveryTime?: string;
+    deliveryInMarketEnabled?: boolean;
+    deliveryInMarketFee?: number;
     deliveryInTownEnabled?: boolean;
     deliveryInTownFee?: number;
+    deliveryInLgaEnabled?: boolean;
+    deliveryInLgaFee?: number;
     deliveryInStateEnabled?: boolean;
     deliveryInStateFee?: number;
     deliveryOtherSEEnabled?: boolean;
@@ -5676,11 +5706,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       customLocation?: string;
       customState?: SEState;
       customLga?: string;
+      town?: string;
       townOrMarket?: string;
+      targetAudienceArea?: DeliveryCoverageLevel;
       pickupAvailable?: boolean;
       pickupLocation?: string;
+      offersDelivery?: boolean;
+      deliveryFee?: number;
+      deliveryAreas?: string;
+      estimatedDeliveryTime?: string;
+      deliveryInMarketEnabled?: boolean;
+      deliveryInMarketFee?: number;
       deliveryInTownEnabled?: boolean;
       deliveryInTownFee?: number;
+      deliveryInLgaEnabled?: boolean;
+      deliveryInLgaFee?: number;
       deliveryInStateEnabled?: boolean;
       deliveryInStateFee?: number;
       deliveryOtherSEEnabled?: boolean;
@@ -5889,6 +5929,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         payload.locationType === 'online_only' ||
         payload.marketId === '__online_stall__' ||
         payload.marketId === '__online_only__';
+      const isHomeShopPayload =
+        payload.locationType === 'home_shop' ||
+        Boolean(payload.isHomeBased) ||
+        payload.marketId === '__home_shop__';
       const isOtherMarketPayload =
         payload.stallLocationType === 'other' ||
         payload.marketId === '__other_market__';
@@ -5897,18 +5941,26 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         payload.customState || marketObj?.state || 'Anambra';
       const lga =
         payload.customLga ||
-        (isOnlineStallPayload ? '' : marketObj?.lga || STATE_LGAS[state]?.[0] || 'Awka South');
+        marketObj?.lga ||
+        STATE_LGAS[state]?.[0] ||
+        'Awka South';
+      const resolvedTown =
+        (payload.town || '').trim() ||
+        marketObj?.town ||
+        (payload.townOrMarket || '').trim() ||
+        lga;
       const marketName = isOnlineStallPayload
         ? cleanCustomLocation || 'Online Stall - Delivery / Events'
         : isOtherMarketPayload
           ? cleanCustomLocation || payload.townOrMarket || 'Custom Location'
-          : payload.locationType === 'home_shop'
+          : isHomeShopPayload
             ? 'Home Shop'
             : marketObj?.name || payload.townOrMarket || 'Eke Awka Market';
       const marketDay = marketObj?.marketDay || 'Eke';
-      const resolvedMarketId = isOnlineStallPayload || isOtherMarketPayload
-        ? ''
-        : marketId || 'mkt_eke_awka';
+      const resolvedMarketId =
+        isOnlineStallPayload || isOtherMarketPayload || isHomeShopPayload
+          ? ''
+          : marketId || 'mkt_eke_awka';
       const resolvedStallLocationType: Stall['stallLocationType'] = isOnlineStallPayload
         ? 'online'
         : isOtherMarketPayload
@@ -6003,6 +6055,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         marketName,
         state,
         lga,
+        town: resolvedTown,
         marketDay,
         image: (payload.image || (existing ? existing.image : '')).trim(),
         profileImage: (payload.profileImage ?? (existing ? existing.profileImage : '')) || '',
@@ -6012,10 +6065,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         latitude: payload.latitude ?? existing?.latitude,
         longitude: payload.longitude ?? existing?.longitude,
         showExactLocation: payload.showExactLocation ?? existing?.showExactLocation ?? false,
-        isHomeBased: payload.locationType === 'home_shop' || Boolean(payload.isHomeBased),
+        isHomeBased: isHomeShopPayload,
         locationType: isOnlineStallPayload
           ? 'online_only'
-          : payload.locationType || (payload.isHomeBased ? 'home_shop' : 'in_market'),
+          : isHomeShopPayload
+            ? 'home_shop'
+            : payload.locationType || 'in_market',
         stallLocationType: resolvedStallLocationType,
         shopType: payload.shopType?.trim() || (isOnlineStallPayload ? 'Online Vendor' : existing?.shopType),
         customLocation: isOnlineStallPayload || isOtherMarketPayload ? cleanCustomLocation : undefined,
@@ -6028,20 +6083,57 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? existing?.approvalStatus || 'approved'
           : existing?.approvalStatus || 'pending',
         pictureHidden: existing?.pictureHidden || false,
-        townOrMarket: cleanCustomLocation || payload.townOrMarket?.trim() || marketName,
+        townOrMarket: resolvedTown || cleanCustomLocation || payload.townOrMarket?.trim() || marketName,
+        targetAudienceArea: payload.targetAudienceArea || existing?.targetAudienceArea,
         pickupAvailable: payload.pickupAvailable !== false,
         pickupLocation: payload.pickupLocation?.trim() || cleanCustomLocation || existing?.pickupLocation || marketName,
-        deliveryInTownEnabled: Boolean(payload.deliveryInTownEnabled),
-        deliveryInTownFee: Number(payload.deliveryInTownFee) || 0,
+        offersDelivery:
+          payload.offersDelivery !== undefined
+            ? Boolean(payload.offersDelivery)
+            : existing?.offersDelivery ??
+              Boolean(
+                payload.deliveryInMarketEnabled ||
+                  payload.deliveryInTownEnabled ||
+                  payload.deliveryInLgaEnabled ||
+                  payload.deliveryInStateEnabled ||
+                  payload.deliveryOtherSEEnabled
+              ),
+        deliveryFee:
+          payload.deliveryFee !== undefined
+            ? Math.max(0, Math.round(Number(payload.deliveryFee) || 0))
+            : existing?.deliveryFee,
+        deliveryAreas:
+          payload.deliveryAreas !== undefined
+            ? payload.deliveryAreas.trim() || undefined
+            : existing?.deliveryAreas,
+        estimatedDeliveryTime:
+          payload.estimatedDeliveryTime !== undefined
+            ? payload.estimatedDeliveryTime.trim() || undefined
+            : existing?.estimatedDeliveryTime,
+        deliveryInMarketEnabled: Boolean(payload.deliveryInMarketEnabled),
+        deliveryInMarketFee: Math.max(0, Math.round(Number(payload.deliveryInMarketFee) || 0)),
+        deliveryInTownEnabled: Boolean(
+          payload.deliveryInTownEnabled ??
+            (payload.offersDelivery &&
+              !payload.deliveryInMarketEnabled &&
+              !payload.deliveryInLgaEnabled &&
+              !payload.deliveryInStateEnabled &&
+              !payload.deliveryOtherSEEnabled)
+        ),
+        deliveryInTownFee: Math.max(0, Math.round(Number(payload.deliveryInTownFee ?? payload.deliveryFee) || 0)),
+        deliveryInLgaEnabled: Boolean(payload.deliveryInLgaEnabled),
+        deliveryInLgaFee: Math.max(0, Math.round(Number(payload.deliveryInLgaFee) || 0)),
         deliveryInStateEnabled: Boolean(payload.deliveryInStateEnabled),
-        deliveryInStateFee: Number(payload.deliveryInStateFee) || 0,
+        deliveryInStateFee: Math.max(0, Math.round(Number(payload.deliveryInStateFee) || 0)),
         deliveryOtherSEEnabled: Boolean(payload.deliveryOtherSEEnabled),
-        deliveryOtherSEFee: Number(payload.deliveryOtherSEFee) || 0,
+        deliveryOtherSEFee: Math.max(0, Math.round(Number(payload.deliveryOtherSEFee) || 0)),
         deliveryNote: payload.deliveryNote?.trim() || '',
         status: existing?.status || 'active',
         ownerId: safeOwnerId,
         updatedAtMs: nowMs,
       };
+
+      writeLocalStallCoverageMeta(cleanStall);
 
       // Save to Supabase database FIRST so all users worldwide receive verified data
       await ensureTableColumnsLoaded('stalls');
@@ -6057,10 +6149,24 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         marketId: cleanStall.marketId,
         state: cleanStall.state,
         lga: cleanStall.lga,
+        town: cleanStall.town,
+        targetAudienceArea: cleanStall.targetAudienceArea,
+        offersDelivery: cleanStall.offersDelivery,
+        deliveryInMarketEnabled: cleanStall.deliveryInMarketEnabled,
+        deliveryInMarketFee: cleanStall.deliveryInMarketFee,
+        deliveryInTownEnabled: cleanStall.deliveryInTownEnabled,
+        deliveryInTownFee: cleanStall.deliveryInTownFee,
+        deliveryInLgaEnabled: cleanStall.deliveryInLgaEnabled,
+        deliveryInLgaFee: cleanStall.deliveryInLgaFee,
+        deliveryInStateEnabled: cleanStall.deliveryInStateEnabled,
+        deliveryInStateFee: cleanStall.deliveryInStateFee,
+        deliveryOtherSEEnabled: cleanStall.deliveryOtherSEEnabled,
+        deliveryOtherSEFee: cleanStall.deliveryOtherSEFee,
         marketDay: cleanStall.marketDay,
         ownerId: safeOwnerId,
         updatedAtMs: nowMs,
       };
+      writeLocalStallCoverageMeta(confirmedStall);
       if (payload.image?.trim() && (confirmedStall.image || '').trim() !== payload.image.trim()) {
         throw new Error(
           'Stall row saved, but cover image column (cover_image_url / image_url) did not persist in Supabase.'
@@ -7341,7 +7447,42 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setCurrentVendor(vendor);
       writeLocalJson(VENDOR_SESSION_KEY, vendor);
 
-      const market = markets.find((m) => m.id === payload.marketId) || markets[0];
+      const isOnlineOnboarding = payload.marketId === '__online_only__' || payload.marketId === '__online_stall__';
+      const isHomeOnboarding = payload.marketId === '__home_shop__';
+      const isUnlistedOnboarding = payload.marketId === '__unlisted_market__';
+      const market =
+        !isOnlineOnboarding && !isHomeOnboarding && !isUnlistedOnboarding && payload.marketId
+          ? markets.find((m) => m.id === payload.marketId)
+          : undefined;
+      const resolvedOnboardingState: SEState = payload.state || market?.state || 'Anambra';
+      const resolvedOnboardingLga =
+        (payload.lga || '').trim() ||
+        market?.lga ||
+        STATE_LGAS[resolvedOnboardingState]?.[0] ||
+        'Awka South';
+      const resolvedOnboardingTown =
+        (payload.town || '').trim() || market?.town || resolvedOnboardingLga;
+      const resolvedOnboardingMarketName = isOnlineOnboarding
+        ? 'Online Stall'
+        : isHomeOnboarding
+          ? 'Home Shop'
+          : (payload.unlistedMarketName || '').trim() ||
+            payload.marketName ||
+            market?.name ||
+            `${resolvedOnboardingTown} Market`;
+
+      const onboardingHasAnyTier = Boolean(
+        payload.deliveryInMarketEnabled ||
+          payload.deliveryInTownEnabled ||
+          payload.deliveryInLgaEnabled ||
+          payload.deliveryInStateEnabled ||
+          payload.deliveryOtherSEEnabled
+      );
+      const onboardingOffersDelivery =
+        payload.offersDelivery !== undefined
+          ? Boolean(payload.offersDelivery)
+          : onboardingHasAnyTier;
+
       const stallId = `stall_${vendorId}`;
       const stall: Stall = {
         id: stallId,
@@ -7351,22 +7492,70 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         stallName: cleanStallName,
         brandName: onboardingHasDistinctBrand ? rawBrandOrStall : undefined,
         phone: cleanPhone,
-        marketId: market?.id || 'mkt_eke_awka',
-        marketName: payload.marketName || market?.name || 'Eke Awka Market',
-        state: payload.state || market?.state || 'Anambra',
-        lga: market?.lga || 'Awka South',
+        marketId: isOnlineOnboarding || isHomeOnboarding || isUnlistedOnboarding ? '' : market?.id || '',
+        marketName: resolvedOnboardingMarketName,
+        state: resolvedOnboardingState,
+        lga: resolvedOnboardingLga,
+        town: resolvedOnboardingTown,
+        townOrMarket: resolvedOnboardingTown,
         marketDay: market?.marketDay || 'Eke',
+        locationType: isOnlineOnboarding ? 'online_only' : isHomeOnboarding ? 'home_shop' : 'in_market',
+        stallLocationType: isOnlineOnboarding ? 'online' : isUnlistedOnboarding ? 'other' : 'physical',
+        isHomeBased: isHomeOnboarding,
         image: payload.stallImage || '/src/assets/images/stall_foodstuff_grains_1796057905689.jpg',
         description: cleanWhat,
         categories: payload.categories && payload.categories.length > 0 ? payload.categories : ['Foodstuff'],
+        targetAudienceArea: payload.targetAudienceArea,
+        pickupAvailable: true,
+        pickupLocation: resolvedOnboardingMarketName,
+        offersDelivery: onboardingOffersDelivery,
+        deliveryFee:
+          payload.deliveryFee !== undefined
+            ? Math.max(0, Math.round(Number(payload.deliveryFee) || 0))
+            : Math.max(0, Math.round(Number(payload.deliveryInTownFee) || 0)),
+        deliveryAreas: payload.deliveryAreas?.trim() || undefined,
+        estimatedDeliveryTime: payload.estimatedDeliveryTime?.trim() || undefined,
+        deliveryInMarketEnabled: Boolean(payload.deliveryInMarketEnabled),
+        deliveryInMarketFee: Math.max(0, Math.round(Number(payload.deliveryInMarketFee) || 0)),
+        deliveryInTownEnabled: Boolean(payload.deliveryInTownEnabled),
+        deliveryInTownFee: Math.max(0, Math.round(Number(payload.deliveryInTownFee) || 0)),
+        deliveryInLgaEnabled: Boolean(payload.deliveryInLgaEnabled),
+        deliveryInLgaFee: Math.max(0, Math.round(Number(payload.deliveryInLgaFee) || 0)),
+        deliveryInStateEnabled: Boolean(payload.deliveryInStateEnabled),
+        deliveryInStateFee: Math.max(0, Math.round(Number(payload.deliveryInStateFee) || 0)),
+        deliveryOtherSEEnabled: Boolean(payload.deliveryOtherSEEnabled),
+        deliveryOtherSEFee: Math.max(0, Math.round(Number(payload.deliveryOtherSEFee) || 0)),
+        deliveryNote: payload.deliveryNote?.trim() || '',
         approvalStatus: paymentSettings.planLockEnabled ? 'pending' : 'approved',
         status: 'active',
         ownerId: vendorId,
       };
 
+      writeLocalStallCoverageMeta(stall);
       const savedOnboardingStallRows = await upsertResilient('stalls', serializeStallRow(stall));
-      const confirmedStall =
-        savedOnboardingStallRows.length > 0 ? normalizeStallRow(savedOnboardingStallRows[0]) : stall;
+      const confirmedStall: Stall =
+        savedOnboardingStallRows.length > 0
+          ? {
+              ...stall,
+              ...normalizeStallRow(savedOnboardingStallRows[0]),
+              state: stall.state,
+              lga: stall.lga,
+              town: stall.town,
+              targetAudienceArea: stall.targetAudienceArea,
+              offersDelivery: stall.offersDelivery,
+              deliveryInMarketEnabled: stall.deliveryInMarketEnabled,
+              deliveryInMarketFee: stall.deliveryInMarketFee,
+              deliveryInTownEnabled: stall.deliveryInTownEnabled,
+              deliveryInTownFee: stall.deliveryInTownFee,
+              deliveryInLgaEnabled: stall.deliveryInLgaEnabled,
+              deliveryInLgaFee: stall.deliveryInLgaFee,
+              deliveryInStateEnabled: stall.deliveryInStateEnabled,
+              deliveryInStateFee: stall.deliveryInStateFee,
+              deliveryOtherSEEnabled: stall.deliveryOtherSEEnabled,
+              deliveryOtherSEFee: stall.deliveryOtherSEFee,
+            }
+          : stall;
+      writeLocalStallCoverageMeta(confirmedStall);
       try {
         await refreshStallsFromSupabase();
       } catch {

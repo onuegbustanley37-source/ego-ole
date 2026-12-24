@@ -189,6 +189,162 @@ export const STATE_LGAS: Record<SEState, string[]> = {
   ],
 };
 
+export const SE_STATES_IN_ORDER: SEState[] = ['Anambra', 'Enugu', 'Imo', 'Abia', 'Ebonyi'];
+
+export const SE_LGA_TOWNS: Record<SEState, Record<string, string[]>> = {
+  Anambra: {
+    Aguata: ['Ekwulobia', 'Igboukwu', 'Aguata', 'Umuchu', 'Uga'],
+    'Anambra East': ['Otuocha', 'Aguleri', 'Umueri', 'Nsugbe'],
+    'Anambra West': ['Nzam', 'Umueze Anam', 'Oroma-Etiti'],
+    Anaocha: ['Neni', 'Adazi-Nnukwu', 'Agulu', 'Ichida', 'Akwaeze'],
+    Aniocha: ['Neni', 'Adazi-Nnukwu', 'Agulu'],
+    'Awka North': ['Achalla', 'Amansea', 'Awba-Ofemili', 'Mgbakwu', 'Isuaniocha'],
+    'Awka South': ['Awka', 'Amawbia', 'Nibo', 'Nise', 'Okpuno', 'Ifite Awka'],
+    Ayamelum: ['Anaku', 'Omor', 'Ifite Ogwari', 'Igbakwu'],
+    Dunukofia: ['Ukpo', 'Umunnachi', 'Ifitedunu', 'Ukpo-Akpu'],
+    Ekwusigo: ['Ozubulu', 'Oraifite', 'Ichi', 'Ihembosi'],
+    'Idemili North': ['Ogidi', 'Nkpor', 'Abatete', 'Obosi', 'Umuoji'],
+    'Idemili South': ['Ojoto', 'Nnobi', 'Alor', 'Oba', 'Awka-Etiti'],
+    Ihiala: ['Ihiala', 'Okija', 'Uli', 'Azia', 'Mbosi'],
+    Njikoka: ['Abagana', 'Enugwu-Ukwu', 'Nawfia', 'Enugwu-Agidi'],
+    'Nnewi North': ['Nnewi', 'Otolo', 'Uruagu', 'Umudim', 'Nnewichi'],
+    'Nnewi South': ['Ukpor', 'Ezinifite', 'Utuh', 'Amichi', 'Osumenyi'],
+    Ogbaru: ['Atani', 'Okpoko', 'Odekpe', 'Iyiowa Odekpe', 'Ossomala'],
+    'Onitsha North': ['Onitsha', 'Inland Town', 'GRA Onitsha', 'Odoakpu'],
+    'Onitsha South': ['Onitsha', 'Fegge', 'Woliwo', 'Bridge Head'],
+    'Orumba North': ['Ajalli', 'Oko', 'Ufuma', 'Ndiowu', 'Ndikelionwu'],
+    'Orumba South': ['Umunze', 'Owerre-Ezukala', 'Ezira', 'Nawfija'],
+    Oyi: ['Nteje', 'Awkuzu', 'Ogbunike', 'Umunya', 'Nkwelle-Ezunaka'],
+  },
+  Enugu: {
+    Aninri: ['Ndeaboh', 'Oduma', 'Nenwe', 'Okpanku'],
+    Awgu: ['Awgu', 'Mgbowo', 'Owelli', 'Ihe'],
+    'Enugu East': ['Nkwo Nike', 'Abakpa Nike', 'Emene', 'Trans-Ekulu'],
+    'Enugu North': ['Enugu', 'Ogui', 'New Haven', 'Coal Camp', 'Independence Layout'],
+    'Enugu South': ['Uwani', 'Achara Layout', 'Awkunanaw', 'Garriki', 'Maryland'],
+    Ezeagu: ['Aguobu-Owa', 'Iwollo', 'Olo', 'Umumba Ndiuno'],
+    'Igbo Etiti': ['Ogbede', 'Aku', 'Ukehe', 'Ozalla'],
+    'Igbo Eze North': ['Enugu-Ezike', 'Ogrute', 'Ette'],
+    'Igbo Eze South': ['Ibagwa-Aka', 'Ovoko', 'Unadu'],
+    'Isi Uzo': ['Ikem', 'Eha-Amufu', 'Neke', 'Mbu'],
+    'Nkanu East': ['Amagunze', 'Nkerefi', 'Ugbawka', 'Nara'],
+    'Nkanu West': ['Agbani', 'Akpugo', 'Ozalla', 'Obe'],
+    Nsukka: ['Nsukka', 'Opi', 'Ede-Oballa', 'Obukpa', 'Lejja'],
+    'Oji River': ['Oji River', 'Achi', 'Inyi', 'Ugwuoba'],
+    Udenu: ['Obollo-Afor', 'Orba', 'Obollo-Eke', 'Ezimo'],
+    Udi: ['Udi', '9th Mile Corner', 'Ngwo', 'Abor', 'Eke'],
+    'Uzo Uwani': ['Umulokpa', 'Adani', 'Nimbo', 'Nsugbe-Uzo'],
+  },
+  Imo: {
+    'Aboh Mbaise': ['Aboh', 'Enyiogugu', 'Nguru', 'Lorji'],
+    'Ahiazu Mbaise': ['Afor Oru', 'Ogbe', 'Ekwereazu', 'Obohia'],
+    'Ehime Mbano': ['Ehime', 'Umunakanu', 'Nzerem'],
+    'Ezinihitte Mbaise': ['Itu', 'Chokoneze', 'Ife', 'Onicha Mbaise'],
+    'Ideato North': ['Urualla', 'Arondizuogu', 'Osina', 'Akokwa'],
+    'Ideato South': ['Dikenafai', 'Isiekenesi', 'Ntueke'],
+    'Ihitte/Uboma': ['Isinweke', 'Etiti', 'Amainyi'],
+    Ikeduru: ['Iho', 'Akabo', 'Atta', 'Amaimo'],
+    'Isiala Mbano': ['Umuelemai', 'Amaraku', 'Osu', 'Anara'],
+    Isu: ['Umundugba', 'Amandugba', 'Ekwe'],
+    Mbaitoli: ['Nwaorieubi', 'Egbeada', 'Orodo', 'Mbieri'],
+    'Ngor Okpala': ['Umuneke', 'Obiangwu', 'Logara', 'Okpala'],
+    Njaba: ['Nnenasa', 'Okwudor', 'Atta'],
+    Nkwerre: ['Nkwerre', 'Amaokpara', 'Owerre-Nkworji'],
+    Nwangele: ['Amaigbo', 'Abba', 'Isu'],
+    Obowo: ['Otoko', 'Alike', 'Avutu'],
+    Oguta: ['Oguta', 'Izombe', 'Egbuoma'],
+    'Ohaji/Egbema': ['Mmahu', 'Egbema', 'Umuagwo', 'Assa'],
+    Okigwe: ['Okigwe', 'Ihube', 'Umulolo'],
+    Orlu: ['Orlu', 'Amaifeke', 'Owerre-Ebeiri', 'Umuna'],
+    Orsu: ['Awo-Idemili', 'Orsu-Ihiteukwa', 'Eziawa'],
+    'Oru East': ['Omuma', 'Awo-Omamma', 'Amiri'],
+    'Oru West': ['Mgbidi', 'Nempi', 'Elelem'],
+    'Owerri Municipal': ['Owerri', 'Douglas', 'Ama JK', 'Ikenegbu'],
+    'Owerri North': ['Orie Uratta', 'Emekuku', 'Orji', 'Egbu', 'Awaka'],
+    'Owerri West': ['Umuguma', 'Nekede', 'Ihiagwa', 'Obinze', 'Irete'],
+    Unuimo: ['Umuna', 'Okwe', 'Ihube'],
+  },
+  Abia: {
+    'Aba North': ['Aba', 'Eziama', 'Ariaria', 'Ogbor Hill'],
+    'Aba South': ['Aba', 'Asa Road', 'Ngwa Road', 'Cemetery'],
+    Arochukwu: ['Arochukwu', 'Ututu', 'Ihechiowa'],
+    Bende: ['Bende', 'Uzuakoli', 'Item', 'Alayi'],
+    Ikwuano: ['Isiala Oboro', 'Ndoro', 'Ariam', 'Oloko'],
+    'Isiala Ngwa North': ['Okpuala Ngwa', 'Nbawsi', 'Nsulu'],
+    'Isiala Ngwa South': ['Omoba', 'Mbutu', 'Ovungwu'],
+    Isuikwuato: ['Mbalano', 'Uturu', 'Ovim', 'Amiyi'],
+    'Obi Ngwa': ['Mgboko', 'Alaukwu', 'Amapu'],
+    Ohafia: ['Ebem Ohafia', 'Abiriba', 'Nkporo', 'Asaga'],
+    'Osisioma Ngwa': ['Osisioma', 'Aba', 'Uratta'],
+    Ugwunagbo: ['Ugwunagbo', 'Asa', 'Ihie'],
+    'Ukwa East': ['Akwete', 'Azumini', 'Obohia'],
+    'Ukwa West': ['Oke Ikpe', 'Obehie', 'Owaza', 'Asa'],
+    'Umuahia North': ['Umuahia', 'Ibeku', 'Isi Gate', 'Ohuhu'],
+    'Umuahia South': ['Apumiri', 'Ubakala', 'Olokoro', 'Old Umuahia'],
+    'Umu Nneochi': ['Nkwagu', 'Isuochi', 'Leru', 'Lomara'],
+  },
+  Ebonyi: {
+    Abakaliki: ['Abakaliki', 'Kpirikpiri', 'Azuiyiokwu', 'Nkaliki'],
+    'Afikpo North': ['Afikpo', 'Ehugbo', 'Unwana', 'Ozizza'],
+    'Afikpo South': ['Nguzu Edda', 'Ekoli Edda', 'Owutu Edda'],
+    Ebonyi: ['Ugbodo', 'Ishieke', 'Kpirikpiri', 'Nkaleke'],
+    'Ezza North': ['Ebiaji', 'Imoha', 'Ekka', 'Oriuzor'],
+    'Ezza South': ['Onueke', 'Amuzu', 'Ameka'],
+    Ikwo: ['Onuabonyi', 'Ndufu-Alike', 'Echara'],
+    Ishielu: ['Ezillo', 'Nkalagu', 'Ntezi'],
+    Ivo: ['Ishiagu', 'Akaeze', 'Ihie'],
+    Izzi: ['Iboko', 'Nwofe', 'Igbeagu'],
+    Ohaozara: ['Obiozara', 'Uburu', 'Okposi', 'Ugwulangwu'],
+    Ohaukwu: ['Ezzamgbo', 'Ngbo', 'Effium'],
+    Onicha: ['Isu', 'Onicha', 'Oshiri', 'Ukawu'],
+  },
+};
+
+export function getTownsForStateAndLga(
+  state: SEState | '',
+  lga: string,
+  marketsList: Market[] = []
+): string[] {
+  if (!state || !lga) return [];
+  const baseTowns = SE_LGA_TOWNS[state]?.[lga] || [];
+  const marketTowns = marketsList
+    .filter((m) => m.status !== 'archived' && m.state === state && m.lga === lga)
+    .map((m) => (m.town || '').trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const combined: string[] = [];
+  for (const t of [...baseTowns, ...marketTowns]) {
+    const clean = t.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    combined.push(clean);
+  }
+  return combined.length > 0 ? combined : [lga];
+}
+
+export function getMarketsForStateAndLga(
+  state: SEState | '',
+  lga: string,
+  marketsList: Market[] = [],
+  town?: string
+): Market[] {
+  if (!state || !lga) return [];
+  const cleanTown = (town || '').trim().toLowerCase();
+  const matching = marketsList.filter(
+    (m) => m.status !== 'archived' && m.state === state && m.lga === lga
+  );
+  return [...matching].sort((a, b) => {
+    if (cleanTown) {
+      const aTownMatch = (a.town || '').trim().toLowerCase() === cleanTown ? 0 : 1;
+      const bTownMatch = (b.town || '').trim().toLowerCase() === cleanTown ? 0 : 1;
+      if (aTownMatch !== bTownMatch) return aTownMatch - bTownMatch;
+    }
+    return a.name.localeCompare(b.name);
+  });
+}
+
 export const STALL_PHOTO_PRESETS = [
   {
     label: 'Foodstuff & Grains Stall',

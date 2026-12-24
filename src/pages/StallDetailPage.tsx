@@ -25,6 +25,7 @@ import {
   ShieldCheck,
   ShoppingCart,
   Trash2,
+  Truck,
   WifiOff,
   Landmark,
 } from 'lucide-react';
@@ -34,7 +35,9 @@ import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
   getAvailableDeliveryOptions,
   getEffectiveVendorTown,
+  getTargetAudienceLabel,
   resolveStallDeliveryConfig,
+  stallOffersDelivery,
 } from '../lib/deliveryUtils';
 import {
   compressImageForStorageUpload,
@@ -673,6 +676,12 @@ export const StallDetailPage: React.FC = () => {
                   )}
                   <span aria-hidden="true">·</span>
                   <span>{stall.state.toUpperCase()}</span>
+                  {stallOffersDelivery(stall) && (
+                    <span className="inline-flex items-center gap-1 rounded bg-emerald-600 px-2 py-0.5 text-[10px] font-extrabold text-white">
+                      <Truck className="h-3 w-3" />
+                      Delivers
+                    </span>
+                  )}
                 </div>
 
                 {(() => {
@@ -787,17 +796,25 @@ export const StallDetailPage: React.FC = () => {
                 {(() => {
                   const cfg = resolveStallDeliveryConfig(stall);
                   const options = getAvailableDeliveryOptions(stall);
+                  const audienceLabel = getTargetAudienceLabel(cfg.targetAudienceArea);
                   return (
                     <div className="rounded-xl border border-[#D4AF37]/50 bg-[#141414] p-3.5 space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-xs font-extrabold uppercase tracking-wider text-[#D4AF37]">
-                          Delivery &amp; Pickup ({cfg.vendorTown}, {cfg.vendorState})
+                          Delivery &amp; Pickup ({cfg.vendorTown}, {cfg.vendorLga}, {cfg.vendorState})
                         </p>
-                        {cfg.pickupAvailable && cfg.pickupLocation && (
-                          <span className="text-[11px] font-semibold text-[#FFFFFF]/80">
-                            Pickup point: {cfg.pickupLocation}
-                          </span>
-                        )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          {audienceLabel && (
+                            <span className="rounded bg-[#16A34A]/20 border border-[#16A34A]/50 px-2 py-0.5 text-[11px] font-bold text-[#86EFAC]">
+                              Target Audience: {audienceLabel}
+                            </span>
+                          )}
+                          {cfg.pickupAvailable && cfg.pickupLocation && (
+                            <span className="text-[11px] font-semibold text-[#FFFFFF]/80">
+                              Pickup point: {cfg.pickupLocation}
+                            </span>
+                          )}
+                        </div>
                       </div>
                       <div className="flex flex-wrap gap-2">
                         {!cfg.pickupAvailable && (
@@ -818,6 +835,20 @@ export const StallDetailPage: React.FC = () => {
                           </span>
                         ))}
                       </div>
+                      {(cfg.deliveryAreas || cfg.estimatedDeliveryTime) && (
+                        <div className="flex flex-wrap gap-3 text-[11px] text-[#FFFFFF]/85">
+                          {cfg.deliveryAreas && (
+                            <span>
+                              <strong className="text-[#D4AF37]">Delivery Areas:</strong> {cfg.deliveryAreas}
+                            </span>
+                          )}
+                          {cfg.estimatedDeliveryTime && (
+                            <span>
+                              <strong className="text-[#D4AF37]">Estimated Time:</strong> {cfg.estimatedDeliveryTime}
+                            </span>
+                          )}
+                        </div>
+                      )}
                       {cfg.deliveryNote && (
                         <p className="text-[11px] text-[#FFFFFF]/80">
                           Note: {cfg.deliveryNote}

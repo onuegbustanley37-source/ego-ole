@@ -116,10 +116,20 @@ export interface Stall {
   approvalStatus?: 'pending' | 'approved' | 'rejected';
   pictureHidden?: boolean;
   townOrMarket?: string;
+  town?: string;
+  targetAudienceArea?: DeliveryCoverageLevel;
   pickupAvailable?: boolean;
   pickupLocation?: string;
+  offersDelivery?: boolean;
+  deliveryFee?: number;
+  deliveryAreas?: string;
+  estimatedDeliveryTime?: string;
+  deliveryInMarketEnabled?: boolean;
+  deliveryInMarketFee?: number;
   deliveryInTownEnabled?: boolean;
   deliveryInTownFee?: number;
+  deliveryInLgaEnabled?: boolean;
+  deliveryInLgaFee?: number;
   deliveryInStateEnabled?: boolean;
   deliveryInStateFee?: number;
   deliveryOtherSEEnabled?: boolean;
@@ -379,7 +389,20 @@ export type OrderStatus = 'pending' | 'confirmed' | 'completed' | 'cancelled';
 export type OrderPriceStatus = 'pending' | 'confirmed' | 'price_changed';
 export type OrderDeliveryStatus = 'preparing' | 'delivered' | 'confirmed_by_buyer' | 'disputed';
 export type OrderEscrowStatus = 'not_applicable' | 'held' | 'released' | 'on_hold_dispute';
-export type OrderDeliveryType = 'pickup' | 'in_town' | 'in_state' | 'other_se_state';
+export type DeliveryCoverageLevel =
+  | 'market_only'
+  | 'town_only'
+  | 'lga_only'
+  | 'state_only'
+  | 'all_south_east';
+
+export type OrderDeliveryType =
+  | 'pickup'
+  | 'in_market'
+  | 'in_town'
+  | 'in_lga'
+  | 'in_state'
+  | 'other_se_state';
 
 export interface Order {
   id: string;

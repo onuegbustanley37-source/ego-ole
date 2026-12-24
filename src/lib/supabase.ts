@@ -2,6 +2,7 @@ import { createClient, type SupabaseClient, type User as SupabaseUser } from '@s
 import type {
   Advert,
   AppInstallRecord,
+  DeliveryCoverageLevel,
   Market,
   MarketDay,
   Order,
@@ -1424,6 +1425,73 @@ export async function ensureVendorExistsInSupabase(
   return null;
 }
 
+const LOCAL_STALL_COVERAGE_META_KEY = 'ego_ole_stall_coverage_meta_v1';
+
+export interface LocalStallCoverageMeta {
+  state?: SEState;
+  lga?: string;
+  town?: string;
+  stallNumber?: string;
+  targetAudienceArea?: DeliveryCoverageLevel;
+  offersDelivery?: boolean;
+  deliveryFee?: number;
+  deliveryAreas?: string;
+  estimatedDeliveryTime?: string;
+  deliveryInMarketEnabled?: boolean;
+  deliveryInMarketFee?: number;
+  deliveryInTownEnabled?: boolean;
+  deliveryInTownFee?: number;
+  deliveryInLgaEnabled?: boolean;
+  deliveryInLgaFee?: number;
+  deliveryInStateEnabled?: boolean;
+  deliveryInStateFee?: number;
+  deliveryOtherSEEnabled?: boolean;
+  deliveryOtherSEFee?: number;
+}
+
+function readLocalStallCoverageMeta(): Record<string, LocalStallCoverageMeta> {
+  if (typeof window === 'undefined' || !window.localStorage) return {};
+  try {
+    const raw = window.localStorage.getItem(LOCAL_STALL_COVERAGE_META_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, LocalStallCoverageMeta>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function writeLocalStallCoverageMeta(stall: Stall): void {
+  if (typeof window === 'undefined' || !window.localStorage || !stall?.id) return;
+  try {
+    const current = readLocalStallCoverageMeta();
+    current[stall.id] = {
+      state: stall.state,
+      lga: stall.lga,
+      town: stall.town,
+      stallNumber: stall.stallNumber,
+      targetAudienceArea: stall.targetAudienceArea,
+      offersDelivery: stall.offersDelivery,
+      deliveryFee: stall.deliveryFee,
+      deliveryAreas: stall.deliveryAreas,
+      estimatedDeliveryTime: stall.estimatedDeliveryTime,
+      deliveryInMarketEnabled: Boolean(stall.deliveryInMarketEnabled),
+      deliveryInMarketFee: Number(stall.deliveryInMarketFee) || 0,
+      deliveryInTownEnabled: Boolean(stall.deliveryInTownEnabled),
+      deliveryInTownFee: Number(stall.deliveryInTownFee) || 0,
+      deliveryInLgaEnabled: Boolean(stall.deliveryInLgaEnabled),
+      deliveryInLgaFee: Number(stall.deliveryInLgaFee) || 0,
+      deliveryInStateEnabled: Boolean(stall.deliveryInStateEnabled),
+      deliveryInStateFee: Number(stall.deliveryInStateFee) || 0,
+      deliveryOtherSEEnabled: Boolean(stall.deliveryOtherSEEnabled),
+      deliveryOtherSEFee: Number(stall.deliveryOtherSEFee) || 0,
+    };
+    window.localStorage.setItem(LOCAL_STALL_COVERAGE_META_KEY, JSON.stringify(current));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 export function normalizeStallRow(row: Record<string, unknown>): Stall {
   const rawStatus = str(row.status, 'active').toLowerCase();
   const status: Stall['status'] =
@@ -1525,8 +1593,65 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
         ? 'verified'
         : undefined;
 
+  const stallIdStr = str(row.id) || `stall_${Date.now()}`;
+  const localCov = readLocalStallCoverageMeta()[stallIdStr];
+  const rawTown = str(row.town) || localCov?.town || undefined;
+  const rawTargetAudience = (str(row.targetAudienceArea ?? row.target_audience_area) ||
+    localCov?.targetAudienceArea ||
+    undefined) as DeliveryCoverageLevel | undefined;
+  const deliveryInMarketEnabled =
+    row.deliveryInMarketEnabled != null || row.delivery_in_market_enabled != null
+      ? bool(row.deliveryInMarketEnabled ?? row.delivery_in_market_enabled, false)
+      : Boolean(localCov?.deliveryInMarketEnabled);
+  const deliveryInMarketFee =
+    row.deliveryInMarketFee != null || row.delivery_in_market_fee != null
+      ? num(row.deliveryInMarketFee ?? row.delivery_in_market_fee, 0)
+      : Number(localCov?.deliveryInMarketFee || 0);
+  const deliveryInLgaEnabled =
+    row.deliveryInLgaEnabled != null || row.delivery_in_lga_enabled != null
+      ? bool(row.deliveryInLgaEnabled ?? row.delivery_in_lga_enabled, false)
+      : Boolean(localCov?.deliveryInLgaEnabled);
+  const deliveryInLgaFee =
+    row.deliveryInLgaFee != null || row.delivery_in_lga_fee != null
+      ? num(row.deliveryInLgaFee ?? row.delivery_in_lga_fee, 0)
+      : Number(localCov?.deliveryInLgaFee || 0);
+  const deliveryInTownEnabled =
+    row.deliveryInTownEnabled != null || row.delivery_in_town_enabled != null
+      ? bool(row.deliveryInTownEnabled ?? row.delivery_in_town_enabled, false)
+      : Boolean(localCov?.deliveryInTownEnabled);
+  const deliveryInTownFee =
+    row.deliveryInTownFee != null || row.delivery_in_town_fee != null
+      ? num(row.deliveryInTownFee ?? row.delivery_in_town_fee, 0)
+      : Number(localCov?.deliveryInTownFee || 0);
+  const deliveryInStateEnabled =
+    row.deliveryInStateEnabled != null || row.delivery_in_state_enabled != null
+      ? bool(row.deliveryInStateEnabled ?? row.delivery_in_state_enabled, false)
+      : Boolean(localCov?.deliveryInStateEnabled);
+  const deliveryInStateFee =
+    row.deliveryInStateFee != null || row.delivery_in_state_fee != null
+      ? num(row.deliveryInStateFee ?? row.delivery_in_state_fee, 0)
+      : Number(localCov?.deliveryInStateFee || 0);
+  const deliveryOtherSEEnabled =
+    row.deliveryOtherSEEnabled != null || row.delivery_other_se_enabled != null
+      ? bool(row.deliveryOtherSEEnabled ?? row.delivery_other_se_enabled, false)
+      : Boolean(localCov?.deliveryOtherSEEnabled);
+  const deliveryOtherSEFee =
+    row.deliveryOtherSEFee != null || row.delivery_other_se_fee != null
+      ? num(row.deliveryOtherSEFee ?? row.delivery_other_se_fee, 0)
+      : Number(localCov?.deliveryOtherSEFee || 0);
+  const normalizedOffersDelivery =
+    row.offersDelivery != null || row.offers_delivery != null
+      ? bool(row.offersDelivery ?? row.offers_delivery, false)
+      : typeof localCov?.offersDelivery === 'boolean'
+        ? localCov.offersDelivery
+        : deliveryInMarketEnabled ||
+          deliveryInTownEnabled ||
+          deliveryInLgaEnabled ||
+          deliveryInStateEnabled ||
+          deliveryOtherSEEnabled;
+
   return {
-    id: str(row.id) || `stall_${Date.now()}`,
+    id: stallIdStr,
     slug: str(row.slug) || undefined,
     vendorId: str(row.vendorId ?? row.vendor_id) || undefined,
     vendorName: safeOwnerName,
@@ -1538,12 +1663,13 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     accountName: stallHasWrongSafePayBank ? undefined : rawStallAcctName || undefined,
     marketId: detectedOnline ? '' : rawMarketId,
     marketName: resolvedMarketName,
-    state: normalizeState(row.state),
-    lga: str(row.lga) || (detectedOnline ? '' : 'Awka South'),
+    state: normalizeState(localCov?.state || row.state),
+    lga: str(row.lga) || localCov?.lga || (detectedOnline ? '' : 'Awka South'),
+    town: rawTown,
     marketDay: normalizeMarketDay(row.marketDay ?? row.market_day),
     image: resolvedCover,
     profileImage: resolvedProfile,
-    stallNumber: str(row.stallNumber ?? row.stall_number) || undefined,
+    stallNumber: str(row.stallNumber ?? row.stall_number) || localCov?.stallNumber || undefined,
     areaName: str(row.areaName ?? row.area_name ?? row.custom_location ?? row.location) || undefined,
     landmark: str(row.landmark) || undefined,
     latitude: row.latitude != null ? num(row.latitude) : undefined,
@@ -1558,15 +1684,35 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     categories: strArray(row.items ?? row.categories, ['Foodstuff']),
     approvalStatus,
     pictureHidden: bool(row.pictureHidden ?? row.picture_hidden, false),
-    townOrMarket: resolvedLocation || undefined,
+    townOrMarket: resolvedLocation || rawTown || undefined,
+    targetAudienceArea: rawTargetAudience,
     pickupAvailable: bool(row.pickupAvailable ?? row.pickup_available, true),
     pickupLocation: str(row.pickupLocation ?? row.pickup_location) || undefined,
-    deliveryInTownEnabled: bool(row.deliveryInTownEnabled ?? row.delivery_in_town_enabled, false),
-    deliveryInTownFee: num(row.deliveryInTownFee ?? row.delivery_in_town_fee, 0),
-    deliveryInStateEnabled: bool(row.deliveryInStateEnabled ?? row.delivery_in_state_enabled, false),
-    deliveryInStateFee: num(row.deliveryInStateFee ?? row.delivery_in_state_fee, 0),
-    deliveryOtherSEEnabled: bool(row.deliveryOtherSEEnabled ?? row.delivery_other_se_enabled, false),
-    deliveryOtherSEFee: num(row.deliveryOtherSEFee ?? row.delivery_other_se_fee, 0),
+    offersDelivery: normalizedOffersDelivery,
+    deliveryFee:
+      row.deliveryFee != null || row.delivery_fee != null
+        ? num(row.deliveryFee ?? row.delivery_fee, 0)
+        : localCov?.deliveryFee !== undefined
+          ? Number(localCov.deliveryFee)
+          : deliveryInTownFee || undefined,
+    deliveryAreas:
+      str(row.deliveryAreas ?? row.delivery_areas) ||
+      localCov?.deliveryAreas ||
+      (/Areas:\s*([^·]+)/i.exec(str(row.deliveryNote ?? row.delivery_note))?.[1]?.trim() || undefined),
+    estimatedDeliveryTime:
+      str(row.estimatedDeliveryTime ?? row.estimated_delivery_time) ||
+      localCov?.estimatedDeliveryTime ||
+      (/Est\. delivery:\s*([^·]+)/i.exec(str(row.deliveryNote ?? row.delivery_note))?.[1]?.trim() || undefined),
+    deliveryInMarketEnabled,
+    deliveryInMarketFee,
+    deliveryInTownEnabled,
+    deliveryInTownFee,
+    deliveryInLgaEnabled,
+    deliveryInLgaFee,
+    deliveryInStateEnabled,
+    deliveryInStateFee,
+    deliveryOtherSEEnabled,
+    deliveryOtherSEFee,
     deliveryNote: str(row.deliveryNote ?? row.delivery_note) || undefined,
     status,
     ownerId: str(row.ownerId ?? row.owner_id ?? row.vendorId ?? row.vendor_id) || 'seed_vendor',
@@ -1641,6 +1787,7 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     market_name: marketLabel,
     state: s.state,
     lga: s.lga,
+    ...(s.town ? { town: s.town } : {}),
     marketDay: s.marketDay,
     market_day: s.marketDay,
     image: coverUrl,
@@ -1667,16 +1814,31 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     approval_status: s.approvalStatus || 'approved',
     pictureHidden: Boolean(s.pictureHidden),
     picture_hidden: Boolean(s.pictureHidden),
-    townOrMarket: s.townOrMarket || s.marketName,
-    town_or_market: s.townOrMarket || s.marketName,
+    townOrMarket: s.townOrMarket || s.town || s.marketName,
+    town_or_market: s.townOrMarket || s.town || s.marketName,
+    ...(s.targetAudienceArea ? { targetAudienceArea: s.targetAudienceArea, target_audience_area: s.targetAudienceArea } : {}),
     pickupAvailable: s.pickupAvailable !== false,
     pickup_available: s.pickupAvailable !== false,
     pickupLocation: s.pickupLocation || '',
     pickup_location: s.pickupLocation || '',
+    offersDelivery: Boolean(s.offersDelivery),
+    offers_delivery: Boolean(s.offersDelivery),
+    deliveryFee: s.deliveryFee ?? s.deliveryInTownFee ?? 0,
+    delivery_fee: s.deliveryFee ?? s.deliveryInTownFee ?? 0,
+    ...(s.deliveryAreas ? { deliveryAreas: s.deliveryAreas, delivery_areas: s.deliveryAreas } : {}),
+    ...(s.estimatedDeliveryTime ? { estimatedDeliveryTime: s.estimatedDeliveryTime, estimated_delivery_time: s.estimatedDeliveryTime } : {}),
+    deliveryInMarketEnabled: Boolean(s.deliveryInMarketEnabled),
+    delivery_in_market_enabled: Boolean(s.deliveryInMarketEnabled),
+    deliveryInMarketFee: s.deliveryInMarketFee || 0,
+    delivery_in_market_fee: s.deliveryInMarketFee || 0,
     deliveryInTownEnabled: Boolean(s.deliveryInTownEnabled),
     delivery_in_town_enabled: Boolean(s.deliveryInTownEnabled),
-    deliveryInTownFee: s.deliveryInTownFee || 0,
-    delivery_in_town_fee: s.deliveryInTownFee || 0,
+    deliveryInTownFee: s.deliveryInTownFee ?? s.deliveryFee ?? 0,
+    delivery_in_town_fee: s.deliveryInTownFee ?? s.deliveryFee ?? 0,
+    deliveryInLgaEnabled: Boolean(s.deliveryInLgaEnabled),
+    delivery_in_lga_enabled: Boolean(s.deliveryInLgaEnabled),
+    deliveryInLgaFee: s.deliveryInLgaFee || 0,
+    delivery_in_lga_fee: s.deliveryInLgaFee || 0,
     deliveryInStateEnabled: Boolean(s.deliveryInStateEnabled),
     delivery_in_state_enabled: Boolean(s.deliveryInStateEnabled),
     deliveryInStateFee: s.deliveryInStateFee || 0,

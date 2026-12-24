@@ -1,9 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Heart, Search, SlidersHorizontal, Store } from 'lucide-react';
+import { Heart, Search, SlidersHorizontal, Store, Truck } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { resolveMarketCity, SE_CITY_FILTERS } from '../data/igboMarkets';
 import { normalizeCategoryKey } from '../lib/categoryUtils';
+import { stallOffersDelivery } from '../lib/deliveryUtils';
 import { MARKET_DAYS } from '../lib/igboCalendar';
 import {
   getEffectivePriceBounds,
@@ -441,7 +442,7 @@ export const StallsPage: React.FC = () => {
                         </p>
                       )}
 
-                      <div className="pt-0.5">
+                      <div className="pt-0.5 flex flex-wrap items-center gap-1.5">
                         {lowest !== null ? (
                           <p className="text-[11px] sm:text-xs font-mono tabular-nums font-bold text-[#D4AF37] truncate">
                             From {formatNaira(lowest)}
@@ -451,6 +452,12 @@ export const StallsPage: React.FC = () => {
                             Prices updating soon
                           </p>
                         ) : null}
+                        {stallOffersDelivery(stall) && (
+                          <span className="inline-flex items-center gap-1 rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-extrabold text-white shrink-0">
+                            <Truck className="h-2.5 w-2.5" />
+                            Delivers
+                          </span>
+                        )}
                       </div>
                     </div>
 

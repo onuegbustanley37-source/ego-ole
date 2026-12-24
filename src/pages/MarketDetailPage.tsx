@@ -12,9 +12,11 @@ import {
   PlusCircle,
   Store,
   Tag,
+  Truck,
   X,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { stallOffersDelivery } from '../lib/deliveryUtils';
 import { ONLY_ADMIN_CAN_CHANGE_MSG } from '../lib/picturePermissions';
 import { SECityFilter } from '../types/market';
 import { resolveMarketCity, resolveMarketTown, SE_CITIES } from '../data/igboMarkets';
@@ -648,9 +650,17 @@ export const MarketDetailPage: React.FC = () => {
 
                   <div className="p-3.5 space-y-2">
                     <div className="space-y-0.5">
-                      <h3 className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-1">
-                        {stall.stallName}
-                      </h3>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <h3 className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-1">
+                          {stall.stallName}
+                        </h3>
+                        {stallOffersDelivery(stall) && (
+                          <span className="inline-flex items-center gap-1 rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-extrabold text-white shrink-0">
+                            <Truck className="h-2.5 w-2.5" />
+                            Delivers
+                          </span>
+                        )}
+                      </div>
                       <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/80 truncate">
                         {stall.marketName} · {stall.lga}, {stall.state}
                       </p>

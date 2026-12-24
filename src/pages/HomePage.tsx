@@ -10,8 +10,10 @@ import {
   ExternalLink,
   MapPin,
   Store,
+  Truck,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
+import { stallOffersDelivery } from '../lib/deliveryUtils';
 import { SEHighlightsCarousel } from '../components/SEHighlightsCarousel';
 import { resolveMarketCity, resolveMarketTown, SE_CITY_FILTERS, SE_STATES } from '../data/igboMarkets';
 import {
@@ -1862,11 +1864,19 @@ export const HomePage: React.FC = () => {
                           {stall.marketName} · {stall.state}
                         </p>
                       )}
-                      <p className="text-xs sm:text-sm font-black font-mono text-[#D4AF37] truncate tabular-nums">
-                        {startingPrice !== null
-                          ? `From ${formatNaira(startingPrice)}`
-                          : `${count} items`}
-                      </p>
+                      <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                        <p className="text-xs sm:text-sm font-black font-mono text-[#D4AF37] truncate tabular-nums">
+                          {startingPrice !== null
+                            ? `From ${formatNaira(startingPrice)}`
+                            : `${count} items`}
+                        </p>
+                        {stallOffersDelivery(stall) && (
+                          <span className="inline-flex items-center gap-1 rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-extrabold text-white shrink-0">
+                            <Truck className="h-2.5 w-2.5" />
+                            Delivers
+                          </span>
+                        )}
+                      </div>
                     </div>
                   </Link>
 

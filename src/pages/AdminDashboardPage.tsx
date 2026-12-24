@@ -54,7 +54,13 @@ import {
   Crown,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
-import { SE_STATES, STATE_LGAS } from '../data/igboMarkets';
+import {
+  getMarketsForStateAndLga,
+  getTownsForStateAndLga,
+  SE_STATES,
+  SE_STATES_IN_ORDER,
+  STATE_LGAS,
+} from '../data/igboMarkets';
 import { MARKET_DAYS } from '../lib/igboCalendar';
 import { cleanAccountDigits, isOwnerSafePayAccount, NIGERIAN_BANKS } from '../lib/bankUtils';
 import {
@@ -163,6 +169,11 @@ import { AdminPushSettingsCard } from '../components/AdminPushSettingsCard';
 import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { PhoneNamePinResetForm } from '../components/PhoneNamePinResetForm';
 import { StallPictureUploader } from '../components/StallPictureUploader';
+import {
+  EMPTY_SOUTH_EAST_DELIVERY_VALUE,
+  SouthEastDeliveryFields,
+  SouthEastDeliveryFormValue,
+} from '../components/SouthEastDeliveryFields';
 import { VerifiedVendorBadge } from '../components/TrustSignals';
 import { getAdminPlatformAnalytics } from '../lib/trustAndWallet';
 import { Button } from '../components/ui/button';
@@ -472,6 +483,10 @@ export const AdminDashboardPage: React.FC = () => {
   const [stallFormName, setStallFormName] = useState('');
   const [stallFormVendorName, setStallFormVendorName] = useState('');
   const [stallFormPhone, setStallFormPhone] = useState('');
+  const [stallFormState, setStallFormState] = useState<SEState | ''>('');
+  const [stallFormLga, setStallFormLga] = useState('');
+  const [stallFormTown, setStallFormTown] = useState('');
+  const [stallFormCustomTown, setStallFormCustomTown] = useState('');
   const [stallFormMarketId, setStallFormMarketId] = useState('');
   const [stallFormStallNumber, setStallFormStallNumber] = useState('');
   const [stallFormShopType, setStallFormShopType] = useState('');
@@ -493,6 +508,8 @@ export const AdminDashboardPage: React.FC = () => {
   const [editVendorPhone, setEditVendorPhone] = useState('');
   const [stallFormBusy, setStallFormBusy] = useState(false);
   const [stallFormError, setStallFormError] = useState<string | null>(null);
+  const [stallFormDeliveryConfig, setStallFormDeliveryConfig] =
+    useState<SouthEastDeliveryFormValue>(EMPTY_SOUTH_EAST_DELIVERY_VALUE);
 
   // Plan Payments & Payment Settings State
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
@@ -2293,6 +2310,10 @@ export const AdminDashboardPage: React.FC = () => {
     setStallFormName('');
     setStallFormPhone('');
     setStallFormCategory('');
+    setStallFormState('');
+    setStallFormLga('');
+    setStallFormTown('');
+    setStallFormCustomTown('');
     setStallFormMarketId('');
     setStallFormStallNumber('');
     setStallFormShopType('');
@@ -2304,6 +2325,7 @@ export const AdminDashboardPage: React.FC = () => {
     setStallFormBankName('');
     setStallFormAccountNumber('');
     setStallFormAccountName('');
+    setStallFormDeliveryConfig(EMPTY_SOUTH_EAST_DELIVERY_VALUE);
   };
 
   const handleAdminCreateStallSubmit = async (e: React.FormEvent) => {
@@ -2323,11 +2345,18 @@ export const AdminDashboardPage: React.FC = () => {
     const cleanPhone = normalizeVendorPhone(stallFormPhone);
     const cleanCategory = stallFormCategory.trim();
     const cleanStallNumber = stallFormStallNumber.trim();
+    const chosenState = stallFormState;
+    const chosenLga = stallFormLga.trim();
+    const effectiveTown =
+      stallFormTown === '__other_town__' ? stallFormCustomTown.trim() : stallFormTown.trim();
     const isOnlineStallSelection = stallFormMarketId === '__online_stall__';
+    const isHomeShopSelection = stallFormMarketId === '__home_shop__';
     const isOtherMarketSelection = stallFormMarketId === '__other_market__';
     const cleanCustomLocation = stallFormCustomLocation.trim();
     const chosenMarketId =
-      isOnlineStallSelection || isOtherMarketSelection ? '' : stallFormMarketId.trim();
+      isOnlineStallSelection || isHomeShopSelection || isOtherMarketSelection
+        ? ''
+        : stallFormMarketId.trim();
 
     if (!cleanVendorName || cleanVendorName.length < 2) {
       setStallFormError('Vendor Name is required.');
@@ -2349,12 +2378,39 @@ export const AdminDashboardPage: React.FC = () => {
       setStallFormError('Please select a Business Category.');
       return;
     }
-    if (!stallFormMarketId.trim()) {
-      setStallFormError('Please select a Market, Online Stall, or Other Market.');
+    if (!chosenState) {
+      setStallFormError('Please select a South East State.');
       return;
     }
-    if ((isOnlineStallSelection || isOtherMarketSelection) && cleanCustomLocation.length < 3) {
-      setStallFormError('Custom Location is required when Online Stall or Other Market is selected.');
+    if (!chosenLga) {
+      setStallFormError('Please select an LGA for the selected State.');
+      return;
+    }
+    if (!effectiveTown) {
+      setStallFormError('Please select or enter a Town for this LGA.');
+      return;
+    }
+    if (!stallFormMarketId.trim()) {
+      setStallFormError('Please select a Market, Home Shop, Online Stall, or Other Market.');
+      return;
+    }
+    if ((isOnlineStallSelection || isOtherMarketSelection || isHomeShopSelection) && cleanCustomLocation.length < 3) {
+      setStallFormError('Custom Location / Street Address is required for Home Shop, Online Stall, or Other Market.');
+      return;
+    }
+    if (!stallFormDeliveryConfig.targetAudienceArea) {
+      setStallFormError('Please select a Target Audience Area.');
+      return;
+    }
+    if (
+      stallFormDeliveryConfig.offersDelivery &&
+      !stallFormDeliveryConfig.deliveryInMarketEnabled &&
+      !stallFormDeliveryConfig.deliveryInTownEnabled &&
+      !stallFormDeliveryConfig.deliveryInLgaEnabled &&
+      !stallFormDeliveryConfig.deliveryInStateEnabled &&
+      !stallFormDeliveryConfig.deliveryOtherSEEnabled
+    ) {
+      setStallFormError('Please enable at least one Delivery Coverage option and set its Delivery Fee.');
       return;
     }
     if (!selectedVendorPlanId.trim()) {
@@ -2366,7 +2422,9 @@ export const AdminDashboardPage: React.FC = () => {
       ? cleanCustomLocation
       : isOtherMarketSelection
         ? cleanCustomLocation
-        : markets.find((m) => m.id === chosenMarketId)?.name || '';
+        : isHomeShopSelection
+          ? `Home Shop (${effectiveTown})`
+          : markets.find((m) => m.id === chosenMarketId)?.name || effectiveTown;
 
     const cleanBankName = stallFormBankName.trim();
     const cleanAcctNum = cleanAccountDigits(stallFormAccountNumber);
@@ -2439,12 +2497,56 @@ export const AdminDashboardPage: React.FC = () => {
         }
       }
 
+      const dCfg = stallFormDeliveryConfig;
+      const feeMarket = dCfg.deliveryInMarketEnabled
+        ? Math.max(0, Math.round(Number(dCfg.deliveryInMarketFee) || 0))
+        : 0;
+      const feeTown = dCfg.deliveryInTownEnabled
+        ? Math.max(0, Math.round(Number(dCfg.deliveryInTownFee) || 0))
+        : 0;
+      const feeLga = dCfg.deliveryInLgaEnabled
+        ? Math.max(0, Math.round(Number(dCfg.deliveryInLgaFee) || 0))
+        : 0;
+      const feeState = dCfg.deliveryInStateEnabled
+        ? Math.max(0, Math.round(Number(dCfg.deliveryInStateFee) || 0))
+        : 0;
+      const feeAllSe = dCfg.deliveryOtherSEEnabled
+        ? Math.max(0, Math.round(Number(dCfg.deliveryOtherSEFee) || 0))
+        : 0;
+      const activeTierFees = [
+        dCfg.deliveryInMarketEnabled ? feeMarket : null,
+        dCfg.deliveryInTownEnabled ? feeTown : null,
+        dCfg.deliveryInLgaEnabled ? feeLga : null,
+        dCfg.deliveryInStateEnabled ? feeState : null,
+        dCfg.deliveryOtherSEEnabled ? feeAllSe : null,
+      ].filter((f): f is number => f !== null);
+      const primaryDeliveryFee =
+        dCfg.offersDelivery && activeTierFees.length > 0 ? Math.min(...activeTierFees) : 0;
+
+      const cleanDeliveryAreas = dCfg.offersDelivery ? (dCfg.deliveryAreas || '').trim() : '';
+      const cleanEstimatedTime = dCfg.offersDelivery
+        ? (dCfg.estimatedDeliveryTime || '').trim()
+        : '';
+      const builtDeliveryNote = dCfg.offersDelivery
+        ? [
+            cleanDeliveryAreas ? `Areas: ${cleanDeliveryAreas}` : '',
+            cleanEstimatedTime ? `Est. delivery: ${cleanEstimatedTime}` : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : '';
+
       const createdStallId = await saveVendorStall({
         targetVendorId,
         vendorName: cleanVendorName,
         stallName: cleanStallName,
         phone: cleanPhone,
-        marketId: chosenMarketId,
+        marketId: isHomeShopSelection ? '__home_shop__' : isOnlineStallSelection ? '__online_stall__' : isOtherMarketSelection ? '__other_market__' : chosenMarketId,
+        customState: chosenState,
+        customLga: chosenLga,
+        town: effectiveTown,
+        townOrMarket: effectiveTown,
+        targetAudienceArea: dCfg.targetAudienceArea || undefined,
         stallLocationType: isOnlineStallSelection
           ? 'online'
           : isOtherMarketSelection
@@ -2452,41 +2554,59 @@ export const AdminDashboardPage: React.FC = () => {
             : 'physical',
         locationType: isOnlineStallSelection
           ? 'online_only'
-          : stallFormShopType === 'Home-Based'
+          : isHomeShopSelection || stallFormShopType === 'Home-Based'
             ? 'home_shop'
             : 'in_market',
+        isHomeBased: isHomeShopSelection || stallFormShopType === 'Home-Based',
         shopType: stallFormShopType || (isOnlineStallSelection ? 'Online Vendor' : undefined),
         stallNumber: cleanStallNumber || undefined,
-        customLocation: isOnlineStallSelection || isOtherMarketSelection ? cleanCustomLocation : undefined,
+        customLocation: isOnlineStallSelection || isOtherMarketSelection || isHomeShopSelection ? cleanCustomLocation : undefined,
         areaName:
-          isOnlineStallSelection || isOtherMarketSelection
+          isOnlineStallSelection || isOtherMarketSelection || isHomeShopSelection
             ? cleanCustomLocation
-            : cleanStallNumber || undefined,
+            : cleanStallNumber || effectiveTown || undefined,
         image: stallFormCoverImage.trim(),
         profileImage: stallFormProfileImage.trim() || undefined,
         description:
           stallFormDescription.trim() ||
           (isOnlineStallSelection
             ? `${cleanStallName} — Online Stall (${cleanCustomLocation}).`
-            : `Fresh goods from ${cleanStallName} at ${marketLabelForDesc || 'Market'}.`),
+            : `Fresh goods from ${cleanStallName} in ${effectiveTown}, ${chosenState}.`),
         categories: [cleanCategory],
         planId: selectedVendorPlanId,
         bankName: cleanBankName,
         accountNumber: cleanAcctNum,
         accountName: cleanAcctName,
+        offersDelivery: dCfg.offersDelivery,
+        deliveryFee: primaryDeliveryFee,
+        deliveryAreas: cleanDeliveryAreas || undefined,
+        estimatedDeliveryTime: cleanEstimatedTime || undefined,
+        deliveryInMarketEnabled: dCfg.offersDelivery && dCfg.deliveryInMarketEnabled,
+        deliveryInMarketFee: feeMarket,
+        deliveryInTownEnabled: dCfg.offersDelivery && dCfg.deliveryInTownEnabled,
+        deliveryInTownFee: feeTown,
+        deliveryInLgaEnabled: dCfg.offersDelivery && dCfg.deliveryInLgaEnabled,
+        deliveryInLgaFee: feeLga,
+        deliveryInStateEnabled: dCfg.offersDelivery && dCfg.deliveryInStateEnabled,
+        deliveryInStateFee: feeState,
+        deliveryOtherSEEnabled: dCfg.offersDelivery && dCfg.deliveryOtherSEEnabled,
+        deliveryOtherSEFee: feeAllSe,
+        deliveryNote: builtDeliveryNote,
       });
 
       setSelectedStallId(createdStallId);
       setShowCreateStallForm(false);
       setModMsg(
-        `New stall "${cleanStallName}" created for ${cleanVendorName} (${cleanPhone})${
-          isOnlineStallSelection ? ' as Online Stall' : ''
-        } and saved to Supabase.${generatedPinNote}`
+        `New stall "${cleanStallName}" created for ${cleanVendorName} (${cleanPhone}) in ${effectiveTown}, ${chosenLga}, ${chosenState} and saved to Supabase.${generatedPinNote}`
       );
       setStallFormVendorName('');
       setStallFormName('');
       setStallFormPhone('');
       setStallFormCategory('');
+      setStallFormState('');
+      setStallFormLga('');
+      setStallFormTown('');
+      setStallFormCustomTown('');
       setStallFormMarketId('');
       setStallFormStallNumber('');
       setStallFormShopType('');
@@ -2498,6 +2618,7 @@ export const AdminDashboardPage: React.FC = () => {
       setStallFormBankName('');
       setStallFormAccountNumber('');
       setStallFormAccountName('');
+      setStallFormDeliveryConfig(EMPTY_SOUTH_EAST_DELIVERY_VALUE);
     } catch (err) {
       setStallFormError(err instanceof Error ? err.message : 'Unable to save stall.');
     } finally {
@@ -5680,48 +5801,184 @@ export const AdminDashboardPage: React.FC = () => {
                     </div>
                     <div className="space-y-1">
                       <label
-                        htmlFor="admin-create-stall-market"
+                        htmlFor="admin-create-stall-state"
                         className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
                       >
-                        Market *
+                        State *
                       </label>
                       <select
-                        id="admin-create-stall-market"
+                        id="admin-create-stall-state"
                         required
-                        value={stallFormMarketId}
-                        onChange={(e) => setStallFormMarketId(e.target.value)}
+                        value={stallFormState}
+                        onChange={(e) => {
+                          const nextState = e.target.value as SEState | '';
+                          setStallFormState(nextState);
+                          setStallFormLga('');
+                          setStallFormTown('');
+                          setStallFormCustomTown('');
+                          setStallFormMarketId('');
+                          setStallFormCustomLocation('');
+                        }}
                         className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
                       >
-                        <option value="">-- Select Market --</option>
-                        <option value="__online_stall__">
-                          Online Stall (No Physical Market) - Home / Delivery Only
-                        </option>
-                        <option value="__other_market__">
-                          Other Market / Location (Type Your Own)
-                        </option>
-                        {markets.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.name} ({m.state})
+                        <option value="">-- Select State --</option>
+                        {SE_STATES_IN_ORDER.map((st) => (
+                          <option key={st} value={st}>
+                            {st} State
                           </option>
                         ))}
                       </select>
                     </div>
-                    {(stallFormMarketId === '__online_stall__' || stallFormMarketId === '__other_market__') && (
+                    {stallFormState && (
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="admin-create-stall-lga"
+                          className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                        >
+                          LGA ({stallFormState}) *
+                        </label>
+                        <select
+                          id="admin-create-stall-lga"
+                          required
+                          value={stallFormLga}
+                          onChange={(e) => {
+                            setStallFormLga(e.target.value);
+                            setStallFormTown('');
+                            setStallFormCustomTown('');
+                            setStallFormMarketId('');
+                            setStallFormCustomLocation('');
+                          }}
+                          className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
+                        >
+                          <option value="">-- Select LGA --</option>
+                          {(STATE_LGAS[stallFormState] || []).map((lgaOption) => (
+                            <option key={lgaOption} value={lgaOption}>
+                              {lgaOption}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    {stallFormState && stallFormLga && (() => {
+                      const availableTowns = getTownsForStateAndLga(
+                        stallFormState,
+                        stallFormLga,
+                        markets
+                      );
+                      const effectiveTownForMarkets =
+                        stallFormTown === '__other_town__'
+                          ? stallFormCustomTown.trim()
+                          : stallFormTown.trim();
+                      const lgaMarkets = getMarketsForStateAndLga(
+                        stallFormState,
+                        stallFormLga,
+                        markets,
+                        effectiveTownForMarkets
+                      );
+                      return (
+                        <>
+                          <div className="space-y-1">
+                            <label
+                              htmlFor="admin-create-stall-town"
+                              className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                            >
+                              Town ({stallFormLga}) *
+                            </label>
+                            <select
+                              id="admin-create-stall-town"
+                              required
+                              value={stallFormTown}
+                              onChange={(e) => {
+                                setStallFormTown(e.target.value);
+                                if (e.target.value !== '__other_town__') {
+                                  setStallFormCustomTown('');
+                                }
+                              }}
+                              className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
+                            >
+                              <option value="">-- Select Town --</option>
+                              {availableTowns.map((t) => (
+                                <option key={t} value={t}>
+                                  {t}
+                                </option>
+                              ))}
+                              <option value="__other_town__">
+                                Other Town (Type Your Own)
+                              </option>
+                            </select>
+                          </div>
+                          {stallFormTown === '__other_town__' && (
+                            <div className="space-y-1">
+                              <label
+                                htmlFor="admin-create-stall-custom-town"
+                                className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                              >
+                                Type Town Name *
+                              </label>
+                              <Input
+                                id="admin-create-stall-custom-town"
+                                required
+                                autoComplete="off"
+                                value={stallFormCustomTown}
+                                onChange={(e) => setStallFormCustomTown(e.target.value)}
+                                placeholder={`Type town in ${stallFormLga}`}
+                              />
+                            </div>
+                          )}
+                          <div className="space-y-1 sm:col-span-2">
+                            <label
+                              htmlFor="admin-create-stall-market"
+                              className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                            >
+                              Market ({stallFormLga}) *
+                            </label>
+                            <select
+                              id="admin-create-stall-market"
+                              required
+                              value={stallFormMarketId}
+                              onChange={(e) => setStallFormMarketId(e.target.value)}
+                              className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
+                            >
+                              <option value="">-- Select Market --</option>
+                              {lgaMarkets.map((m) => (
+                                <option key={m.id} value={m.id}>
+                                  {m.name} ({m.town || m.lga})
+                                </option>
+                              ))}
+                              <option value="__home_shop__">
+                                Home Shop / Street Shop
+                              </option>
+                              <option value="__online_stall__">
+                                Online Stall (No Physical Market) - Delivery Only
+                              </option>
+                              <option value="__other_market__">
+                                Other Market / Location (Type Your Own)
+                              </option>
+                            </select>
+                          </div>
+                        </>
+                      );
+                    })()}
+                    {(stallFormMarketId === '__online_stall__' ||
+                      stallFormMarketId === '__other_market__' ||
+                      stallFormMarketId === '__home_shop__') && (
                       <div className="space-y-1 sm:col-span-2">
                         <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                          Custom Location *
+                          Custom Location / Street Address *
                         </label>
                         <Input
                           required
                           autoComplete="off"
                           value={stallFormCustomLocation}
                           onChange={(e) => setStallFormCustomLocation(e.target.value)}
-                          placeholder="e.g. Ifite Awka, Home-Based, Delivery to Awka & Environs"
+                          placeholder="e.g. Street address, estate, or market name"
                         />
                         <p className="text-[11px] font-semibold text-[#D4AF37]">
                           {stallFormMarketId === '__online_stall__'
                             ? 'Saved as Online Stall (no physical market assigned).'
-                            : 'Used as the market/location name for buyers.'}
+                            : stallFormMarketId === '__home_shop__'
+                              ? 'Saved as Home / Street Shop in the selected Town and LGA.'
+                              : 'Used as the market/location name for buyers.'}
                         </p>
                       </div>
                     )}
@@ -5852,6 +6109,30 @@ export const AdminDashboardPage: React.FC = () => {
                       ))}
                     </datalist>
                   </div>
+
+                  {/* South East Target Audience & Delivery Coverage */}
+                  <SouthEastDeliveryFields
+                    value={stallFormDeliveryConfig}
+                    onChange={setStallFormDeliveryConfig}
+                    selectedState={stallFormState}
+                    selectedLga={stallFormLga}
+                    selectedTown={
+                      stallFormTown === '__other_town__'
+                        ? stallFormCustomTown.trim()
+                        : stallFormTown
+                    }
+                    selectedMarket={
+                      stallFormMarketId === '__online_stall__'
+                        ? 'Online Stall'
+                        : stallFormMarketId === '__home_shop__'
+                          ? 'Home Shop'
+                          : stallFormMarketId === '__other_market__'
+                            ? stallFormCustomLocation.trim()
+                            : markets.find((m) => m.id === stallFormMarketId)?.name || ''
+                    }
+                    audienceTitle="Target Audience Area"
+                    deliveryQuestion="Does this vendor offer delivery?"
+                  />
 
                   {stallFormError && (
                     <div

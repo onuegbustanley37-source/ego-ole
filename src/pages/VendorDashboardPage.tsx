@@ -14,7 +14,16 @@ import {
   cleanDigits,
   normalizeVendorPhone,
 } from '../lib/phoneAuth';
-import { resolveMarketCity, SE_CITIES, SE_CITY_STATE_MAP, SE_STATES, STATE_LGAS } from '../data/igboMarkets';
+import {
+  getMarketsForStateAndLga,
+  getTownsForStateAndLga,
+  resolveMarketCity,
+  SE_CITIES,
+  SE_CITY_STATE_MAP,
+  SE_STATES,
+  SE_STATES_IN_ORDER,
+  STATE_LGAS,
+} from '../data/igboMarkets';
 import { MARKET_DAYS } from '../lib/igboCalendar';
 import { isOwnerSafePayAccount, NIGERIAN_BANKS } from '../lib/bankUtils';
 import { VENDOR_SAFETY_WARNING_TEXT } from '../lib/security';
@@ -48,6 +57,7 @@ import {
   DELIVERY_RESPONSIBILITY_NOTE,
   formatDeliveryTypeDisplay,
   getEffectiveVendorTown,
+  stallOffersDelivery,
 } from '../lib/deliveryUtils';
 import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
 import { formatNaira, formatWhatsAppUrl, getEffectiveStallLocationType, makeSafeId } from '../lib/utils';
@@ -81,6 +91,11 @@ import { MarketImage } from '../components/MarketImage';
 import { PlanExpiryBanner } from '../components/PlanExpiryBanner';
 import { PrintableStatementModal } from '../components/PrintableStatementModal';
 import { StallPictureUploader } from '../components/StallPictureUploader';
+import {
+  EMPTY_SOUTH_EAST_DELIVERY_VALUE,
+  SouthEastDeliveryFields,
+  SouthEastDeliveryFormValue,
+} from '../components/SouthEastDeliveryFields';
 import { EscrowProgressStepper, VendorTrustLine } from '../components/TrustSignals';
 import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
 import { VendorPricingSection } from '../components/VendorPricingSection';
@@ -298,19 +313,18 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const [vendorName, setVendorName] = useState('');
   const [phone, setPhone] = useState('+234');
   const [waUpdatesOptIn, setWaUpdatesOptIn] = useState(userNotificationPrefs.whatsappOptIn);
-  const [selectedVendorCity, setSelectedVendorCity] = useState<SECity>(initialVendorCity);
-  const [marketId, setMarketId] = useState(initialVendorMarket?.id || 'mkt_ogbete_enugu');
   const [customState, setCustomState] = useState<SEState>(initialVendorState);
   const [customLga, setCustomLga] = useState<string>(STATE_LGAS[initialVendorState][0]);
-  const [townOrMarket, setTownOrMarket] = useState('');
+  const [selectedTown, setSelectedTown] = useState<string>(
+    getTownsForStateAndLga(initialVendorState, STATE_LGAS[initialVendorState][0], markets)[0] || ''
+  );
+  const [customTownInput, setCustomTownInput] = useState('');
+  const [marketId, setMarketId] = useState(initialVendorMarket?.id || 'mkt_eke_awka');
   const [pickupAvailable, setPickupAvailable] = useState(true);
   const [pickupLocation, setPickupLocation] = useState('');
-  const [deliveryInTownEnabled, setDeliveryInTownEnabled] = useState(false);
-  const [deliveryInTownFee, setDeliveryInTownFee] = useState('');
-  const [deliveryInStateEnabled, setDeliveryInStateEnabled] = useState(false);
-  const [deliveryInStateFee, setDeliveryInStateFee] = useState('');
-  const [deliveryOtherSEEnabled, setDeliveryOtherSEEnabled] = useState(false);
-  const [deliveryOtherSEFee, setDeliveryOtherSEFee] = useState('');
+  const [deliveryConfig, setDeliveryConfig] = useState<SouthEastDeliveryFormValue>(
+    EMPTY_SOUTH_EAST_DELIVERY_VALUE
+  );
   const [deliveryNote, setDeliveryNote] = useState('');
   const [pendingMarketName, setPendingMarketName] = useState('');
   const [pendingMarketDay, setPendingMarketDay] = useState<MarketDay>('Eke');
@@ -769,12 +783,20 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     return out;
   }, [allCategories, selectedCats, resolveCategory]);
 
-  const cityFilteredMarkets = useMemo(
+  const availableLgaTowns = useMemo(
+    () => getTownsForStateAndLga(customState, customLga, markets),
+    [customState, customLga, markets]
+  );
+
+  const effectiveTownValue =
+    selectedTown === '__other_town__' ? customTownInput.trim() : selectedTown.trim();
+
+  const lgaFilteredMarkets = useMemo(
     () =>
-      markets
-        .filter((m) => m.status === 'active' && resolveMarketCity(m) === selectedVendorCity)
-        .sort((a, b) => a.name.localeCompare(b.name)),
-    [markets, selectedVendorCity]
+      getMarketsForStateAndLga(customState, customLga, markets, effectiveTownValue).filter(
+        (m) => m.status === 'active'
+      ),
+    [customState, customLga, markets, effectiveTownValue]
   );
 
   const syncedStallIdRef = useRef<string | null>(null);
@@ -787,6 +809,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     const locType = getEffectiveStallLocationType(s);
     if (locType === 'home_shop') return '__home_shop__';
     if (locType === 'online_only') return '__online_only__';
+    if (s.stallLocationType === 'other' && !s.marketId) return '__unlisted_market__';
     return s.marketId;
   };
 
@@ -799,23 +822,36 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
     const matchedMarket = paramMarketId ? markets.find((m) => m.id === paramMarketId) : undefined;
     const nextCity: SECity = matchedMarket
-      ? (resolveMarketCity(matchedMarket) || 'Awka')
+      ? resolveMarketCity(matchedMarket) || 'Awka'
       : SE_CITIES.includes(paramCity as SECity)
         ? (paramCity as SECity)
         : 'Awka';
-    setSelectedVendorCity(nextCity);
 
     if (matchedMarket) {
       setMarketId(matchedMarket.id);
       setIsHomeBased(false);
       setCustomState(matchedMarket.state);
       setCustomLga(matchedMarket.lga);
+      const tList = getTownsForStateAndLga(matchedMarket.state, matchedMarket.lga, markets);
+      const matchedTown = (matchedMarket.town || '').trim();
+      if (matchedTown && tList.includes(matchedTown)) {
+        setSelectedTown(matchedTown);
+        setCustomTownInput('');
+      } else if (matchedTown) {
+        setSelectedTown('__other_town__');
+        setCustomTownInput(matchedTown);
+      } else {
+        setSelectedTown(tList[0] || '');
+      }
     } else {
       const cityMeta = SE_CITY_STATE_MAP[nextCity];
       setCustomState(cityMeta.state);
       setCustomLga(cityMeta.defaultLga);
+      const tList = getTownsForStateAndLga(cityMeta.state, cityMeta.defaultLga, markets);
+      setSelectedTown(tList[0] || '');
+      setCustomTownInput('');
       const firstCityMarket = markets.find(
-        (m) => m.status === 'active' && resolveMarketCity(m) === nextCity
+        (m) => m.status === 'active' && m.state === cityMeta.state && m.lga === cityMeta.defaultLga
       );
       if (firstCityMarket) {
         setMarketId(firstCityMarket.id);
@@ -836,32 +872,63 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         setStallName(myStall.stallName);
         setVendorName(myStall.vendorName);
         setPhone(myStall.phone);
-        setSelectedVendorCity(resolveMarketCity(myStall) || 'Awka');
         setMarketId(serverSelectValue);
         const stallState: SEState = myStall.state || initialVendorState;
+        const stallLga =
+          myStall.lga && (STATE_LGAS[stallState] || []).includes(myStall.lga)
+            ? myStall.lga
+            : STATE_LGAS[stallState][0];
         setCustomState(stallState);
-        setCustomLga(myStall.lga || STATE_LGAS[stallState][0]);
-        setTownOrMarket(myStall.townOrMarket || getEffectiveVendorTown(myStall));
+        setCustomLga(stallLga);
+        const townsForLga = getTownsForStateAndLga(stallState, stallLga, markets);
+        const rawStallTown = (myStall.town || myStall.townOrMarket || getEffectiveVendorTown(myStall)).trim();
+        const matchedExistingTown = townsForLga.find(
+          (t) => t.toLowerCase() === rawStallTown.toLowerCase()
+        );
+        if (matchedExistingTown) {
+          setSelectedTown(matchedExistingTown);
+          setCustomTownInput('');
+        } else if (rawStallTown) {
+          setSelectedTown('__other_town__');
+          setCustomTownInput(rawStallTown);
+        } else {
+          setSelectedTown(townsForLga[0] || '');
+          setCustomTownInput('');
+        }
         setPickupAvailable(myStall.pickupAvailable !== false);
         setPickupLocation(myStall.pickupLocation || myStall.landmark || '');
-        setDeliveryInTownEnabled(Boolean(myStall.deliveryInTownEnabled));
-        setDeliveryInTownFee(
-          typeof myStall.deliveryInTownFee === 'number' && myStall.deliveryInTownFee > 0
-            ? String(myStall.deliveryInTownFee)
-            : ''
-        );
-        setDeliveryInStateEnabled(Boolean(myStall.deliveryInStateEnabled));
-        setDeliveryInStateFee(
-          typeof myStall.deliveryInStateFee === 'number' && myStall.deliveryInStateFee > 0
-            ? String(myStall.deliveryInStateFee)
-            : ''
-        );
-        setDeliveryOtherSEEnabled(Boolean(myStall.deliveryOtherSEEnabled));
-        setDeliveryOtherSEFee(
-          typeof myStall.deliveryOtherSEFee === 'number' && myStall.deliveryOtherSEFee > 0
-            ? String(myStall.deliveryOtherSEFee)
-            : ''
-        );
+        setDeliveryConfig({
+          targetAudienceArea: myStall.targetAudienceArea || '',
+          offersDelivery: stallOffersDelivery(myStall),
+          deliveryInMarketEnabled: Boolean(myStall.deliveryInMarketEnabled),
+          deliveryInMarketFee:
+            typeof myStall.deliveryInMarketFee === 'number' && myStall.deliveryInMarketFee > 0
+              ? String(myStall.deliveryInMarketFee)
+              : '',
+          deliveryInTownEnabled: Boolean(myStall.deliveryInTownEnabled),
+          deliveryInTownFee:
+            typeof myStall.deliveryInTownFee === 'number' && myStall.deliveryInTownFee > 0
+              ? String(myStall.deliveryInTownFee)
+              : '',
+          deliveryInLgaEnabled: Boolean(myStall.deliveryInLgaEnabled),
+          deliveryInLgaFee:
+            typeof myStall.deliveryInLgaFee === 'number' && myStall.deliveryInLgaFee > 0
+              ? String(myStall.deliveryInLgaFee)
+              : '',
+          deliveryInStateEnabled: Boolean(myStall.deliveryInStateEnabled),
+          deliveryInStateFee:
+            typeof myStall.deliveryInStateFee === 'number' && myStall.deliveryInStateFee > 0
+              ? String(myStall.deliveryInStateFee)
+              : '',
+          deliveryOtherSEEnabled: Boolean(myStall.deliveryOtherSEEnabled),
+          deliveryOtherSEFee:
+            typeof myStall.deliveryOtherSEFee === 'number' && myStall.deliveryOtherSEFee > 0
+              ? String(myStall.deliveryOtherSEFee)
+              : '',
+          deliveryAreas: myStall.deliveryAreas || '',
+          estimatedDeliveryTime: myStall.estimatedDeliveryTime || '',
+          deliveryNote: myStall.deliveryNote || '',
+        });
         setDeliveryNote(myStall.deliveryNote || '');
         setImage(serverCover);
         setProfileImage(serverProfile);
@@ -1255,11 +1322,11 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
   const effectiveMarketIdForSave =
     marketId === '__home_shop__'
-      ? 'mkt_home_shop'
+      ? '__home_shop__'
       : marketId === '__online_only__'
-        ? 'mkt_online_only'
+        ? '__online_only__'
         : marketId === '__unlisted_market__'
-          ? markets[0]?.id || 'mkt_eke_awka'
+          ? '__other_market__'
           : marketId;
 
   const myPendingMarket = useMemo(
@@ -1269,6 +1336,54 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         : null,
     [myStall, pendingMarkets]
   );
+
+  const buildDeliverySaveFields = () => {
+    const dCfg = deliveryConfig;
+    const feeMarket = dCfg.deliveryInMarketEnabled
+      ? Math.max(0, Math.round(Number(dCfg.deliveryInMarketFee) || 0))
+      : 0;
+    const feeTown = dCfg.deliveryInTownEnabled
+      ? Math.max(0, Math.round(Number(dCfg.deliveryInTownFee) || 0))
+      : 0;
+    const feeLga = dCfg.deliveryInLgaEnabled
+      ? Math.max(0, Math.round(Number(dCfg.deliveryInLgaFee) || 0))
+      : 0;
+    const feeState = dCfg.deliveryInStateEnabled
+      ? Math.max(0, Math.round(Number(dCfg.deliveryInStateFee) || 0))
+      : 0;
+    const feeAllSe = dCfg.deliveryOtherSEEnabled
+      ? Math.max(0, Math.round(Number(dCfg.deliveryOtherSEFee) || 0))
+      : 0;
+    const activeFees = [
+      dCfg.deliveryInMarketEnabled ? feeMarket : null,
+      dCfg.deliveryInTownEnabled ? feeTown : null,
+      dCfg.deliveryInLgaEnabled ? feeLga : null,
+      dCfg.deliveryInStateEnabled ? feeState : null,
+      dCfg.deliveryOtherSEEnabled ? feeAllSe : null,
+    ].filter((f): f is number => f !== null);
+    const lowestFee = dCfg.offersDelivery && activeFees.length > 0 ? Math.min(...activeFees) : 0;
+
+    return {
+      targetAudienceArea: dCfg.targetAudienceArea || undefined,
+      offersDelivery: dCfg.offersDelivery,
+      deliveryFee: lowestFee,
+      deliveryAreas: dCfg.offersDelivery ? (dCfg.deliveryAreas || '').trim() || undefined : undefined,
+      estimatedDeliveryTime: dCfg.offersDelivery
+        ? (dCfg.estimatedDeliveryTime || '').trim() || undefined
+        : undefined,
+      deliveryInMarketEnabled: dCfg.offersDelivery && dCfg.deliveryInMarketEnabled,
+      deliveryInMarketFee: feeMarket,
+      deliveryInTownEnabled: dCfg.offersDelivery && dCfg.deliveryInTownEnabled,
+      deliveryInTownFee: feeTown,
+      deliveryInLgaEnabled: dCfg.offersDelivery && dCfg.deliveryInLgaEnabled,
+      deliveryInLgaFee: feeLga,
+      deliveryInStateEnabled: dCfg.offersDelivery && dCfg.deliveryInStateEnabled,
+      deliveryInStateFee: feeState,
+      deliveryOtherSEEnabled: dCfg.offersDelivery && dCfg.deliveryOtherSEEnabled,
+      deliveryOtherSEFee: feeAllSe,
+      deliveryNote: deliveryNote.trim(),
+    };
+  };
 
   const handleSaveStall = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1280,6 +1395,18 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     }
     if (phone.trim().length < 7) {
       setFormError('Please enter a valid WhatsApp phone number.');
+      return;
+    }
+    if (!customState) {
+      setFormError('Please select your State.');
+      return;
+    }
+    if (!customLga) {
+      setFormError('Please select your LGA.');
+      return;
+    }
+    if (!effectiveTownValue) {
+      setFormError('Please select or type your Town.');
       return;
     }
 
@@ -1303,6 +1430,32 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       }
     }
 
+    if (!deliveryConfig.targetAudienceArea) {
+      setFormError('Please select your Target Audience Area.');
+      return;
+    }
+    if (
+      deliveryConfig.offersDelivery &&
+      !deliveryConfig.deliveryInMarketEnabled &&
+      !deliveryConfig.deliveryInTownEnabled &&
+      !deliveryConfig.deliveryInLgaEnabled &&
+      !deliveryConfig.deliveryInStateEnabled &&
+      !deliveryConfig.deliveryOtherSEEnabled
+    ) {
+      setFormError('Please select at least one Delivery Coverage level and set its Delivery Fee.');
+      return;
+    }
+    if (
+      Number(deliveryConfig.deliveryInMarketFee) < 0 ||
+      Number(deliveryConfig.deliveryInTownFee) < 0 ||
+      Number(deliveryConfig.deliveryInLgaFee) < 0 ||
+      Number(deliveryConfig.deliveryInStateFee) < 0 ||
+      Number(deliveryConfig.deliveryOtherSEFee) < 0
+    ) {
+      setFormError('Delivery fee cannot be negative.');
+      return;
+    }
+
     const extraCustom =
       showCustomStallCatInput && customStallCatInput.trim().length >= 2
         ? [formatCategoryDisplay(customStallCatInput)]
@@ -1313,23 +1466,12 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     const isSubmittingUnlisted = marketId === '__unlisted_market__';
 
     const effectiveTown =
-      townOrMarket.trim() ||
+      effectiveTownValue ||
       areaName.trim() ||
-      markets.find((m) => m.id === effectiveMarketIdForSave)?.name ||
+      markets.find((m) => m.id === effectiveMarketIdForSave)?.town ||
       customLga;
 
-    if (deliveryInTownEnabled && Number(deliveryInTownFee) < 0) {
-      setFormError('Delivery fee inside your town cannot be negative.');
-      return;
-    }
-    if (deliveryInStateEnabled && Number(deliveryInStateFee) < 0) {
-      setFormError('Delivery fee inside your state cannot be negative.');
-      return;
-    }
-    if (deliveryOtherSEEnabled && Number(deliveryOtherSEFee) < 0) {
-      setFormError('Delivery fee to other South East states cannot be negative.');
-      return;
-    }
+    const deliverySaveFields = buildDeliverySaveFields();
 
     setStallSaving(true);
     try {
@@ -1339,6 +1481,12 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         stallName: stallName.trim() || vendorName.trim(),
         phone,
         marketId: effectiveMarketIdForSave,
+        stallLocationType:
+          marketId === '__online_only__'
+            ? 'online'
+            : marketId === '__unlisted_market__'
+              ? 'other'
+              : 'physical',
         image,
         profileImage,
         areaName,
@@ -1348,25 +1496,22 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         showExactLocation,
         isHomeBased: derivedLocationType === 'home_shop' ? true : isHomeBased,
         locationType: derivedLocationType,
+        customLocation:
+          marketId === '__unlisted_market__' ? submittedPendingMarketName : undefined,
         customState,
         customLga,
+        town: effectiveTown,
         townOrMarket: effectiveTown,
         pickupAvailable,
         pickupLocation: pickupLocation.trim() || landmark.trim() || effectiveTown,
-        deliveryInTownEnabled,
-        deliveryInTownFee: deliveryInTownEnabled ? Math.max(0, Math.round(Number(deliveryInTownFee) || 0)) : 0,
-        deliveryInStateEnabled,
-        deliveryInStateFee: deliveryInStateEnabled ? Math.max(0, Math.round(Number(deliveryInStateFee) || 0)) : 0,
-        deliveryOtherSEEnabled,
-        deliveryOtherSEFee: deliveryOtherSEEnabled ? Math.max(0, Math.round(Number(deliveryOtherSEFee) || 0)) : 0,
-        deliveryNote: deliveryNote.trim(),
+        ...deliverySaveFields,
         unlistedMarket: isSubmittingUnlisted
           ? {
               name: submittedPendingMarketName,
               state: customState,
               lga: customLga,
               marketDay: pendingMarketDay,
-              location: pendingMarketLocation.trim() || customLga,
+              location: pendingMarketLocation.trim() || effectiveTown || customLga,
             }
           : undefined,
         description:
@@ -2376,22 +2521,11 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         locationType: derivedLocationType,
                         customState,
                         customLga,
-                        townOrMarket: townOrMarket.trim() || areaName.trim() || customLga,
+                        town: effectiveTownValue || customLga,
+                        townOrMarket: effectiveTownValue || areaName.trim() || customLga,
                         pickupAvailable,
                         pickupLocation: pickupLocation.trim() || landmark.trim(),
-                        deliveryInTownEnabled,
-                        deliveryInTownFee: deliveryInTownEnabled
-                          ? Math.max(0, Math.round(Number(deliveryInTownFee) || 0))
-                          : 0,
-                        deliveryInStateEnabled,
-                        deliveryInStateFee: deliveryInStateEnabled
-                          ? Math.max(0, Math.round(Number(deliveryInStateFee) || 0))
-                          : 0,
-                        deliveryOtherSEEnabled,
-                        deliveryOtherSEFee: deliveryOtherSEEnabled
-                          ? Math.max(0, Math.round(Number(deliveryOtherSEFee) || 0))
-                          : 0,
-                        deliveryNote: deliveryNote.trim(),
+                        ...buildDeliverySaveFields(),
                         unlistedMarket:
                           marketId === '__unlisted_market__'
                             ? {
@@ -2399,7 +2533,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                                 state: customState,
                                 lga: customLga,
                                 marketDay: pendingMarketDay,
-                                location: pendingMarketLocation.trim() || customLga,
+                                location: pendingMarketLocation.trim() || effectiveTownValue || customLga,
                               }
                             : undefined,
                         description:
@@ -2462,35 +2596,39 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    City (South East Nigeria) *
+                    State (South East Nigeria) *
                   </label>
                   <select
-                    aria-label="Vendor City"
-                    value={selectedVendorCity}
+                    aria-label="Vendor State"
+                    value={customState}
                     onChange={(e) => {
-                      const nextCity = e.target.value as SECity;
-                      setSelectedVendorCity(nextCity);
-                      const cityMeta = SE_CITY_STATE_MAP[nextCity];
-                      setCustomState(cityMeta.state);
-                      setCustomLga(cityMeta.defaultLga);
+                      const nextState = e.target.value as SEState;
+                      const nextLga = STATE_LGAS[nextState]?.[0] || '';
+                      const nextTowns = getTownsForStateAndLga(nextState, nextLga, markets);
+                      const nextTown = nextTowns[0] || '';
+                      setCustomState(nextState);
+                      setCustomLga(nextLga);
+                      setSelectedTown(nextTown);
+                      setCustomTownInput('');
                       if (
                         marketId !== '__home_shop__' &&
                         marketId !== '__online_only__' &&
                         marketId !== '__unlisted_market__'
                       ) {
-                        const firstInCity = markets.find(
-                          (m) => m.status === 'active' && resolveMarketCity(m) === nextCity
-                        );
-                        if (firstInCity) {
-                          setMarketId(firstInCity.id);
-                        }
+                        const lgaMarkets = getMarketsForStateAndLga(
+                          nextState,
+                          nextLga,
+                          markets,
+                          nextTown
+                        ).filter((m) => m.status === 'active');
+                        setMarketId(lgaMarkets[0]?.id || '__home_shop__');
                       }
                     }}
                     className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                   >
-                    {SE_CITIES.map((city) => (
-                      <option key={city} value={city}>
-                        {city} ({SE_CITY_STATE_MAP[city].state})
+                    {SE_STATES_IN_ORDER.map((st) => (
+                      <option key={st} value={st}>
+                        {st} State
                       </option>
                     ))}
                   </select>
@@ -2498,7 +2636,69 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
                 <div className="space-y-1.5">
                   <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    Select Market / Shop Type *
+                    LGA ({customState}) *
+                  </label>
+                  <select
+                    aria-label="Vendor LGA"
+                    value={customLga}
+                    onChange={(e) => {
+                      const nextLga = e.target.value;
+                      const nextTowns = getTownsForStateAndLga(customState, nextLga, markets);
+                      const nextTown = nextTowns[0] || '';
+                      setCustomLga(nextLga);
+                      setSelectedTown(nextTown);
+                      setCustomTownInput('');
+                      if (
+                        marketId !== '__home_shop__' &&
+                        marketId !== '__online_only__' &&
+                        marketId !== '__unlisted_market__'
+                      ) {
+                        const lgaMarkets = getMarketsForStateAndLga(
+                          customState,
+                          nextLga,
+                          markets,
+                          nextTown
+                        ).filter((m) => m.status === 'active');
+                        setMarketId(lgaMarkets[0]?.id || '__home_shop__');
+                      }
+                    }}
+                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
+                  >
+                    {(STATE_LGAS[customState] || []).map((lgaOption) => (
+                      <option key={lgaOption} value={lgaOption}>
+                        {lgaOption}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Town ({customLga}) *
+                  </label>
+                  <select
+                    aria-label="Vendor Town"
+                    value={selectedTown}
+                    onChange={(e) => {
+                      setSelectedTown(e.target.value);
+                      if (e.target.value !== '__other_town__') {
+                        setCustomTownInput('');
+                      }
+                    }}
+                    className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
+                  >
+                    {availableLgaTowns.map((t) => (
+                      <option key={t} value={t}>
+                        {t}
+                      </option>
+                    ))}
+                    <option value="__other_town__">Other Town (Type Your Own)</option>
+                  </select>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Select Market / Shop Type ({customLga}) *
                   </label>
                   <select
                     aria-label="Physical Market Location"
@@ -2512,23 +2712,32 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         setIsHomeBased(false);
                         const chosen = [...markets, ...pendingMarkets].find((m) => m.id === val);
                         if (chosen) {
-                          setSelectedVendorCity(resolveMarketCity(chosen) || 'Awka');
                           setCustomState(chosen.state);
                           setCustomLga(chosen.lga);
+                          if (chosen.town) {
+                            const tList = getTownsForStateAndLga(chosen.state, chosen.lga, markets);
+                            if (tList.includes(chosen.town)) {
+                              setSelectedTown(chosen.town);
+                              setCustomTownInput('');
+                            } else {
+                              setSelectedTown('__other_town__');
+                              setCustomTownInput(chosen.town);
+                            }
+                          }
                         }
                       }
                     }}
                     className="w-full h-11 rounded-lg border-2 border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                   >
-                    <optgroup label={`Markets in ${selectedVendorCity}`}>
+                    <optgroup label={`Markets in ${customLga}, ${customState}`}>
                       {myPendingMarket && !markets.some((m) => m.id === myPendingMarket.id) && (
                         <option value={myPendingMarket.id}>
                           {myPendingMarket.name} ({myPendingMarket.state} · {myPendingMarket.marketDay}) — Pending Admin Approval
                         </option>
                       )}
-                      {cityFilteredMarkets.map((m) => (
+                      {lgaFilteredMarkets.map((m) => (
                         <option key={m.id} value={m.id}>
-                          {m.name} ({m.marketDay})
+                          {m.name} ({m.town || m.lga} · {m.marketDay})
                         </option>
                       ))}
                     </optgroup>
@@ -2545,6 +2754,20 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     </optgroup>
                   </select>
                 </div>
+
+                {selectedTown === '__other_town__' && (
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      Type Your Town Name *
+                    </label>
+                    <Input
+                      required
+                      value={customTownInput}
+                      onChange={(e) => setCustomTownInput(e.target.value)}
+                      placeholder={`Enter town name in ${customLga}`}
+                    />
+                  </div>
+                )}
               </div>
 
               {myPendingMarket && marketId === myPendingMarket.id && (
@@ -2566,45 +2789,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                       placeholder="Type Market Name (e.g. Afor Nkpor Market)"
                     />
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                        State
-                      </label>
-                      <select
-                        aria-label="Unlisted Market State"
-                        value={customState}
-                        onChange={(e) => {
-                          const st = e.target.value as SEState;
-                          setCustomState(st);
-                          setCustomLga(STATE_LGAS[st][0]);
-                        }}
-                        className="w-full h-10 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs text-[#0A0A0A] dark:text-[#FFFFFF]"
-                      >
-                        {SE_STATES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                        LGA
-                      </label>
-                      <select
-                        aria-label="Unlisted Market LGA"
-                        value={customLga}
-                        onChange={(e) => setCustomLga(e.target.value)}
-                        className="w-full h-10 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs text-[#0A0A0A] dark:text-[#FFFFFF]"
-                      >
-                        {STATE_LGAS[customState].map((lga) => (
-                          <option key={lga} value={lga}>
-                            {lga}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div className="space-y-1">
                       <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
                         Market Day
@@ -2622,16 +2807,16 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                         ))}
                       </select>
                     </div>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Town / Area
-                    </label>
-                    <Input
-                      value={pendingMarketLocation}
-                      onChange={(e) => setPendingMarketLocation(e.target.value)}
-                      placeholder="e.g. Nkpor, Onitsha"
-                    />
+                    <div className="space-y-1">
+                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        Street / Area
+                      </label>
+                      <Input
+                        value={pendingMarketLocation}
+                        onChange={(e) => setPendingMarketLocation(e.target.value)}
+                        placeholder={`e.g. ${effectiveTownValue || customLga}`}
+                      />
+                    </div>
                   </div>
                   <p className="text-[11px] font-semibold text-[#333333] dark:text-[#F5F5F5]">
                     Your new market is saved as Pending so Admin can approve and add it to the public markets list.
@@ -2640,51 +2825,11 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               )}
 
               {(marketId === '__home_shop__' || marketId === '__online_only__') && (
-                <div className="rounded-xl border border-[#D4AF37] bg-[#D4AF37]/10 p-3.5 space-y-2.5">
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                        State
-                      </label>
-                      <select
-                        aria-label="Shop State"
-                        value={customState}
-                        onChange={(e) => {
-                          const st = e.target.value as SEState;
-                          setCustomState(st);
-                          setCustomLga(STATE_LGAS[st][0]);
-                        }}
-                        className="w-full h-10 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs text-[#0A0A0A] dark:text-[#FFFFFF]"
-                      >
-                        {SE_STATES.map((st) => (
-                          <option key={st} value={st}>
-                            {st}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                        LGA / Town
-                      </label>
-                      <select
-                        aria-label="Shop LGA"
-                        value={customLga}
-                        onChange={(e) => setCustomLga(e.target.value)}
-                        className="w-full h-10 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs text-[#0A0A0A] dark:text-[#FFFFFF]"
-                      >
-                        {STATE_LGAS[customState].map((lga) => (
-                          <option key={lga} value={lga}>
-                            {lga}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
+                <div className="rounded-xl border border-[#D4AF37] bg-[#D4AF37]/10 p-3 space-y-1">
                   <p className="text-[11px] font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
                     {marketId === '__home_shop__'
-                      ? `Buyers will see "${customLga} - Home Shop". Fill Shop Address, Landmark & Map Pin below (Required).`
-                      : `Buyers will see "${customLga} - Online Only". No physical market stall required.`}
+                      ? `Buyers will see "${effectiveTownValue || customLga}, ${customState} - Home Shop". Fill Shop Address, Landmark & Map Pin below (Required).`
+                      : `Buyers will see "${effectiveTownValue || customLga}, ${customState} - Online Only". No physical market stall required.`}
                   </p>
                 </div>
               )}
@@ -2708,72 +2853,20 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               }}
             />
 
-            {/* Delivery & Pickup Settings (South East Wide) */}
+            {/* Target Audience, Delivery Coverage & Pickup Settings (South East Wide) */}
             <div className="rounded-xl border-2 border-[#D4AF37] bg-[#FAFAFA] dark:bg-[#111111] p-4 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    Delivery &amp; Pickup
+                    Target Audience, Delivery &amp; Pickup
                   </h3>
                   <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5]/80">
-                    Set your South East State, Town/Market, Pickup option, and Delivery fees in ₦.
+                    Choose your target audience area, whether you deliver, and delivery fees in ₦ for each coverage level.
                   </p>
                 </div>
                 <span className="rounded bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-extrabold text-[#D4AF37]">
                   ALL SOUTH EAST
                 </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    Vendor State *
-                  </label>
-                  <select
-                    aria-label="Vendor State"
-                    value={customState}
-                    onChange={(e) => {
-                      const nextState = e.target.value as SEState;
-                      setCustomState(nextState);
-                      setCustomLga(STATE_LGAS[nextState][0]);
-                      if (SE_CITY_STATE_MAP[selectedVendorCity]?.state !== nextState) {
-                        const mappedCity = STATE_DEFAULT_CITY[nextState];
-                        setSelectedVendorCity(mappedCity);
-                        if (
-                          marketId !== '__home_shop__' &&
-                          marketId !== '__online_only__' &&
-                          marketId !== '__unlisted_market__'
-                        ) {
-                          const firstInState = markets.find(
-                            (m) => m.status === 'active' && m.state === nextState
-                          );
-                          if (firstInState) {
-                            setMarketId(firstInState.id);
-                          }
-                        }
-                      }
-                    }}
-                    className="w-full h-10 rounded-lg border-2 border-[#333333]/25 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
-                  >
-                    {SE_STATES.map((st) => (
-                      <option key={st} value={st}>
-                        {st}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    Vendor Town / Market *
-                  </label>
-                  <Input
-                    aria-label="Vendor Town or Market"
-                    value={townOrMarket}
-                    onChange={(e) => setTownOrMarket(e.target.value)}
-                    placeholder="e.g. Ogbete Enugu, Relief Market Owerri, Ariaria Aba, Abakaliki Market"
-                  />
-                </div>
               </div>
 
               {/* Pickup Available? */}
@@ -2828,93 +2921,28 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 )}
               </div>
 
-              {/* Delivery Tiers */}
-              <div className="space-y-2.5">
-                <div className="rounded-lg border border-[#333333]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={deliveryInTownEnabled}
-                      onChange={(e) => setDeliveryInTownEnabled(e.target.checked)}
-                      className="h-4 w-4 accent-[#D4AF37] cursor-pointer"
-                    />
-                    <span className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Delivery Inside My Town ({townOrMarket.trim() || selectedVendorCity})
-                    </span>
-                  </label>
-                  <div className="flex items-center gap-1.5 sm:w-44">
-                    <span className="text-xs font-extrabold text-[#D4AF37]">₦</span>
-                    <Input
-                      type="number"
-                      min={0}
-                      disabled={!deliveryInTownEnabled}
-                      aria-label="Delivery Inside My Town Fee"
-                      value={deliveryInTownFee}
-                      onChange={(e) => setDeliveryInTownFee(e.target.value)}
-                      placeholder="Fee e.g. 1500"
-                      className="h-9 font-mono text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-[#333333]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={deliveryInStateEnabled}
-                      onChange={(e) => setDeliveryInStateEnabled(e.target.checked)}
-                      className="h-4 w-4 accent-[#D4AF37] cursor-pointer"
-                    />
-                    <span className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Delivery Inside My State ({customState})
-                    </span>
-                  </label>
-                  <div className="flex items-center gap-1.5 sm:w-44">
-                    <span className="text-xs font-extrabold text-[#D4AF37]">₦</span>
-                    <Input
-                      type="number"
-                      min={0}
-                      disabled={!deliveryInStateEnabled}
-                      aria-label="Delivery Inside My State Fee"
-                      value={deliveryInStateFee}
-                      onChange={(e) => setDeliveryInStateFee(e.target.value)}
-                      placeholder="Fee e.g. 2500"
-                      className="h-9 font-mono text-xs"
-                    />
-                  </div>
-                </div>
-
-                <div className="rounded-lg border border-[#333333]/20 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={deliveryOtherSEEnabled}
-                      onChange={(e) => setDeliveryOtherSEEnabled(e.target.checked)}
-                      className="h-4 w-4 accent-[#D4AF37] cursor-pointer"
-                    />
-                    <span className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Delivery To Other SE States (Anambra/Enugu/Imo/Abia/Ebonyi)
-                    </span>
-                  </label>
-                  <div className="flex items-center gap-1.5 sm:w-44">
-                    <span className="text-xs font-extrabold text-[#D4AF37]">₦</span>
-                    <Input
-                      type="number"
-                      min={0}
-                      disabled={!deliveryOtherSEEnabled}
-                      aria-label="Delivery To Other SE States Fee"
-                      value={deliveryOtherSEFee}
-                      onChange={(e) => setDeliveryOtherSEFee(e.target.value)}
-                      placeholder="Fee e.g. 4000"
-                      className="h-9 font-mono text-xs"
-                    />
-                  </div>
-                </div>
-              </div>
+              <SouthEastDeliveryFields
+                value={deliveryConfig}
+                onChange={setDeliveryConfig}
+                selectedState={customState}
+                selectedLga={customLga}
+                selectedTown={effectiveTownValue}
+                selectedMarket={
+                  marketId === '__home_shop__'
+                    ? 'Home Shop'
+                    : marketId === '__online_only__'
+                      ? 'Online Stall'
+                      : marketId === '__unlisted_market__'
+                        ? pendingMarketName.trim()
+                        : markets.find((m) => m.id === marketId)?.name || ''
+                }
+                audienceTitle="Select Your Target Audience Area"
+                deliveryQuestion="Do you offer delivery?"
+              />
 
               <div className="space-y-1">
                 <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  Delivery Note
+                  Delivery Note (Optional)
                 </label>
                 <Input
                   aria-label="Delivery Note"
