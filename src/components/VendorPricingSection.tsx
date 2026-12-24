@@ -215,6 +215,13 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
                           : `Max ${plan.productLimit} ${plan.productLimit === 1 ? 'product' : 'products'}`}
                       </span>
                     </div>
+                    <div className="inline-flex items-center gap-1 rounded-md bg-[#D4AF37]/15 border border-[#D4AF37]/40 px-2 py-1 text-[11px] font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      <span>
+                        {plan.dailyUploadLimit < 0
+                          ? 'Unlimited/day'
+                          : `${plan.dailyUploadLimit}/day upload`}
+                      </span>
+                    </div>
                     <div className="inline-flex items-center gap-1 rounded-md bg-[#F5F5F5] dark:bg-[#1A1A1A] px-2 py-1 text-[11px] font-bold text-[#333333] dark:text-[#F5F5F5]">
                       <Store className="h-3 w-3 text-[#D4AF37] shrink-0" />
                       <span>
@@ -278,11 +285,11 @@ export const VendorPricingSection: React.FC<VendorPricingSectionProps> = ({
               {firstFreePlan.name} includes{' '}
               {firstFreePlan.productLimit < 0
                 ? 'unlimited products'
-                : `${firstFreePlan.productLimit} ${firstFreePlan.productLimit === 1 ? 'product' : 'products'} max`}{' '}
-              ({firstFreePlan.maxPhotosPerProduct}{' '}
-              {firstFreePlan.maxPhotosPerProduct === 1 ? 'photo' : 'photos'} / product) for{' '}
-              {firstFreePlan.durationLabel || formatDurationLabelFromHours(firstFreePlan.durationHours)}. Upgrade anytime via Bank Transfer or Paystack for unlimited products and up to{' '}
-              {maxPhotosAcrossPlans} photos / product.
+                : `${firstFreePlan.productLimit} ${firstFreePlan.productLimit === 1 ? 'product' : 'products'} total`}{' '}
+              ({firstFreePlan.dailyUploadLimit < 0 ? 'unlimited/day' : `${firstFreePlan.dailyUploadLimit}/day upload`}) for{' '}
+              {firstFreePlan.durationLabel || formatDurationLabelFromHours(firstFreePlan.durationHours)}.{' '}
+              All plans include a <strong>3 days grace period</strong> with Push &amp; In-App expiry reminder before stall hides.{' '}
+              <strong>3% Safe Pay commission</strong> applies to Safe Pay orders. Up to {maxPhotosAcrossPlans} photos / product.
             </p>
           )}
         </>

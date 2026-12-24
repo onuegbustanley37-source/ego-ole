@@ -13,47 +13,14 @@ import {
 import { useMarket } from '../context/MarketContext';
 import { formatUploadErrorMessage, processStallImageFile } from '../lib/imageUpload';
 import { formatDurationLabelFromHours, getBillingTypeLabel, inferBillingTypeFromPlan } from '../lib/vendorPlans';
+import {
+  initializePaystackTransaction,
+  loadPaystackScript,
+  normalizePaystackEmail,
+} from '../lib/paystack';
 import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 import { Input } from './ui/input';
-
-declare global {
-  interface Window {
-    PaystackPop?: {
-      setup: (options: {
-        key: string;
-        email: string;
-        amount: number;
-        currency?: string;
-        ref: string;
-        metadata?: Record<string, unknown>;
-        callback: (response: { reference: string }) => void;
-        onClose: () => void;
-      }) => { openIframe: () => void };
-    };
-  }
-}
-
-function loadPaystackScript(): Promise<boolean> {
-  return new Promise((resolve) => {
-    if (window.PaystackPop) {
-      resolve(true);
-      return;
-    }
-    const existing = document.querySelector('script[src="https://js.paystack.co/v1/inline.js"]');
-    if (existing) {
-      existing.addEventListener('load', () => resolve(Boolean(window.PaystackPop)));
-      existing.addEventListener('error', () => resolve(false));
-      return;
-    }
-    const script = document.createElement('script');
-    script.src = 'https://js.paystack.co/v1/inline.js';
-    script.async = true;
-    script.onload = () => resolve(Boolean(window.PaystackPop));
-    script.onerror = () => resolve(false);
-    document.body.appendChild(script);
-  });
-}
 
 export const PlanPaymentModal: React.FC = () => {
   const {
@@ -152,52 +119,65 @@ export const PlanPaymentModal: React.FC = () => {
   const handlePayWithPaystack = async () => {
     setErrorMsg(null);
     setSuccessMsg(null);
-    const pubKey = (paymentSettings.paystackPublicKey || '').trim();
-    if (!pubKey) {
-      setErrorMsg(
-        'Card/Paystack key is not configured yet in Admin Payment Settings. Please use Bank Transfer.'
-      );
-      return;
-    }
-
     setBusy(true);
     try {
+      const payerEmail = normalizePaystackEmail(user?.email, currentVendor?.phone);
+      const init = await initializePaystackTransaction({
+        purpose: 'plan',
+        email: payerEmail,
+        amountNaira: activePlanModalPlan.amountNaira,
+        planId: activePlanModalPlan.id,
+        planName: activePlanModalPlan.name,
+        vendorId: currentVendor?.id || user?.uid || 'vendor',
+        customer: currentVendor?.brandName || user?.displayName || 'Vendor',
+      });
+
+      const pubKey = init.publicKey || (paymentSettings.paystackPublicKey || '').trim();
+      if (!pubKey) {
+        setErrorMsg(
+          'Paystack public key is not configured yet. Set PAYSTACK_PUBLIC_KEY on the server or use Bank Transfer.'
+        );
+        setBusy(false);
+        return;
+      }
+
       const loaded = await loadPaystackScript();
       if (!loaded || !window.PaystackPop) {
         setErrorMsg('Unable to load Paystack checkout. Check your network or use Bank Transfer.');
         setBusy(false);
         return;
       }
-      const cleanPhone = (currentVendor?.phone || '08000000000').replace(/\D/g, '');
-      const payerEmail =
-        user?.email || `vendor_${cleanPhone || 'user'}@egoole.market`;
-      const txRef = `EO_${activePlanModalPlan.id.toUpperCase()}_${Date.now()}`;
 
       const handler = window.PaystackPop.setup({
         key: pubKey,
         email: payerEmail,
-        amount: activePlanModalPlan.amountNaira * 100,
+        amount: init.amountKobo,
         currency: 'NGN',
-        ref: txRef,
+        ref: init.reference,
         metadata: {
+          purpose: 'plan',
           planId: activePlanModalPlan.id,
           planName: activePlanModalPlan.name,
           vendorId: currentVendor?.id || user?.uid || 'vendor',
+          mode: init.mode,
         },
         callback: (response) => {
           void (async () => {
             try {
+              const verifyRef = response.reference || init.reference;
               await completePaystackPlanPayment({
                 planId: activePlanModalPlan.id,
-                reference: response.reference || txRef,
+                reference: verifyRef,
                 senderName: currentVendor?.brandName || user?.displayName || 'Vendor',
               });
               setSuccessMsg(
-                `${activePlanModalPlan.name} activated immediately! Your stall is ready.`
+                `${activePlanModalPlan.name} verified & activated (${init.mode === 'live' ? 'Live' : 'Test Mode'})! Ref: ${verifyRef}`
               );
             } catch (err) {
               setErrorMsg(
-                err instanceof Error ? err.message : 'Payment verified but failed to activate plan.'
+                err instanceof Error
+                  ? err.message
+                  : 'Payment could not be verified on the server. Plan was NOT activated.'
               );
             } finally {
               setBusy(false);
@@ -206,6 +186,9 @@ export const PlanPaymentModal: React.FC = () => {
         },
         onClose: () => {
           setBusy(false);
+          setErrorMsg(
+            'Payment window closed before completion. Your plan remains UNPAID — click below to retry.'
+          );
         },
       });
       handler.openIframe();
@@ -244,6 +227,11 @@ export const PlanPaymentModal: React.FC = () => {
                 : `Max ${activePlanModalPlan.productLimit} products`}
             </span>
             <span>
+              {activePlanModalPlan.dailyUploadLimit < 0
+                ? 'Unlimited/day upload'
+                : `${activePlanModalPlan.dailyUploadLimit}/day upload`}
+            </span>
+            <span>
               {activePlanModalPlan.maxPhotosPerProduct}{' '}
               {activePlanModalPlan.maxPhotosPerProduct === 1 ? 'photo' : 'photos'} / product
             </span>
@@ -254,6 +242,7 @@ export const PlanPaymentModal: React.FC = () => {
                     (activePlanModalPlan.maxStalls ?? 1) === 1 ? 'stall' : 'stalls'
                   }`}
             </span>
+            <span>3 days grace + 3% Safe Pay commission</span>
           </div>
 
           {/* Method Tabs */}

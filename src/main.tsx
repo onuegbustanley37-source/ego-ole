@@ -12,30 +12,49 @@ import './index.css';
 
 if (typeof window !== 'undefined') {
   markCurrentVersionActive();
-  void bootstrapOneSignal();
+  try {
+    void bootstrapOneSignal();
+  } catch {
+    // Non-blocking in preview/offline contexts
+  }
 
   if ('serviceWorker' in navigator) {
-    const updateSW = registerSW({
-      immediate: true,
-      onNeedRefresh() {
-        // Silent background update; do not show bottom-right refresh pill
-      },
-      onRegisteredSW(_url, r) {
-        if (r && import.meta.env.PROD) {
-          window.setInterval(() => {
-            if (navigator.onLine) {
-              void r.update().catch(() => {});
-              void checkForAppUpdate({ dispatchToast: false });
-            }
-          }, 30000);
-        }
-      },
-      onRegisterError() {
-        // Non-blocking in restricted preview contexts
-      },
-    });
+    if (import.meta.env.PROD) {
+      const updateSW = registerSW({
+        immediate: true,
+        onNeedRefresh() {
+          // Silent background update; do not show bottom-right refresh pill
+        },
+        onRegisteredSW(_url, r) {
+          if (r) {
+            window.setInterval(() => {
+              if (navigator.onLine) {
+                void r.update().catch(() => {});
+                void checkForAppUpdate({ dispatchToast: false });
+              }
+            }, 30000);
+          }
+        },
+        onRegisterError() {
+          // Non-blocking in restricted preview contexts
+        },
+      });
 
-    registerUpdateSW(updateSW);
+      registerUpdateSW(updateSW);
+    } else {
+      // Clear any stale Vite dev service worker that can cache broken assets or stall splash
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => {
+          regs.forEach((reg) => {
+            const scriptUrl = reg.active?.scriptURL || reg.installing?.scriptURL || reg.waiting?.scriptURL || '';
+            if (scriptUrl.includes('dev-sw') || scriptUrl.includes('sw.js')) {
+              void reg.unregister().catch(() => {});
+            }
+          });
+        })
+        .catch(() => {});
+    }
   }
 
   if (import.meta.env.PROD) {
@@ -63,4 +82,7 @@ if (typeof window !== 'undefined') {
   (window as unknown as Record<string, unknown>).__egoOleApplyUpdateNow = applyAppUpdateNow;
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+const rootEl = document.getElementById('root');
+if (rootEl) {
+  createRoot(rootEl).render(<App />);
+}

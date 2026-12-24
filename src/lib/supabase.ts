@@ -2,16 +2,33 @@ import { createClient, type SupabaseClient, type User as SupabaseUser } from '@s
 import type {
   Advert,
   AppInstallRecord,
+  AppNotification,
+  AppNotificationType,
   DeliveryCoverageLevel,
   Market,
   MarketDay,
+  NotificationTargetAudience,
   Order,
   PaymentSettings,
+  PlanPayment,
+  PlanPaymentMethod,
+  PlanPaymentStatus,
+  ProductModerationSettings,
   SEState,
   Stall,
   StallItem,
+  TransactionLedgerRecord,
+  TransactionPaymentStatus,
+  TransactionPayoutStatus,
+  TransactionRefundStatus,
   VendorAccount,
+  VendorKycStatus,
+  VendorKycSubmission,
+  VendorOnboardingRequest,
+  VendorPlanId,
+  VendorRequestStatus,
 } from '../types/market';
+import { DEFAULT_PRODUCT_MODERATION_SETTINGS } from '../types/market';
 import { resolveMarketTown } from '../data/igboMarkets';
 import {
   EGO_OLE_PLANS,
@@ -131,7 +148,13 @@ export type SupabaseTableName =
   | 'push_logs'
   | 'auto_push_settings'
   | 'analytics_events'
-  | 'app_installs';
+  | 'app_installs'
+  | 'plan_payments'
+  | 'vendor_requests'
+  | 'vendor_kyc'
+  | 'notifications'
+  | 'transactions'
+  | 'payouts';
 
 const tableColumnsCache = new Map<SupabaseTableName, Set<string>>();
 const tableColumnTypesCache = new Map<SupabaseTableName, Map<string, string>>();
@@ -206,6 +229,12 @@ const KNOWN_TABLES: SupabaseTableName[] = [
   'auto_push_settings',
   'analytics_events',
   'app_installs',
+  'plan_payments',
+  'vendor_requests',
+  'vendor_kyc',
+  'notifications',
+  'transactions',
+  'payouts',
 ];
 
 async function discoverColumnsFromOpenApi(): Promise<void> {
@@ -427,6 +456,127 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
     'timestamp',
     'payload',
     'created_at',
+  ],
+  plan_payments: [
+    'id',
+    'vendor_id',
+    'vendor_name',
+    'plan_id',
+    'plan_name',
+    'amount',
+    'method',
+    'sender_name',
+    'reference',
+    'paystack_reference',
+    'proof_image',
+    'status',
+    'duration_hours',
+    'product_limit',
+    'reviewed_by',
+    'owner_id',
+    'payload',
+    'created_at',
+    'updated_at',
+  ],
+  vendor_requests: [
+    'id',
+    'name',
+    'phone',
+    'market_or_stall',
+    'what_they_sell',
+    'status',
+    'vendor_id',
+    'reviewed_by',
+    'owner_id',
+    'payload',
+    'created_at',
+    'updated_at',
+  ],
+  vendor_kyc: [
+    'id',
+    'vendor_id',
+    'stall_id',
+    'vendor_name',
+    'stall_name',
+    'phone',
+    'nin_last4',
+    'shop_photo_url',
+    'phone_verified',
+    'status',
+    'submitted_at_ms',
+    'reviewed_at_ms',
+    'reviewed_by',
+    'review_note',
+    'payload',
+    'created_at',
+    'updated_at',
+  ],
+  notifications: [
+    'id',
+    'type',
+    'title',
+    'message',
+    'whatsapp_message',
+    'vendor_id',
+    'vendor_name',
+    'vendor_photo',
+    'vendor_phone',
+    'stall_id',
+    'stall_slug',
+    'stall_location',
+    'market_id',
+    'market_name',
+    'market_day',
+    'stall_item_id',
+    'product_name',
+    'product_photo',
+    'old_price',
+    'new_price',
+    'target_audience',
+    'send_app',
+    'send_whatsapp',
+    'app_sent_count',
+    'whatsapp_sent_count',
+    'grouped_update_count',
+    'dedupe_key',
+    'created_at_ms',
+    'owner_id',
+    'payload',
+    'created_at',
+  ],
+  transactions: [
+    'id',
+    'order_id',
+    'paystack_reference',
+    'customer',
+    'vendor_id',
+    'gross_amount',
+    'delivery_fee',
+    'commission_3_percent',
+    'net_vendor_earning',
+    'payment_status',
+    'payout_status',
+    'refund_status',
+    'created_at',
+    'updated_at',
+    'payload',
+  ],
+  payouts: [
+    'id',
+    'transaction_id',
+    'order_id',
+    'paystack_reference',
+    'vendor_id',
+    'customer',
+    'gross_amount',
+    'delivery_fee',
+    'commission_3_percent',
+    'net_vendor_earning',
+    'payout_status',
+    'refund_status',
+    'created_at',
+    'updated_at',
+    'payload',
   ],
 };
 
@@ -1601,13 +1751,13 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     [row.cover_image_url, row.image_url, row.cover_image, row.coverImage, row.image]
       .map((v) => str(v).trim())
       .find(Boolean) || '';
-  const resolvedCover = isGloryStall && rawResolvedCover.includes('1796057906091') ? '' : rawResolvedCover;
+  const resolvedCover = rawResolvedCover.includes('1796057906091') ? '' : rawResolvedCover;
 
   const rawResolvedProfile =
     [row.profile_image_url, row.profile_image, row.profileImage]
       .map((v) => str(v).trim())
       .find(Boolean) || '';
-  const resolvedProfile = isGloryStall && rawResolvedProfile.includes('1796057906091') ? '' : rawResolvedProfile;
+  const resolvedProfile = rawResolvedProfile.includes('1796057906091') ? '' : rawResolvedProfile;
 
   const resolvedLocation = str(
     row.customLocation ?? row.custom_location ?? row.location ?? row.townOrMarket ?? row.town_or_market ?? row.areaName ?? row.area_name
@@ -1684,21 +1834,25 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
 
   const stallIdStr = str(row.id) || `stall_${Date.now()}`;
   const localCov = readLocalStallCoverageMeta()[stallIdStr];
-  const rowUpdatedMs = parseTimestampMs(
-    row.updatedAtMs ?? row.updated_at_ms ?? row.updated_at ?? row.updatedAt ?? row.created_at
-  );
-  const canUseLocalFallback = Boolean(
-    localCov && (!rowUpdatedMs || (localCov.updatedAtMs && localCov.updatedAtMs >= rowUpdatedMs))
-  );
+  const hasCoverColInRow =
+    row.cover_image_url !== undefined ||
+    row.image_url !== undefined ||
+    row.cover_image !== undefined ||
+    row.coverImage !== undefined ||
+    row.image !== undefined;
+  const hasProfileColInRow =
+    row.profile_image_url !== undefined ||
+    row.profile_image !== undefined ||
+    row.profileImage !== undefined;
   const sanitizedLocalCover =
-    canUseLocalFallback && localCov?.image !== undefined
-      ? isGloryStall && localCov.image.includes('1796057906091')
+    !hasCoverColInRow && localCov?.image !== undefined
+      ? localCov.image.includes('1796057906091')
         ? ''
         : localCov.image
       : undefined;
   const sanitizedLocalProfile =
-    canUseLocalFallback && localCov?.profileImage !== undefined
-      ? isGloryStall && localCov.profileImage.includes('1796057906091')
+    !hasProfileColInRow && localCov?.profileImage !== undefined
+      ? localCov.profileImage.includes('1796057906091')
         ? ''
         : localCov.profileImage
       : undefined;
@@ -1792,7 +1946,7 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     shopType: str(row.shopType ?? row.shop_type) || undefined,
     customLocation: str(row.customLocation ?? row.custom_location) || (detectedOnline || stallLocationType === 'other' ? resolvedLocation : undefined),
     openingHours: str(row.openingHours ?? row.opening_hours) || localCov?.openingHours || undefined,
-    description: str(row.description) || (canUseLocalFallback ? localCov?.description || '' : '') || '',
+    description: row.description !== undefined ? str(row.description) : localCov?.description || '',
     categories: strArray(row.items ?? row.categories, ['Foodstuff']),
     approvalStatus,
     pictureHidden: bool(row.pictureHidden ?? row.picture_hidden, false),
@@ -2007,7 +2161,11 @@ export function normalizeProductRow(row: Record<string, unknown>): StallItem {
     [row.image_url, row.photo, row.image]
       .map((v) => str(v).trim())
       .find(Boolean) || '';
-  const resolvedPhoto = isGloryProduct && rawResolvedPhoto.includes('1796057906091') ? '' : rawResolvedPhoto;
+  const resolvedPhoto = rawResolvedPhoto.includes('1796057906091') ? '' : rawResolvedPhoto;
+  const rawProdApproval = str(row.approvalStatus ?? row.approval_status, 'approved').toLowerCase();
+  const approvalStatus: StallItem['approvalStatus'] =
+    rawProdApproval === 'pending' || rawProdApproval === 'rejected' ? rawProdApproval : 'approved';
+  const createdAtMs = parseTimestampMs(row.createdAtMs ?? row.created_at_ms ?? row.created_at ?? row.createdAt);
 
   return {
     id: str(row.id) || `prod_${Date.now()}`,
@@ -2029,7 +2187,7 @@ export function normalizeProductRow(row: Record<string, unknown>): StallItem {
     inStock: row.inStock !== undefined || row.in_stock !== undefined ? bool(row.inStock ?? row.in_stock, true) : true,
     qty: Math.max(0, Math.round(num(row.qty ?? row.quantity ?? row.stock, 10))),
     photo: resolvedPhoto,
-    extraPhotos: strArray(row.extraPhotos ?? row.extra_photos),
+    extraPhotos: strArray(row.extraPhotos ?? row.extra_photos).filter((p) => !p.includes('1796057906091')),
     tags: strArray(row.tags),
     description: str(row.description) || undefined,
     hiddenByAdmin: bool(row.hiddenByAdmin ?? row.hidden_by_admin, false),
@@ -2040,6 +2198,10 @@ export function normalizeProductRow(row: Record<string, unknown>): StallItem {
     availableDays: availableDays.length > 0 ? availableDays : ['Eke', 'Orie', 'Afor', 'Nkwo'],
     status: rawStatus === 'archived' ? 'archived' : 'active',
     ownerId: str(row.ownerId ?? row.owner_id) || 'seed_vendor',
+    createdAtMs: createdAtMs || undefined,
+    approvalStatus,
+    editCountToday: row.editCountToday != null || row.edit_count_today != null ? num(row.editCountToday ?? row.edit_count_today, 0) : undefined,
+    editCountDate: str(row.editCountDate ?? row.edit_count_date) || undefined,
     updatedAtMs: parseTimestampMs(
       row.updatedAtMs ?? row.updated_at_ms ?? row.updated_at ?? row.updatedAt ?? row.created_at ?? row.createdAt
     ),
@@ -2087,6 +2249,10 @@ export function serializeProductRow(p: StallItem): Record<string, unknown> {
     hidden_by_admin: Boolean(p.hiddenByAdmin),
     aiRedesigned: Boolean(p.aiRedesigned),
     ai_redesigned: Boolean(p.aiRedesigned),
+    ...(p.approvalStatus ? { approvalStatus: p.approvalStatus, approval_status: p.approvalStatus } : {}),
+    ...(p.createdAtMs ? { createdAtMs: p.createdAtMs, created_at_ms: p.createdAtMs } : {}),
+    ...(p.editCountToday !== undefined ? { editCountToday: p.editCountToday, edit_count_today: p.editCountToday } : {}),
+    ...(p.editCountDate ? { editCountDate: p.editCountDate, edit_count_date: p.editCountDate } : {}),
     marketId: p.marketId || null,
     market_id: p.marketId || null,
     marketName: p.marketName,
@@ -3147,6 +3313,85 @@ export async function saveVendorPlansToSupabase(
   };
 }
 
+export function parseProductModerationSettingsFromRows(
+  rows: Record<string, unknown>[]
+): ProductModerationSettings | null {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  for (const row of rows) {
+    const key = str(row.key ?? row.id).trim();
+    if (key !== 'product_moderation_settings') continue;
+    try {
+      const rawVal = row.value;
+      const parsed =
+        typeof rawVal === 'string'
+          ? (JSON.parse(rawVal) as Partial<ProductModerationSettings>)
+          : rawVal && typeof rawVal === 'object'
+            ? (rawVal as Partial<ProductModerationSettings>)
+            : null;
+      if (!parsed) continue;
+      const maxEdits = Number(parsed.maxEditsPerDay);
+      const grace = Number(parsed.graceDays);
+      const ver = Number(parsed.version);
+      return {
+        requireProductApproval: Boolean(parsed.requireProductApproval),
+        maxEditsPerDay:
+          Number.isFinite(maxEdits) && maxEdits >= 0
+            ? Math.min(1000, Math.round(maxEdits))
+            : DEFAULT_PRODUCT_MODERATION_SETTINGS.maxEditsPerDay,
+        graceDays:
+          Number.isFinite(grace) && grace >= 0
+            ? Math.min(30, Math.round(grace))
+            : DEFAULT_PRODUCT_MODERATION_SETTINGS.graceDays,
+        updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : '',
+        version: Number.isFinite(ver) && ver > 0 ? ver : 0,
+      };
+    } catch {
+      // ignore invalid JSON
+    }
+  }
+  return null;
+}
+
+export async function saveProductModerationSettingsToSupabase(
+  settings: ProductModerationSettings
+): Promise<{ ok: boolean; settings: ProductModerationSettings; error?: string }> {
+  const version = Date.now();
+  const clean: ProductModerationSettings = {
+    requireProductApproval: Boolean(settings.requireProductApproval),
+    maxEditsPerDay: Math.max(0, Math.min(1000, Math.round(Number(settings.maxEditsPerDay) || 0))),
+    graceDays: Math.max(0, Math.min(30, Math.round(Number(settings.graceDays ?? 3)))),
+    version,
+    updatedAt: new Date(version).toISOString(),
+  };
+  if (!supabaseConfigured) {
+    return { ok: false, settings: clean, error: 'Supabase is not configured.' };
+  }
+  const rowPayload = {
+    id: 'product_moderation_settings',
+    key: 'product_moderation_settings',
+    value: JSON.stringify(clean),
+    updated_at: clean.updatedAt,
+  };
+  try {
+    await upsertResilient('app_settings', rowPayload, 'id');
+    void upsertResilient('site_settings', rowPayload, 'id').catch(() => {});
+    return { ok: true, settings: clean };
+  } catch (err) {
+    try {
+      await upsertResilient('site_settings', rowPayload, 'id');
+      return { ok: true, settings: clean };
+    } catch (err2) {
+      return {
+        ok: false,
+        settings: clean,
+        error:
+          (err2 instanceof Error ? err2.message : '') ||
+          (err instanceof Error ? err.message : 'Unable to save moderation settings.'),
+      };
+    }
+  }
+}
+
 // =========================================================================
 // ANALYTICS: REAL APP INSTALLS & DOWNLOAD BUTTON CLICKS (Supabase)
 // =========================================================================
@@ -3388,6 +3633,590 @@ export async function fetchAppInstallEventsFromSupabase(): Promise<{
   const downloadClicks = Array.from(clicksMap.values()).sort((a, b) => b.timestamp - a.timestamp);
 
   return { installs, downloadClicks, hasRemoteTable };
+}
+
+// =========================================================================
+// Step 1: Financial Records & Ledger (Supabase Source of Truth)
+// Tables: plan_payments, vendor_requests, vendor_kyc, notifications,
+//         transactions, payouts
+// =========================================================================
+
+export type FinancialTableName =
+  | 'plan_payments'
+  | 'vendor_requests'
+  | 'vendor_kyc'
+  | 'notifications'
+  | 'transactions'
+  | 'payouts';
+
+export function formatFinancialSupabaseError(
+  table: FinancialTableName,
+  error: unknown
+): string {
+  const errObj =
+    error && typeof error === 'object' ? (error as Record<string, unknown>) : null;
+  const code = str(errObj?.code);
+  const rawMsg =
+    error instanceof Error
+      ? error.message
+      : str(errObj?.message || errObj?.details || errObj?.hint || error);
+  const lower = rawMsg.toLowerCase();
+
+  if (
+    code === 'PGRST205' ||
+    code === '42P01' ||
+    lower.includes('could not find the table') ||
+    (lower.includes('relation') && lower.includes('does not exist'))
+  ) {
+    return `Supabase table "${table}" is missing. Run migrations/financial_records_supabase.sql in Supabase SQL Editor and retry.`;
+  }
+  if (
+    code === '23505' ||
+    lower.includes('duplicate key') ||
+    lower.includes('unique constraint')
+  ) {
+    if (lower.includes('paystack_reference') || lower.includes('reference')) {
+      return `Duplicate payment reference detected in "${table}". The same paystack_reference cannot be saved twice.`;
+    }
+    return `Duplicate record rejected by Supabase table "${table}".`;
+  }
+  if (code === '42501' || lower.includes('row-level security')) {
+    return `Supabase permission denied on table "${table}". Verify RLS policies from migrations/financial_records_supabase.sql.`;
+  }
+  return rawMsg
+    ? `Supabase error on "${table}": ${rawMsg}`
+    : `Failed to sync "${table}" with Supabase.`;
+}
+
+function asJsonPayload(val: unknown): Record<string, unknown> {
+  if (val && typeof val === 'object' && !Array.isArray(val)) {
+    return val as Record<string, unknown>;
+  }
+  if (typeof val === 'string' && val.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(val);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        return parsed as Record<string, unknown>;
+      }
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+function normalizeCleanRef(val: unknown): string {
+  return str(val).trim();
+}
+
+export async function checkDuplicatePaystackReference(
+  table: 'plan_payments' | 'transactions',
+  reference: string,
+  excludeId?: string
+): Promise<void> {
+  const cleanRef = normalizeCleanRef(reference);
+  if (!cleanRef) return;
+  if (!supabaseConfigured || !supabase) {
+    throw new Error(
+      `Supabase is not configured. Cannot verify duplicate paystack_reference in "${table}".`
+    );
+  }
+
+  const refCols: string[] =
+    table === 'plan_payments' ? ['paystack_reference', 'reference'] : ['paystack_reference'];
+
+  for (const col of refCols) {
+    const { data, error } = await withTimeout(
+      supabase
+        .from(table)
+        .select('id')
+        .ilike(col, cleanRef)
+        .limit(5),
+      8000,
+      `checkDuplicate(${table}.${col})`
+    );
+    if (error) {
+      throw new Error(formatFinancialSupabaseError(table, error));
+    }
+    const duplicate = (data || []).find(
+      (row: Record<string, unknown>) => !excludeId || str(row.id) !== excludeId
+    );
+    if (duplicate) {
+      throw new Error(
+        `Duplicate paystack_reference "${cleanRef}" already exists in "${table}". Payment was not saved twice.`
+      );
+    }
+  }
+}
+
+export async function upsertFinancialRecordStrict(
+  table: FinancialTableName,
+  record: Record<string, unknown>,
+  onConflict = 'id'
+): Promise<Record<string, unknown>> {
+  if (!supabaseConfigured || !supabase) {
+    throw new Error(
+      `Supabase is not configured. Refusing to silently save "${table}" to localStorage.`
+    );
+  }
+
+  const { data, error } = await withTimeout(
+    supabase
+      .from(table)
+      .upsert(record, { onConflict })
+      .select('*')
+      .single(),
+    10000,
+    `upsert(${table})`
+  );
+
+  if (error) {
+    throw new Error(formatFinancialSupabaseError(table, error));
+  }
+  return (data as Record<string, unknown>) || record;
+}
+
+export async function updateFinancialRecordStrict(
+  table: FinancialTableName,
+  id: string,
+  patch: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  if (!supabaseConfigured || !supabase) {
+    throw new Error(
+      `Supabase is not configured. Refusing to silently update "${table}" in localStorage.`
+    );
+  }
+
+  const { data, error } = await withTimeout(
+    supabase
+      .from(table)
+      .update(patch)
+      .eq('id', id)
+      .select('*')
+      .single(),
+    10000,
+    `update(${table})`
+  );
+
+  if (error) {
+    throw new Error(formatFinancialSupabaseError(table, error));
+  }
+  return (data as Record<string, unknown>) || { id, ...patch };
+}
+
+export function normalizePlanPaymentRow(row: Record<string, unknown>): PlanPayment {
+  const payload = asJsonPayload(row.payload);
+  const rawMethod = str(row.method ?? payload.method, 'bank_transfer').toLowerCase();
+  const method: PlanPaymentMethod = rawMethod === 'paystack' ? 'paystack' : 'bank_transfer';
+  const rawStatus = str(row.status ?? payload.status, 'pending').toLowerCase();
+  const status: PlanPaymentStatus =
+    rawStatus === 'approved' || rawStatus === 'rejected' ? rawStatus : 'pending';
+  const createdRaw = row.created_at ?? row.createdAt ?? payload.createdAt;
+  const reviewedBy = str(row.reviewed_by ?? payload.reviewedBy);
+  const ref = str(
+    row.reference ?? row.paystack_reference ?? payload.reference ?? payload.paystackReference
+  );
+
+  return {
+    id: str(row.id ?? payload.id),
+    vendorId: str(row.vendor_id ?? payload.vendorId),
+    vendorName: str(row.vendor_name ?? payload.vendorName),
+    planId: str(row.plan_id ?? payload.planId) as VendorPlanId,
+    planName: str(row.plan_name ?? payload.planName),
+    amount: num(row.amount ?? payload.amount, 0),
+    method,
+    senderName: str(row.sender_name ?? payload.senderName),
+    reference: ref,
+    proofImage: str(row.proof_image ?? payload.proofImage),
+    status,
+    durationHours: num(row.duration_hours ?? payload.durationHours, 24),
+    productLimit: num(row.product_limit ?? payload.productLimit, 1),
+    ...(reviewedBy ? { reviewedBy } : {}),
+    ownerId: str(row.owner_id ?? payload.ownerId),
+    createdAt: createdRaw ?? Date.now(),
+  };
+}
+
+export function serializePlanPaymentRow(
+  payment: PlanPayment & { paystackReference?: string }
+): Record<string, unknown> {
+  const cleanRef = normalizeCleanRef(payment.reference);
+  const paystackRef =
+    payment.method === 'paystack'
+      ? normalizeCleanRef(payment.paystackReference || payment.reference)
+      : normalizeCleanRef(payment.paystackReference);
+  const createdMs = parseTimestampMs(payment.createdAt) || Date.now();
+  const nowIso = new Date().toISOString();
+
+  return {
+    id: payment.id,
+    vendor_id: payment.vendorId,
+    vendor_name: payment.vendorName || '',
+    plan_id: payment.planId,
+    plan_name: payment.planName || '',
+    amount: Number(payment.amount) || 0,
+    method: payment.method,
+    sender_name: payment.senderName || '',
+    reference: cleanRef,
+    paystack_reference: paystackRef || null,
+    proof_image: payment.proofImage || '',
+    status: payment.status,
+    duration_hours: Math.max(1, Math.round(Number(payment.durationHours) || 24)),
+    product_limit: Math.round(Number(payment.productLimit) || 1),
+    reviewed_by: payment.reviewedBy || null,
+    owner_id: payment.ownerId || '',
+    payload: {
+      ...payment,
+      reference: cleanRef,
+      paystackReference: paystackRef || undefined,
+      createdAt: createdMs,
+    },
+    created_at: new Date(createdMs).toISOString(),
+    updated_at: nowIso,
+  };
+}
+
+export function normalizeVendorRequestRow(
+  row: Record<string, unknown>
+): VendorOnboardingRequest {
+  const payload = asJsonPayload(row.payload);
+  const rawStatus = str(row.status ?? payload.status, 'pending').toLowerCase();
+  const status: VendorRequestStatus =
+    rawStatus === 'approved' || rawStatus === 'rejected' ? rawStatus : 'pending';
+  const reviewedBy = str(row.reviewed_by ?? payload.reviewedBy);
+  const createdRaw = row.created_at ?? row.createdAt ?? payload.createdAt;
+
+  return {
+    id: str(row.id ?? payload.id),
+    name: str(row.name ?? payload.name),
+    phone: str(row.phone ?? payload.phone),
+    marketOrStall: str(row.market_or_stall ?? payload.marketOrStall),
+    whatTheySell: str(row.what_they_sell ?? payload.whatTheySell),
+    status,
+    vendorId: str(row.vendor_id ?? payload.vendorId),
+    ...(reviewedBy ? { reviewedBy } : {}),
+    ownerId: str(row.owner_id ?? payload.ownerId),
+    createdAt: createdRaw ?? Date.now(),
+  };
+}
+
+export function serializeVendorRequestRow(
+  req: VendorOnboardingRequest
+): Record<string, unknown> {
+  const createdMs = parseTimestampMs(req.createdAt) || Date.now();
+  return {
+    id: req.id,
+    name: req.name || '',
+    phone: req.phone || '',
+    market_or_stall: req.marketOrStall || '',
+    what_they_sell: req.whatTheySell || '',
+    status: req.status,
+    vendor_id: req.vendorId || '',
+    reviewed_by: req.reviewedBy || null,
+    owner_id: req.ownerId || '',
+    payload: { ...req, createdAt: createdMs },
+    created_at: new Date(createdMs).toISOString(),
+    updated_at: new Date().toISOString(),
+  };
+}
+
+export function normalizeVendorKycRow(
+  row: Record<string, unknown>
+): VendorKycSubmission {
+  const payload = asJsonPayload(row.payload);
+  const rawStatus = str(row.status ?? payload.status, 'pending').toLowerCase();
+  const status: VendorKycStatus =
+    rawStatus === 'verified' || rawStatus === 'rejected' || rawStatus === 'unverified'
+      ? rawStatus
+      : 'pending';
+  const stallId = str(row.stall_id ?? payload.stallId);
+  const stallName = str(row.stall_name ?? payload.stallName);
+  const reviewedAtMs = num(row.reviewed_at_ms ?? payload.reviewedAtMs, 0);
+  const reviewedBy = str(row.reviewed_by ?? payload.reviewedBy);
+  const reviewNote = str(row.review_note ?? payload.reviewNote);
+
+  return {
+    vendorId: str(row.vendor_id ?? row.id ?? payload.vendorId),
+    ...(stallId ? { stallId } : {}),
+    vendorName: str(row.vendor_name ?? payload.vendorName),
+    ...(stallName ? { stallName } : {}),
+    phone: str(row.phone ?? payload.phone),
+    ninLast4: str(row.nin_last4 ?? payload.ninLast4),
+    shopPhotoUrl: str(row.shop_photo_url ?? payload.shopPhotoUrl),
+    phoneVerified: bool(row.phone_verified ?? payload.phoneVerified, false),
+    status,
+    submittedAtMs: num(row.submitted_at_ms ?? payload.submittedAtMs, Date.now()),
+    ...(reviewedAtMs > 0 ? { reviewedAtMs } : {}),
+    ...(reviewedBy ? { reviewedBy } : {}),
+    ...(reviewNote ? { reviewNote } : {}),
+  };
+}
+
+export function serializeVendorKycRow(
+  record: VendorKycSubmission
+): Record<string, unknown> {
+  const nowIso = new Date().toISOString();
+  const submittedMs = Number(record.submittedAtMs) || Date.now();
+  return {
+    id: record.vendorId,
+    vendor_id: record.vendorId,
+    stall_id: record.stallId || null,
+    vendor_name: record.vendorName || '',
+    stall_name: record.stallName || null,
+    phone: record.phone || '',
+    nin_last4: record.ninLast4 || '',
+    shop_photo_url: record.shopPhotoUrl || '',
+    phone_verified: Boolean(record.phoneVerified),
+    status: record.status,
+    submitted_at_ms: Math.round(submittedMs),
+    reviewed_at_ms: record.reviewedAtMs ? Math.round(record.reviewedAtMs) : null,
+    reviewed_by: record.reviewedBy || null,
+    review_note: record.reviewNote || null,
+    payload: record,
+    created_at: new Date(submittedMs).toISOString(),
+    updated_at: nowIso,
+  };
+}
+
+export function normalizeNotificationRow(
+  row: Record<string, unknown>
+): AppNotification {
+  const payload = asJsonPayload(row.payload);
+  const createdAtMs =
+    num(row.created_at_ms ?? payload.createdAtMs, 0) ||
+    parseTimestampMs(row.created_at) ||
+    Date.now();
+  const rawDay = str(row.market_day ?? payload.marketDay, 'All');
+  const marketDay: MarketDay | 'All' =
+    rawDay === 'Eke' || rawDay === 'Orie' || rawDay === 'Afor' || rawDay === 'Nkwo'
+      ? rawDay
+      : 'All';
+  const rawAudience = str(row.target_audience ?? payload.targetAudience, 'all');
+  const targetAudience: NotificationTargetAudience =
+    rawAudience === 'market' ||
+    rawAudience === 'vendor_followers' ||
+    rawAudience === 'product_watchers'
+      ? rawAudience
+      : 'all';
+
+  return {
+    id: str(row.id ?? payload.id),
+    type: str(row.type ?? payload.type, 'admin_broadcast') as AppNotificationType,
+    title: str(row.title ?? payload.title),
+    message: str(row.message ?? payload.message),
+    whatsappMessage: str(row.whatsapp_message ?? payload.whatsappMessage),
+    vendorId: str(row.vendor_id ?? payload.vendorId),
+    vendorName: str(row.vendor_name ?? payload.vendorName),
+    vendorPhoto: str(row.vendor_photo ?? payload.vendorPhoto),
+    vendorPhone: str(row.vendor_phone ?? payload.vendorPhone),
+    stallId: str(row.stall_id ?? payload.stallId),
+    stallSlug: str(row.stall_slug ?? payload.stallSlug),
+    stallLocation: str(row.stall_location ?? payload.stallLocation),
+    marketId: str(row.market_id ?? payload.marketId),
+    marketName: str(row.market_name ?? payload.marketName),
+    marketDay,
+    stallItemId: str(row.stall_item_id ?? payload.stallItemId),
+    productName: str(row.product_name ?? payload.productName),
+    productPhoto: str(row.product_photo ?? payload.productPhoto),
+    oldPrice: num(row.old_price ?? payload.oldPrice, 0),
+    newPrice: num(row.new_price ?? payload.newPrice, 0),
+    targetAudience,
+    sendApp: bool(row.send_app ?? payload.sendApp, true),
+    sendWhatsapp: bool(row.send_whatsapp ?? payload.sendWhatsapp, false),
+    appSentCount: num(row.app_sent_count ?? payload.appSentCount, 1),
+    whatsappSentCount: num(row.whatsapp_sent_count ?? payload.whatsappSentCount, 0),
+    groupedUpdateCount: num(row.grouped_update_count ?? payload.groupedUpdateCount, 1),
+    dedupeKey: str(row.dedupe_key ?? payload.dedupeKey),
+    createdAtMs,
+    ownerId: str(row.owner_id ?? payload.ownerId),
+  };
+}
+
+export function serializeNotificationRow(
+  notif: AppNotification
+): Record<string, unknown> {
+  const createdAtMs = Math.round(Number(notif.createdAtMs) || Date.now());
+  return {
+    id: notif.id,
+    type: notif.type,
+    title: notif.title || '',
+    message: notif.message || '',
+    whatsapp_message: notif.whatsappMessage || '',
+    vendor_id: notif.vendorId || '',
+    vendor_name: notif.vendorName || '',
+    vendor_photo: notif.vendorPhoto || '',
+    vendor_phone: notif.vendorPhone || '',
+    stall_id: notif.stallId || '',
+    stall_slug: notif.stallSlug || '',
+    stall_location: notif.stallLocation || '',
+    market_id: notif.marketId || '',
+    market_name: notif.marketName || '',
+    market_day: notif.marketDay || 'All',
+    stall_item_id: notif.stallItemId || '',
+    product_name: notif.productName || '',
+    product_photo: notif.productPhoto || '',
+    old_price: Number(notif.oldPrice) || 0,
+    new_price: Number(notif.newPrice) || 0,
+    target_audience: notif.targetAudience || 'all',
+    send_app: Boolean(notif.sendApp),
+    send_whatsapp: Boolean(notif.sendWhatsapp),
+    app_sent_count: Math.max(0, Math.round(Number(notif.appSentCount) || 0)),
+    whatsapp_sent_count: Math.max(0, Math.round(Number(notif.whatsappSentCount) || 0)),
+    grouped_update_count: Math.max(1, Math.round(Number(notif.groupedUpdateCount) || 1)),
+    dedupe_key: notif.dedupeKey || '',
+    created_at_ms: createdAtMs,
+    owner_id: notif.ownerId || '',
+    payload: { ...notif, createdAtMs },
+    created_at: new Date(createdAtMs).toISOString(),
+  };
+}
+
+export function normalizeTransactionRow(
+  row: Record<string, unknown>
+): TransactionLedgerRecord {
+  const payload = asJsonPayload(row.payload);
+  const rawPay = str(row.payment_status ?? payload.paymentStatus, 'pending').toLowerCase();
+  const paymentStatus: TransactionPaymentStatus =
+    rawPay === 'held_escrow' ||
+    rawPay === 'paid' ||
+    rawPay === 'failed' ||
+    rawPay === 'cancelled' ||
+    rawPay === 'refunded'
+      ? rawPay
+      : 'pending';
+  const rawPayout = str(row.payout_status ?? payload.payoutStatus, 'pending').toLowerCase();
+  const payoutStatus: TransactionPayoutStatus =
+    rawPayout === 'on_hold' ||
+    rawPayout === 'released' ||
+    rawPayout === 'not_applicable' ||
+    rawPayout === 'cancelled'
+      ? rawPayout
+      : 'pending';
+  const rawRefund = str(row.refund_status ?? payload.refundStatus, 'none').toLowerCase();
+  const refundStatus: TransactionRefundStatus =
+    rawRefund === 'requested' || rawRefund === 'refunded' || rawRefund === 'cancelled'
+      ? rawRefund
+      : 'none';
+  const createdRaw = row.created_at ?? payload.createdAt;
+  const createdAt =
+    typeof createdRaw === 'string' && createdRaw.trim()
+      ? createdRaw
+      : new Date(parseTimestampMs(createdRaw) || Date.now()).toISOString();
+
+  return {
+    id: str(row.id ?? payload.id),
+    orderId: str(row.order_id ?? payload.orderId),
+    paystackReference: str(row.paystack_reference ?? payload.paystackReference),
+    customer: str(row.customer ?? payload.customer),
+    vendorId: str(row.vendor_id ?? payload.vendorId),
+    grossAmount: num(row.gross_amount ?? payload.grossAmount, 0),
+    deliveryFee: num(row.delivery_fee ?? payload.deliveryFee, 0),
+    commission3Percent: num(row.commission_3_percent ?? payload.commission3Percent, 0),
+    netVendorEarning: num(row.net_vendor_earning ?? payload.netVendorEarning, 0),
+    paymentStatus,
+    payoutStatus,
+    refundStatus,
+    createdAt,
+    updatedAtMs: parseTimestampMs(row.updated_at ?? payload.updatedAtMs) || undefined,
+  };
+}
+
+export function serializeTransactionRow(
+  tx: TransactionLedgerRecord
+): Record<string, unknown> {
+  const cleanRef = normalizeCleanRef(tx.paystackReference);
+  const createdIso = tx.createdAt
+    ? new Date(parseTimestampMs(tx.createdAt) || Date.now()).toISOString()
+    : new Date().toISOString();
+  const nowIso = new Date().toISOString();
+
+  return {
+    id: tx.id,
+    order_id: tx.orderId,
+    paystack_reference: cleanRef || null,
+    customer: tx.customer || '',
+    vendor_id: tx.vendorId || '',
+    gross_amount: Number(tx.grossAmount) || 0,
+    delivery_fee: Number(tx.deliveryFee) || 0,
+    commission_3_percent: Number(tx.commission3Percent) || 0,
+    net_vendor_earning: Number(tx.netVendorEarning) || 0,
+    payment_status: tx.paymentStatus,
+    payout_status: tx.payoutStatus,
+    refund_status: tx.refundStatus,
+    created_at: createdIso,
+    updated_at: nowIso,
+    payload: {
+      ...tx,
+      paystackReference: cleanRef,
+      createdAt: createdIso,
+    },
+  };
+}
+
+export function buildTransactionLedgerFromOrder(order: Order): TransactionLedgerRecord {
+  const productAmount = Math.max(
+    0,
+    Number(order.productPrice) ||
+      Number(order.unitPrice || 0) * Math.max(1, Number(order.quantity || 1))
+  );
+  const deliveryFee = Math.max(0, Number(order.deliveryFee) || 0);
+  const grossAmount = Math.max(0, Number(order.totalAmount) || productAmount + deliveryFee);
+  const commission3Percent =
+    order.paymentType === 'safe_pay'
+      ? Math.max(0, Math.round((Number(order.safePayFee) || productAmount * 0.03) * 100) / 100)
+      : 0;
+  const netVendorEarning = Math.max(
+    0,
+    Math.round((productAmount - commission3Percent) * 100) / 100
+  );
+
+  let paymentStatus: TransactionPaymentStatus = 'pending';
+  let payoutStatus: TransactionPayoutStatus = 'pending';
+  let refundStatus: TransactionRefundStatus = 'none';
+
+  const escrow = String(order.escrowStatus || '').toLowerCase();
+  const orderStatus = String(order.status || '').toLowerCase();
+
+  if (escrow === 'refunded' || orderStatus === 'refunded') {
+    paymentStatus = 'refunded';
+    payoutStatus = 'cancelled';
+    refundStatus = 'refunded';
+  } else if (escrow === 'released') {
+    paymentStatus = 'paid';
+    payoutStatus = 'released';
+  } else if (escrow === 'held' || escrow === 'pending_release') {
+    paymentStatus = 'held_escrow';
+    payoutStatus = order.disputedAtMs ? 'on_hold' : 'pending';
+    if (order.disputedAtMs) refundStatus = 'requested';
+  } else if (orderStatus === 'cancelled') {
+    paymentStatus = 'cancelled';
+    payoutStatus = 'cancelled';
+    refundStatus = 'cancelled';
+  } else if (order.directPayStatus === 'paid' || order.paymentConfirmedByVendor || order.paidAtMs) {
+    paymentStatus = 'paid';
+    payoutStatus = order.paymentType === 'safe_pay' ? 'pending' : 'not_applicable';
+  } else if (order.directPayStatus === 'fake_payment_reported') {
+    paymentStatus = 'failed';
+    payoutStatus = 'on_hold';
+  }
+
+  const createdMs = Number(order.snapshotTimestamp || order.paidAtMs || Date.now());
+  return {
+    id: `tx_order_${order.id}`,
+    orderId: order.orderCode || order.id,
+    paystackReference: '',
+    customer: order.buyerName || order.buyerPhone || 'Customer',
+    vendorId: order.vendorOwnerId || order.stallId || '',
+    grossAmount,
+    deliveryFee,
+    commission3Percent,
+    netVendorEarning,
+    paymentStatus,
+    payoutStatus,
+    refundStatus,
+    createdAt: new Date(createdMs).toISOString(),
+    updatedAtMs: Date.now(),
+  };
 }
 
 

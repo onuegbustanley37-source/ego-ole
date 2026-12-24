@@ -9,7 +9,6 @@ import {
   LogIn,
   LogOut,
   MapPin,
-  MessageCircle,
   Moon,
   RefreshCw,
   Search,
@@ -39,6 +38,17 @@ import { PlanPaymentModal } from './PlanPaymentModal';
 import { PushPermissionModal } from './PushPermissionModal';
 import { PWAInstallButton } from './PWAInstallButton';
 import { Button } from './ui/button';
+
+const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' }) => (
+  <svg
+    viewBox="0 0 448 512"
+    fill="currentColor"
+    aria-hidden="true"
+    className={className}
+  >
+    <path d="M380.9 97.1C339 55.1 283.2 32 223.9 32c-122.4 0-222 99.6-222 222 0 39.1 10.2 77.3 29.6 111L0 480l117.7-30.9c32.4 17.7 68.9 27 106.1 27h.1c122.3 0 224.1-99.6 224.1-222 0-59.3-25.2-115-67.1-157zm-157 341.6c-33.2 0-65.7-8.9-94-25.7l-6.7-4-69.8 18.3L72 359.2l-4.4-7c-18.5-29.4-28.2-63.3-28.2-98.2 0-101.7 82.8-184.5 184.6-184.5 49.3 0 95.6 19.2 130.4 54.1 34.8 34.9 56.2 81.2 56.1 130.5 0 101.8-84.9 184.6-186.6 184.6zm101.2-138.2c-5.5-2.8-32.8-16.2-37.9-18-5.1-1.9-8.8-2.8-12.5 2.8-3.7 5.6-14.3 18-17.6 21.8-3.2 3.7-6.5 4.2-12 1.4-32.6-16.3-54-29.1-75.5-66-5.7-9.8 5.7-9.1 16.3-30.3 1.8-3.7.9-6.9-.5-9.7-1.4-2.8-12.5-30.1-17.1-41.2-4.5-10.8-9.1-9.3-12.5-9.5-3.2-.2-6.9-.2-10.6-.2-3.7 0-9.7 1.4-14.8 6.9-5.1 5.6-19.4 19-19.4 46.3 0 27.3 19.9 53.7 22.6 57.4 2.8 3.7 39.1 59.7 94.8 83.8 35.2 15.2 49 16.5 66.6 13.9 10.7-1.6 32.8-13.4 37.4-26.4 4.6-13 4.6-24.1 3.2-26.4-1.3-2.5-5-3.9-10.5-6.6z" />
+  </svg>
+);
 
 export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
@@ -82,6 +92,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   const [headerQuery, setHeaderQuery] = useState('');
   const [locationPickerOpen, setLocationPickerOpen] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
+  const [isChatExpanded, setIsChatExpanded] = useState(true);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
 
@@ -121,12 +132,24 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
   }, []);
 
   useEffect(() => {
+    // Show full Ego Chat pill for 4 seconds on page load
+    const timer = window.setTimeout(() => {
+      setIsChatExpanded(false);
+    }, 4000);
+
     const handleScroll = () => {
       setShowBackToTop(window.scrollY > 220);
+      // Immediately collapse when user scrolls
+      if (window.scrollY > 0) {
+        setIsChatExpanded(false);
+      }
     };
     handleScroll();
     window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('scroll', handleScroll);
+    };
   }, []);
 
   const locationShortLabel =
@@ -194,19 +217,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       <header className="sticky top-0 z-40 border-b border-[#333333] bg-[#0A0A0A]/95 backdrop-blur-md text-[#FFFFFF]">
         {/* Primary Row */}
         <div className="mx-auto flex h-12 sm:h-14 max-w-7xl items-center justify-between gap-1 sm:gap-2 md:gap-3 px-2 sm:px-6">
-          {/* Brand Logo: icon-only linking Home on mobile (<768px); full EGO OLE text kept on md+ tablet/desktop */}
+          {/* Brand Logo: circular icon linking Home (no duplicate text beside logo) */}
           <Link
             to="/"
             aria-label="EGO OLE Home"
-            className="flex items-center gap-1.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-full"
+            className="flex items-center shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] rounded-full"
           >
-            <BrandLogo
-              sizeClass="h-7 w-7 md:h-9 md:w-9 shrink-0"
-              className={location.pathname === '/' ? 'md:hidden' : ''}
-            />
-            <span className="hidden md:inline text-xs sm:text-sm font-extrabold tracking-tight text-[#FFFFFF] whitespace-nowrap">
-              EGO OLE
-            </span>
+            <BrandLogo sizeClass="h-7 w-7 md:h-9 md:w-9 shrink-0" />
           </Link>
 
           {/* Desktop Navigation Links */}
@@ -525,16 +542,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Compact Footer */}
       <footer className="border-t border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] py-6 mt-6">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col items-center justify-center gap-3 text-center">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-col items-center justify-center gap-1.5 text-center">
             <Link to="/" aria-label="EGO OLE Home" className="rounded-full">
               <BrandLogo sizeClass="w-12 h-12" />
             </Link>
-            <div className="text-left">
-              <p className="text-sm font-extrabold text-[#FFFFFF]">EGO OLE</p>
-              <p className="market-cycle-text text-[10px] text-[#D4AF37]">
-                EKE • ORIE • AFOR • NKWO
-              </p>
-            </div>
+            <p className="market-cycle-text text-[10px] text-[#D4AF37]">
+              EKE • ORIE • AFOR • NKWO
+            </p>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-[#F5F5F5]">
@@ -619,16 +633,36 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
         })}
       </nav>
 
-      {/* Floating WhatsApp Button (Bottom Left) */}
+      {/* Floating WhatsApp Button (Bottom Left, Auto-Collapsing Ego Chat Pill) */}
       <a
         href="https://wa.me/2349116586105"
         target="_blank"
         rel="noreferrer"
         aria-label="Chat with EGO OLE on WhatsApp"
         title="Chat on WhatsApp - 0911 658 6105"
-        className="fixed bottom-[64px] lg:bottom-6 left-3 lg:left-6 z-40 flex h-11 w-11 items-center justify-center rounded-full bg-[#25D366] text-[#FFFFFF] shadow-lg hover:bg-[#25D366]/90 transition-transform hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+        className={`fixed bottom-[68px] lg:bottom-6 left-3 sm:left-4 lg:left-6 z-40 flex items-center select-none transition-all duration-300 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#25D366] ${
+          isChatExpanded
+            ? 'h-11 sm:h-12 pl-1.5 pr-3.5 sm:pr-4 py-1 gap-2 sm:gap-2.5 rounded-full bg-[#FFFFFF] text-[#0A0A0A] shadow-xl border border-black/10 max-w-[250px]'
+            : 'h-10 w-10 sm:h-11 sm:w-11 justify-center rounded-full bg-[#25D366] text-[#FFFFFF] shadow-lg hover:shadow-xl hover:scale-105 active:scale-95 hover:bg-[#25D366]/90'
+        }`}
       >
-        <MessageCircle className="h-5 w-5" />
+        {isChatExpanded ? (
+          <>
+            <span className="flex h-8 w-8 sm:h-9 sm:w-9 items-center justify-center rounded-full bg-[#25D366] text-[#FFFFFF] shrink-0 shadow-sm">
+              <WhatsAppIcon className="h-4.5 w-4.5 sm:h-5 sm:w-5 text-white" />
+            </span>
+            <span className="flex flex-col text-left leading-tight overflow-hidden">
+              <span className="text-xs sm:text-[13px] font-extrabold text-[#0A0A0A] tracking-tight">
+                Ego Chat
+              </span>
+              <span className="text-[10px] text-gray-500 font-medium whitespace-nowrap">
+                Chat with us on WhatsApp
+              </span>
+            </span>
+          </>
+        ) : (
+          <WhatsAppIcon className="h-5 w-5 sm:h-5.5 sm:w-5.5 text-white" />
+        )}
       </a>
 
       {/* Floating Back to Top Button (Bottom Right) */}

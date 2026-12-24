@@ -6,7 +6,6 @@ import {
   Check,
   CheckCheck,
   Clock,
-  ExternalLink,
   Heart,
   MapPin,
   MessageCircle,
@@ -49,7 +48,6 @@ export const NotificationsPage: React.FC = () => {
   } = useMarket();
 
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
-  const [expandedWaId, setExpandedWaId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const readSet = useMemo(
@@ -280,11 +278,6 @@ export const NotificationsPage: React.FC = () => {
                 )
               : null;
 
-            const waSelfUrl =
-              userNotificationPrefs.whatsappOptIn && userNotificationPrefs.whatsappNumber
-                ? formatWhatsAppUrl(userNotificationPrefs.whatsappNumber, notif.whatsappMessage)
-                : null;
-
             return (
               <Card
                 key={notif.id}
@@ -448,41 +441,7 @@ export const NotificationsPage: React.FC = () => {
                             <span>Mark as Read</span>
                           </button>
                         )}
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setExpandedWaId((prev) => (prev === notif.id ? null : notif.id))
-                          }
-                          className="inline-flex items-center justify-center gap-1 h-9 px-3 rounded-lg text-xs font-semibold text-[#555555] dark:text-[#CCCCCC] hover:text-[#D4AF37] cursor-pointer"
-                        >
-                          <span>{expandedWaId === notif.id ? 'Hide WhatsApp Card' : 'WhatsApp Copy'}</span>
-                        </button>
                       </div>
-
-                      {expandedWaId === notif.id && (
-                        <div className="mt-2 rounded-xl border border-[#25D366]/40 bg-[#0A0A0A] text-[#FFFFFF] p-3.5 space-y-2.5">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#25D366]">
-                              WhatsApp Notification Message
-                            </span>
-                            {waSelfUrl && (
-                              <a
-                                href={waSelfUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] font-bold text-[#D4AF37] hover:underline"
-                              >
-                                <span>Send to My WhatsApp</span>
-                                <ExternalLink className="h-3 w-3" />
-                              </a>
-                            )}
-                          </div>
-                          <pre className="whitespace-pre-wrap font-sans text-xs text-[#F5F5F5] leading-relaxed">
-                            {notif.whatsappMessage}
-                          </pre>
-                        </div>
-                      )}
                     </div>
                   </div>
                 </CardContent>

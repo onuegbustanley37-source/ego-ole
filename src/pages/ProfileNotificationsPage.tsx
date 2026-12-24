@@ -426,47 +426,52 @@ export const ProfileNotificationsPage: React.FC = () => {
         </CardHeader>
         <CardContent className="p-5 sm:p-6">
           <form onSubmit={handleSaveProfile} className="space-y-5">
-            <div className="max-w-md space-y-1.5">
-              <label className="text-xs font-extrabold uppercase tracking-wide text-[#333333] dark:text-[#F5F5F5]">
-                Your Name
-              </label>
-              <Input
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                placeholder="e.g. Chinedu Okafor"
-                className="h-11"
-              />
-            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+              <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] p-4 flex flex-col justify-center space-y-2">
+                <label className="text-xs font-extrabold uppercase tracking-wide text-[#333333] dark:text-[#F5F5F5]">
+                  Your Name
+                </label>
+                <Input
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder="e.g. Chinedu Okafor"
+                  className="h-11"
+                />
+                <p className="text-[11px] text-[#555555] dark:text-[#CCCCCC]">
+                  Shown on your saved alerts and in-app notification preferences.
+                </p>
+              </div>
 
-            {/* Notification Scope Controls */}
-            <div className="max-w-md rounded-xl border border-[#E5E5E5] dark:border-[#333333] p-4 space-y-2.5">
-              <span className="text-xs font-extrabold uppercase tracking-wide text-[#8A6213] dark:text-[#D4AF37] block">
-                Who Can Notify You
-              </span>
-              <label className="flex items-start gap-2.5 text-xs cursor-pointer">
-                <input
-                  type="radio"
-                  name="notifScope"
-                  checked={scope === 'all_markets'}
-                  onChange={() => setScope('all_markets')}
-                  className="mt-0.5 accent-[#D4AF37]"
-                />
-                <span>
-                  <strong>All Markets & Vendors</strong> — get Southeast market price drops plus followed vendors.
+              {/* Notification Scope Controls */}
+              <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] p-4 space-y-2.5">
+                <span className="text-xs font-extrabold uppercase tracking-wide text-[#8A6213] dark:text-[#D4AF37] block">
+                  Who Can Notify You
                 </span>
-              </label>
-              <label className="flex items-start gap-2.5 text-xs cursor-pointer">
-                <input
-                  type="radio"
-                  name="notifScope"
-                  checked={scope === 'followed_only'}
-                  onChange={() => setScope('followed_only')}
-                  className="mt-0.5 accent-[#D4AF37]"
-                />
-                <span>
-                  <strong>Followed Vendors & Saved Items Only</strong> — strict alerts only from vendors, products, or markets you follow.
-                </span>
-              </label>
+                <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                  <input
+                    type="radio"
+                    name="notifScope"
+                    checked={scope === 'all_markets'}
+                    onChange={() => setScope('all_markets')}
+                    className="mt-0.5 accent-[#D4AF37]"
+                  />
+                  <span>
+                    <strong>All Markets & Vendors</strong> — get Southeast market price drops plus followed vendors.
+                  </span>
+                </label>
+                <label className="flex items-start gap-2.5 text-xs cursor-pointer">
+                  <input
+                    type="radio"
+                    name="notifScope"
+                    checked={scope === 'followed_only'}
+                    onChange={() => setScope('followed_only')}
+                    className="mt-0.5 accent-[#D4AF37]"
+                  />
+                  <span>
+                    <strong>Followed Vendors & Saved Items Only</strong> — strict alerts only from vendors, products, or markets you follow.
+                  </span>
+                </label>
+              </div>
             </div>
 
             {errorMsg && (

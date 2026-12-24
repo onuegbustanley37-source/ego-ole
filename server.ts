@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { GoogleGenAI, Type } from '@google/genai';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   audienceToStateLabel,
   DEFAULT_AUTO_PUSH_SETTINGS,
@@ -1012,7 +1013,16 @@ async function runWithRetry<T>(fn: () => Promise<T>, maxAttempts = 2): Promise<T
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '8mb' }));
+  app.use(
+    express.json({
+      limit: '8mb',
+      verify: (req: Request, _res: Response, buf: Buffer) => {
+        if ((req.originalUrl || '').startsWith('/api/paystack/webhook')) {
+          (req as Request & { rawBody?: Buffer }).rawBody = buf;
+        }
+      },
+    })
+  );
 
   // Defense-in-depth security headers
   app.use((req: Request, res: Response, next) => {
@@ -3029,8 +3039,10 @@ async function startServer() {
     durationLabel?: string;
     afterExpiryAction?: string;
     productLimit: number;
+    dailyUploadLimit: number;
     maxPhotosPerProduct: number;
     maxStalls?: number;
+    graceDays?: number;
     buttonLabel: string;
     badge?: string;
     verifiedBadge?: boolean;
@@ -3050,48 +3062,52 @@ async function startServer() {
   const DEFAULT_SERVER_PLANS: ServerVendorPlan[] = [
     {
       id: 'starter',
-      name: 'Starter',
+      name: 'Starter Trial',
       amountNaira: 0,
       priceDisplay: '₦0',
-      periodLabel: 'Free',
+      periodLabel: 'Trial',
       billingType: 'free',
-      durationHours: 24 * 7,
-      durationLabel: '7 days trial',
-      afterExpiryAction: 'Stall temporarily closes until vendor upgrades or renews',
-      productLimit: 3,
+      durationHours: 24,
+      durationLabel: '1 day',
+      afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
+      productLimit: 1,
+      dailyUploadLimit: 1,
       maxPhotosPerProduct: 1,
       maxStalls: 1,
-      buttonLabel: 'Start Free',
+      graceDays: 3,
+      buttonLabel: 'Start Trial',
       isActive: true,
       bullets: [
-        '1 photo / product',
-        'Max 3 products total',
-        '1 stall',
-        '7 days trial',
-        'WhatsApp & Call buyer orders',
+        '1 product total',
+        '1 upload per day',
+        '1 day duration',
+        '3 days grace + Push/In-App reminder',
+        '3% Safe Pay commission',
       ],
     },
     {
       id: 'daily',
       name: 'Daily Hustle',
-      amountNaira: 300,
-      priceDisplay: '₦300',
-      periodLabel: '/day',
+      amountNaira: 500,
+      priceDisplay: '₦500',
+      periodLabel: '/2 days',
       billingType: 'daily',
-      durationHours: 24,
-      durationLabel: '1 day',
-      afterExpiryAction: 'Stall temporarily closes after 24 hours until renewed',
-      productLimit: -1,
+      durationHours: 24 * 2,
+      durationLabel: '2 days',
+      afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
+      productLimit: 5,
+      dailyUploadLimit: 3,
       maxPhotosPerProduct: 3,
       maxStalls: 1,
-      buttonLabel: 'Pay Daily',
+      graceDays: 3,
+      buttonLabel: 'Choose Daily',
       isActive: true,
       bullets: [
-        '3 photos / product',
-        'Unlimited products for 1 day',
-        '1 stall',
-        'Expires after 24 hours',
-        'Instant stall visibility',
+        '5 products total',
+        '3 uploads per day',
+        '2 days duration',
+        '3 days grace + Push/In-App reminder',
+        '3% Safe Pay commission',
       ],
     },
     {
@@ -3103,68 +3119,157 @@ async function startServer() {
       billingType: 'weekly',
       durationHours: 24 * 7,
       durationLabel: '7 days',
-      afterExpiryAction: 'Stall temporarily closes after 7 days until renewed',
-      productLimit: -1,
-      maxPhotosPerProduct: 3,
+      afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
+      productLimit: 10,
+      dailyUploadLimit: 5,
+      maxPhotosPerProduct: 5,
       maxStalls: 1,
+      graceDays: 3,
       buttonLabel: 'Pay Weekly',
       badge: 'MOST POPULAR',
       highlight: true,
       isActive: true,
       bullets: [
-        '3 photos / product',
-        'Unlimited products for 7 days',
-        '1 stall',
-        'Market-day visibility across Southeast',
-        'Live price tracking on Cheapest Today',
+        '10 products total',
+        '5 uploads per day',
+        '7 days duration',
+        '3 days grace + Push/In-App reminder',
+        '3% Safe Pay commission',
       ],
     },
     {
       id: 'pro',
       name: 'Monthly Pro',
-      amountNaira: 2000,
-      priceDisplay: '₦2,000',
+      amountNaira: 1500,
+      priceDisplay: '₦1,500',
       periodLabel: '/month',
       billingType: 'monthly',
       durationHours: 24 * 30,
       durationLabel: '30 days',
-      afterExpiryAction: 'Stall temporarily closes after 30 days until renewed',
-      productLimit: -1,
+      afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
+      productLimit: 20,
+      dailyUploadLimit: 10,
       maxPhotosPerProduct: 5,
-      maxStalls: 2,
+      maxStalls: 1,
+      graceDays: 3,
       buttonLabel: 'Pay Monthly',
+      verifiedBadge: true,
+      topHomepage: true,
       isActive: true,
       bullets: [
-        '5 photos / product',
-        'Unlimited products for 30 days',
-        'Up to 2 stalls',
-        'Full stall analytics & orders',
-        'Full month uninterrupted selling',
+        '20 products total',
+        '10 uploads per day',
+        '30 days duration',
+        'Verified Badge & Top of search',
+        '3% Safe Pay commission',
       ],
     },
     {
       id: 'premium',
-      name: 'Premium',
-      amountNaira: 5000,
-      priceDisplay: '₦5,000',
+      name: 'Monthly Premium',
+      amountNaira: 3000,
+      priceDisplay: '₦3,000',
       periodLabel: '/month',
       billingType: 'monthly',
       durationHours: 24 * 30,
       durationLabel: '30 days',
-      afterExpiryAction: 'Verified badge and homepage boost pause after 30 days until renewed',
+      afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
       productLimit: -1,
+      dailyUploadLimit: 20,
       maxPhotosPerProduct: 10,
       maxStalls: -1,
+      graceDays: 3,
       buttonLabel: 'Go Premium',
       verifiedBadge: true,
       topHomepage: true,
       isActive: true,
       bullets: [
-        '10 photos / product',
-        'Unlimited products for 30 days',
-        'Unlimited stalls',
-        'Top of homepage + Verified badge',
-        'Priority support',
+        'Unlimited products',
+        '20 uploads per day',
+        '30 days duration',
+        'Top of search, Home Banner & Verified Badge',
+        '3% Safe Pay commission',
+      ],
+    },
+    {
+      id: 'quarterly_pro',
+      name: '3 Months Pro',
+      amountNaira: 3500,
+      priceDisplay: '₦3,500',
+      periodLabel: '/3 months',
+      billingType: 'custom',
+      durationHours: 24 * 90,
+      durationLabel: '90 days',
+      afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
+      productLimit: -1,
+      dailyUploadLimit: 20,
+      maxPhotosPerProduct: 10,
+      maxStalls: 2,
+      graceDays: 3,
+      buttonLabel: 'Choose 3 Months',
+      verifiedBadge: true,
+      topHomepage: true,
+      isActive: true,
+      bullets: [
+        'Unlimited products',
+        '20 uploads per day',
+        '90 days duration',
+        'Verified Badge & Top of search',
+        '3% Safe Pay commission',
+      ],
+    },
+    {
+      id: 'yearly_pro',
+      name: 'Yearly Pro',
+      amountNaira: 12000,
+      priceDisplay: '₦12,000',
+      periodLabel: '/year',
+      billingType: 'yearly',
+      durationHours: 24 * 365,
+      durationLabel: '365 days',
+      afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
+      productLimit: -1,
+      dailyUploadLimit: 20,
+      maxPhotosPerProduct: 10,
+      maxStalls: 3,
+      graceDays: 3,
+      buttonLabel: 'Choose Yearly Pro',
+      verifiedBadge: true,
+      topHomepage: true,
+      isActive: true,
+      bullets: [
+        'Unlimited products',
+        '20 uploads per day',
+        '365 days duration',
+        'Verified Badge & Top of search',
+        '3% Safe Pay commission',
+      ],
+    },
+    {
+      id: 'yearly_premium',
+      name: 'Yearly Premium',
+      amountNaira: 25000,
+      priceDisplay: '₦25,000',
+      periodLabel: '/year',
+      billingType: 'yearly',
+      durationHours: 24 * 365,
+      durationLabel: '365 days',
+      afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
+      productLimit: -1,
+      dailyUploadLimit: 30,
+      maxPhotosPerProduct: 15,
+      maxStalls: -1,
+      graceDays: 3,
+      buttonLabel: 'Choose Yearly Premium',
+      verifiedBadge: true,
+      topHomepage: true,
+      isActive: true,
+      bullets: [
+        'Unlimited products',
+        '30 uploads per day',
+        '365 days duration',
+        'Top of search, Home Banner & Verified Badge',
+        '3% Safe Pay commission',
       ],
     },
   ];
@@ -3194,7 +3299,7 @@ async function startServer() {
       typeof raw.periodLabel === 'string' && raw.periodLabel.trim()
         ? raw.periodLabel.trim()
         : amountNaira === 0
-          ? 'Free'
+          ? 'Trial'
           : fallback?.periodLabel || '/month'
     ).slice(0, 24);
     const rawHours = Number(raw.durationHours);
@@ -3216,7 +3321,7 @@ async function startServer() {
           ? 'yearly'
           : periodLabel.toLowerCase().includes('week') || durationHours === 24 * 7
             ? 'weekly'
-            : periodLabel.toLowerCase().includes('day') || durationHours === 24
+            : periodLabel.toLowerCase().includes('day') || durationHours === 24 || durationHours === 48
               ? 'daily'
               : 'monthly';
     const rawProdLimit = Number(raw.productLimit);
@@ -3225,6 +3330,12 @@ async function startServer() {
         ? -1
         : Math.min(100000, Math.max(1, Math.round(rawProdLimit)))
       : fallback?.productLimit ?? -1;
+    const rawDailyLimit = Number(raw.dailyUploadLimit);
+    const dailyUploadLimit = raw.dailyUploadLimit !== undefined && Number.isFinite(rawDailyLimit)
+      ? rawDailyLimit < 0
+        ? -1
+        : Math.min(10000, Math.max(1, Math.round(rawDailyLimit)))
+      : fallback?.dailyUploadLimit ?? 10;
     const rawMaxPhotos = Number(raw.maxPhotosPerProduct);
     const maxPhotosPerProduct = raw.maxPhotosPerProduct !== undefined && Number.isFinite(rawMaxPhotos) && rawMaxPhotos >= 1
       ? Math.min(30, Math.round(rawMaxPhotos))
@@ -3235,10 +3346,14 @@ async function startServer() {
         ? -1
         : Math.min(1000, Math.max(1, Math.round(rawMaxStalls)))
       : fallback?.maxStalls ?? 1;
+    const rawGraceDays = Number(raw.graceDays);
+    const graceDays = raw.graceDays !== undefined && Number.isFinite(rawGraceDays) && rawGraceDays >= 0
+      ? Math.min(30, Math.round(rawGraceDays))
+      : fallback?.graceDays ?? 3;
     const buttonLabel = (
       typeof raw.buttonLabel === 'string' && raw.buttonLabel.trim()
         ? raw.buttonLabel.trim()
-        : fallback?.buttonLabel || (amountNaira === 0 ? 'Start Free' : 'Choose Plan')
+        : fallback?.buttonLabel || (amountNaira === 0 ? 'Start Trial' : 'Choose Plan')
     ).slice(0, 40);
     const highlight = typeof raw.highlight === 'boolean' ? raw.highlight : Boolean(fallback?.highlight);
     const badge =
@@ -3256,10 +3371,10 @@ async function startServer() {
     const afterExpiryAction = (
       typeof raw.afterExpiryAction === 'string'
         ? raw.afterExpiryAction.trim()
-        : fallback?.afterExpiryAction || 'Stall temporarily closes until renewed'
+        : fallback?.afterExpiryAction || '3 days grace period with Push & In-App reminder before stall hides'
     ).slice(0, 180);
     const bullets = Array.isArray(raw.bullets)
-      ? raw.bullets.map((b) => String(b || '').trim().slice(0, 140)).filter(Boolean).slice(0, 24)
+      ? raw.bullets.map((b) => String(b || '').trim().slice(0, 140)).filter((b) => b && !/whatsapp\s*alert/i.test(b)).slice(0, 24)
       : fallback?.bullets || [];
 
     return {
@@ -3273,8 +3388,10 @@ async function startServer() {
       durationLabel,
       afterExpiryAction,
       productLimit,
+      dailyUploadLimit,
       maxPhotosPerProduct,
       maxStalls,
+      graceDays,
       buttonLabel,
       badge,
       verifiedBadge,
@@ -4072,6 +4189,729 @@ async function startServer() {
     } catch (err) {
       console.error('[POST /api/security/backup Error]', err);
       res.status(500).json({ ok: false, error: 'Unable to create backup snapshot.' });
+    }
+  });
+
+  // =========================================================================
+  // STEP 2: PAYSTACK TEST/LIVE MODE BACKEND (Secret Key stays server-side)
+  // Routes: GET /api/paystack/config
+  //         POST /api/paystack/initialize
+  //         GET /api/paystack/verify/:reference
+  //         POST /api/paystack/webhook (HMAC SHA-512 x-paystack-signature)
+  // =========================================================================
+
+  const getPaystackSecretKey = (): string =>
+    (process.env.PAYSTACK_SECRET_KEY || '').trim();
+
+  const getPaystackPublicKey = (): string =>
+    (process.env.PAYSTACK_PUBLIC_KEY || process.env.VITE_PAYSTACK_PUBLIC_KEY || '').trim();
+
+  const getPaystackMode = (publicKey: string, secretKey: string): 'live' | 'test' | 'unconfigured' => {
+    if (!secretKey) return 'unconfigured';
+    if (secretKey.startsWith('sk_live_') || publicKey.startsWith('pk_live_')) return 'live';
+    return 'test';
+  };
+
+  let serverSupabaseClient: SupabaseClient | null = null;
+  const getServerSupabase = (): SupabaseClient | null => {
+    if (serverSupabaseClient) return serverSupabaseClient;
+    const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+    const key = (
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      ''
+    ).trim();
+    if (!url || !key) return null;
+    serverSupabaseClient = createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    return serverSupabaseClient;
+  };
+
+  const PAYSTACK_REF_RE = /^[A-Za-z0-9._-]{4,120}$/;
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const paystackInFlightLocks = new Map<string, Promise<Record<string, unknown>>>();
+
+  interface PaystackMetaPayload {
+    purpose: 'order' | 'plan';
+    orderId: string;
+    orderCode: string;
+    planId: string;
+    planName: string;
+    vendorId: string;
+    customer: string;
+    productPrice: number;
+    deliveryFee: number;
+    commission3Percent: number;
+    netVendorEarning: number;
+    grossAmount: number;
+    paymentType: string;
+  }
+
+  function sanitizePaystackRef(raw: unknown): string {
+    const clean = typeof raw === 'string' ? raw.trim() : '';
+    return PAYSTACK_REF_RE.test(clean) ? clean : '';
+  }
+
+  function computePaystackOrderFinancials(input: {
+    purpose: 'order' | 'plan';
+    amountNaira: number;
+    productPrice?: number;
+    deliveryFee?: number;
+    paymentType?: string;
+  }) {
+    const round2 = (n: number) => Math.max(0, Math.round(n * 100) / 100);
+    if (input.purpose === 'plan') {
+      const grossAmount = round2(Number(input.amountNaira) || 0);
+      return {
+        productPrice: grossAmount,
+        deliveryFee: 0,
+        commission3Percent: 0,
+        netVendorEarning: 0,
+        grossAmount,
+      };
+    }
+
+    const deliveryFee = round2(Number(input.deliveryFee) || 0);
+    const rawProduct = Number(input.productPrice);
+    const productPrice =
+      Number.isFinite(rawProduct) && rawProduct > 0
+        ? round2(rawProduct)
+        : round2(Math.max(0, (Number(input.amountNaira) || 0) - deliveryFee) / 1.03);
+    const isSafePay = (input.paymentType || 'safe_pay').toLowerCase() === 'safe_pay';
+    const commission3Percent = isSafePay ? round2(productPrice * 0.03) : 0;
+    const grossAmount = round2(productPrice + deliveryFee + commission3Percent);
+    const netVendorEarning = round2(Math.max(0, productPrice - commission3Percent));
+    return { productPrice, deliveryFee, commission3Percent, netVendorEarning, grossAmount };
+  }
+
+  function verifyPaystackWebhookSignature(
+    rawBody: Buffer | undefined,
+    signatureHeader: string | string[] | undefined,
+    secretKey: string
+  ): boolean {
+    if (!rawBody || !secretKey) return false;
+    const providedHex = Array.isArray(signatureHeader)
+      ? (signatureHeader[0] || '').trim()
+      : String(signatureHeader || '').trim();
+    if (!providedHex || !/^[a-fA-F0-9]{128}$/.test(providedHex)) return false;
+    const computedHex = crypto
+      .createHmac('sha512', secretKey)
+      .update(rawBody)
+      .digest('hex');
+    const a = Buffer.from(providedHex.toLowerCase(), 'hex');
+    const b = Buffer.from(computedHex.toLowerCase(), 'hex');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+  }
+
+  function extractPaystackMeta(
+    rawData: Record<string, unknown>
+  ): PaystackMetaPayload {
+    const rawMeta =
+      rawData.metadata && typeof rawData.metadata === 'object'
+        ? (rawData.metadata as Record<string, unknown>)
+        : {};
+    const rawPurpose = String(rawMeta.purpose || '').toLowerCase();
+    const purpose: 'order' | 'plan' = rawPurpose === 'plan' || rawMeta.planId ? 'plan' : 'order';
+    const paidNaira = Math.max(0, Math.round((Number(rawData.amount) || 0)) / 100);
+    const fin = computePaystackOrderFinancials({
+      purpose,
+      amountNaira: Number(rawMeta.grossAmount) || paidNaira,
+      productPrice: Number(rawMeta.productPrice) || undefined,
+      deliveryFee: Number(rawMeta.deliveryFee) || 0,
+      paymentType: String(rawMeta.paymentType || (purpose === 'order' ? 'safe_pay' : 'plan')),
+    });
+    const custObj =
+      rawData.customer && typeof rawData.customer === 'object'
+        ? (rawData.customer as Record<string, unknown>)
+        : {};
+    const customerName = String(
+      rawMeta.customer || custObj.email || 'Customer'
+    )
+      .trim()
+      .slice(0, 140);
+
+    return {
+      purpose,
+      orderId: String(rawMeta.orderId || rawMeta.orderCode || '').trim().slice(0, 120),
+      orderCode: String(rawMeta.orderCode || rawMeta.orderId || '').trim().slice(0, 120),
+      planId: String(rawMeta.planId || '').trim().slice(0, 80),
+      planName: String(rawMeta.planName || rawMeta.planId || '').trim().slice(0, 120),
+      vendorId: String(rawMeta.vendorId || '').trim().slice(0, 120),
+      customer: customerName,
+      productPrice: fin.productPrice,
+      deliveryFee: fin.deliveryFee,
+      commission3Percent: fin.commission3Percent,
+      netVendorEarning: fin.netVendorEarning,
+      grossAmount: paidNaira > 0 ? paidNaira : fin.grossAmount,
+      paymentType: String(rawMeta.paymentType || (purpose === 'order' ? 'safe_pay' : 'plan')).slice(0, 40),
+    };
+  }
+
+  async function finalizeVerifiedPaystackTransaction(
+    txData: Record<string, unknown>,
+    source: 'verify_api' | 'webhook'
+  ): Promise<{
+    alreadyProcessed: boolean;
+    purpose: 'order' | 'plan';
+    reference: string;
+    orderId: string;
+    orderCode: string;
+    planId: string;
+    amountNaira: number;
+    ledger: Record<string, unknown>;
+    ledgerSynced: boolean;
+    ledgerWarning?: string;
+  }> {
+    const reference = sanitizePaystackRef(txData.reference);
+    if (!reference) {
+      throw new Error('Verified Paystack transaction is missing a valid reference.');
+    }
+
+    const existingPromise = paystackInFlightLocks.get(reference.toLowerCase());
+    if (existingPromise) {
+      return (await existingPromise) as Awaited<ReturnType<typeof finalizeVerifiedPaystackTransaction>>;
+    }
+
+    const work = (async () => {
+      const status = String(txData.status || '').toLowerCase();
+      if (status !== 'success') {
+        throw new Error(`Transaction ${reference} is not successful (status: ${status || 'unknown'}).`);
+      }
+
+      const currency = String(txData.currency || 'NGN').toUpperCase();
+      if (currency !== 'NGN') {
+        throw new Error(`Unexpected currency ${currency}; expected NGN.`);
+      }
+
+      const meta = extractPaystackMeta(txData);
+      const paidNaira = Math.max(0, Math.round(Number(txData.amount) || 0) / 100);
+      if (meta.grossAmount > 0 && Math.abs(paidNaira - meta.grossAmount) > 1) {
+        throw new Error(
+          `Paid amount (₦${paidNaira}) does not match expected amount (₦${meta.grossAmount}).`
+        );
+      }
+
+      const nowIso = new Date().toISOString();
+      const nowMs = Date.now();
+      const ledgerId = `tx_psk_${reference.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`;
+      const paymentStatus = meta.purpose === 'order' ? 'held_escrow' : 'paid';
+      const payoutStatus = meta.purpose === 'order' ? 'pending' : 'not_applicable';
+
+      const ledgerRow: Record<string, unknown> = {
+        id: ledgerId,
+        order_id: meta.orderCode || meta.orderId || (meta.purpose === 'plan' ? `PLAN-${reference}` : reference),
+        paystack_reference: reference,
+        customer: meta.customer,
+        vendor_id: meta.vendorId,
+        gross_amount: paidNaira,
+        delivery_fee: meta.deliveryFee,
+        commission_3_percent: meta.commission3Percent,
+        net_vendor_earning: meta.netVendorEarning,
+        payment_status: paymentStatus,
+        payout_status: payoutStatus,
+        refund_status: 'none',
+        created_at: nowIso,
+        updated_at: nowIso,
+        payload: {
+          id: ledgerId,
+          orderId: meta.orderCode || meta.orderId || (meta.purpose === 'plan' ? `PLAN-${reference}` : reference),
+          paystackReference: reference,
+          customer: meta.customer,
+          vendorId: meta.vendorId,
+          grossAmount: paidNaira,
+          deliveryFee: meta.deliveryFee,
+          commission3Percent: meta.commission3Percent,
+          netVendorEarning: meta.netVendorEarning,
+          paymentStatus,
+          payoutStatus,
+          refundStatus: 'none',
+          purpose: meta.purpose,
+          planId: meta.planId || undefined,
+          verifiedSource: source,
+          verifiedAt: nowIso,
+          paystackStatus: status,
+          channel: String(txData.channel || ''),
+        },
+      };
+
+      const sb = getServerSupabase();
+      let ledgerSynced = false;
+      let ledgerWarning: string | undefined;
+      let alreadyProcessed = false;
+
+      if (!sb) {
+        ledgerWarning =
+          'Supabase env vars (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY or VITE_SUPABASE_ANON_KEY) not set on server. Verify ledger sync in client.';
+      } else {
+        // Idempotency check: same paystack_reference cannot create duplicate ledger/order/plan records
+        const { data: existingTx } = await sb
+          .from('transactions')
+          .select('id, payment_status, payload')
+          .ilike('paystack_reference', reference)
+          .limit(1);
+
+        if (
+          Array.isArray(existingTx) &&
+          existingTx.length > 0 &&
+          (existingTx[0].payment_status === 'paid' || existingTx[0].payment_status === 'held_escrow')
+        ) {
+          alreadyProcessed = true;
+          ledgerSynced = true;
+        } else {
+          // If a pending placeholder row exists for this reference, update it; otherwise upsert by ledgerId
+          const targetId =
+            Array.isArray(existingTx) && existingTx.length > 0 && existingTx[0].id
+              ? String(existingTx[0].id)
+              : ledgerId;
+
+          const { error: txErr } = await sb
+            .from('transactions')
+            .upsert({ ...ledgerRow, id: targetId }, { onConflict: 'id' });
+
+          if (txErr) {
+            if (String(txErr.code || '') === '23505') {
+              alreadyProcessed = true;
+              ledgerSynced = true;
+            } else {
+              ledgerWarning = `Supabase transactions write error: ${txErr.message}`;
+              console.error('[Paystack Ledger Write Error]', txErr);
+            }
+          } else {
+            ledgerSynced = true;
+          }
+
+          // Update order status in Supabase deliveries/orders ONLY after server verification
+          if (meta.purpose === 'order' && meta.orderId) {
+            const orderPatch = {
+              status: 'confirmed',
+              escrow_status: 'held',
+              paid_at_ms: nowMs,
+              updated_at: nowIso,
+            };
+            await Promise.allSettled([
+              sb.from('deliveries').update(orderPatch).eq('id', meta.orderId),
+              sb.from('orders').update(orderPatch).eq('id', meta.orderId),
+            ]);
+          }
+
+          // Insert idempotent plan_payments row + activate vendor plan ONLY after server verification
+          if (meta.purpose === 'plan' && meta.planId && meta.vendorId) {
+            const payId = `pay_psk_${reference.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`;
+            const { data: existingPlanPay } = await sb
+              .from('plan_payments')
+              .select('id, status')
+              .ilike('paystack_reference', reference)
+              .limit(1);
+
+            if (!Array.isArray(existingPlanPay) || existingPlanPay.length === 0) {
+              const planPaymentRow = {
+                id: payId,
+                vendor_id: meta.vendorId,
+                vendor_name: meta.customer,
+                plan_id: meta.planId,
+                plan_name: meta.planName || meta.planId,
+                amount: paidNaira,
+                method: 'paystack',
+                sender_name: meta.customer,
+                reference,
+                paystack_reference: reference,
+                proof_image: '',
+                status: 'approved',
+                duration_hours: 720,
+                product_limit: 20,
+                reviewed_by: `paystack_${source}`,
+                owner_id: meta.vendorId,
+                payload: {
+                  id: payId,
+                  vendorId: meta.vendorId,
+                  vendorName: meta.customer,
+                  planId: meta.planId,
+                  planName: meta.planName || meta.planId,
+                  amount: paidNaira,
+                  method: 'paystack',
+                  senderName: meta.customer,
+                  reference,
+                  paystackReference: reference,
+                  status: 'approved',
+                  verifiedSource: source,
+                  ownerId: meta.vendorId,
+                  createdAt: nowMs,
+                },
+                created_at: nowIso,
+                updated_at: nowIso,
+              };
+              const { error: ppErr } = await sb
+                .from('plan_payments')
+                .upsert(planPaymentRow, { onConflict: 'id' });
+              if (ppErr && String(ppErr.code || '') !== '23505') {
+                console.error('[Paystack Plan Payment Write Error]', ppErr);
+              }
+            }
+          }
+        }
+      }
+
+      return {
+        alreadyProcessed,
+        purpose: meta.purpose,
+        reference,
+        orderId: meta.orderId,
+        orderCode: meta.orderCode,
+        planId: meta.planId,
+        amountNaira: paidNaira,
+        ledger: ledgerRow,
+        ledgerSynced,
+        ...(ledgerWarning ? { ledgerWarning } : {}),
+      };
+    })();
+
+    paystackInFlightLocks.set(reference.toLowerCase(), work as unknown as Promise<Record<string, unknown>>);
+    try {
+      return await work;
+    } finally {
+      paystackInFlightLocks.delete(reference.toLowerCase());
+    }
+  }
+
+  app.get('/api/paystack/config', (_req: Request, res: Response) => {
+    const secretKey = getPaystackSecretKey();
+    const publicKey = getPaystackPublicKey();
+    const mode = getPaystackMode(publicKey, secretKey);
+    res.json({
+      ok: true,
+      configured: Boolean(secretKey && publicKey),
+      publicKey,
+      mode,
+    });
+  });
+
+  app.post('/api/paystack/initialize', async (req: Request, res: Response) => {
+    try {
+      const secretKey = getPaystackSecretKey();
+      const publicKey = getPaystackPublicKey();
+      if (!secretKey) {
+        res.status(503).json({
+          ok: false,
+          error:
+            'PAYSTACK_SECRET_KEY is not configured on the server yet. Add your Paystack test secret key in environment variables.',
+        });
+        return;
+      }
+
+      const body = (req.body || {}) as Record<string, unknown>;
+      const purpose: 'order' | 'plan' =
+        String(body.purpose || '').toLowerCase() === 'plan' ? 'plan' : 'order';
+      const email = String(body.email || '').trim().toLowerCase();
+      if (!email || !EMAIL_RE.test(email)) {
+        res.status(400).json({ ok: false, error: 'A valid customer email is required.' });
+        return;
+      }
+
+      const fin = computePaystackOrderFinancials({
+        purpose,
+        amountNaira: Number(body.amountNaira) || 0,
+        productPrice: Number(body.productPrice) || undefined,
+        deliveryFee: Number(body.deliveryFee) || 0,
+        paymentType: String(body.paymentType || (purpose === 'order' ? 'safe_pay' : 'plan')),
+      });
+
+      if (!Number.isFinite(fin.grossAmount) || fin.grossAmount <= 0) {
+        res.status(400).json({ ok: false, error: 'Payment amount must be greater than ₦0.' });
+        return;
+      }
+
+      const amountKobo = Math.round(fin.grossAmount * 100);
+      if (amountKobo < 10000) {
+        res.status(400).json({
+          ok: false,
+          error: 'Paystack minimum transaction amount is ₦100.',
+        });
+        return;
+      }
+
+      const suppliedRef = sanitizePaystackRef(body.reference);
+      const generatedRef = `EO_${purpose === 'plan' ? 'PLAN' : 'ORD'}_${Date.now().toString(36).toUpperCase()}_${crypto
+        .randomBytes(4)
+        .toString('hex')
+        .toUpperCase()}`;
+      const reference = suppliedRef || generatedRef;
+
+      const orderId = String(body.orderId || '').trim().slice(0, 120);
+      const orderCode = String(body.orderCode || orderId || '').trim().slice(0, 120);
+      const planId = String(body.planId || '').trim().slice(0, 80);
+      const planName = String(body.planName || planId || '').trim().slice(0, 120);
+      const vendorId = String(body.vendorId || '').trim().slice(0, 120);
+      const customer = String(body.customer || email).trim().slice(0, 140);
+
+      // Idempotency: block re-initializing an already PAID reference
+      const sb = getServerSupabase();
+      if (sb && suppliedRef) {
+        const { data: existingRefRows } = await sb
+          .from('transactions')
+          .select('id, payment_status')
+          .ilike('paystack_reference', suppliedRef)
+          .limit(1);
+        if (
+          Array.isArray(existingRefRows) &&
+          existingRefRows.length > 0 &&
+          (existingRefRows[0].payment_status === 'paid' ||
+            existingRefRows[0].payment_status === 'held_escrow')
+        ) {
+          res.status(409).json({
+            ok: false,
+            error: `Duplicate paystack_reference "${suppliedRef}" is already paid.`,
+          });
+          return;
+        }
+      }
+
+      const metadata = {
+        purpose,
+        orderId,
+        orderCode,
+        planId,
+        planName,
+        vendorId,
+        customer,
+        productPrice: fin.productPrice,
+        deliveryFee: fin.deliveryFee,
+        commission3Percent: fin.commission3Percent,
+        netVendorEarning: fin.netVendorEarning,
+        grossAmount: fin.grossAmount,
+        paymentType: String(body.paymentType || (purpose === 'order' ? 'safe_pay' : 'plan')).slice(0, 40),
+      };
+
+      const paystackResp = await fetch('https://api.paystack.co/transaction/initialize', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${secretKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email,
+          amount: amountKobo,
+          currency: 'NGN',
+          reference,
+          metadata,
+        }),
+      });
+
+      const paystackJson = (await paystackResp.json()) as {
+        status?: boolean;
+        message?: string;
+        data?: {
+          authorization_url?: string;
+          access_code?: string;
+          reference?: string;
+        };
+      };
+
+      if (!paystackResp.ok || !paystackJson.status || !paystackJson.data?.reference) {
+        res.status(paystackResp.status >= 400 ? paystackResp.status : 502).json({
+          ok: false,
+          error: paystackJson.message || 'Paystack failed to initialize transaction.',
+        });
+        return;
+      }
+
+      // Record pending ledger placeholder (UNPAID — never marked paid here!)
+      if (sb) {
+        const pendingId = `tx_psk_${reference.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`;
+        const nowIso = new Date().toISOString();
+        await sb
+          .from('transactions')
+          .upsert(
+            {
+              id: pendingId,
+              order_id: orderCode || orderId || (purpose === 'plan' ? `PLAN-${reference}` : reference),
+              paystack_reference: reference,
+              customer,
+              vendor_id: vendorId,
+              gross_amount: fin.grossAmount,
+              delivery_fee: fin.deliveryFee,
+              commission_3_percent: fin.commission3Percent,
+              net_vendor_earning: fin.netVendorEarning,
+              payment_status: 'pending',
+              payout_status: purpose === 'order' ? 'pending' : 'not_applicable',
+              refund_status: 'none',
+              created_at: nowIso,
+              updated_at: nowIso,
+              payload: { ...metadata, paystackReference: reference, paymentStatus: 'pending' },
+            },
+            { onConflict: 'id' }
+          )
+          .then(({ error }) => {
+            if (error && String(error.code || '') !== '23505') {
+              console.warn('[Paystack Pending Ledger Warn]', error.message);
+            }
+          });
+      }
+
+      res.status(200).json({
+        ok: true,
+        authorization_url: paystackJson.data.authorization_url,
+        access_code: paystackJson.data.access_code,
+        reference: paystackJson.data.reference,
+        publicKey,
+        mode: getPaystackMode(publicKey, secretKey),
+        amountKobo,
+        expectedGrossNaira: fin.grossAmount,
+      });
+    } catch (err) {
+      console.error('[POST /api/paystack/initialize Error]', err);
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to initialize Paystack checkout.',
+      });
+    }
+  });
+
+  app.get('/api/paystack/verify/:reference', async (req: Request, res: Response) => {
+    try {
+      const secretKey = getPaystackSecretKey();
+      if (!secretKey) {
+        res.status(503).json({
+          ok: false,
+          verified: false,
+          error:
+            'PAYSTACK_SECRET_KEY is not configured on the server yet. Cannot verify payment.',
+        });
+        return;
+      }
+
+      const reference = sanitizePaystackRef(req.params.reference);
+      if (!reference) {
+        res.status(400).json({
+          ok: false,
+          verified: false,
+          error: 'Invalid Paystack transaction reference.',
+        });
+        return;
+      }
+
+      const paystackResp = await fetch(
+        `https://api.paystack.co/transaction/verify/${encodeURIComponent(reference)}`,
+        {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${secretKey}`,
+          },
+        }
+      );
+
+      const paystackJson = (await paystackResp.json()) as {
+        status?: boolean;
+        message?: string;
+        data?: Record<string, unknown>;
+      };
+
+      if (!paystackResp.ok || !paystackJson.status || !paystackJson.data) {
+        res.status(paystackResp.status >= 400 ? paystackResp.status : 400).json({
+          ok: false,
+          verified: false,
+          status: 'failed',
+          reference,
+          error: paystackJson.message || 'Paystack could not verify this transaction reference.',
+        });
+        return;
+      }
+
+      const txStatus = String(paystackJson.data.status || '').toLowerCase();
+      if (txStatus !== 'success') {
+        // Keep order/plan UNPAID on failed/abandoned/pending payment
+        const sb = getServerSupabase();
+        if (sb && (txStatus === 'failed' || txStatus === 'abandoned' || txStatus === 'reversed')) {
+          await sb
+            .from('transactions')
+            .update({
+              payment_status: 'failed',
+              updated_at: new Date().toISOString(),
+            })
+            .ilike('paystack_reference', reference)
+            .eq('payment_status', 'pending');
+        }
+        res.status(200).json({
+          ok: false,
+          verified: false,
+          status: txStatus || 'unpaid',
+          reference,
+          message:
+            txStatus === 'abandoned'
+              ? 'Payment was cancelled before completion. Your order remains UNPAID.'
+              : `Payment was not completed (status: ${txStatus || 'unpaid'}). Your order remains UNPAID.`,
+        });
+        return;
+      }
+
+      const result = await finalizeVerifiedPaystackTransaction(paystackJson.data, 'verify_api');
+      res.status(200).json({
+        ok: true,
+        verified: true,
+        status: 'success',
+        ...result,
+      });
+    } catch (err) {
+      console.error('[GET /api/paystack/verify Error]', err);
+      res.status(500).json({
+        ok: false,
+        verified: false,
+        error: err instanceof Error ? err.message : 'Unable to verify Paystack transaction.',
+      });
+    }
+  });
+
+  app.post('/api/paystack/webhook', async (req: Request, res: Response) => {
+    try {
+      const secretKey = getPaystackSecretKey();
+      if (!secretKey) {
+        res.status(503).json({ ok: false, error: 'PAYSTACK_SECRET_KEY not configured.' });
+        return;
+      }
+
+      const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+      const signature = req.headers['x-paystack-signature'];
+      if (!verifyPaystackWebhookSignature(rawBody, signature, secretKey)) {
+        res.status(401).json({ ok: false, error: 'Invalid Paystack webhook signature.' });
+        return;
+      }
+
+      const event = (req.body || {}) as {
+        event?: string;
+        data?: Record<string, unknown>;
+      };
+      const eventName = String(event.event || '').toLowerCase();
+
+      if (eventName === 'charge.success' && event.data) {
+        try {
+          await finalizeVerifiedPaystackTransaction(event.data, 'webhook');
+        } catch (err) {
+          console.error('[Paystack Webhook Finalize Error]', err);
+        }
+      } else if (
+        (eventName === 'charge.failed' || eventName === 'charge.abandoned') &&
+        event.data?.reference
+      ) {
+        const ref = sanitizePaystackRef(event.data.reference);
+        const sb = getServerSupabase();
+        if (sb && ref) {
+          await sb
+            .from('transactions')
+            .update({
+              payment_status: 'failed',
+              updated_at: new Date().toISOString(),
+            })
+            .ilike('paystack_reference', ref)
+            .eq('payment_status', 'pending');
+        }
+      }
+
+      res.status(200).json({ received: true, event: eventName });
+    } catch (err) {
+      console.error('[POST /api/paystack/webhook Error]', err);
+      res.status(500).json({ ok: false, error: 'Webhook processing error.' });
     }
   });
 

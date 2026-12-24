@@ -21,13 +21,22 @@ export const SplashScreen: React.FC = () => {
     const minTimer = window.setTimeout(() => {
       setMinDelayDone(true);
     }, 550);
-    // Safety fallback so slow offline starts never block UI
-    const maxTimer = window.setTimeout(() => {
+    // Safety fallback: fade out quickly and unconditionally unmount by 3 seconds even if data/plans/auth hang
+    const maxFadeTimer = window.setTimeout(() => {
       setIsFading(true);
-    }, 1800);
+    }, 2200);
+    const hardUnmountTimer = window.setTimeout(() => {
+      try {
+        sessionStorage.setItem(SPLASH_SESSION_KEY, '1');
+      } catch {
+        // ignore storage failure
+      }
+      setShouldRender(false);
+    }, 3000);
     return () => {
       window.clearTimeout(minTimer);
-      window.clearTimeout(maxTimer);
+      window.clearTimeout(maxFadeTimer);
+      window.clearTimeout(hardUnmountTimer);
     };
   }, [shouldRender]);
 

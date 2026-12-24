@@ -195,9 +195,27 @@ export interface StallItem {
   status: 'active' | 'archived';
   ownerId: string;
   updatedAtMs?: number;
+  createdAtMs?: number;
+  approvalStatus?: 'pending' | 'approved' | 'rejected';
+  editCountToday?: number;
+  editCountDate?: string;
   isDeleted?: boolean;
   deletedAt?: string;
 }
+
+export interface ProductModerationSettings {
+  requireProductApproval: boolean;
+  maxEditsPerDay: number;
+  graceDays: number;
+  updatedAt?: string;
+  version?: number;
+}
+
+export const DEFAULT_PRODUCT_MODERATION_SETTINGS: ProductModerationSettings = {
+  requireProductApproval: false,
+  maxEditsPerDay: 5,
+  graceDays: 3,
+};
 
 export interface PriceAlert {
   id: string;
@@ -556,6 +574,40 @@ export interface PlanPayment {
   reviewedBy?: string;
   ownerId: string;
   createdAt?: unknown;
+}
+
+export type TransactionPaymentStatus =
+  | 'pending'
+  | 'held_escrow'
+  | 'paid'
+  | 'failed'
+  | 'cancelled'
+  | 'refunded';
+
+export type TransactionPayoutStatus =
+  | 'pending'
+  | 'on_hold'
+  | 'released'
+  | 'not_applicable'
+  | 'cancelled';
+
+export type TransactionRefundStatus = 'none' | 'requested' | 'refunded' | 'cancelled';
+
+export interface TransactionLedgerRecord {
+  id: string;
+  orderId: string;
+  paystackReference: string;
+  customer: string;
+  vendorId: string;
+  grossAmount: number;
+  deliveryFee: number;
+  commission3Percent: number;
+  netVendorEarning: number;
+  paymentStatus: TransactionPaymentStatus;
+  payoutStatus: TransactionPayoutStatus;
+  refundStatus: TransactionRefundStatus;
+  createdAt: string;
+  updatedAtMs?: number;
 }
 
 export interface CartItem {

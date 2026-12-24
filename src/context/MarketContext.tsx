@@ -22,6 +22,7 @@ import {
 } from '../lib/categoryUtils';
 import { rankCheapestItems, RankedItemOffer } from '../lib/cheapestEngine';
 import { getEffectiveVendorTown } from '../lib/deliveryUtils';
+import { verifyPaystackTransaction } from '../lib/paystack';
 import {
   BANK_CHANGED_ALERT_MESSAGE,
   checkAccountLockout,
@@ -35,6 +36,8 @@ import {
 } from '../lib/security';
 import {
   AppUser,
+  buildTransactionLedgerFromOrder,
+  checkDuplicatePaystackReference,
   CORRUPT_EMPTY_ADVERT_ID,
   deleteByColumnResilient,
   deleteResilient,
@@ -51,25 +54,39 @@ import {
   normalizeAdvertRow,
   normalizeDeliveryRow,
   normalizeMarketRow,
+  normalizeNotificationRow,
+  normalizePlanPaymentRow,
   normalizeProductRow,
   normalizeStallRow,
+  normalizeTransactionRow,
+  normalizeVendorKycRow,
+  normalizeVendorRequestRow,
   normalizeVendorRow,
   parsePaymentSettingsFromRows,
+  parseProductModerationSettingsFromRows,
   parseVendorPlansFromRows,
   registerMarketDbRowId,
   saveMarketRecordToSupabase,
   savePaymentSettingsToSupabase,
+  saveProductModerationSettingsToSupabase,
   saveVendorPlansToSupabase,
   serializeAdvertRow,
   serializeDeliveryRow,
   serializeMarketRow,
+  serializeNotificationRow,
+  serializePlanPaymentRow,
   serializeProductRow,
   serializeStallRow,
+  serializeTransactionRow,
+  serializeVendorKycRow,
+  serializeVendorRequestRow,
   serializeVendorRow,
   supabase,
   syncProfileToSupabase,
   toDeterministicUuid,
+  updateFinancialRecordStrict,
   updateResilient,
+  upsertFinancialRecordStrict,
   upsertResilient,
   uploadStallImageToStorage,
   writeLocalStallCoverageMeta,
@@ -179,6 +196,8 @@ import {
   PlanPricingOverrides,
   PriceAlert,
   PriceEntry,
+  ProductModerationSettings,
+  DEFAULT_PRODUCT_MODERATION_SETTINGS,
   ProductPriceVariant,
   ProductPricingMode,
   PushSettingsConfig,
@@ -188,6 +207,7 @@ import {
   Stall,
   StallItem,
   StallLocationType,
+  TransactionLedgerRecord,
   TrendingHeroConfig,
   UserNotificationPreferences,
   VendorAccount,
@@ -219,7 +239,6 @@ import {
 import {
   buildMarketReminderCopy,
   buildPublicAppUrl,
-  buildSeedNotifications,
   buildStoreUrl,
   buildWhatsAppUpdateMessage,
   formatNairaPlain,
@@ -652,7 +671,12 @@ interface MarketContextValue {
   saveVendorPlanDefinition: (plan: VendorPlanDefinition) => Promise<VendorPlanDefinition[]>;
   toggleVendorPlanActive: (planId: string, isActive: boolean) => Promise<VendorPlanDefinition[]>;
   deleteVendorPlanDefinition: (planId: string, mode?: 'deactivate' | 'delete') => Promise<VendorPlanDefinition[]>;
+  productModerationSettings: ProductModerationSettings;
+  saveProductModerationSettings: (settings: ProductModerationSettings) => Promise<ProductModerationSettings>;
+  getStallDailyUploadCount: (stallId: string) => number;
   planPayments: PlanPayment[];
+  transactions: TransactionLedgerRecord[];
+  financialSyncError: string | null;
   activePlanModalPlan: VendorPlanDefinition | null;
   openPlanPaymentModal: (planId: VendorPlanId) => void;
   closePlanPaymentModal: () => void;
@@ -773,7 +797,13 @@ interface MarketContextValue {
     snapshotTimestamp?: number;
     receiptImageUrl?: string;
     directPayStatus?: Order['directPayStatus'];
+    awaitingPaystack?: boolean;
   }) => Promise<Order>;
+  markOrderPaidAfterVerification: (
+    orderId: string,
+    reference: string,
+    verifiedLedger?: Record<string, unknown> | null
+  ) => Promise<Order>;
   recordWhatsAppInquiryOrder: (payload: {
     orderCode: string;
     stallId: string;
@@ -940,7 +970,8 @@ const VENDOR_SESSION_KEY = 'ego_ole_vendor_session_v1';
 const BUYER_SESSION_KEY = 'ego_ole_buyer_session_v1';
 const ADMIN_SESSION_KEY = 'ego_ole_admin_session_v1';
 const VENDOR_EXPIRY_ALERT_READ_KEY = 'ego_ole_expiry_alert_read_v1';
-const LOCAL_VENDOR_PLANS_CONFIG_KEY = 'ego_ole_vendor_plan_definitions_v1';
+const LOCAL_VENDOR_PLANS_CONFIG_KEY = 'ego_ole_vendor_plan_definitions_v2';
+const LOCAL_PRODUCT_MOD_SETTINGS_KEY = 'ego_ole_product_mod_settings_v1';
 const LOCAL_NOTIFICATIONS_KEY = 'ego_ole_notifications_v1';
 const LOCAL_USER_NOTIF_PREFS_KEY = 'ego_ole_user_notif_prefs_v1';
 const LOCAL_ADMIN_NOTIF_SETTINGS_KEY = 'ego_ole_admin_notif_settings_v1';
@@ -1575,6 +1606,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   });
   const [vendorPlansVersion, setVendorPlansVersion] = useState<number>(0);
   const [planSyncWarning, setPlanSyncWarning] = useState<string | null>(null);
+  const [productModerationSettings, setProductModerationSettings] = useState<ProductModerationSettings>(() =>
+    readLocalJson<ProductModerationSettings>(LOCAL_PRODUCT_MOD_SETTINGS_KEY, DEFAULT_PRODUCT_MODERATION_SETTINGS)
+  );
+  const productModerationSettingsRef = useRef<ProductModerationSettings>(productModerationSettings);
+  useEffect(() => {
+    productModerationSettingsRef.current = productModerationSettings;
+  }, [productModerationSettings]);
   const vendorPlanDefinitionsRef = useRef<VendorPlanDefinition[]>(vendorPlanDefinitions);
   const vendorPlansVersionRef = useRef<number>(0);
   const inFlightProductSaveRef = useRef<Map<string, Promise<void>>>(new Map());
@@ -1585,19 +1623,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     vendorPlansVersionRef.current = vendorPlansVersion;
   }, [vendorPlansVersion]);
-  const [planPayments, setPlanPayments] = useState<PlanPayment[]>(() =>
-    readLocalJson<PlanPayment[]>(LOCAL_PLAN_PAYMENTS_KEY, [])
-  );
-  const [vendorRequests, setVendorRequests] = useState<VendorOnboardingRequest[]>(() =>
-    readLocalJson<VendorOnboardingRequest[]>(LOCAL_VENDOR_REQS_KEY, [])
-  );
+  // Step 1: Financial records & KYC load solely from Supabase (no localStorage fallback)
+  const [planPayments, setPlanPayments] = useState<PlanPayment[]>([]);
+  const [vendorRequests, setVendorRequests] = useState<VendorOnboardingRequest[]>([]);
+  const [transactions, setTransactions] = useState<TransactionLedgerRecord[]>([]);
+  const [financialSyncError, setFinancialSyncError] = useState<string | null>(null);
+  const financialMigrationDoneRef = useRef<Record<string, boolean>>({});
   const [activePlanModalPlan, setActivePlanModalPlan] = useState<VendorPlanDefinition | null>(null);
   const [vendorPlans, setVendorPlans] = useState<VendorPlanSubscription[]>(() =>
     readLocalJson<VendorPlanSubscription[]>(LOCAL_VENDOR_PLANS_SUB_KEY, [])
   );
-  const [vendorKycRecords, setVendorKycRecords] = useState<Record<string, VendorKycSubmission>>(() =>
-    readLocalJson<Record<string, VendorKycSubmission>>(LOCAL_VENDOR_KYC_KEY, {})
-  );
+  const [vendorKycRecords, setVendorKycRecords] = useState<Record<string, VendorKycSubmission>>({});
   const [bankPartnerInquiries, setBankPartnerInquiries] = useState<BankPartnerInquiry[]>(() => {
     const list = readLocalJson<BankPartnerInquiry[]>(LOCAL_PARTNER_INQUIRIES_KEY, []);
     return Array.isArray(list) ? list : [];
@@ -1625,10 +1661,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return Notification.permission;
   });
 
-  const [localNotifications, setLocalNotifications] = useState<AppNotification[]>(() => {
-    const saved = readLocalJson<AppNotification[]>(LOCAL_NOTIFICATIONS_KEY, []);
-    return Array.isArray(saved) && saved.length > 0 ? saved : buildSeedNotifications();
-  });
+  // Notifications load solely from Supabase `notifications` table (no localStorage fallback)
+  const [localNotifications, setLocalNotifications] = useState<AppNotification[]>([]);
   const [adminNotificationSettings, setAdminNotificationSettings] =
     useState<AdminNotificationSettings>(() => ({
       ...DEFAULT_ADMIN_NOTIFICATION_SETTINGS,
@@ -1739,7 +1773,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => writeLocalJson(LOCAL_VENDORS_KEY, vendors), [vendors]);
   useEffect(() => writeLocalJson(LOCAL_STALLS_KEY, fsStalls), [fsStalls]);
   useEffect(() => writeLocalJson(LOCAL_STALL_ITEMS_KEY, fsStallItems), [fsStallItems]);
-  useEffect(() => writeLocalJson(LOCAL_VENDOR_REQS_KEY, vendorRequests), [vendorRequests]);
+  // vendorRequests, planPayments, localNotifications, vendorKycRecords are Supabase-only (no localStorage mirror)
   useEffect(() => writeLocalJson(LOCAL_MARKETS_KEY, fsMarkets), [fsMarkets]);
   useEffect(() => writeLocalJson(LOCAL_ADMIN_ACCOUNTS_KEY, storedAdminAccounts), [storedAdminAccounts]);
   useEffect(() => writeLocalJson(LOCAL_ADMIN_INVITES_KEY, adminInvites), [adminInvites]);
@@ -1753,7 +1787,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
   useEffect(() => writeLocalJson(LOCAL_ADVERT_PRICE_KEY, advertMonthlyPrice), [advertMonthlyPrice]);
   useEffect(() => writeLocalJson(LOCAL_CATEGORIES_KEY, fsCategories), [fsCategories]);
-  useEffect(() => writeLocalJson(LOCAL_PLAN_PAYMENTS_KEY, planPayments), [planPayments]);
   useEffect(() => writeLocalJson(LOCAL_VENDOR_PLANS_SUB_KEY, vendorPlans), [vendorPlans]);
   useEffect(() => writeLocalJson(LOCAL_TRENDING_HERO_KEY, trendingHero), [trendingHero]);
   useEffect(() => writeLocalJson(LOCAL_MARKET_DAY_PICTURES_KEY, marketDayPictures), [marketDayPictures]);
@@ -1761,8 +1794,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => writeLocalJson(LOCAL_APP_INSTALLS_KEY, appInstalls.slice(0, 500)), [appInstalls]);
   useEffect(() => writeLocalJson(LOCAL_DOWNLOAD_CLICKS_KEY, downloadClicks.slice(0, 500)), [downloadClicks]);
   useEffect(() => writeLocalJson(LOCAL_APP_INSTALL_STATS_KEY, appInstallStats), [appInstallStats]);
-  useEffect(() => writeLocalJson(LOCAL_NOTIFICATIONS_KEY, localNotifications), [localNotifications]);
-  useEffect(() => writeLocalJson(LOCAL_VENDOR_KYC_KEY, vendorKycRecords), [vendorKycRecords]);
   useEffect(() => writeLocalJson(LOCAL_PARTNER_INQUIRIES_KEY, bankPartnerInquiries), [bankPartnerInquiries]);
   useEffect(() => writeLocalJson(LOCAL_VENDOR_LOANS_KEY, vendorLoanApplications), [vendorLoanApplications]);
   useEffect(() => writeLocalJson(LOCAL_BLACKLISTED_BANKS_KEY, blacklistedAccounts), [blacklistedAccounts]);
@@ -2009,66 +2040,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   const mergeFetchedStalls = useCallback((rows: Record<string, unknown>[]): Stall[] => {
-    const cachedList = readLocalJson<Stall[]>(LOCAL_STALLS_KEY, SEED_STALLS);
+    // Supabase rows are the single source of truth across PC & phone.
+    // Never overlay stale localStorage stalls on top of a live Supabase response.
     const resultMap = new Map<string, Stall>();
-    // Seed stalls as permanent base
-    for (const s of SEED_STALLS) {
-      if (s.id) resultMap.set(s.id, s);
-    }
-    // Cached local stalls
-    for (const s of cachedList) {
-      if (s.id) resultMap.set(s.id, s);
-    }
-    // Remote rows overlay
     for (const row of rows) {
       const norm = normalizeStallRow(row);
       if (!norm.id) continue;
-      const prev = resultMap.get(norm.id);
-      if (!prev) {
-        resultMap.set(norm.id, norm);
-      } else {
-        const prevIsNewer = Boolean(
-          prev.updatedAtMs && norm.updatedAtMs && prev.updatedAtMs > norm.updatedAtMs
-        );
-        const hasCoverCol =
-          row.cover_image_url !== undefined ||
-          row.image_url !== undefined ||
-          row.cover_image !== undefined ||
-          row.coverImage !== undefined ||
-          row.image !== undefined;
-        const hasProfileCol =
-          row.profile_image_url !== undefined ||
-          row.profile_image !== undefined ||
-          row.profileImage !== undefined;
-        resultMap.set(norm.id, {
-          ...prev,
-          ...norm,
-          slug: row.slug ? norm.slug : prev.slug,
-          vendorId: row.vendorId || row.vendor_id ? norm.vendorId : prev.vendorId,
-          marketId: row.marketId || row.market_id ? norm.marketId : prev.marketId,
-          state: row.state ? norm.state : prev.state,
-          lga: row.lga ? norm.lga : prev.lga,
-          marketDay: row.marketDay || row.market_day ? norm.marketDay : prev.marketDay,
-          ownerId:
-            row.ownerId || row.owner_id || row.vendorId || row.vendor_id
-              ? norm.ownerId
-              : prev.ownerId,
-          image: prevIsNewer
-            ? prev.image
-            : norm.image || (hasCoverCol ? norm.image : prev.image),
-          profileImage: prevIsNewer
-            ? prev.profileImage
-            : norm.profileImage || (hasProfileCol ? norm.profileImage : prev.profileImage),
-          openingHours: prevIsNewer
-            ? prev.openingHours || norm.openingHours
-            : norm.openingHours || prev.openingHours,
-          description: prevIsNewer
-            ? prev.description || norm.description
-            : row.description !== undefined
-              ? norm.description
-              : norm.description || prev.description,
-          updatedAtMs: Math.max(norm.updatedAtMs || 0, prev.updatedAtMs || 0) || undefined,
-        });
+      resultMap.set(norm.id, norm);
+    }
+    // Keep essential seed stalls only if their ID is completely absent from Supabase AND rows was empty
+    if (resultMap.size === 0) {
+      for (const s of SEED_STALLS) {
+        if (s.id) resultMap.set(s.id, s);
       }
     }
     return Array.from(resultMap.values());
@@ -2076,7 +2059,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const mergeFetchedProducts = useCallback(
     (rows: Record<string, unknown>[], currentStalls: Stall[]): StallItem[] => {
-      const cachedList = readLocalJson<StallItem[]>(LOCAL_STALL_ITEMS_KEY, SEED_STALL_ITEMS);
+      // Supabase rows are the single source of truth across PC & phone.
       const productMetaMap = readProductMetaMap();
       const resultMap = new Map<string, StallItem>();
       const aliasToExistingKey = new Map<string, string>();
@@ -2086,23 +2069,33 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         aliasToExistingKey.set(toDeterministicUuid(item.id), item.id);
       };
 
-      // Seed products as permanent base
-      for (const p of SEED_STALL_ITEMS) {
-        if (p.id) registerItemInMap(p);
-      }
-      // Cached local products
-      for (const p of cachedList) {
-        if (!p.id) continue;
-        const existingKey = aliasToExistingKey.get(p.id) || aliasToExistingKey.get(toDeterministicUuid(p.id));
-        if (existingKey && existingKey !== p.id) {
-          resultMap.delete(existingKey);
-        }
-        registerItemInMap(p);
-      }
+      // Deduplicate any Glory stall alias -> canonical stall ID
+      const gloryStalls = currentStalls.filter(
+        (s) =>
+          s.id === 'stall_glory_smoothies_awka' ||
+          isGlorySmoothiesPhone(s.phone) ||
+          /glory'?s?\s+fresh\s+smoothies/i.test(s.stallName || '')
+      );
+      const canonicalGloryStallId =
+        gloryStalls.find((s) => s.id === 'stall_glory_smoothies_awka')?.id ||
+        gloryStalls[0]?.id ||
+        '';
+      const gloryAliasIds = new Set<string>(
+        gloryStalls.map((s) => s.id).filter((id) => id !== canonicalGloryStallId)
+      );
+
       const stallById = new Map<string, Stall>(currentStalls.map((s) => [s.id, s]));
       for (const row of rows) {
         const norm = normalizeProductRow(row);
         if (!norm.id) continue;
+        // Remap duplicate Glory stall products into the single canonical Glory stall
+        const effectiveStallId =
+          canonicalGloryStallId &&
+          (gloryAliasIds.has(norm.stallId) ||
+            (norm.id.startsWith('si_glory_') && norm.stallId !== canonicalGloryStallId))
+            ? canonicalGloryStallId
+            : norm.stallId;
+
         const matchedKey =
           aliasToExistingKey.get(norm.id) || aliasToExistingKey.get(toDeterministicUuid(norm.id));
         const prev = matchedKey ? resultMap.get(matchedKey) : resultMap.get(norm.id);
@@ -2113,69 +2106,34 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           productMetaMap[norm.id] ||
           (matchedKey ? productMetaMap[matchedKey] : undefined) ||
           productMetaMap[toDeterministicUuid(norm.id)];
-        const parentStall = stallById.get(norm.stallId);
-        const prevPriceVal = prev?.price || 0;
-        const detectedRemoteDrop =
-          Boolean(prev) && norm.price > 0 && prevPriceVal > 0 && norm.price < prevPriceVal;
-        const hasPriceChanged = Boolean(prev) && norm.price !== prevPriceVal;
-        const resolvedPreviousPrice =
-          row.previousPrice != null || row.previous_price != null
-            ? norm.previousPrice
-            : detectedRemoteDrop
-              ? prevPriceVal
-              : prev?.previousPrice && prev.previousPrice > norm.price
-                ? prev.previousPrice
-                : norm.price;
+        const parentStall = stallById.get(effectiveStallId);
+        const resolvedPhoto = (norm.photo || '').includes('1796057906091') ? '' : norm.photo || '';
         registerItemInMap({
           ...(prev || {}),
           ...norm,
+          stallId: effectiveStallId,
           category:
             row.category || row.product_category
               ? norm.category
-              : prev?.category || savedMeta?.category || norm.category,
+              : savedMeta?.category || norm.category,
           unit:
             row.unit || row.product_unit
               ? norm.unit
-              : prev?.unit || savedMeta?.unit || norm.unit,
-          previousPrice: resolvedPreviousPrice,
-          pricingMode:
-            row.pricingMode || row.pricing_mode
-              ? norm.pricingMode
-              : prev?.pricingMode || norm.pricingMode,
-          priceVariants:
-            row.priceVariants || row.price_variants
-              ? norm.priceVariants
-              : prev?.priceVariants,
-          qty:
-            row.qty != null || row.quantity != null || row.stock != null
-              ? norm.qty
-              : prev?.qty ?? norm.qty,
-          extraPhotos:
-            row.extraPhotos || row.extra_photos
-              ? norm.extraPhotos
-              : prev?.extraPhotos || [],
-          tags: row.tags ? norm.tags : prev?.tags || [],
+              : savedMeta?.unit || norm.unit,
           marketId:
             row.marketId || row.market_id
               ? norm.marketId
-              : prev?.marketId || parentStall?.marketId || norm.marketId,
+              : parentStall?.marketId || norm.marketId,
           marketName:
             row.marketName || row.market_name
               ? norm.marketName
-              : prev?.marketName || parentStall?.marketName || norm.marketName,
-          state: row.state ? norm.state : prev?.state || parentStall?.state || norm.state,
-          availableDays:
-            row.availableDays || row.available_days
-              ? norm.availableDays
-              : prev?.availableDays || norm.availableDays,
+              : parentStall?.marketName || norm.marketName,
+          state: row.state ? norm.state : parentStall?.state || norm.state,
           ownerId:
             row.ownerId || row.owner_id
               ? norm.ownerId
-              : prev?.ownerId || parentStall?.ownerId || norm.ownerId,
-          photo: norm.photo || prev?.photo || '',
-          updatedAtMs: hasPriceChanged
-            ? Math.max(norm.updatedAtMs || 0, Date.now())
-            : norm.updatedAtMs ?? prev?.updatedAtMs,
+              : parentStall?.ownerId || norm.ownerId,
+          photo: resolvedPhoto,
         });
       }
       return collapseDuplicateProductAliases(Array.from(resultMap.values())).cleaned;
@@ -2270,19 +2228,39 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     await flushPendingOfflineQueue();
 
-    const [marketsRes, vendorsRes, stallsRes, productsRes, deliveriesRes, ordersRes, advertsRes, adminsRes, appSettingsRes, siteSettingsRes] =
-      await Promise.all([
-        fetchTableRows('markets'),
-        fetchTableRows('vendors'),
-        fetchTableRows('stalls'),
-        fetchTableRows('products'),
-        fetchTableRows('deliveries'),
-        fetchTableRows('orders'),
-        fetchTableRows('adverts'),
-        fetchTableRows('admins'),
-        fetchTableRows('app_settings'),
-        fetchTableRows('site_settings'),
-      ]);
+    const [
+      marketsRes,
+      vendorsRes,
+      stallsRes,
+      productsRes,
+      deliveriesRes,
+      ordersRes,
+      advertsRes,
+      adminsRes,
+      appSettingsRes,
+      siteSettingsRes,
+      planPaymentsRes,
+      vendorRequestsRes,
+      vendorKycRes,
+      notificationsRes,
+      transactionsRes,
+    ] = await Promise.all([
+      fetchTableRows('markets'),
+      fetchTableRows('vendors'),
+      fetchTableRows('stalls'),
+      fetchTableRows('products'),
+      fetchTableRows('deliveries'),
+      fetchTableRows('orders'),
+      fetchTableRows('adverts'),
+      fetchTableRows('admins'),
+      fetchTableRows('app_settings'),
+      fetchTableRows('site_settings'),
+      fetchTableRows('plan_payments'),
+      fetchTableRows('vendor_requests'),
+      fetchTableRows('vendor_kyc'),
+      fetchTableRows('notifications'),
+      fetchTableRows('transactions'),
+    ]);
 
     const parsedFromApp =
       !appSettingsRes.missingTable && appSettingsRes.rows.length > 0
@@ -2335,6 +2313,32 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setVendorPlanDefinitions(latestSupabasePlans.plans);
         writeLocalJson(LOCAL_VENDOR_PLANS_CONFIG_KEY, latestSupabasePlans.plans);
       }
+    }
+
+    // Sync Admin Product Moderation Settings from Supabase app_settings / site_settings
+    const modFromApp =
+      !appSettingsRes.missingTable && appSettingsRes.rows.length > 0
+        ? parseProductModerationSettingsFromRows(appSettingsRes.rows)
+        : null;
+    const modFromSite =
+      !siteSettingsRes.missingTable && siteSettingsRes.rows.length > 0
+        ? parseProductModerationSettingsFromRows(siteSettingsRes.rows)
+        : null;
+    const latestModSettings =
+      modFromApp && modFromSite
+        ? Number(modFromSite.version || 0) > Number(modFromApp.version || 0)
+          ? modFromSite
+          : modFromApp
+        : modFromApp || modFromSite;
+    if (latestModSettings) {
+      setProductModerationSettings((prev) => {
+        if (Number(latestModSettings.version || 0) >= Number(prev.version || 0)) {
+          productModerationSettingsRef.current = latestModSettings;
+          writeLocalJson(LOCAL_PRODUCT_MOD_SETTINGS_KEY, latestModSettings);
+          return latestModSettings;
+        }
+        return prev;
+      });
     }
 
     if (!appSettingsRes.missingTable && appSettingsRes.rows.length > 0) {
@@ -2540,10 +2544,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }))
       : [];
 
-    const localSavedVendors = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
+    // Supabase is single source of truth for vendors (never revive stale localStorage vendors)
     const mergedMap = new Map<string, VendorAccount>();
-    for (const v of [...localSavedVendors, ...remoteVendors, ...remoteAdmins]) {
+    for (const v of [...remoteVendors, ...remoteAdmins]) {
       if (v.id) mergedMap.set(v.id, v);
+    }
+    if (mergedMap.size === 0) {
+      const localSavedVendors = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
+      for (const v of localSavedVendors) {
+        if (v.id) mergedMap.set(v.id, v);
+      }
     }
 
     // Clean up invalid names (email / phone-only / "Unnamed Vendor") + one-time Glory Nwugo (08138611838) & Mama Nkechi backfill + strip wrong 2087484005 bank
@@ -2808,6 +2818,65 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             // ignore
           }
         }
+        // Deduplicate duplicate Glory stalls by phone into ONE canonical stall
+        const gloryStallCandidates = resolvedStalls.filter(
+          (s) =>
+            s.id === 'stall_glory_smoothies_awka' ||
+            isGlorySmoothiesPhone(s.phone) ||
+            /glory'?s?\s+fresh\s+smoothies/i.test(s.stallName || '')
+        );
+        if (gloryStallCandidates.length > 1) {
+          const canonicalGlory =
+            gloryStallCandidates.find((s) => s.id === 'stall_glory_smoothies_awka') ||
+            gloryStallCandidates[0];
+          const dupGloryIds = new Set(
+            gloryStallCandidates.map((s) => s.id).filter((id) => id !== canonicalGlory.id)
+          );
+          if (isAdmin) {
+            // Re-point any remote products referencing duplicate Glory stall IDs to canonicalGlory.id
+            if (!productsRes.missingTable && !productsRes.error && productsRes.rows.length > 0) {
+              for (const rawProd of productsRes.rows) {
+                const pNorm = normalizeProductRow(rawProd);
+                if (dupGloryIds.has(pNorm.stallId)) {
+                  void updateResilient('products', pNorm.id, {
+                    stall_id: canonicalGlory.id,
+                    stallId: canonicalGlory.id,
+                  }).catch(() => {});
+                }
+              }
+            }
+            for (const dupId of dupGloryIds) {
+              void deleteResilient('stalls', dupId).catch(() => {});
+            }
+          }
+          resolvedStalls = resolvedStalls.filter((s) => !dupGloryIds.has(s.id));
+        }
+
+        // Deduplicate any other duplicate stalls with the exact same normalized phone number (keep canonical with richest info/earliest)
+        const phoneToCanonicalStall = new Map<string, Stall>();
+        const duplicateStallIdsByPhone = new Set<string>();
+        for (const s of resolvedStalls) {
+          const normPhone = normalizeVendorPhone(s.phone || '');
+          if (!normPhone || normPhone.length < 10) continue;
+          const prevStall = phoneToCanonicalStall.get(normPhone);
+          if (!prevStall) {
+            phoneToCanonicalStall.set(normPhone, s);
+          } else {
+            const keepCurrent =
+              (s.id === 'stall_glory_smoothies_awka') ||
+              (!prevStall.image && Boolean(s.image));
+            if (keepCurrent) {
+              duplicateStallIdsByPhone.add(prevStall.id);
+              phoneToCanonicalStall.set(normPhone, s);
+            } else {
+              duplicateStallIdsByPhone.add(s.id);
+            }
+          }
+        }
+        if (duplicateStallIdsByPhone.size > 0) {
+          resolvedStalls = resolvedStalls.filter((s) => !duplicateStallIdsByPhone.has(s.id));
+        }
+
         setFsStalls(resolvedStalls);
         writeLocalJson(LOCAL_STALLS_KEY, resolvedStalls);
       } else if (allowSeed) {
@@ -2918,6 +2987,166 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
     }
 
+    // Step 1: Financial records, KYC & Notifications (Supabase is sole source of truth)
+    {
+      const missingFinancialTables: string[] = [];
+      const financialErrors: string[] = [];
+
+      if (planPaymentsRes.missingTable) missingFinancialTables.push('plan_payments');
+      else if (planPaymentsRes.error) financialErrors.push(`plan_payments: ${planPaymentsRes.error}`);
+      else {
+        const remotePayments = planPaymentsRes.rows
+          .map(normalizePlanPaymentRow)
+          .filter((p) => Boolean(p.id))
+          .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+        setPlanPayments(remotePayments);
+
+        // One-time safe migration from legacy localStorage without overwriting remote rows
+        if (!financialMigrationDoneRef.current.plan_payments) {
+          financialMigrationDoneRef.current.plan_payments = true;
+          const legacyPayments = readLocalJson<PlanPayment[]>(LOCAL_PLAN_PAYMENTS_KEY, []);
+          if (Array.isArray(legacyPayments) && legacyPayments.length > 0) {
+            const remoteIds = new Set(remotePayments.map((p) => p.id));
+            const migrated: PlanPayment[] = [];
+            for (const lp of legacyPayments) {
+              if (!lp?.id || remoteIds.has(lp.id)) continue;
+              try {
+                await upsertFinancialRecordStrict('plan_payments', serializePlanPaymentRow(lp));
+                migrated.push(lp);
+              } catch (migErr) {
+                console.warn('Legacy plan_payments migration skipped row:', lp.id, migErr);
+              }
+            }
+            if (migrated.length > 0) {
+              setPlanPayments([...migrated, ...remotePayments]);
+            }
+          }
+        }
+      }
+
+      if (vendorRequestsRes.missingTable) missingFinancialTables.push('vendor_requests');
+      else if (vendorRequestsRes.error) financialErrors.push(`vendor_requests: ${vendorRequestsRes.error}`);
+      else {
+        const remoteReqs = vendorRequestsRes.rows
+          .map(normalizeVendorRequestRow)
+          .filter((r) => Boolean(r.id));
+        setVendorRequests(remoteReqs);
+
+        if (!financialMigrationDoneRef.current.vendor_requests) {
+          financialMigrationDoneRef.current.vendor_requests = true;
+          const legacyReqs = readLocalJson<VendorOnboardingRequest[]>(LOCAL_VENDOR_REQS_KEY, []);
+          if (Array.isArray(legacyReqs) && legacyReqs.length > 0) {
+            const remoteIds = new Set(remoteReqs.map((r) => r.id));
+            const migrated: VendorOnboardingRequest[] = [];
+            for (const lr of legacyReqs) {
+              if (!lr?.id || remoteIds.has(lr.id)) continue;
+              try {
+                await upsertFinancialRecordStrict('vendor_requests', serializeVendorRequestRow(lr));
+                migrated.push(lr);
+              } catch (migErr) {
+                console.warn('Legacy vendor_requests migration skipped row:', lr.id, migErr);
+              }
+            }
+            if (migrated.length > 0) {
+              setVendorRequests([...migrated, ...remoteReqs]);
+            }
+          }
+        }
+      }
+
+      if (vendorKycRes.missingTable) missingFinancialTables.push('vendor_kyc');
+      else if (vendorKycRes.error) financialErrors.push(`vendor_kyc: ${vendorKycRes.error}`);
+      else {
+        const kycMap: Record<string, VendorKycSubmission> = {};
+        for (const row of vendorKycRes.rows) {
+          const parsed = normalizeVendorKycRow(row);
+          if (parsed.vendorId) kycMap[parsed.vendorId] = parsed;
+        }
+        setVendorKycRecords(kycMap);
+
+        if (!financialMigrationDoneRef.current.vendor_kyc) {
+          financialMigrationDoneRef.current.vendor_kyc = true;
+          const legacyKyc = readLocalJson<Record<string, VendorKycSubmission>>(LOCAL_VENDOR_KYC_KEY, {});
+          if (legacyKyc && typeof legacyKyc === 'object') {
+            const migratedEntries: Record<string, VendorKycSubmission> = {};
+            for (const [vid, rec] of Object.entries(legacyKyc)) {
+              if (!vid || !rec || kycMap[vid]) continue;
+              try {
+                await upsertFinancialRecordStrict(
+                  'vendor_kyc',
+                  serializeVendorKycRow({ ...rec, vendorId: rec.vendorId || vid }),
+                  'vendor_id'
+                );
+                migratedEntries[vid] = rec;
+              } catch (migErr) {
+                console.warn('Legacy vendor_kyc migration skipped row:', vid, migErr);
+              }
+            }
+            if (Object.keys(migratedEntries).length > 0) {
+              setVendorKycRecords({ ...kycMap, ...migratedEntries });
+            }
+          }
+        }
+      }
+
+      if (notificationsRes.missingTable) missingFinancialTables.push('notifications');
+      else if (notificationsRes.error) financialErrors.push(`notifications: ${notificationsRes.error}`);
+      else {
+        const remoteNotifs = notificationsRes.rows
+          .map(normalizeNotificationRow)
+          .filter((n) => Boolean(n.id))
+          .sort((a, b) => b.createdAtMs - a.createdAtMs);
+        setLocalNotifications(remoteNotifs.slice(0, 120));
+
+        if (!financialMigrationDoneRef.current.notifications) {
+          financialMigrationDoneRef.current.notifications = true;
+          const legacyNotifs = readLocalJson<AppNotification[]>(LOCAL_NOTIFICATIONS_KEY, []);
+          if (Array.isArray(legacyNotifs) && legacyNotifs.length > 0) {
+            const remoteIds = new Set(remoteNotifs.map((n) => n.id));
+            const migrated: AppNotification[] = [];
+            for (const ln of legacyNotifs.slice(0, 60)) {
+              if (!ln?.id || remoteIds.has(ln.id)) continue;
+              try {
+                await upsertFinancialRecordStrict('notifications', serializeNotificationRow(ln));
+                migrated.push(ln);
+              } catch (migErr) {
+                console.warn('Legacy notifications migration skipped row:', ln.id, migErr);
+              }
+            }
+            if (migrated.length > 0) {
+              setLocalNotifications(
+                [...migrated, ...remoteNotifs]
+                  .sort((a, b) => b.createdAtMs - a.createdAtMs)
+                  .slice(0, 120)
+              );
+            }
+          }
+        }
+      }
+
+      if (transactionsRes.missingTable) missingFinancialTables.push('transactions');
+      else if (transactionsRes.error) financialErrors.push(`transactions: ${transactionsRes.error}`);
+      else {
+        const remoteTx = transactionsRes.rows
+          .map(normalizeTransactionRow)
+          .filter((t) => Boolean(t.id))
+          .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+        setTransactions(remoteTx);
+      }
+
+      if (missingFinancialTables.length > 0) {
+        setFinancialSyncError(
+          `Supabase table(s) missing: ${missingFinancialTables.join(', ')}. Run migrations/financial_records_supabase.sql in Supabase SQL Editor.`
+        );
+      } else if (financialErrors.length > 0) {
+        setFinancialSyncError(
+          `Supabase sync failed for financial records: ${financialErrors.join(' | ')}`
+        );
+      } else {
+        setFinancialSyncError(null);
+      }
+    }
+
     const syncedNow = Date.now();
     setLastSyncedAtMs(syncedNow);
     writeLocalJson(LOCAL_LAST_SYNC_KEY, syncedNow);
@@ -2969,6 +3198,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       .on('postgres_changes', { event: '*', schema: 'public', table: 'admins' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'site_settings' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_payments' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vendor_requests' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vendor_kyc' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payouts' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'app_installs' }, () => {
         void refreshAppInstallsRef.current?.();
       })
@@ -3670,6 +3905,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
 
       setLocalNotifications((prev) => [rec, ...prev].slice(0, 120));
+      void upsertFinancialRecordStrict('notifications', serializeNotificationRow(rec))
+        .then(() => {
+          setFinancialSyncError((prev) => (prev && prev.includes('notifications') ? null : prev));
+        })
+        .catch((err) => {
+          const msg =
+            err instanceof Error
+              ? err.message
+              : 'Failed to save notification to Supabase.';
+          setFinancialSyncError(msg);
+          setLocalNotifications((prev) => prev.filter((n) => n.id !== rec.id));
+          console.error('[EGO OLE] notification Supabase save failed:', err);
+        });
 
       if (payload.sendPush) {
         void sendServerPushNotification({
@@ -5991,6 +6239,25 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         payload.stallId ||
         `stall_${makeSafeId(payload.stallName || payload.vendorName)}_${Date.now().toString(36).slice(-4)}`;
       const existing = stalls.find((s) => s.id === stallId);
+
+      // Prevent duplicate stall creation by normalized phone number
+      if (!existing) {
+        const cleanNewPhone = normalizeVendorPhone(payload.phone || '');
+        if (cleanNewPhone && cleanNewPhone.length >= 10) {
+          const dupPhoneStall = stalls.find(
+            (s) =>
+              !s.isDeleted &&
+              s.status !== 'archived' &&
+              normalizeVendorPhone(s.phone || '') === cleanNewPhone
+          );
+          if (dupPhoneStall) {
+            throw new Error(
+              `A stall already exists with phone number ${payload.phone} ("${dupPhoneStall.stallName}"). Please edit that existing stall instead of creating a duplicate.`
+            );
+          }
+        }
+      }
+
       if (existing) {
         const perm = canVendorOrAdminEditStall({
           isAdmin: isAdmin || isAppOwner,
@@ -6897,7 +7164,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error(VENDOR_OWN_STALL_ONLY_MSG);
       }
 
-      // Enforce live plan productLimit and maxPhotosPerProduct immediately for non-admin vendors
+      const todayYmd = getTodayIsoDate();
+      const isSameLocalDay = (ts?: number) => {
+        if (!ts || !Number.isFinite(ts)) return false;
+        const d = new Date(ts);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}` === todayYmd;
+      };
+
+      // Enforce live plan productLimit, dailyUploadLimit, maxPhotosPerProduct, and maxEditsPerDay for non-admin vendors
       if (!isAdmin && !isAppOwner) {
         const ownerVendorId = targetStall.vendorId || targetStall.ownerId || activeActorId;
         const ownerVendorObj =
@@ -6918,6 +7195,31 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ).length;
           if (currentCount >= liveStatus.productLimit) {
             throw new Error('You have reached your plan limit, upgrade to add more products');
+          }
+        }
+
+        if (!existing && liveStatus.dailyUploadLimit >= 0) {
+          const uploadedTodayCount = stallItems.filter(
+            (si) =>
+              si.stallId === targetStall.id &&
+              !si.isDeleted &&
+              isSameLocalDay(si.createdAtMs || si.updatedAtMs)
+          ).length;
+          if (uploadedTodayCount >= liveStatus.dailyUploadLimit) {
+            throw new Error('Daily upload limit reached. You can add more tomorrow.');
+          }
+        }
+
+        if (existing) {
+          const maxEdits = productModerationSettingsRef.current.maxEditsPerDay;
+          if (typeof maxEdits === 'number' && maxEdits >= 0) {
+            const editsToday =
+              existing.editCountDate === todayYmd ? Number(existing.editCountToday || 0) : 0;
+            if (editsToday >= maxEdits) {
+              throw new Error(
+                `Daily edit limit reached (${maxEdits} edits/day). You can edit this product again tomorrow.`
+              );
+            }
           }
         }
 
@@ -6954,6 +7256,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : prevPrice;
 
       const nowMs = Date.now();
+      const needsApproval =
+        !existing &&
+        !adminPrivilege &&
+        Boolean(productModerationSettingsRef.current.requireProductApproval);
+      const nextEditCountToday = existing
+        ? (existing.editCountDate === todayYmd ? Number(existing.editCountToday || 0) : 0) + 1
+        : 0;
       const newRecord: StallItem = {
         id: stallItemId,
         stallId: targetStall.id,
@@ -6988,6 +7297,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ? payload.availableDays
             : ['Eke', 'Orie', 'Afor', 'Nkwo'],
         status: 'active',
+        approvalStatus: needsApproval ? 'pending' : existing?.approvalStatus || 'approved',
+        createdAtMs: existing?.createdAtMs || nowMs,
+        editCountToday: nextEditCountToday,
+        editCountDate: todayYmd,
         ownerId: existing?.ownerId || targetStall.ownerId || activeActorId,
         updatedAtMs: nowMs,
       };
@@ -8033,7 +8346,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ownerId: vendorId,
         createdAt: Date.now(),
       };
-      setVendorRequests((prev) => [req, ...prev]);
+      try {
+        await upsertFinancialRecordStrict('vendor_requests', serializeVendorRequestRow(req));
+        setVendorRequests((prev) => [req, ...prev.filter((r) => r.id !== req.id)]);
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Failed to save vendor onboarding request to Supabase.';
+        setFinancialSyncError(msg);
+        throw new Error(msg);
+      }
 
       // Template 12: Reuse existing New Vendor Join push with Brand by Real Name (or Real Name if no Brand)
       const vendorJoinLocation =
@@ -8070,9 +8393,24 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const approveVendorOnboardingRequest = useCallback(
     async (requestId: string) => {
       if (!isAdmin) throw new Error('Admin access required.');
+      const reviewedBy = activeActorId || 'admin';
+      try {
+        await updateFinancialRecordStrict('vendor_requests', requestId, {
+          status: 'approved',
+          reviewed_by: reviewedBy,
+          updated_at: new Date().toISOString(),
+        });
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Failed to approve vendor request in Supabase.';
+        setFinancialSyncError(msg);
+        throw new Error(msg);
+      }
       setVendorRequests((prev) =>
         prev.map((r) =>
-          r.id === requestId ? { ...r, status: 'approved', reviewedBy: activeActorId || 'admin' } : r
+          r.id === requestId ? { ...r, status: 'approved', reviewedBy } : r
         )
       );
     },
@@ -8082,9 +8420,24 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const rejectVendorOnboardingRequest = useCallback(
     async (requestId: string) => {
       if (!isAdmin) throw new Error('Admin access required.');
+      const reviewedBy = activeActorId || 'admin';
+      try {
+        await updateFinancialRecordStrict('vendor_requests', requestId, {
+          status: 'rejected',
+          reviewed_by: reviewedBy,
+          updated_at: new Date().toISOString(),
+        });
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Failed to reject vendor request in Supabase.';
+        setFinancialSyncError(msg);
+        throw new Error(msg);
+      }
       setVendorRequests((prev) =>
         prev.map((r) =>
-          r.id === requestId ? { ...r, status: 'rejected', reviewedBy: activeActorId || 'admin' } : r
+          r.id === requestId ? { ...r, status: 'rejected', reviewedBy } : r
         )
       );
     },
@@ -8092,7 +8445,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   );
 
   // =========================================================================
-  // ORDERS & ESCROW (SUPABASE DELIVERIES)
+  // ORDERS & ESCROW (SUPABASE DELIVERIES + TRANSACTIONS LEDGER)
   // =========================================================================
 
   const persistOrderRecord = useCallback(async (order: Order) => {
@@ -8114,6 +8467,35 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Order amount, EGOLE ID, and bank details are locked and cannot be edited after creation.');
       }
     }
+
+    // Write order ledger record strictly to Supabase transactions table FIRST
+    const ledgerRow = buildTransactionLedgerFromOrder(order);
+    try {
+      await upsertFinancialRecordStrict('transactions', serializeTransactionRow(ledgerRow));
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Failed to record order transaction in Supabase.';
+      setFinancialSyncError(msg);
+      throw new Error(msg);
+    }
+
+    const [delivRes, ordersSaveRes] = await Promise.allSettled([
+      upsertResilient('deliveries', serializeDeliveryRow(order)),
+      upsertResilient('orders', serializeDeliveryRow(order)),
+    ]);
+    if (delivRes.status === 'rejected' && ordersSaveRes.status === 'rejected') {
+      const msg = 'Failed to save order to Supabase. Please check your connection and try again.';
+      setFinancialSyncError(msg);
+      throw new Error(msg);
+    }
+
+    setTransactions((prev) =>
+      prev.some((t) => t.id === ledgerRow.id)
+        ? prev.map((t) => (t.id === ledgerRow.id ? ledgerRow : t))
+        : [ledgerRow, ...prev]
+    );
     setFsOrders((prev) =>
       prev.some((o) => o.id === order.id)
         ? prev.map((o) => (o.id === order.id ? order : o))
@@ -8124,10 +8506,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       writeLocalJson(LOCAL_ORDERS_KEY, next);
       return next;
     });
-    await Promise.allSettled([
-      upsertResilient('deliveries', serializeDeliveryRow(order)),
-      upsertResilient('orders', serializeDeliveryRow(order)),
-    ]);
   }, [fsOrders, localOrders]);
 
   const createOrder = useCallback(
@@ -8154,6 +8532,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       snapshotTimestamp?: number;
       receiptImageUrl?: string;
       directPayStatus?: Order['directPayStatus'];
+      awaitingPaystack?: boolean;
     }): Promise<Order> => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         throw new Error('Internet connection is required to place an order. Please reconnect and try again.');
@@ -8175,7 +8554,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const unitPrice = Math.max(1, Math.round(payload.item.price || 1));
       const productPrice = unitPrice * safeQty;
       const deliveryFee = Math.max(0, Math.round(payload.deliveryFee || 0));
-      const safePayFee = payload.paymentType === 'safe_pay' ? Math.round(productPrice * 0.02) : 0;
+      const safePayFee = payload.paymentType === 'safe_pay' ? Math.round(productPrice * 0.03) : 0;
       const totalAmount = productPrice + deliveryFee + safePayFee;
       const orderCode = payload.orderCode || generateEgoOrderId();
       const ts = payload.snapshotTimestamp || Date.now();
@@ -8228,12 +8607,22 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         buyerAddress: payload.buyerAddress,
         deliveryNote: payload.deliveryNote || '',
         buyerOwnerId: activeActorId || guestSubscriberId,
-        status: payload.paymentType === 'safe_pay' ? 'confirmed' : 'pending',
+        // Step 2: Safe Pay orders awaiting Paystack MUST stay UNPAID until server verification/webhook!
+        status:
+          payload.paymentType === 'safe_pay' && !payload.awaitingPaystack
+            ? 'confirmed'
+            : 'pending',
         priceStatus: payload.priceStatus || 'confirmed',
         deliveryOption: payload.deliveryOption,
         deliveryStatus: 'preparing',
-        escrowStatus: payload.paymentType === 'safe_pay' ? 'held' : 'not_applicable',
-        paidAtMs: payload.paymentType === 'safe_pay' ? payload.paidAtMs || ts : undefined,
+        escrowStatus:
+          payload.paymentType === 'safe_pay' && !payload.awaitingPaystack
+            ? 'held'
+            : 'not_applicable',
+        paidAtMs:
+          payload.paymentType === 'safe_pay' && !payload.awaitingPaystack
+            ? payload.paidAtMs || ts
+            : undefined,
         snapshotTimestamp: ts,
         receiptImageUrl: payload.receiptImageUrl,
         // Direct Pay buyer CANNOT mark order as 'paid' — only receipt upload or awaiting transfer
@@ -8242,11 +8631,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ? payload.receiptImageUrl
               ? 'receipt_uploaded'
               : 'awaiting_transfer'
-            : undefined,
+            : payload.awaitingPaystack
+              ? 'awaiting_transfer'
+              : undefined,
       };
 
       await persistOrderRecord(order);
-      if (payload.paymentType === 'safe_pay') {
+      if (payload.paymentType === 'safe_pay' && !payload.awaitingPaystack) {
         emitAppNotification({
           type: 'order_confirmed',
           title: `Safe Pay Escrow Held (${order.orderCode})`,
@@ -8303,6 +8694,107 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       persistOrderRecord,
       emitAppNotification,
     ]
+  );
+
+  const markOrderPaidAfterVerification = useCallback(
+    async (
+      orderId: string,
+      reference: string,
+      _verifiedLedger?: Record<string, unknown> | null
+    ): Promise<Order> => {
+      const cleanRef = (reference || '').trim();
+      if (!cleanRef) {
+        throw new Error('Missing Paystack transaction reference for verification.');
+      }
+      // Double-check with server verification endpoint — never trust frontend success alone
+      const serverCheck = await verifyPaystackTransaction(cleanRef);
+      if (!serverCheck.verified) {
+        throw new Error(
+          serverCheck.message ||
+            serverCheck.error ||
+            'Payment has not been verified by Paystack yet. Order remains UNPAID.'
+        );
+      }
+
+      const target = [...orders, ...localOrders].find((o) => o.id === orderId);
+      if (!target) {
+        throw new Error('Order record not found for payment confirmation.');
+      }
+      const nowMs = Date.now();
+      const updatedOrder: Order = {
+        ...target,
+        status: 'confirmed',
+        escrowStatus: target.paymentType === 'safe_pay' ? 'held' : target.escrowStatus,
+        paidAtMs: target.paidAtMs || nowMs,
+        directPayStatus: 'paid',
+      };
+
+      const baseLedger = buildTransactionLedgerFromOrder(updatedOrder);
+      const verifiedTx: TransactionLedgerRecord = {
+        ...baseLedger,
+        id: `tx_psk_${cleanRef.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`,
+        paystackReference: cleanRef,
+        paymentStatus: updatedOrder.paymentType === 'safe_pay' ? 'held_escrow' : 'paid',
+        payoutStatus: updatedOrder.paymentType === 'safe_pay' ? 'pending' : 'not_applicable',
+        updatedAtMs: nowMs,
+      };
+
+      // Idempotent ledger update (ignore duplicate if webhook already recorded this reference)
+      try {
+        await upsertFinancialRecordStrict('transactions', serializeTransactionRow(verifiedTx));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (!/duplicate/i.test(msg)) {
+          setFinancialSyncError(msg);
+          throw err;
+        }
+      }
+
+      await Promise.allSettled([
+        upsertResilient('deliveries', serializeDeliveryRow(updatedOrder)),
+        upsertResilient('orders', serializeDeliveryRow(updatedOrder)),
+      ]);
+
+      setFsOrders((prev) =>
+        prev.some((o) => o.id === updatedOrder.id)
+          ? prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o))
+          : [updatedOrder, ...prev]
+      );
+      setLocalOrders((prev) => {
+        const next = [updatedOrder, ...prev.filter((o) => o.id !== updatedOrder.id)].slice(0, 100);
+        writeLocalJson(LOCAL_ORDERS_KEY, next);
+        return next;
+      });
+      setTransactions((prev) =>
+        prev.some((t) => t.paystackReference.toLowerCase() === cleanRef.toLowerCase() || t.id === verifiedTx.id)
+          ? prev.map((t) =>
+              t.paystackReference.toLowerCase() === cleanRef.toLowerCase() || t.id === verifiedTx.id
+                ? verifiedTx
+                : t
+            )
+          : [verifiedTx, ...prev]
+      );
+
+      emitAppNotification({
+        type: 'order_confirmed',
+        title: `Safe Pay Escrow Held (${updatedOrder.orderCode})`,
+        message: buildAfterSafePayVendorMessage({
+          orderId: updatedOrder.orderCode,
+          itemName: updatedOrder.itemName,
+          sizeLabel: updatedOrder.variantLabel || updatedOrder.unit,
+          lockedPrice: updatedOrder.productPrice,
+          deliveryOption: updatedOrder.deliveryOption,
+          deliveryFee: updatedOrder.deliveryFee,
+          totalAmount: updatedOrder.totalAmount,
+        }),
+        vendorId: updatedOrder.vendorOwnerId || updatedOrder.stallId,
+        vendorName: updatedOrder.stallName,
+        stallId: updatedOrder.stallId,
+      });
+
+      return updatedOrder;
+    },
+    [orders, localOrders, emitAppNotification]
   );
 
   const recordWhatsAppInquiryOrder = useCallback(
@@ -8841,6 +9333,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         reviewedBy: 'automated_nin_shop_phone_check',
       };
 
+      try {
+        await upsertFinancialRecordStrict(
+          'vendor_kyc',
+          serializeVendorKycRow(record),
+          'vendor_id'
+        );
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Failed to save KYC verification record to Supabase.';
+        setFinancialSyncError(msg);
+        throw new Error(msg);
+      }
+
       setVendorKycRecords((prev) => ({
         ...prev,
         [vendorId]: record,
@@ -8921,33 +9428,47 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const targetVendor = vendors.find((v) => v.id === vendorId);
       const targetStall = stalls.find((s) => s.vendorId === vendorId || s.ownerId === vendorId);
 
-      setVendorKycRecords((prev) => {
-        const existing = prev[vendorId];
-        const nextRec: VendorKycSubmission = existing
-          ? {
-              ...existing,
-              status,
-              reviewedAtMs: nowMs,
-              reviewedBy: activeActorId || 'admin',
-              reviewNote: reviewNote?.trim() || undefined,
-            }
-          : {
-              vendorId,
-              stallId: targetStall?.id,
-              vendorName: targetVendor?.brandName || targetStall?.vendorName || 'Vendor',
-              stallName: targetStall?.stallName || targetVendor?.brandName || 'Market Stall',
-              phone: targetVendor?.phone || targetStall?.phone || '',
-              ninLast4: targetVendor?.ninLast4 || '0000',
-              shopPhotoUrl: targetStall?.shopPhotoUrl || targetStall?.image || '',
-              phoneVerified: true,
-              status,
-              submittedAtMs: nowMs,
-              reviewedAtMs: nowMs,
-              reviewedBy: activeActorId || 'admin',
-              reviewNote: reviewNote?.trim() || undefined,
-            };
-        return { ...prev, [vendorId]: nextRec };
-      });
+      const existingKyc = vendorKycRecords[vendorId];
+      const nextRec: VendorKycSubmission = existingKyc
+        ? {
+            ...existingKyc,
+            status,
+            reviewedAtMs: nowMs,
+            reviewedBy: activeActorId || 'admin',
+            reviewNote: reviewNote?.trim() || undefined,
+          }
+        : {
+            vendorId,
+            stallId: targetStall?.id,
+            vendorName: targetVendor?.brandName || targetStall?.vendorName || 'Vendor',
+            stallName: targetStall?.stallName || targetVendor?.brandName || 'Market Stall',
+            phone: targetVendor?.phone || targetStall?.phone || '',
+            ninLast4: targetVendor?.ninLast4 || '0000',
+            shopPhotoUrl: targetStall?.shopPhotoUrl || targetStall?.image || '',
+            phoneVerified: true,
+            status,
+            submittedAtMs: nowMs,
+            reviewedAtMs: nowMs,
+            reviewedBy: activeActorId || 'admin',
+            reviewNote: reviewNote?.trim() || undefined,
+          };
+
+      try {
+        await upsertFinancialRecordStrict(
+          'vendor_kyc',
+          serializeVendorKycRow(nextRec),
+          'vendor_id'
+        );
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Failed to update KYC status in Supabase.';
+        setFinancialSyncError(msg);
+        throw new Error(msg);
+      }
+
+      setVendorKycRecords((prev) => ({ ...prev, [vendorId]: nextRec }));
 
       const verified = status === 'verified';
       setVendors((prev) =>
@@ -8966,7 +9487,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         void upsertResilient('stalls', serializeStallRow(nextStall)).catch(() => {});
       }
     },
-    [isAdmin, vendors, stalls, activeActorId, currentVendor]
+    [isAdmin, vendors, stalls, activeActorId, currentVendor, vendorKycRecords]
   );
 
   const submitBankPartnerInquiry = useCallback(
@@ -9420,6 +9941,41 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [isAdmin, isAppOwner, persistFullPlansCatalog, activeActorId, activeAdminAccount?.displayName, user?.displayName]
   );
 
+  const saveProductModerationSettings = useCallback(
+    async (next: ProductModerationSettings): Promise<ProductModerationSettings> => {
+      if (!isAdmin && !isAppOwner) {
+        throw new Error('Admin access required to update moderation controls.');
+      }
+      const res = await saveProductModerationSettingsToSupabase(next);
+      productModerationSettingsRef.current = res.settings;
+      setProductModerationSettings(res.settings);
+      writeLocalJson(LOCAL_PRODUCT_MOD_SETTINGS_KEY, res.settings);
+      if (!res.ok) {
+        throw new Error(res.error || 'Saved locally, but Supabase sync failed.');
+      }
+      return res.settings;
+    },
+    [isAdmin, isAppOwner]
+  );
+
+  const getStallDailyUploadCount = useCallback(
+    (stallId: string): number => {
+      if (!stallId) return 0;
+      const todayYmd = getTodayIsoDate();
+      return stallItems.filter((si) => {
+        if (si.stallId !== stallId || si.isDeleted) return false;
+        const ts = si.createdAtMs || si.updatedAtMs;
+        if (!ts || !Number.isFinite(ts)) return false;
+        const d = new Date(ts);
+        const y = d.getFullYear();
+        const m = String(d.getMonth() + 1).padStart(2, '0');
+        const day = String(d.getDate()).padStart(2, '0');
+        return `${y}-${m}-${day}` === todayYmd;
+      }).length;
+    },
+    [stallItems]
+  );
+
   const toggleVendorPlanActive = useCallback(
     async (planId: string, isActive: boolean): Promise<VendorPlanDefinition[]> => {
       if (!isAdmin && !isAppOwner) {
@@ -9498,6 +10054,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }): Promise<PlanPayment> => {
       if (!activeActorId) throw new Error('Please log in first before submitting payment.');
       const planDef = getPlanFromCatalog(vendorPlanDefinitions, payload.planId);
+      const cleanRef = (payload.reference || '').trim();
+      if (cleanRef) {
+        await checkDuplicatePaystackReference('plan_payments', cleanRef);
+      }
       const record: PlanPayment = {
         id: `pay_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
         vendorId: activeActorId,
@@ -9507,14 +10067,25 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         amount: Math.round(Number(payload.amount) || planDef.amountNaira),
         method: 'bank_transfer',
         senderName: (payload.senderName || '').trim(),
-        reference: (payload.reference || '').trim(),
+        reference: cleanRef,
         proofImage: (payload.proofImage || '').trim(),
         status: 'pending',
         durationHours: planDef.durationHours,
         productLimit: planDef.productLimit,
         ownerId: activeActorId,
+        createdAt: Date.now(),
       };
-      setPlanPayments((prev) => [record, ...prev]);
+      try {
+        await upsertFinancialRecordStrict('plan_payments', serializePlanPaymentRow(record));
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Failed to save plan payment to Supabase.';
+        setFinancialSyncError(msg);
+        throw new Error(msg);
+      }
+      setPlanPayments((prev) => [record, ...prev.filter((p) => p.id !== record.id)]);
       return record;
     },
     [activeActorId, vendorPlanDefinitions, currentVendor, user]
@@ -9527,28 +10098,109 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       senderName?: string;
     }): Promise<PlanPayment> => {
       if (!activeActorId) throw new Error('Please log in first to activate your plan.');
+      const cleanRef = (payload.reference || '').trim();
+      if (!cleanRef) {
+        throw new Error('Payment reference is required.');
+      }
+
+      // Mandatory server-side Paystack verification — NEVER activate plan from frontend callback alone
+      const verification = await verifyPaystackTransaction(cleanRef);
+      if (!verification.verified) {
+        throw new Error(
+          verification.message ||
+            verification.error ||
+            'Payment could not be verified by Paystack. Plan was NOT activated.'
+        );
+      }
+
+      // If webhook/verify already saved this reference on server, do NOT duplicate it
+      if (!verification.alreadyProcessed) {
+        try {
+          await checkDuplicatePaystackReference('plan_payments', cleanRef);
+        } catch {
+          // Reference already recorded by webhook/server — treat as idempotent success
+          const existingLocal = planPayments.find(
+            (p) => (p.reference || '').toLowerCase() === cleanRef.toLowerCase()
+          );
+          if (existingLocal) {
+            await activateStarterPlan(payload.planId);
+            return existingLocal;
+          }
+        }
+      }
+
       const planDef = getPlanFromCatalog(vendorPlanDefinitions, payload.planId);
-      await activateStarterPlan(planDef.id);
       const record: PlanPayment = {
-        id: `pay_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        id: `pay_psk_${cleanRef.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`,
         vendorId: activeActorId,
         vendorName: (currentVendor?.brandName || user?.displayName || 'Vendor').trim(),
         planId: planDef.id,
         planName: planDef.name,
-        amount: planDef.amountNaira,
+        amount: verification.amountNaira || planDef.amountNaira,
         method: 'paystack',
         senderName: payload.senderName || currentVendor?.brandName || 'Vendor',
-        reference: payload.reference.trim(),
+        reference: cleanRef,
         proofImage: '',
         status: 'approved',
         durationHours: planDef.durationHours,
         productLimit: planDef.productLimit,
         ownerId: activeActorId,
+        createdAt: Date.now(),
       };
-      setPlanPayments((prev) => [record, ...prev]);
+      const txRecord: TransactionLedgerRecord = {
+        id: `tx_psk_${cleanRef.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`,
+        orderId: `PLAN-${record.id}`,
+        paystackReference: cleanRef,
+        customer: record.vendorName,
+        vendorId: record.vendorId,
+        grossAmount: Number(record.amount) || 0,
+        deliveryFee: 0,
+        commission3Percent: 0,
+        netVendorEarning: 0,
+        paymentStatus: 'paid',
+        payoutStatus: 'not_applicable',
+        refundStatus: 'none',
+        createdAt: new Date().toISOString(),
+        updatedAtMs: Date.now(),
+      };
+
+      try {
+        await upsertFinancialRecordStrict(
+          'plan_payments',
+          serializePlanPaymentRow({ ...record, paystackReference: cleanRef })
+        );
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (!/duplicate/i.test(msg)) {
+          setFinancialSyncError(msg || 'Failed to save Paystack plan payment to Supabase.');
+          throw new Error(msg || 'Failed to save Paystack plan payment to Supabase.');
+        }
+      }
+
+      try {
+        await upsertFinancialRecordStrict('transactions', serializeTransactionRow(txRecord));
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        if (!/duplicate/i.test(msg)) {
+          setFinancialSyncError(msg || 'Failed to save Paystack ledger record to Supabase.');
+          throw new Error(msg || 'Failed to save Paystack ledger record to Supabase.');
+        }
+      }
+
+      await activateStarterPlan(planDef.id);
+      setPlanPayments((prev) =>
+        prev.some((p) => p.id === record.id || (p.reference || '').toLowerCase() === cleanRef.toLowerCase())
+          ? prev
+          : [record, ...prev]
+      );
+      setTransactions((prev) =>
+        prev.some((t) => t.id === txRecord.id || t.paystackReference.toLowerCase() === cleanRef.toLowerCase())
+          ? prev
+          : [txRecord, ...prev]
+      );
       return record;
     },
-    [activeActorId, vendorPlanDefinitions, activateStarterPlan, currentVendor, user]
+    [activeActorId, vendorPlanDefinitions, activateStarterPlan, currentVendor, user, planPayments]
   );
 
   const adminConfirmPlanPayment = useCallback(
@@ -9558,6 +10210,47 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (!pData) throw new Error('Payment record not found.');
       const planDef = getPlanFromCatalog(vendorPlanDefinitions, pData.planId);
       const nextExpiresAt = Date.now() + planDef.durationHours * 3600000;
+      const reviewedBy = activeActorId || SUPER_ADMIN_EMAIL;
+
+      const updatedPayment: PlanPayment = {
+        ...pData,
+        status: 'approved',
+        reviewedBy,
+      };
+      const txRecord: TransactionLedgerRecord = {
+        id: `tx_plan_${pData.id}`,
+        orderId: `PLAN-${pData.id}`,
+        paystackReference: pData.method === 'paystack' ? pData.reference || '' : '',
+        customer: pData.vendorName || pData.senderName || 'Vendor',
+        vendorId: pData.vendorId,
+        grossAmount: Number(pData.amount) || 0,
+        deliveryFee: 0,
+        commission3Percent: 0,
+        netVendorEarning: 0,
+        paymentStatus: 'paid',
+        payoutStatus: 'not_applicable',
+        refundStatus: 'none',
+        createdAt: new Date().toISOString(),
+        updatedAtMs: Date.now(),
+      };
+
+      try {
+        await updateFinancialRecordStrict('plan_payments', paymentId, {
+          status: 'approved',
+          reviewed_by: reviewedBy,
+          payload: updatedPayment,
+          updated_at: new Date().toISOString(),
+        });
+        await upsertFinancialRecordStrict('transactions', serializeTransactionRow(txRecord));
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Failed to confirm plan payment in Supabase.';
+        setFinancialSyncError(msg);
+        throw new Error(msg);
+      }
+
       setVendors((prev) =>
         prev.map((v) =>
           v.id === pData.vendorId
@@ -9574,11 +10267,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         product_limit: planDef.productLimit,
       }).catch(() => {});
       setPlanPayments((prev) =>
-        prev.map((p) =>
-          p.id === paymentId
-            ? { ...p, status: 'approved', reviewedBy: activeActorId || SUPER_ADMIN_EMAIL }
-            : p
-        )
+        prev.map((p) => (p.id === paymentId ? updatedPayment : p))
+      );
+      setTransactions((prev) =>
+        prev.some((t) => t.id === txRecord.id)
+          ? prev.map((t) => (t.id === txRecord.id ? txRecord : t))
+          : [txRecord, ...prev]
       );
     },
     [isAdmin, planPayments, vendorPlanDefinitions, activeActorId]
@@ -9587,15 +10281,30 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const adminRejectPlanPayment = useCallback(
     async (paymentId: string) => {
       if (!isAdmin) throw new Error('Admin access required.');
+      const reviewedBy = activeActorId || SUPER_ADMIN_EMAIL;
+      const existing = planPayments.find((p) => p.id === paymentId);
+      try {
+        await updateFinancialRecordStrict('plan_payments', paymentId, {
+          status: 'rejected',
+          reviewed_by: reviewedBy,
+          ...(existing ? { payload: { ...existing, status: 'rejected', reviewedBy } } : {}),
+          updated_at: new Date().toISOString(),
+        });
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'Failed to reject plan payment in Supabase.';
+        setFinancialSyncError(msg);
+        throw new Error(msg);
+      }
       setPlanPayments((prev) =>
         prev.map((p) =>
-          p.id === paymentId
-            ? { ...p, status: 'rejected', reviewedBy: activeActorId || SUPER_ADMIN_EMAIL }
-            : p
+          p.id === paymentId ? { ...p, status: 'rejected', reviewedBy } : p
         )
       );
     },
-    [isAdmin, activeActorId]
+    [isAdmin, activeActorId, planPayments]
   );
 
   const adminApproveAllPendingPayments = useCallback(async (): Promise<{ count: number }> => {
@@ -10423,7 +11132,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       saveVendorPlanDefinition,
       toggleVendorPlanActive,
       deleteVendorPlanDefinition,
+      productModerationSettings,
+      saveProductModerationSettings,
+      getStallDailyUploadCount,
       planPayments,
+      transactions,
+      financialSyncError,
       activePlanModalPlan,
       openPlanPaymentModal,
       closePlanPaymentModal,
@@ -10465,6 +11179,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       rejectVendorOnboardingRequest,
       orders,
       createOrder,
+      markOrderPaidAfterVerification,
       recordWhatsAppInquiryOrder,
       vendorRespondToOrder,
       vendorMarkOrderDelivered,
@@ -10646,7 +11361,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       saveVendorPlanDefinition,
       toggleVendorPlanActive,
       deleteVendorPlanDefinition,
+      productModerationSettings,
+      saveProductModerationSettings,
+      getStallDailyUploadCount,
       planPayments,
+      transactions,
+      financialSyncError,
       activePlanModalPlan,
       openPlanPaymentModal,
       closePlanPaymentModal,
@@ -10688,6 +11408,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       rejectVendorOnboardingRequest,
       orders,
       createOrder,
+      markOrderPaidAfterVerification,
       recordWhatsAppInquiryOrder,
       vendorRespondToOrder,
       vendorMarkOrderDelivered,

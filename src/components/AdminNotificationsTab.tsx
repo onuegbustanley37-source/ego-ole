@@ -4,7 +4,6 @@ import {
   Check,
   Eye,
   Megaphone,
-  MessageCircle,
   PauseCircle,
   Send,
   Smartphone,
@@ -12,59 +11,19 @@ import {
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import {
-  buildPublicAppUrl,
   formatTimeAgo,
   getNotificationTypeLabel,
 } from '../lib/notifications';
-import { AdminNotificationSettings, NotificationTargetAudience } from '../types/market';
+import { NotificationTargetAudience } from '../types/market';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { Input } from './ui/input';
 import { AdminCustomPushSystem } from './AdminCustomPushSystem';
 import { AdminPushControlPanel } from './AdminPushControlPanel';
 
-const ADMIN_WA_TOGGLES: Array<{
-  key: keyof AdminNotificationSettings;
-  label: string;
-  desc: string;
-}> = [
-  {
-    key: 'whatsappPriceDrops',
-    label: 'Price Drops & Price Changes',
-    desc: 'Auto-send WhatsApp alerts when vendors change item prices.',
-  },
-  {
-    key: 'whatsappNewItems',
-    label: 'New Items Added',
-    desc: 'Auto-send WhatsApp alerts when vendors add new products.',
-  },
-  {
-    key: 'whatsappStockUpdates',
-    label: 'Out of Stock / Back in Stock',
-    desc: 'Auto-send WhatsApp alerts on stock availability changes.',
-  },
-  {
-    key: 'whatsappLocationChanges',
-    label: 'Location, Phone & Market Day Changes',
-    desc: 'Auto-send WhatsApp alerts when stalls move or update market day.',
-  },
-  {
-    key: 'whatsappMarketReminders',
-    label: '6:00 AM Market Day Reminders',
-    desc: 'Send morning Igbo market cycle reminders on WhatsApp.',
-  },
-  {
-    key: 'whatsappBroadcasts',
-    label: 'Admin Manual Broadcasts',
-    desc: 'Allow manual Admin announcements to dispatch on WhatsApp.',
-  },
-];
-
 export const AdminNotificationsTab: React.FC = () => {
   const {
     notifications,
-    adminNotificationSettings,
-    updateAdminNotificationSettings,
     sendAdminNotificationBroadcast,
     subscriberCountStats,
     markets,
@@ -78,25 +37,19 @@ export const AdminNotificationsTab: React.FC = () => {
   const [message, setMessage] = useState('');
   const [sendApp, setSendApp] = useState(true);
   const [sendPush, setSendPush] = useState(true);
-  const [sendWhatsapp, setSendWhatsapp] = useState(true);
   const [sending, setSending] = useState(false);
-  const [togglingKey, setTogglingKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [previewNotifId, setPreviewNotifId] = useState<string | null>(null);
-  const [activeSubTab, setActiveSubTab] = useState<'onesignal_push' | 'push_control' | 'whatsapp_broadcasts'>('push_control');
+  const [activeSubTab, setActiveSubTab] = useState<'onesignal_push' | 'push_control' | 'in_app_broadcasts'>('push_control');
   const [pushLogsCount, setPushLogsCount] = useState<number>(0);
 
   const totals = useMemo(() => {
     let appSent = 0;
-    let waSent = 0;
     for (const n of notifications) {
       appSent += Number(n.appSentCount) || 0;
-      waSent += Number(n.whatsappSentCount) || 0;
     }
     return {
       totalNotifications: notifications.length + pushLogsCount,
       appSent,
-      waSent,
     };
   }, [notifications, pushLogsCount]);
 
@@ -110,34 +63,6 @@ export const AdminNotificationsTab: React.FC = () => {
         ? `Users following ${targetMarket?.name || 'Selected Market'}`
         : `Followers of ${targetStall?.stallName || 'Selected Vendor'}`;
 
-  const liveWhatsappPreview = [
-    'EGO OLE UPDATE 🛒',
-    title.trim() || 'Market Price & Deal Alert',
-    message.trim() || 'Fresh market updates just landed on EGO OLE?. Tap below to check prices now.',
-    `Tap to view: ${buildPublicAppUrl(
-      targetAudience === 'vendor_followers' && targetStall
-        ? `/stall/${targetStall.slug || targetStall.id}`
-        : '/prices'
-    )}`,
-  ].join('\n');
-
-  const handleToggleSetting = async (key: keyof AdminNotificationSettings) => {
-    setTogglingKey(key);
-    setFeedback(null);
-    try {
-      await updateAdminNotificationSettings({
-        [key]: !adminNotificationSettings[key],
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Unable to update WhatsApp switch.',
-      });
-    } finally {
-      setTogglingKey(null);
-    }
-  };
-
   const handleBroadcastSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
@@ -145,8 +70,8 @@ export const AdminNotificationsTab: React.FC = () => {
       setFeedback({ type: 'err', text: 'Please enter a notification title and message.' });
       return;
     }
-    if (!sendApp && !sendPush && !sendWhatsapp) {
-      setFeedback({ type: 'err', text: 'Select at least one channel (In-App, Push Notification Bar, or WhatsApp).' });
+    if (!sendApp && !sendPush) {
+      setFeedback({ type: 'err', text: 'Select at least one channel (In-App or Push Notification).' });
       return;
     }
     setSending(true);
@@ -159,13 +84,13 @@ export const AdminNotificationsTab: React.FC = () => {
         message: message.trim(),
         sendApp,
         sendPush,
-        sendWhatsapp,
+        sendWhatsapp: false,
       });
       setTitle('');
       setMessage('');
       setFeedback({
         type: 'ok',
-        text: `Broadcast sent! App/Push Sent: ${created.appSentCount} · WhatsApp Sent: ${created.whatsappSentCount}`,
+        text: `Broadcast sent! In-App & Push Delivered: ${created.appSentCount}`,
       });
     } catch (err) {
       setFeedback({
@@ -180,7 +105,7 @@ export const AdminNotificationsTab: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* KPI Summary Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <Card className="p-4 border-2 border-[#D4AF37] flex items-center justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-[#555555] dark:text-[#CCCCCC]">
@@ -196,7 +121,7 @@ export const AdminNotificationsTab: React.FC = () => {
         <Card className="p-4 border-2 border-[#0A0A0A] dark:border-[#333333] flex items-center justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-[#555555] dark:text-[#CCCCCC]">
-              App Sent
+              In-App &amp; Push Sent
             </p>
             <p className="text-2xl font-mono font-extrabold text-[#D4AF37] mt-1 tabular-nums">
               {totals.appSent}
@@ -205,25 +130,13 @@ export const AdminNotificationsTab: React.FC = () => {
           <Smartphone className="h-7 w-7 text-[#D4AF37]" />
         </Card>
 
-        <Card className="p-4 border-2 border-[#25D366]/60 flex items-center justify-between">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-wide text-[#555555] dark:text-[#CCCCCC]">
-              WhatsApp Sent
-            </p>
-            <p className="text-2xl font-mono font-extrabold text-[#15803D] dark:text-[#25D366] mt-1 tabular-nums">
-              {totals.waSent}
-            </p>
-          </div>
-          <MessageCircle className="h-7 w-7 text-[#25D366]" />
-        </Card>
-
         <Card className="p-4 border-2 border-[#E5E5E5] dark:border-[#333333] flex items-center justify-between">
           <div>
             <p className="text-xs font-bold uppercase tracking-wide text-[#555555] dark:text-[#CCCCCC]">
-              Subscribers / WA Opt-In
+              Active Subscribers
             </p>
             <p className="text-2xl font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 tabular-nums">
-              {subscriberCountStats.total} / {subscriberCountStats.whatsappOptedIn}
+              {subscriberCountStats.total}
             </p>
           </div>
           <Users className="h-7 w-7 text-[#D4AF37]" />
@@ -260,15 +173,15 @@ export const AdminNotificationsTab: React.FC = () => {
 
         <button
           type="button"
-          onClick={() => setActiveSubTab('whatsapp_broadcasts')}
+          onClick={() => setActiveSubTab('in_app_broadcasts')}
           className={`h-10 px-5 rounded-xl text-xs font-black cursor-pointer transition-all flex items-center gap-2 ${
-            activeSubTab === 'whatsapp_broadcasts'
-              ? 'bg-[#25D366] text-[#FFFFFF] shadow-md scale-[1.01]'
+            activeSubTab === 'in_app_broadcasts'
+              ? 'bg-[#D4AF37] text-[#0A0A0A] shadow-md scale-[1.01]'
               : 'bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#555555] dark:text-[#CCCCCC] hover:text-[#0A0A0A] dark:hover:text-[#FFFFFF]'
           }`}
         >
-          <MessageCircle className="h-4 w-4" />
-          <span>WhatsApp &amp; In-App Alerts</span>
+          <Megaphone className="h-4 w-4" />
+          <span>Push &amp; In-App Broadcasts</span>
         </button>
       </div>
 
@@ -278,54 +191,8 @@ export const AdminNotificationsTab: React.FC = () => {
 
       {activeSubTab === 'push_control' && <AdminPushControlPanel />}
 
-      {activeSubTab === 'whatsapp_broadcasts' && (
+      {activeSubTab === 'in_app_broadcasts' && (
         <div className="space-y-6">
-          {/* Global Admin WhatsApp Type Toggles */}
-          <Card className="p-5 border-2 border-[#0A0A0A] dark:border-[#333333] space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#E5E5E5] dark:border-[#333333]">
-          <div>
-            <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-              <MessageCircle className="h-5 w-5 text-[#25D366]" />
-              Global WhatsApp Notification Controls
-            </h2>
-            <p className="text-xs text-[#555555] dark:text-[#CCCCCC]">
-              Turn WhatsApp dispatch ON or OFF per notification type across EGO OLE?.
-            </p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          {ADMIN_WA_TOGGLES.map((item) => {
-            const enabled = adminNotificationSettings[item.key];
-            return (
-              <div
-                key={item.key}
-                className="flex items-center justify-between gap-3 rounded-xl border border-[#E5E5E5] dark:border-[#333333] p-3.5"
-              >
-                <div className="min-w-0">
-                  <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    {item.label}
-                  </p>
-                  <p className="text-xs text-[#555555] dark:text-[#CCCCCC]">{item.desc}</p>
-                </div>
-                <button
-                  type="button"
-                  disabled={togglingKey === item.key}
-                  onClick={() => void handleToggleSetting(item.key)}
-                  className={`h-9 px-3.5 rounded-lg text-xs font-extrabold shrink-0 cursor-pointer transition-colors ${
-                    enabled
-                      ? 'bg-[#25D366] text-[#FFFFFF]'
-                      : 'bg-[#F5F5F5] dark:bg-[#1F1F1F] text-[#555555] dark:text-[#AAAAAA]'
-                  }`}
-                >
-                  {enabled ? 'WhatsApp ON' : 'WhatsApp OFF'}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      </Card>
-
       {/* Send Manual Broadcast + Live Preview */}
       <Card className="p-5 border-2 border-[#D4AF37] space-y-5">
         <div className="pb-3 border-b border-[#E5E5E5] dark:border-[#333333]">
@@ -334,7 +201,7 @@ export const AdminNotificationsTab: React.FC = () => {
             Send Manual Notification Broadcast
           </h2>
           <p className="text-xs text-[#555555] dark:text-[#CCCCCC]">
-            Target all users, one specific market, or followers of one vendor — with live In-App + WhatsApp preview.
+            Target all users, one specific market, or followers of one vendor — with live In-App &amp; Push preview.
           </p>
         </div>
 
@@ -451,15 +318,6 @@ export const AdminNotificationsTab: React.FC = () => {
                 />
                 <span>Send Outside-App Push (Phone Bar)</span>
               </label>
-              <label className="inline-flex items-center gap-2 text-sm font-bold cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={sendWhatsapp}
-                  onChange={(e) => setSendWhatsapp(e.target.checked)}
-                  className="h-4 w-4 accent-[#25D366]"
-                />
-                <span>Send on WhatsApp</span>
-              </label>
             </div>
             <p className="text-[11px] text-[#555555] dark:text-[#CCCCCC]">
               Configure OneSignal App ID, REST API Key &amp; FCM Web Push keys under <strong>Settings &gt; Notifications</strong>.
@@ -505,14 +363,18 @@ export const AdminNotificationsTab: React.FC = () => {
               </p>
             </div>
 
-            {/* WhatsApp Preview */}
-            <div className="rounded-xl border border-[#25D366]/50 bg-[#0A0A0A] text-[#FFFFFF] p-4 space-y-2">
-              <span className="text-[11px] font-extrabold uppercase tracking-wide text-[#25D366]">
-                WHATSAPP MESSAGE PREVIEW
-              </span>
-              <pre className="whitespace-pre-wrap font-sans text-xs text-[#F5F5F5] leading-relaxed">
-                {liveWhatsappPreview}
-              </pre>
+            {/* Push Notification Preview */}
+            <div className="rounded-xl border border-[#0A0A0A] dark:border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] p-4 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-extrabold uppercase tracking-wide text-[#D4AF37]">
+                <span>PUSH NOTIFICATION PREVIEW</span>
+                <span>now</span>
+              </div>
+              <p className="text-sm font-extrabold text-[#FFFFFF]">
+                {title.trim() || 'Market Price & Deal Alert'}
+              </p>
+              <p className="text-xs text-[#F5F5F5]/90 leading-relaxed">
+                {message.trim() || 'Fresh market updates just landed on EGO OLE?. Tap to check prices now.'}
+              </p>
             </div>
           </div>
         </div>
@@ -522,7 +384,7 @@ export const AdminNotificationsTab: React.FC = () => {
       <Card className="p-5 border-2 border-[#E5E5E5] dark:border-[#333333] space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-            Sent Notifications & Delivery Stats ({notifications.length})
+            Sent Notifications &amp; Delivery Stats ({notifications.length})
           </h2>
         </div>
 
@@ -533,63 +395,39 @@ export const AdminNotificationsTab: React.FC = () => {
                 <th className="py-2.5 pr-3 font-extrabold">Type</th>
                 <th className="py-2.5 pr-3 font-extrabold">Vendor / Market</th>
                 <th className="py-2.5 pr-3 font-extrabold">Message</th>
-                <th className="py-2.5 pr-3 font-extrabold text-right">App Sent</th>
-                <th className="py-2.5 pr-3 font-extrabold text-right">WA Sent</th>
+                <th className="py-2.5 pr-3 font-extrabold text-right">In-App &amp; Push</th>
                 <th className="py-2.5 font-extrabold text-right">Time</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#E5E5E5] dark:divide-[#333333]">
               {notifications.slice(0, 40).map((n) => (
-                <React.Fragment key={n.id}>
-                  <tr className="hover:bg-[#F5F5F5]/60 dark:hover:bg-[#171717]">
-                    <td className="py-3 pr-3 whitespace-nowrap font-bold text-[#8A6213] dark:text-[#D4AF37]">
-                      {getNotificationTypeLabel(n.type)}
-                      {n.groupedUpdateCount > 1 && (
-                        <span className="block text-[10px] text-[#555555] dark:text-[#AAAAAA]">
-                          {n.groupedUpdateCount}x grouped
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-3 pr-3 whitespace-nowrap">
-                      <span className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                        {n.vendorName}
+                <tr key={n.id} className="hover:bg-[#F5F5F5]/60 dark:hover:bg-[#171717]">
+                  <td className="py-3 pr-3 whitespace-nowrap font-bold text-[#8A6213] dark:text-[#D4AF37]">
+                    {getNotificationTypeLabel(n.type)}
+                    {n.groupedUpdateCount > 1 && (
+                      <span className="block text-[10px] text-[#555555] dark:text-[#AAAAAA]">
+                        {n.groupedUpdateCount}x grouped
                       </span>
-                      <span className="text-[11px] text-[#555555] dark:text-[#CCCCCC]">
-                        {n.marketName}
-                      </span>
-                    </td>
-                    <td className="py-3 pr-3 max-w-md">
-                      <p className="text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-2">{n.message}</p>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setPreviewNotifId((prev) => (prev === n.id ? null : n.id))
-                        }
-                        className="text-[11px] font-bold text-[#25D366] hover:underline mt-0.5 cursor-pointer"
-                      >
-                        {previewNotifId === n.id ? 'Hide WhatsApp Text' : 'View WhatsApp Text'}
-                      </button>
-                    </td>
-                    <td className="py-3 pr-3 text-right font-mono font-bold tabular-nums">
-                      {n.sendApp ? n.appSentCount : 0}
-                    </td>
-                    <td className="py-3 pr-3 text-right font-mono font-bold text-[#15803D] dark:text-[#25D366] tabular-nums">
-                      {n.sendWhatsapp ? n.whatsappSentCount : 0}
-                    </td>
-                    <td className="py-3 text-right whitespace-nowrap font-mono text-[#555555] dark:text-[#CCCCCC]">
-                      {formatTimeAgo(n.createdAtMs)}
-                    </td>
-                  </tr>
-                  {previewNotifId === n.id && (
-                    <tr>
-                      <td colSpan={6} className="pb-3">
-                        <pre className="rounded-lg bg-[#0A0A0A] text-[#F5F5F5] p-3 text-xs whitespace-pre-wrap font-sans">
-                          {n.whatsappMessage}
-                        </pre>
-                      </td>
-                    </tr>
-                  )}
-                </React.Fragment>
+                    )}
+                  </td>
+                  <td className="py-3 pr-3 whitespace-nowrap">
+                    <span className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      {n.vendorName}
+                    </span>
+                    <span className="text-[11px] text-[#555555] dark:text-[#CCCCCC]">
+                      {n.marketName}
+                    </span>
+                  </td>
+                  <td className="py-3 pr-3">
+                    <p className="text-[#0A0A0A] dark:text-[#FFFFFF] line-clamp-2">{n.message}</p>
+                  </td>
+                  <td className="py-3 pr-3 text-right font-mono font-bold tabular-nums">
+                    {n.sendApp ? n.appSentCount : 0}
+                  </td>
+                  <td className="py-3 text-right whitespace-nowrap font-mono text-[#555555] dark:text-[#CCCCCC]">
+                    {formatTimeAgo(n.createdAtMs)}
+                  </td>
+                </tr>
               ))}
             </tbody>
           </table>

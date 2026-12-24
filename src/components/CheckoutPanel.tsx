@@ -21,6 +21,12 @@ import {
 import { useMarket } from '../context/MarketContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
+  initializePaystackTransaction,
+  loadPaystackScript,
+  normalizePaystackEmail,
+  verifyPaystackTransaction,
+} from '../lib/paystack';
+import {
   DELIVERY_RESPONSIBILITY_NOTE,
   getAvailableDeliveryOptions,
   getEffectiveVendorTown,
@@ -83,6 +89,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
 }) => {
   const {
     createOrder,
+    markOrderPaidAfterVerification,
     recordWhatsAppInquiryOrder,
     orders,
     vendors,
@@ -149,6 +156,10 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   const [copiedPayAcct, setCopiedPayAcct] = useState(false);
   const [copiedPayAll, setCopiedPayAll] = useState(false);
   const [bankAppNotice, setBankAppNotice] = useState<string | null>(null);
+  const [paystackBusy, setPaystackBusy] = useState(false);
+  const [paystackStatus, setPaystackStatus] = useState<'idle' | 'verifying' | 'paid' | 'unpaid' | 'failed'>('idle');
+  const [paystackRef, setPaystackRef] = useState('');
+  const [paystackNotice, setPaystackNotice] = useState('');
 
   const ownerVendor = useMemo(
     () => vendors.find((v) => v.id === stall.vendorId || v.id === stall.ownerId) || null,
@@ -344,9 +355,15 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               ? 'receipt_uploaded'
               : 'awaiting_transfer'
             : undefined,
+        awaitingPaystack: selectedType === 'safe_pay',
       });
       setSavedOrder(created);
       setOrderSubmitted(true);
+      if (selectedType === 'safe_pay') {
+        setPaystackStatus('unpaid');
+        setPaystackNotice('');
+        await launchPaystackForOrder(created);
+      }
     } catch (err) {
       setOrderSubmitted(false);
       setSavedOrder(null);
@@ -357,6 +374,107 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
       );
     } finally {
       setSavingOrder(false);
+    }
+  };
+
+  const launchPaystackForOrder = async (orderToPay: Order) => {
+    setPaystackBusy(true);
+    setOrderError('');
+    setPaystackNotice('');
+    try {
+      const init = await initializePaystackTransaction({
+        purpose: 'order',
+        email: normalizePaystackEmail(user?.email, orderToPay.buyerPhone || buyerPhone),
+        amountNaira: orderToPay.totalAmount,
+        orderId: orderToPay.id,
+        orderCode: orderToPay.orderCode,
+        vendorId: orderToPay.vendorOwnerId || orderToPay.stallId,
+        customer: orderToPay.buyerName || buyerName || 'Customer',
+        productPrice: orderToPay.productPrice,
+        deliveryFee: orderToPay.deliveryFee || 0,
+        commission3Percent: orderToPay.safePayFee,
+        paymentType: orderToPay.paymentType,
+      });
+
+      setPaystackRef(init.reference);
+      const loaded = await loadPaystackScript();
+      if (!loaded || !window.PaystackPop) {
+        setPaystackStatus('unpaid');
+        setOrderError('Unable to load Paystack popup. Your order is saved as UNPAID — retry when connected.');
+        setPaystackBusy(false);
+        return;
+      }
+
+      const handler = window.PaystackPop.setup({
+        key: init.publicKey,
+        email: normalizePaystackEmail(user?.email, orderToPay.buyerPhone || buyerPhone),
+        amount: init.amountKobo,
+        currency: 'NGN',
+        ref: init.reference,
+        metadata: {
+          purpose: 'order',
+          orderId: orderToPay.id,
+          orderCode: orderToPay.orderCode,
+          vendorId: orderToPay.vendorOwnerId || orderToPay.stallId,
+          mode: init.mode,
+        },
+        callback: (response) => {
+          void (async () => {
+            const verifyRef = response.reference || init.reference;
+            setPaystackStatus('verifying');
+            setPaystackNotice('Verifying payment with server...');
+            try {
+              const verification = await verifyPaystackTransaction(verifyRef);
+              if (!verification.verified) {
+                setPaystackStatus('failed');
+                setPaystackNotice('');
+                setOrderError(
+                  verification.message ||
+                    verification.error ||
+                    'Payment could not be verified. Order stays UNPAID — you can retry.'
+                );
+                return;
+              }
+              const confirmedOrder = await markOrderPaidAfterVerification(
+                orderToPay.id,
+                verifyRef,
+                verification.ledger
+              );
+              setSavedOrder(confirmedOrder);
+              setPaystackStatus('paid');
+              setPaystackNotice(
+                `Payment verified (${verifyRef}) · ${init.mode === 'live' ? 'Live' : 'Test Mode'} · Funds held safely in escrow.`
+              );
+            } catch (err) {
+              setPaystackStatus('failed');
+              setPaystackNotice('');
+              setOrderError(
+                err instanceof Error
+                  ? err.message
+                  : 'Server verification failed. Order stays UNPAID — please retry.'
+              );
+            } finally {
+              setPaystackBusy(false);
+            }
+          })();
+        },
+        onClose: () => {
+          setPaystackBusy(false);
+          setPaystackStatus((prev) => (prev === 'paid' || prev === 'verifying' ? prev : 'unpaid'));
+          setPaystackNotice(
+            `Payment window closed. Order ${orderToPay.orderCode} stays UNPAID — you can retry Paystack checkout anytime.`
+          );
+        },
+      });
+      handler.openIframe();
+    } catch (err) {
+      setPaystackBusy(false);
+      setPaystackStatus('unpaid');
+      setOrderError(
+        err instanceof Error
+          ? err.message
+          : 'Paystack checkout is unavailable right now. Order stays UNPAID.'
+      );
     }
   };
 
@@ -1559,10 +1677,48 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                   <CheckCircle2 className="h-5 w-5 text-[#16A34A]" />
                   <span>Price Snapshot &amp; Order Saved! Order ID: {liveSavedOrder.orderCode}</span>
                 </div>
-                <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-[#16A34A] text-[#FFFFFF]">
-                  PRICE LOCKED
-                </span>
+                {selectedType === 'safe_pay' && liveSavedOrder.escrowStatus !== 'held' && !liveSavedOrder.paidAtMs ? (
+                  <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-[#DC2626] text-[#FFFFFF]">
+                    {paystackStatus === 'verifying' ? 'VERIFYING...' : 'UNPAID'}
+                  </span>
+                ) : (
+                  <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-[#16A34A] text-[#FFFFFF]">
+                    {selectedType === 'safe_pay' ? 'PAID · HELD IN ESCROW' : 'PRICE LOCKED'}
+                  </span>
+                )}
               </div>
+
+              {selectedType === 'safe_pay' && paystackNotice && (
+                <p className="rounded-lg border border-[#D4AF37] bg-[#D4AF37]/10 px-3 py-2 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  {paystackNotice}
+                </p>
+              )}
+
+              {selectedType === 'safe_pay' &&
+                liveSavedOrder.escrowStatus !== 'held' &&
+                !liveSavedOrder.paidAtMs && (
+                  <Button
+                    type="button"
+                    disabled={paystackBusy || !isOnline}
+                    onClick={() => void launchPaystackForOrder(liveSavedOrder)}
+                    className="w-full sm:w-auto bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold"
+                  >
+                    {paystackBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <ShieldCheck className="h-4 w-4" />
+                    )}
+                    {paystackBusy
+                      ? 'Opening Paystack Checkout...'
+                      : `Retry Paystack Payment (${formatNaira(liveSavedOrder.totalAmount)})`}
+                  </Button>
+                )}
+
+              {paystackRef && (
+                <p className="text-[11px] font-mono text-[#333333] dark:text-[#F5F5F5]/80">
+                  Paystack Ref: {paystackRef}
+                </p>
+              )}
               <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
                 {selectedType === 'safe_pay'
                   ? `Escrow Order Ready — Total ${formatNaira(finalTotal)} (${getShortPaymentMethodLabel(

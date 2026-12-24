@@ -1111,6 +1111,84 @@ export const HomePage: React.FC = () => {
             font-family: 'Poppins', system-ui, sans-serif;
             font-style: italic;
           }
+          @keyframes shopSafeShineLoop {
+            0% {
+              opacity: 0.92;
+              transform: translateX(-12px);
+              background-position: 100% 0;
+              filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.5)) drop-shadow(0 0 14px rgba(212, 175, 55, 0.4));
+            }
+            18% {
+              opacity: 0.98;
+              transform: translateX(0);
+              background-position: 100% 0;
+              filter: drop-shadow(0 0 7px rgba(255, 255, 255, 0.55)) drop-shadow(0 0 16px rgba(212, 175, 55, 0.45));
+            }
+            40% {
+              opacity: 1;
+              transform: translateX(0);
+              background-position: 0% 0;
+              filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.95)) drop-shadow(0 0 24px rgba(212, 175, 55, 0.8)) brightness(1.22);
+            }
+            62% {
+              opacity: 0.98;
+              transform: translateX(0);
+              background-position: 100% 0;
+              filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.6)) drop-shadow(0 0 16px rgba(212, 175, 55, 0.45));
+            }
+            84% {
+              opacity: 0.96;
+              transform: translateX(0);
+              background-position: 100% 0;
+              filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.5)) drop-shadow(0 0 14px rgba(212, 175, 55, 0.4));
+            }
+            95% {
+              opacity: 0.92;
+              transform: translateX(-6px);
+              background-position: 100% 0;
+              filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.5)) drop-shadow(0 0 14px rgba(212, 175, 55, 0.4));
+            }
+            100% {
+              opacity: 0.92;
+              transform: translateX(-12px);
+              background-position: 100% 0;
+              filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.5)) drop-shadow(0 0 14px rgba(212, 175, 55, 0.4));
+            }
+          }
+          .shop-safe-tagline {
+            font-family: 'Playfair Display', Georgia, serif;
+            font-style: italic;
+            font-weight: 600;
+            display: inline-block;
+            color: #FFFFFF;
+            background: linear-gradient(
+              90deg,
+              #FFFFFF 0%,
+              #FFFFFF 34%,
+              #FFFDF2 45%,
+              #FFFFFF 50%,
+              #FFEAA0 55%,
+              #FFFFFF 66%,
+              #FFFFFF 100%
+            );
+            background-size: 260% 100%;
+            -webkit-background-clip: text;
+            background-clip: text;
+            -webkit-text-fill-color: transparent;
+            filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.5)) drop-shadow(0 0 14px rgba(212, 175, 55, 0.4));
+            will-change: transform, opacity, background-position, filter;
+            animation: shopSafeShineLoop 7.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+          }
+          @media (prefers-reduced-motion: reduce) {
+            .shop-safe-tagline {
+              animation: none !important;
+              opacity: 1 !important;
+              transform: none !important;
+              color: #FFFFFF !important;
+              -webkit-text-fill-color: #FFFFFF !important;
+              filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.6)) drop-shadow(0 0 14px rgba(212, 175, 55, 0.4)) !important;
+            }
+          }
         `}</style>
 
         {/* Small daily date bar above hero box (outside hero) */}
@@ -1147,6 +1225,16 @@ export const HomePage: React.FC = () => {
           >
             <Link to="/markets">Browse Markets →</Link>
           </Button>
+        </div>
+
+        {/* Centered Animated Tagline Directly Under Hero Card */}
+        <div
+          aria-label="Shop safe. Shop Ego Ole."
+          className="w-full flex items-center justify-center pt-3.5 pb-1 text-center pointer-events-none select-none overflow-hidden"
+        >
+          <span className="shop-safe-tagline font-ego-playfair text-[15px] sm:text-[17px] font-semibold tracking-[0.05em] m-0">
+            Shop safe. Shop Ego Ole.
+          </span>
         </div>
       </section>
 

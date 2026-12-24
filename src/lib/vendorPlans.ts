@@ -26,8 +26,10 @@ export interface VendorPlanDefinition {
   durationLabel?: string;
   afterExpiryAction?: string;
   productLimit: number; // -1 = unlimited
+  dailyUploadLimit: number; // -1 = unlimited
   maxPhotosPerProduct: number;
   maxStalls?: number; // -1 = unlimited, default 1
+  graceDays?: number; // default 3
   buttonLabel: string;
   badge?: string;
   verifiedBadge?: boolean;
@@ -44,76 +46,84 @@ export interface VendorPlansCatalogSnapshot {
   updatedAt: string;
 }
 
+export const DEFAULT_GRACE_PERIOD_DAYS = 3;
+
 export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
   {
     id: 'starter',
-    name: 'Starter Free',
+    name: 'Starter Trial',
     amountNaira: 0,
     priceDisplay: '₦0',
-    periodLabel: 'Free',
+    periodLabel: 'Trial',
     billingType: 'free',
-    durationHours: 24 * 30, // 30 days
-    durationLabel: '30 days',
-    afterExpiryAction: 'Stall temporarily closes after 30 days unless renewed or upgraded',
-    productLimit: 3,
-    maxPhotosPerProduct: 3,
+    durationHours: 24,
+    durationLabel: '1 day',
+    afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
+    productLimit: 1,
+    dailyUploadLimit: 1,
+    maxPhotosPerProduct: 1,
     maxStalls: 1,
-    buttonLabel: 'Start Free',
+    graceDays: 3,
+    buttonLabel: 'Start Trial',
     isActive: true,
     bullets: [
-      '3 products limit',
-      '3 pictures per product',
-      '30 days duration',
+      '1 product total',
+      '1 upload per day',
+      '1 day duration',
+      '3 days grace + Push/In-App reminder',
       '3% Safe Pay commission',
-      'WhatsApp & Call buyer orders',
     ],
   },
   {
     id: 'daily',
     name: 'Daily Hustle',
-    amountNaira: 100,
-    priceDisplay: '₦100',
-    periodLabel: '/day',
+    amountNaira: 500,
+    priceDisplay: '₦500',
+    periodLabel: '/2 days',
     billingType: 'daily',
-    durationHours: 24,
-    durationLabel: '1 day',
-    afterExpiryAction: 'Stall temporarily closes after 24 hours until renewed',
+    durationHours: 24 * 2,
+    durationLabel: '2 days',
+    afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
     productLimit: 5,
-    maxPhotosPerProduct: 5,
+    dailyUploadLimit: 3,
+    maxPhotosPerProduct: 3,
     maxStalls: 1,
-    buttonLabel: 'Pay Daily',
+    graceDays: 3,
+    buttonLabel: 'Choose Daily',
     isActive: true,
     bullets: [
-      '5 products limit',
-      '5 pictures per product',
-      '1 day duration',
+      '5 products total',
+      '3 uploads per day',
+      '2 days duration',
+      '3 days grace + Push/In-App reminder',
       '3% Safe Pay commission',
-      'Instant stall visibility',
     ],
   },
   {
     id: 'weekly',
     name: 'Weekly SME',
-    amountNaira: 500,
-    priceDisplay: '₦500',
+    amountNaira: 1000,
+    priceDisplay: '₦1,000',
     periodLabel: '/week',
     billingType: 'weekly',
     durationHours: 24 * 7,
     durationLabel: '7 days',
-    afterExpiryAction: 'Stall temporarily closes after 7 days until renewed',
-    productLimit: 25,
-    maxPhotosPerProduct: 25,
+    afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
+    productLimit: 10,
+    dailyUploadLimit: 5,
+    maxPhotosPerProduct: 5,
     maxStalls: 1,
+    graceDays: 3,
     buttonLabel: 'Pay Weekly',
     badge: 'MOST POPULAR',
     highlight: true,
     isActive: true,
     bullets: [
-      '25 products limit',
-      '25 pictures per product',
+      '10 products total',
+      '5 uploads per day',
       '7 days duration',
-      'MOST POPULAR for active market sellers',
-      'Market-day visibility across Southeast',
+      '3 days grace + Push/In-App reminder',
+      '3% Safe Pay commission',
     ],
   },
   {
@@ -125,20 +135,22 @@ export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
     billingType: 'monthly',
     durationHours: 24 * 30,
     durationLabel: '30 days',
-    afterExpiryAction: 'Stall temporarily closes after 30 days until renewed',
-    productLimit: 50,
-    maxPhotosPerProduct: 50,
+    afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
+    productLimit: 20,
+    dailyUploadLimit: 10,
+    maxPhotosPerProduct: 5,
     maxStalls: 1,
+    graceDays: 3,
     buttonLabel: 'Pay Monthly',
     verifiedBadge: true,
     topHomepage: true,
     isActive: true,
     bullets: [
-      '50 products limit',
-      '50 pictures per product',
+      '20 products total',
+      '10 uploads per day',
       '30 days duration',
-      'Verified Badge',
-      'Top of search visibility',
+      'Verified Badge & Top of search',
+      '3% Safe Pay commission',
     ],
   },
   {
@@ -150,20 +162,22 @@ export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
     billingType: 'monthly',
     durationHours: 24 * 30,
     durationLabel: '30 days',
-    afterExpiryAction: 'Stall temporary pause after 30 days until renewed',
-    productLimit: -1, // Unlimited
-    maxPhotosPerProduct: -1, // Unlimited
+    afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
+    productLimit: -1,
+    dailyUploadLimit: 20,
+    maxPhotosPerProduct: 10,
     maxStalls: -1,
+    graceDays: 3,
     buttonLabel: 'Go Premium',
     verifiedBadge: true,
     topHomepage: true,
     isActive: true,
     bullets: [
       'Unlimited products',
-      'Unlimited pictures',
+      '20 uploads per day',
       '30 days duration',
-      'Top of search + Home Banner display',
-      'Verified Badge & Priority support',
+      'Top of search, Home Banner & Verified Badge',
+      '3% Safe Pay commission',
     ],
   },
   {
@@ -175,19 +189,22 @@ export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
     billingType: 'custom',
     durationHours: 24 * 90,
     durationLabel: '90 days',
-    afterExpiryAction: 'Stall temporarily closes after 90 days until renewed',
-    productLimit: 50,
-    maxPhotosPerProduct: 50,
-    maxStalls: 1,
+    afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
+    productLimit: -1,
+    dailyUploadLimit: 20,
+    maxPhotosPerProduct: 10,
+    maxStalls: 2,
+    graceDays: 3,
     buttonLabel: 'Choose 3 Months',
     verifiedBadge: true,
     topHomepage: true,
     isActive: true,
     bullets: [
-      '50 products limit',
-      '50 pictures per product',
-      '3 Months duration (Save big)',
+      'Unlimited products',
+      '20 uploads per day',
+      '90 days duration',
       'Verified Badge & Top of search',
+      '3% Safe Pay commission',
     ],
   },
   {
@@ -199,19 +216,22 @@ export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
     billingType: 'yearly',
     durationHours: 24 * 365,
     durationLabel: '365 days',
-    afterExpiryAction: 'Stall temporarily closes after 1 year until renewed',
-    productLimit: 50,
-    maxPhotosPerProduct: 50,
-    maxStalls: 1,
+    afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
+    productLimit: -1,
+    dailyUploadLimit: 20,
+    maxPhotosPerProduct: 10,
+    maxStalls: 3,
+    graceDays: 3,
     buttonLabel: 'Choose Yearly Pro',
     verifiedBadge: true,
     topHomepage: true,
     isActive: true,
     bullets: [
-      '50 products limit',
-      '50 pictures per product',
-      '1 Year duration',
+      'Unlimited products',
+      '20 uploads per day',
+      '365 days duration',
       'Verified Badge & Top of search',
+      '3% Safe Pay commission',
     ],
   },
   {
@@ -223,19 +243,22 @@ export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
     billingType: 'yearly',
     durationHours: 24 * 365,
     durationLabel: '365 days',
-    afterExpiryAction: 'Stall pause after 1 year until renewed',
+    afterExpiryAction: '3 days grace period with Push & In-App reminder before stall hides',
     productLimit: -1,
-    maxPhotosPerProduct: -1,
+    dailyUploadLimit: 30,
+    maxPhotosPerProduct: 15,
     maxStalls: -1,
+    graceDays: 3,
     buttonLabel: 'Choose Yearly Premium',
     verifiedBadge: true,
     topHomepage: true,
     isActive: true,
     bullets: [
       'Unlimited products',
-      'Unlimited pictures',
-      '1 Year duration',
-      'Top of search, Home Banner, Verified Badge',
+      '30 uploads per day',
+      '365 days duration',
+      'Top of search, Home Banner & Verified Badge',
+      '3% Safe Pay commission',
     ],
   },
 ];
@@ -274,11 +297,11 @@ export function inferBillingTypeFromPlan(
   const amount = Number(plan.amountNaira ?? 0);
   const period = String(plan.periodLabel || '').toLowerCase();
   const hours = Number(plan.durationHours ?? 0);
-  if (amount <= 0 || period.includes('free')) return 'free';
+  if (amount <= 0 || period.includes('free') || period.includes('trial')) return 'free';
   if (period.includes('year') || period.includes('annual') || hours >= 24 * 360) return 'yearly';
   if (period.includes('month') || hours === 24 * 30 || hours === 24 * 31) return 'monthly';
   if (period.includes('week') || hours === 24 * 7) return 'weekly';
-  if (period.includes('day') || hours === 24) return 'daily';
+  if (period.includes('day') || hours === 24 || hours === 48) return 'daily';
   return 'custom';
 }
 
@@ -309,9 +332,9 @@ export function getBillingTypeDefaults(billingType: VendorPlanBillingType): {
 } {
   switch (billingType) {
     case 'free':
-      return { periodLabel: 'Free', durationNum: 7, durationUnit: 'days', durationLabel: '7 days trial' };
+      return { periodLabel: 'Trial', durationNum: 1, durationUnit: 'days', durationLabel: '1 day' };
     case 'daily':
-      return { periodLabel: '/day', durationNum: 1, durationUnit: 'days', durationLabel: '1 day' };
+      return { periodLabel: '/2 days', durationNum: 2, durationUnit: 'days', durationLabel: '2 days' };
     case 'weekly':
       return { periodLabel: '/week', durationNum: 7, durationUnit: 'days', durationLabel: '7 days' };
     case 'monthly':
@@ -348,7 +371,7 @@ export function normalizeVendorPlan(
     typeof raw.periodLabel === 'string' && raw.periodLabel.trim()
       ? raw.periodLabel.trim()
       : amountNaira === 0
-        ? 'Free'
+        ? 'Trial'
         : fallback?.periodLabel || '/month'
   ).slice(0, 24);
 
@@ -373,7 +396,7 @@ export function normalizeVendorPlan(
   const afterExpiryAction = (
     typeof raw.afterExpiryAction === 'string'
       ? raw.afterExpiryAction.trim()
-      : fallback?.afterExpiryAction || 'Stall temporarily closes until renewed'
+      : fallback?.afterExpiryAction || '3 days grace period with Push & In-App reminder before stall hides'
   ).slice(0, 180);
 
   const rawLimit = Number(raw.productLimit);
@@ -382,6 +405,13 @@ export function normalizeVendorPlan(
       ? -1
       : Math.min(100000, Math.max(1, Math.round(rawLimit)))
     : fallback?.productLimit ?? -1;
+
+  const rawDailyLimit = Number(raw.dailyUploadLimit);
+  const dailyUploadLimit = raw.dailyUploadLimit !== undefined && Number.isFinite(rawDailyLimit)
+    ? rawDailyLimit < 0
+      ? -1
+      : Math.min(10000, Math.max(1, Math.round(rawDailyLimit)))
+    : fallback?.dailyUploadLimit ?? 10;
 
   const rawPhotos = Number(raw.maxPhotosPerProduct);
   const maxPhotosPerProduct = raw.maxPhotosPerProduct !== undefined && Number.isFinite(rawPhotos) && rawPhotos >= 1
@@ -396,10 +426,16 @@ export function normalizeVendorPlan(
         : Math.min(1000, Math.max(1, Math.round(rawMaxStalls)))
       : fallback?.maxStalls ?? 1;
 
+  const rawGraceDays = Number(raw.graceDays);
+  const graceDays =
+    raw.graceDays !== undefined && Number.isFinite(rawGraceDays) && rawGraceDays >= 0
+      ? Math.min(30, Math.round(rawGraceDays))
+      : fallback?.graceDays ?? DEFAULT_GRACE_PERIOD_DAYS;
+
   const buttonLabel = (
     typeof raw.buttonLabel === 'string' && raw.buttonLabel.trim()
       ? raw.buttonLabel.trim()
-      : fallback?.buttonLabel || (amountNaira === 0 ? 'Start Free' : 'Choose Plan')
+      : fallback?.buttonLabel || (amountNaira === 0 ? 'Start Trial' : 'Choose Plan')
   ).slice(0, 40);
 
   const highlight = typeof raw.highlight === 'boolean' ? raw.highlight : Boolean(fallback?.highlight);
@@ -418,7 +454,9 @@ export function normalizeVendorPlan(
     typeof raw.isActive === 'boolean' ? raw.isActive : fallback?.isActive ?? true;
 
   const rawBullets = Array.isArray(raw.bullets)
-    ? raw.bullets.map((b) => String(b || '').trim().slice(0, 140)).filter(Boolean)
+    ? raw.bullets
+        .map((b) => String(b || '').trim().slice(0, 140))
+        .filter((b) => b && !/whatsapp\s*alert/i.test(b))
     : fallback?.bullets || [];
 
   const updatedAtMs =
@@ -437,8 +475,10 @@ export function normalizeVendorPlan(
     durationLabel,
     afterExpiryAction,
     productLimit,
+    dailyUploadLimit,
     maxPhotosPerProduct,
     maxStalls,
+    graceDays,
     buttonLabel,
     badge,
     verifiedBadge,
@@ -605,8 +645,13 @@ export interface ComputedVendorPlanStatus {
   plan: VendorPlanDefinition;
   expiresAt: number | null;
   isExpired: boolean;
+  isInGracePeriod: boolean;
+  shouldHideStall: boolean;
+  graceDays: number;
+  graceDaysLeft: number;
   isVerifiedPremium: boolean;
   productLimit: number;
+  dailyUploadLimit: number;
   maxPhotosPerProduct: number;
   maxStalls: number;
   remainingLabel: string;
@@ -639,11 +684,23 @@ export function computeVendorPlanStatus(
         ? vendorPlan.planExpiresAt
         : null;
 
+  const graceDays =
+    typeof plan.graceDays === 'number' && Number.isFinite(plan.graceDays) && plan.graceDays >= 0
+      ? Math.round(plan.graceDays)
+      : DEFAULT_GRACE_PERIOD_DAYS;
+  const graceMs = graceDays * 24 * 60 * 60 * 1000;
+
   const isExpired = Boolean(rawExpires && nowMs > rawExpires);
+  const isInGracePeriod = Boolean(isExpired && rawExpires && nowMs <= rawExpires + graceMs);
+  const shouldHideStall = Boolean(isExpired && rawExpires && nowMs > rawExpires + graceMs);
+  const graceDaysLeft =
+    isInGracePeriod && rawExpires
+      ? Math.max(1, Math.ceil((rawExpires + graceMs - nowMs) / (24 * 60 * 60 * 1000)))
+      : 0;
 
   // ALWAYS prefer the live plan definition limits so Admin edits take effect immediately
-  // for every vendor already on that plan (no stale cached vendor.productLimit overrides!).
   const productLimit = typeof plan.productLimit === 'number' ? plan.productLimit : -1;
+  const dailyUploadLimit = typeof plan.dailyUploadLimit === 'number' ? plan.dailyUploadLimit : 10;
   const maxPhotosPerProduct = Math.max(1, Number(plan.maxPhotosPerProduct) || 1);
   const maxStalls =
     typeof plan.maxStalls === 'number' && Number.isFinite(plan.maxStalls)
@@ -652,21 +709,30 @@ export function computeVendorPlanStatus(
         : Math.max(1, Math.round(plan.maxStalls))
       : 1;
 
-  const remainingLabel = rawExpires ? formatRemainingDuration(rawExpires, nowMs) : 'Active trial';
+  const remainingLabel = isInGracePeriod
+    ? `Grace period (${graceDaysLeft}d left)`
+    : rawExpires
+      ? formatRemainingDuration(rawExpires, nowMs)
+      : 'Active trial';
 
   return {
     plan,
     expiresAt: rawExpires,
     isExpired,
-    isVerifiedPremium: !isExpired && (plan.id === 'premium' || Boolean(plan.verifiedBadge) || Boolean(plan.topHomepage)),
+    isInGracePeriod,
+    shouldHideStall,
+    graceDays,
+    graceDaysLeft,
+    isVerifiedPremium: !shouldHideStall && (plan.id === 'premium' || Boolean(plan.verifiedBadge) || Boolean(plan.topHomepage)),
     productLimit,
+    dailyUploadLimit,
     maxPhotosPerProduct,
     maxStalls,
     remainingLabel,
   };
 }
 
-export type VendorExpiryAlertLevel = 'none' | 'three_days' | 'tomorrow' | 'expired';
+export type VendorExpiryAlertLevel = 'none' | 'three_days' | 'tomorrow' | 'grace' | 'expired';
 
 export interface VendorExpiryBannerState {
   level: VendorExpiryAlertLevel;
@@ -681,15 +747,25 @@ export function getVendorExpiryBannerState(
   planStatus: ComputedVendorPlanStatus,
   nowMs = Date.now()
 ): VendorExpiryBannerState {
-  if (planStatus.isExpired) {
+  if (planStatus.isInGracePeriod) {
+    return {
+      level: 'grace',
+      daysLeft: planStatus.graceDaysLeft,
+      message: `Your ${planStatus.plan.name} expired — ${planStatus.graceDaysLeft} ${planStatus.graceDaysLeft === 1 ? 'day' : 'days'} grace left before stall hides`,
+      ctaLabel: 'Renew Now',
+      alertTitle: `${planStatus.plan.name} Grace Period — ${planStatus.graceDaysLeft}d Left`,
+      alertBody: `Your plan expired. You have ${planStatus.graceDaysLeft} ${planStatus.graceDaysLeft === 1 ? 'day' : 'days'} grace period before your stall is hidden. Push & In-App reminder sent.`,
+    };
+  }
+  if (planStatus.shouldHideStall || planStatus.isExpired) {
     return {
       level: 'expired',
       daysLeft: 0,
       message: 'Your plan has expired - Your stall is Temporarily Closed',
       ctaLabel: 'Pay to Reopen',
-      alertTitle: `${planStatus.plan.name} Expired — Stall Closed`,
+      alertTitle: `${planStatus.plan.name} Expired — Stall Hidden`,
       alertBody:
-        'Your plan has expired - Your stall is Temporarily Closed. Pay to reopen your stall and add products.',
+        'Your plan and 3-day grace period have expired. Renew now to reopen your stall and add products.',
     };
   }
   if (!planStatus.expiresAt || planStatus.expiresAt <= 0) {
@@ -711,10 +787,10 @@ export function getVendorExpiryBannerState(
     return {
       level: 'tomorrow',
       daysLeft: 1,
-      message: 'Your plan expires tomorrow - Renew to avoid stall closure',
+      message: 'Your plan expires tomorrow - Renew to avoid stall closure (3 days grace applies)',
       ctaLabel: 'Renew Now',
       alertTitle: `${planStatus.plan.name} Expires Tomorrow`,
-      alertBody: 'Your plan expires tomorrow - Renew to avoid stall closure.',
+      alertBody: 'Your plan expires tomorrow - Renew now via Push/In-App reminder to keep selling without interruption.',
     };
   }
 

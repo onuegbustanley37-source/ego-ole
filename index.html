@@ -180,14 +180,16 @@
   >
     <div id="root">
       <div
+        id="ego-boot-splash"
         style="position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0A1931;padding:24px;text-align:center;"
       >
         <img
-          src="/logo-1024.png"
-          srcset="/logo-512.png 1x, /logo-1024.png 2x"
+          id="ego-boot-logo"
+          src="/logo-512.png"
           alt="EGO OLE - Know Before You Buy"
           width="220"
           height="220"
+          onerror="var list=['/logo-1024.png','/logo.png','/pwa-512x512.png','/my-uploaded-logo.png'];var i=Number(this.getAttribute('data-fb')||'0');if(i<list.length){this.setAttribute('data-fb',String(i+1));this.src=list[i];}else{this.style.display='none';}"
           style="width:100%;max-width:220px;height:auto;object-fit:contain;image-rendering:crisp-edges;"
         />
         <p
@@ -195,8 +197,30 @@
         >
           KNOW BEFORE YOU BUY!
         </p>
+        <button
+          id="ego-boot-reload"
+          type="button"
+          onclick="window.location.reload()"
+          style="display:none;margin-top:20px;padding:10px 20px;border-radius:9999px;border:none;background:#D4AF37;color:#0A0A0A;font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-weight:800;font-size:13px;cursor:pointer;"
+        >
+          Tap to Open Home
+        </button>
       </div>
     </div>
+    <script>
+      (function () {
+        var bootTimer = window.setTimeout(function () {
+          var splash = document.getElementById('ego-boot-splash');
+          if (splash) {
+            var btn = document.getElementById('ego-boot-reload');
+            if (btn) btn.style.display = 'inline-flex';
+          }
+        }, 3000);
+        window.addEventListener('beforeunload', function () {
+          window.clearTimeout(bootTimer);
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

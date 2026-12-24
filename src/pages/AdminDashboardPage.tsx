@@ -260,6 +260,9 @@ export const AdminDashboardPage: React.FC = () => {
     saveVendorPlanDefinition,
     toggleVendorPlanActive,
     deleteVendorPlanDefinition,
+    productModerationSettings,
+    saveProductModerationSettings,
+    getStallDailyUploadCount,
     paymentSettings,
     refreshPaymentSettings,
     updatePaymentSettings,
@@ -273,6 +276,7 @@ export const AdminDashboardPage: React.FC = () => {
     appInstallStats,
     refreshAppInstalls,
     planPayments,
+    financialSyncError,
     adminConfirmPlanPayment,
     adminRejectPlanPayment,
     adminApproveAllPendingPayments,
@@ -573,14 +577,38 @@ export const AdminDashboardPage: React.FC = () => {
   const [planDraftMaxPhotos, setPlanDraftMaxPhotos] = useState('3');
   const [planDraftUnlimitedProducts, setPlanDraftUnlimitedProducts] = useState(true);
   const [planDraftProductLimit, setPlanDraftProductLimit] = useState('3');
+  const [planDraftUnlimitedDailyUploads, setPlanDraftUnlimitedDailyUploads] = useState(false);
+  const [planDraftDailyUploadLimit, setPlanDraftDailyUploadLimit] = useState('5');
   const [planDraftUnlimitedStalls, setPlanDraftUnlimitedStalls] = useState(false);
   const [planDraftMaxStalls, setPlanDraftMaxStalls] = useState('1');
+  const [planDraftGraceDays, setPlanDraftGraceDays] = useState('3');
   const [planDraftBullets, setPlanDraftBullets] = useState<string[]>([]);
   const [newFeatureInput, setNewFeatureInput] = useState('');
   const [planDraftIsActive, setPlanDraftIsActive] = useState(true);
   const [planDraftIsPopular, setPlanDraftIsPopular] = useState(false);
   const [planDraftVerifiedBadge, setPlanDraftVerifiedBadge] = useState(false);
   const [planDraftButtonLabel, setPlanDraftButtonLabel] = useState('Choose Plan');
+  const [modReqApprovalDraft, setModReqApprovalDraft] = useState<boolean>(
+    Boolean(productModerationSettings.requireProductApproval)
+  );
+  const [modMaxEditsDraft, setModMaxEditsDraft] = useState<string>(
+    String(productModerationSettings.maxEditsPerDay ?? 5)
+  );
+  const [modGraceDaysDraft, setModGraceDaysDraft] = useState<string>(
+    String(productModerationSettings.graceDays ?? 3)
+  );
+  const [modSettingsBusy, setModSettingsBusy] = useState(false);
+  const [modSettingsMsg, setModSettingsMsg] = useState<string | null>(null);
+  const [modSettingsErr, setModSettingsErr] = useState<string | null>(null);
+  useEffect(() => {
+    setModReqApprovalDraft(Boolean(productModerationSettings.requireProductApproval));
+    setModMaxEditsDraft(String(productModerationSettings.maxEditsPerDay ?? 5));
+    setModGraceDaysDraft(String(productModerationSettings.graceDays ?? 3));
+  }, [
+    productModerationSettings.requireProductApproval,
+    productModerationSettings.maxEditsPerDay,
+    productModerationSettings.graceDays,
+  ]);
   const [planManageBusy, setPlanManageBusy] = useState(false);
   const [planStatusBusyId, setPlanStatusBusyId] = useState<string | null>(null);
   const [planManageMsg, setPlanManageMsg] = useState<string | null>(null);
@@ -3241,16 +3269,20 @@ export const AdminDashboardPage: React.FC = () => {
       plan.durationLabel || formatDurationLabelFromHours(plan.durationHours)
     );
     setPlanDraftAfterExpiry(
-      plan.afterExpiryAction || 'Stall temporarily closes until renewed'
+      plan.afterExpiryAction || '3 days grace period with Push & In-App reminder before stall hides'
     );
     setPlanDraftMaxPhotos(String(plan.maxPhotosPerProduct || 1));
     const isUnlimited = plan.productLimit < 0;
     setPlanDraftUnlimitedProducts(isUnlimited);
     setPlanDraftProductLimit(isUnlimited ? '50' : String(plan.productLimit));
+    const isUnlimitedDaily = (plan.dailyUploadLimit ?? 10) < 0;
+    setPlanDraftUnlimitedDailyUploads(isUnlimitedDaily);
+    setPlanDraftDailyUploadLimit(isUnlimitedDaily ? '20' : String(Math.max(1, plan.dailyUploadLimit ?? 10)));
     const maxStallsVal = typeof plan.maxStalls === 'number' ? plan.maxStalls : 1;
     const isUnlimitedStalls = maxStallsVal < 0;
     setPlanDraftUnlimitedStalls(isUnlimitedStalls);
     setPlanDraftMaxStalls(isUnlimitedStalls ? '5' : String(Math.max(1, maxStallsVal)));
+    setPlanDraftGraceDays(String(plan.graceDays ?? 3));
     setPlanDraftBullets([...(plan.bullets || [])]);
     setNewFeatureInput('');
     setPlanDraftIsActive(plan.isActive !== false);
@@ -3271,17 +3303,20 @@ export const AdminDashboardPage: React.FC = () => {
     setPlanDraftDurationUnit('days');
     setPlanDraftDurationNum('30');
     setPlanDraftDurationLabel('30 days');
-    setPlanDraftAfterExpiry('Stall temporarily closes until renewed');
-    setPlanDraftMaxPhotos('3');
-    setPlanDraftUnlimitedProducts(true);
-    setPlanDraftProductLimit('50');
+    setPlanDraftAfterExpiry('3 days grace period with Push & In-App reminder before stall hides');
+    setPlanDraftMaxPhotos('5');
+    setPlanDraftUnlimitedProducts(false);
+    setPlanDraftProductLimit('20');
+    setPlanDraftUnlimitedDailyUploads(false);
+    setPlanDraftDailyUploadLimit('10');
     setPlanDraftUnlimitedStalls(false);
     setPlanDraftMaxStalls('1');
+    setPlanDraftGraceDays('3');
     setPlanDraftBullets([
-      '3 photos / product',
-      'Unlimited products',
-      '1 stall',
-      'WhatsApp & Call buyer orders',
+      '20 products total',
+      '10 uploads per day',
+      '3 days grace + Push/In-App reminder',
+      '3% Safe Pay commission',
     ]);
     setNewFeatureInput('');
     setPlanDraftIsActive(true);
@@ -3360,6 +3395,16 @@ export const AdminDashboardPage: React.FC = () => {
       productLimit = Math.min(100000, Math.round(rawProdLimit));
     }
 
+    let dailyUploadLimit = -1;
+    if (!planDraftUnlimitedDailyUploads) {
+      const rawDaily = Number(planDraftDailyUploadLimit);
+      if (!Number.isFinite(rawDaily) || rawDaily < 1) {
+        setPlanManageError('Daily Upload Limit must be at least 1 (or check Unlimited).');
+        return;
+      }
+      dailyUploadLimit = Math.min(10000, Math.round(rawDaily));
+    }
+
     let maxStalls = -1;
     if (!planDraftUnlimitedStalls) {
       const rawMaxStalls = Number(planDraftMaxStalls);
@@ -3369,10 +3414,11 @@ export const AdminDashboardPage: React.FC = () => {
       }
       maxStalls = Math.min(1000, Math.round(rawMaxStalls));
     }
+    const graceDays = Math.max(0, Math.min(30, Math.round(Number(planDraftGraceDays) || 3)));
 
-    const cleanButton = planDraftButtonLabel.trim() || (parsedAmount === 0 ? 'Start Free' : 'Choose Plan');
+    const cleanButton = planDraftButtonLabel.trim() || (parsedAmount === 0 ? 'Start Trial' : 'Choose Plan');
     const cleanPeriod =
-      planDraftPeriod.trim() || (parsedAmount === 0 ? 'Free' : '/month');
+      planDraftPeriod.trim() || (parsedAmount === 0 ? 'Trial' : '/month');
     const cleanDurLabel =
       planDraftDurationLabel.trim() || formatDurationLabelFromHours(durationHours);
     const pendingFeature = newFeatureInput.trim();
@@ -3400,10 +3446,12 @@ export const AdminDashboardPage: React.FC = () => {
       durationHours,
       durationLabel: cleanDurLabel,
       afterExpiryAction:
-        planDraftAfterExpiry.trim() || 'Stall temporarily closes until renewed',
+        planDraftAfterExpiry.trim() || '3 days grace period with Push & In-App reminder before stall hides',
       productLimit,
+      dailyUploadLimit,
       maxPhotosPerProduct,
       maxStalls,
+      graceDays,
       buttonLabel: cleanButton,
       badge: planDraftIsPopular ? 'MOST POPULAR' : undefined,
       highlight: planDraftIsPopular,
@@ -5768,30 +5816,82 @@ export const AdminDashboardPage: React.FC = () => {
             </Card>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: All Stalls List */}
-          <Card className="lg:col-span-5 min-w-0 p-4 space-y-4 sticky top-20 self-start max-h-[calc(100vh-100px)] overflow-y-auto">
-            <div className="relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#333333]" />
-              <Input
-                value={queryText}
-                onChange={(e) => setQueryText(e.target.value)}
-                placeholder="Search stall, vendor, or market..."
-                className="pl-10"
-              />
+          <div className="space-y-5 w-full">
+          {/* Top Full-Width Vendor / Stall Selector Bar (No Empty Left Column) */}
+          <Card className="w-full min-w-0 p-4 sm:p-5 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
+              <div className="relative md:col-span-5">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#333333]" />
+                <Input
+                  value={queryText}
+                  onChange={(e) => setQueryText(e.target.value)}
+                  placeholder="Search stall, vendor, phone, or market..."
+                  className="pl-10 h-11"
+                />
+              </div>
+              <div className="md:col-span-7">
+                <select
+                  aria-label="Select Vendor Stall"
+                  value={showCreateStallForm ? '' : selectedStallId || ''}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    if (!nextId) return;
+                    setShowCreateStallForm(false);
+                    setSelectedStallId(nextId);
+                    setModMsg(null);
+                    setModError(null);
+                  }}
+                  className="w-full h-11 rounded-lg border-2 border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
+                >
+                  <option value="">-- Choose a vendor stall ({filteredStalls.length}) --</option>
+                  {filteredStalls.map((stall) => {
+                    const count = stallProductCountMap.get(stall.id) || 0;
+                    const sDisplay = getStoreDisplayInfo({
+                      realName: stall.vendorName,
+                      brandName: stall.brandName || stall.stallName,
+                      stallName: stall.stallName,
+                    });
+                    return (
+                      <option key={stall.id} value={stall.id}>
+                        {sDisplay.mainName} · {stall.marketName} ({count} {count === 1 ? 'product' : 'products'})
+                      </option>
+                    );
+                  })}
+                </select>
+              </div>
             </div>
 
-            <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333] max-h-[600px] overflow-y-auto">
+            <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
               {filteredStalls.map((stall) => {
                 const active = !showCreateStallForm && stall.id === selectedStallId;
                 const itemCount = stallProductCountMap.get(stall.id) || 0;
+                const sDisplay = getStoreDisplayInfo({
+                  realName: stall.vendorName,
+                  brandName: stall.brandName || stall.stallName,
+                  stallName: stall.stallName,
+                });
+                const orphanedForStall = orphanedProducts.filter((p) => {
+                  const isGlory =
+                    stall.id === 'stall_glory_smoothies_awka' ||
+                    isGlorySmoothiesPhone(stall.phone) ||
+                    /glory/i.test(stall.stallName) ||
+                    /glory/i.test(stall.vendorName);
+                  if (isGlory && (p.id.startsWith('si_glory_') || /parfait|smoothie/i.test(p.itemName))) {
+                    return true;
+                  }
+                  return (
+                    p.ownerId === stall.vendorId ||
+                    p.ownerId === stall.ownerId ||
+                    p.stallId === stall.id
+                  );
+                });
                 return (
                   <div
                     key={stall.id}
-                    className={`py-3 px-2.5 rounded-lg space-y-2 transition-colors ${
+                    className={`min-w-[260px] max-w-[300px] shrink-0 snap-start p-3 rounded-xl border space-y-2 transition-colors ${
                       active
-                        ? 'bg-[#D4AF37]/15 border border-[#D4AF37]'
-                        : 'hover:bg-[#F5F5F5] dark:hover:bg-[#333333]/50'
+                        ? 'bg-[#D4AF37]/15 border-2 border-[#D4AF37]'
+                        : 'border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] hover:border-[#D4AF37]/60'
                     }`}
                   >
                     <button
@@ -5802,141 +5902,80 @@ export const AdminDashboardPage: React.FC = () => {
                         setModMsg(null);
                         setModError(null);
                       }}
-                      className="w-full text-left flex items-center gap-3 cursor-pointer"
+                      className="w-full text-left flex items-center gap-2.5 cursor-pointer"
                     >
-                      <div className="h-12 w-14 rounded-md overflow-hidden shrink-0 bg-[#0A0A0A]">
-                        <MarketImage
-                          src={stall.image}
-                          alt={stall.stallName}
-                          className="w-full h-full"
-                          fallbackLabel="No Picture Yet"
-                        />
-                      </div>
                       <StallProfileAvatar
                         src={stall.profileImage}
                         alt={stall.stallName}
                         sizeClass="h-10 w-10"
                       />
                       <div className="min-w-0 flex-1">
-                        {(() => {
-                          const sDisplay = getStoreDisplayInfo({
-                            realName: stall.vendorName,
-                            brandName: stall.brandName || stall.stallName,
-                            stallName: stall.stallName,
-                          });
-                          return (
-                            <>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
-                                  {sDisplay.mainName}
-                                </p>
-                                {stall.status === 'suspended' && (
-                                  <span className="rounded px-1.5 py-0.5 text-[10px] font-extrabold bg-[#DC2626] text-[#FFFFFF]">
-                                    SUSPENDED
-                                  </span>
-                                )}
-                                {stall.approvalStatus === 'rejected' && (
-                                  <span className="text-[10px] font-bold text-[#DC2626] dark:text-[#F87171]">
-                                    REJECTED
-                                  </span>
-                                )}
-                                {stall.pictureHidden && (
-                                  <span className="text-[10px] font-bold text-[#D4AF37]">
-                                    PIC HIDDEN
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
-                                {sDisplay.byline ? `${sDisplay.byline} · ` : ''}
-                                {stall.marketName} ({stall.state})
-                              </p>
-                            </>
-                          );
-                        })()}
+                        <div className="flex items-center gap-1.5">
+                          <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                            {sDisplay.mainName}
+                          </p>
+                          {stall.status === 'suspended' && (
+                            <span className="rounded px-1 py-0.5 text-[9px] font-extrabold bg-[#DC2626] text-[#FFFFFF]">
+                              SUSP
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#333333] dark:text-[#CCCCCC] truncate">
+                          {stall.marketName} ({stall.state})
+                        </p>
+                        <p
+                          className={`text-[10px] font-bold ${
+                            itemCount === 0
+                              ? 'text-[#DC2626] dark:text-[#F87171]'
+                              : 'text-[#8A6213] dark:text-[#D4AF37]'
+                          }`}
+                        >
+                          {itemCount} {itemCount === 1 ? 'product' : 'products'}
+                        </p>
                       </div>
                     </button>
-                    <div className="flex flex-wrap items-center justify-between gap-2 pl-1">
-                      <span
-                        className={`text-[11px] font-bold ${
-                          itemCount === 0
-                            ? 'text-[#DC2626] dark:text-[#F87171]'
-                            : 'text-[#333333] dark:text-[#F5F5F5]'
-                        }`}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditStallForm(stall)}
+                        className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2 rounded-md border border-[#D4AF37] text-[#0A0A0A] dark:text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] text-[10px] font-extrabold cursor-pointer"
                       >
-                        {itemCount} {itemCount === 1 ? 'product' : 'products'}
-                      </span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => openEditStallForm(stall)}
-                          className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0A0A0A] dark:text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] text-xs font-extrabold cursor-pointer shrink-0"
-                        >
-                          <Pencil className="h-3 w-3" />
-                          Edit Stall
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => openManageProductsForStall(stall, true)}
-                          className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold cursor-pointer shrink-0"
-                        >
-                          <Package className="h-3.5 w-3.5" />
-                          Manage Products
-                        </button>
-                      </div>
+                        <Pencil className="h-3 w-3" />
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => openManageProductsForStall(stall, true)}
+                        className="flex-1 inline-flex items-center justify-center gap-1 h-7 px-2 rounded-md bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-[10px] font-extrabold cursor-pointer"
+                      >
+                        <Package className="h-3 w-3" />
+                        Products
+                      </button>
                     </div>
-                    {(() => {
-                      const orphanedForStall = orphanedProducts.filter((p) => {
-                        const isGlory =
-                          stall.id === 'stall_glory_smoothies_awka' ||
-                          isGlorySmoothiesPhone(stall.phone) ||
-                          /glory/i.test(stall.stallName) ||
-                          /glory/i.test(stall.vendorName);
-                        if (isGlory && (p.id.startsWith('si_glory_') || /parfait|smoothie/i.test(p.itemName))) {
-                          return true;
-                        }
-                        return (
-                          p.ownerId === stall.vendorId ||
-                          p.ownerId === stall.ownerId ||
-                          p.stallId === stall.id
-                        );
-                      });
-                      if (itemCount === 0 && orphanedForStall.length > 0) {
-                        return (
-                          <div className="mt-1.5 p-2 rounded-md bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/50 flex items-center justify-between gap-2">
-                            <span className="text-[10px] font-extrabold text-amber-800 dark:text-amber-200">
-                              ⚠️ Orphaned Products: {orphanedForStall.length} products
-                            </span>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  await relinkProductsToStall(stall.id, orphanedForStall.map((p) => p.id));
-                                  setModMsg(`Re-linked ${orphanedForStall.length} orphaned product(s) to ${stall.stallName}!`);
-                                } catch (err) {
-                                  setModError(err instanceof Error ? err.message : 'Re-link failed');
-                                }
-                              }}
-                              className="text-[10px] font-black uppercase tracking-wider bg-amber-600 hover:bg-amber-700 text-white px-2 py-1 rounded cursor-pointer shrink-0"
-                            >
-                              Click to Re-link
-                            </button>
-                          </div>
-                        );
-                      }
-                      return null;
-                    })()}
+                    {itemCount === 0 && orphanedForStall.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await relinkProductsToStall(stall.id, orphanedForStall.map((p) => p.id));
+                            setModMsg(`Re-linked ${orphanedForStall.length} orphaned product(s) to ${stall.stallName}!`);
+                          } catch (err) {
+                            setModError(err instanceof Error ? err.message : 'Re-link failed');
+                          }
+                        }}
+                        className="w-full text-[10px] font-black uppercase bg-amber-600 hover:bg-amber-700 text-white px-2 py-1 rounded cursor-pointer"
+                      >
+                        Re-link {orphanedForStall.length} Orphaned
+                      </button>
+                    )}
                   </div>
                 );
               })}
             </div>
           </Card>
 
-          {/* Right: Create Stall for Vendor OR Read-only Stall Viewer + Moderation */}
-          <Card
-            className={`lg:col-span-7 min-w-0 p-4 sm:p-6 space-y-5 ${
-              showCreateStallForm || selectedStall ? 'order-first lg:order-none' : ''
-            }`}
-          >
+          {/* Full-Width Create/Edit Stall Form OR Selected Stall Moderation + Details + Products */}
+          <Card className="w-full min-w-0 p-4 sm:p-6 space-y-5">
             {showCreateStallForm && (isAdmin || isAppOwner) ? (
               <div className="space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
@@ -6284,11 +6323,12 @@ export const AdminDashboardPage: React.FC = () => {
                       <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
                         Assign / Change Vendor Plan * (Select plan card below)
                       </label>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                         {vendorPlanDefinitions.filter((p) => p.isActive !== false).map((p) => {
                           const isSelected = selectedVendorPlanId === p.id;
-                          const days = p.durationHours >= 24 ? `${Math.round(p.durationHours / 24)} days` : `${p.durationHours} hours`;
-                          const prodLimit = p.productLimit < 0 ? 'Unlimited products' : `${p.productLimit} products`;
+                          const days = p.durationHours >= 24 ? `${Math.round(p.durationHours / 24)} ${Math.round(p.durationHours / 24) === 1 ? 'day' : 'days'}` : `${p.durationHours} hours`;
+                          const prodLimit = p.productLimit < 0 ? 'Unlimited total' : `${p.productLimit} total`;
+                          const dailyLimit = (p.dailyUploadLimit ?? 10) < 0 ? 'Unlimited/day' : `${p.dailyUploadLimit ?? 10}/day upload`;
                           return (
                             <button
                               key={p.id}
@@ -6306,7 +6346,7 @@ export const AdminDashboardPage: React.FC = () => {
                                     {p.name}
                                   </span>
                                   {p.badge && (
-                                    <span className="rounded bg-[#D4AF37] text-[#0A0A0A] text-[9px] font-extrabold px-1.5 py-0.5">
+                                    <span className="rounded bg-[#D4AF37] text-[#0A0A0A] text-[9px] font-extrabold px-1.5 py-0.5 shrink-0">
                                       {p.badge}
                                     </span>
                                   )}
@@ -6321,12 +6361,13 @@ export const AdminDashboardPage: React.FC = () => {
                                 </div>
                               </div>
                               <div className="space-y-0.5 text-[11px] font-semibold text-[#333333] dark:text-[#F5F5F5]">
-                                <p>• Limit: <strong className="text-[#0A0A0A] dark:text-[#FFFFFF]">{prodLimit}</strong></p>
+                                <p>• Total: <strong className="text-[#0A0A0A] dark:text-[#FFFFFF]">{prodLimit}</strong></p>
+                                <p>• Daily: <strong className="text-[#D4AF37]">{dailyLimit}</strong></p>
                                 <p>• Duration: <strong className="text-[#0A0A0A] dark:text-[#FFFFFF]">{days}</strong></p>
                               </div>
                               {isSelected && (
                                 <div className="pt-1.5 border-t border-[#D4AF37]/30 text-[10px] font-extrabold text-[#D4AF37] flex items-center gap-1">
-                                  <Check className="h-3 w-3" /> Selected · Start: Today · Expires in {days}
+                                  <Check className="h-3 w-3" /> Selected · Auto Expiry
                                 </div>
                               )}
                             </button>
@@ -6343,17 +6384,18 @@ export const AdminDashboardPage: React.FC = () => {
                         const startDateStr = new Date().toLocaleDateString('en-NG', { dateStyle: 'medium' });
                         const expiryDateMs = Date.now() + p.durationHours * 3600000;
                         const expiryDateStr = new Date(expiryDateMs).toLocaleDateString('en-NG', { dateStyle: 'medium' });
-                        const prodLimitText = p.productLimit < 0 ? 'Unlimited products' : `${p.productLimit} products`;
+                        const prodLimitText = p.productLimit < 0 ? 'Unlimited products' : `${p.productLimit} products total`;
+                        const dailyLimitText = (p.dailyUploadLimit ?? 10) < 0 ? 'Unlimited/day' : `${p.dailyUploadLimit ?? 10}/day`;
                         return (
                           <div className="mt-2 p-3 rounded-lg bg-[#D4AF37]/10 border border-[#D4AF37]/40 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] space-y-1">
                             <p className="font-extrabold text-[#D4AF37]">
                               Selected Plan: {p.name} ({p.priceDisplay})
                             </p>
                             <p>
-                              • Product Limit: <strong className="font-mono">{prodLimitText}</strong> ({p.maxPhotosPerProduct} photos/product)
+                              • Limits: <strong className="font-mono">{prodLimitText}</strong> · <strong className="font-mono">{dailyLimitText}</strong> · {p.maxPhotosPerProduct} photos/product
                             </p>
                             <p>
-                              • Subscription Period: Start Date: <strong className="text-[#D4AF37]">{startDateStr}</strong> → Expiry Date: <strong className="text-[#D4AF37]">{expiryDateStr}</strong>
+                              • Subscription: Start <strong className="text-[#D4AF37]">{startDateStr}</strong> → Expiry <strong className="text-[#D4AF37]">{expiryDateStr}</strong> (+ {p.graceDays ?? 3} days grace &amp; Push/In-App reminder)
                             </p>
                           </div>
                         );
@@ -6674,67 +6716,127 @@ export const AdminDashboardPage: React.FC = () => {
                   )}
                 </div>
 
-                {/* 5-Picture Audit Panel (Cover, Avatar, Parfait, Smoothie, Detox / Products) */}
+                {/* Daily Upload & Plan Quota Summary */}
+                {(() => {
+                  const uploadedToday = getStallDailyUploadCount(selectedStall.id);
+                  const activePlan = selectedStallPlanStatus.plan;
+                  const totalProducts = stallItems.filter(
+                    (si) => si.stallId === selectedStall.id && si.status === 'active' && !si.isDeleted
+                  ).length;
+                  const dailyCap = activePlan.dailyUploadLimit ?? 10;
+                  const totalCap = activePlan.productLimit;
+                  return (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] bg-[#F8F8F8] dark:bg-[#111111] p-3">
+                        <p className="text-[10px] font-bold uppercase text-[#666666] dark:text-[#AAAAAA]">Plan</p>
+                        <p className="text-sm font-extrabold text-[#D4AF37] truncate">{activePlan.name}</p>
+                        <p className="text-[10px] text-[#555555] dark:text-[#CCCCCC]">{selectedStallPlanStatus.remainingLabel}</p>
+                      </div>
+                      <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] bg-[#F8F8F8] dark:bg-[#111111] p-3">
+                        <p className="text-[10px] font-bold uppercase text-[#666666] dark:text-[#AAAAAA]">Total Products</p>
+                        <p className="text-sm font-extrabold font-mono text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          {totalProducts} / {totalCap < 0 ? '∞' : totalCap}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[#D4AF37]/50 bg-[#D4AF37]/10 p-3">
+                        <p className="text-[10px] font-bold uppercase text-[#8A6213] dark:text-[#D4AF37]">Daily Uploads Today</p>
+                        <p className="text-sm font-extrabold font-mono text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          {uploadedToday} / {dailyCap < 0 ? '∞' : dailyCap}
+                        </p>
+                      </div>
+                      <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] bg-[#F8F8F8] dark:bg-[#111111] p-3">
+                        <p className="text-[10px] font-bold uppercase text-[#666666] dark:text-[#AAAAAA]">Grace &amp; Fee</p>
+                        <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          {activePlan.graceDays ?? 3}d grace · 3% Safe Pay
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* 5-Picture Audit Panel — Strictly Isolated By Stall ID + Product ID */}
                 <div className="rounded-xl border border-[#D4AF37]/40 bg-[#FFFBEB] dark:bg-[#1A1506] p-4 space-y-3">
                   <p className="text-xs font-black uppercase tracking-wider text-[#8A6213] dark:text-[#D4AF37]">
-                    Stall &amp; Product 5-Picture Audit (Verified Isolation)
+                    Stall &amp; Product Picture Audit (Strictly Isolated By Stall ID)
                   </p>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                    {/* 1. Cover */}
-                    <div className="rounded-lg border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-2 space-y-1 text-center">
-                      <p className="text-[10px] font-bold text-[#666666]">1. Cover</p>
-                      <div className="h-16 w-full rounded overflow-hidden bg-[#0A0A0A]">
-                        <MarketImage
-                          src={selectedStall.image}
-                          alt="Cover"
-                          className="w-full h-full"
-                          fallbackLabel="No Cover"
-                        />
-                      </div>
-                      <span className="text-[9px] font-mono text-[#444444] dark:text-[#AAAAAA] truncate block">
-                        {selectedStall.image ? (selectedStall.image.includes('1796057906091') ? '⚠️ WRONG' : 'Custom') : 'Empty (Initials)'}
-                      </span>
-                    </div>
-                    {/* 2. Avatar */}
-                    <div className="rounded-lg border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-2 space-y-1 text-center">
-                      <p className="text-[10px] font-bold text-[#666666]">2. Avatar</p>
-                      <div className="h-16 w-full rounded overflow-hidden bg-[#0A0A0A] flex items-center justify-center">
-                        <StallProfileAvatar src={selectedStall.profileImage} alt="Avatar" sizeClass="h-12 w-12" />
-                      </div>
-                      <span className="text-[9px] font-mono text-[#444444] dark:text-[#AAAAAA] truncate block">
-                        {selectedStall.profileImage ? (selectedStall.profileImage.includes('1796057906091') ? '⚠️ WRONG' : 'Custom') : 'Empty (Initials)'}
-                      </span>
-                    </div>
-                    {/* Products 3, 4, 5 */}
-                    {(() => {
-                      const prods = stallItems.filter(
-                        (si) =>
-                          si.stallId === selectedStall.id ||
-                          si.ownerId === selectedStall.vendorId ||
-                          si.ownerId === selectedStall.ownerId
-                      );
-                      return [0, 1, 2].map((idx) => {
-                        const prod = prods[idx];
-                        const prodLabels = ['3. Parfait', '4. Smoothie', '5. Detox'];
-                        return (
-                          <div key={idx} className="rounded-lg border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-2 space-y-1 text-center">
-                            <p className="text-[10px] font-bold text-[#666666] truncate">{prodLabels[idx]}</p>
-                            <div className="h-16 w-full rounded overflow-hidden bg-[#0A0A0A]">
-                              <MarketImage
-                                src={prod?.photo || ''}
-                                alt={prod?.itemName || 'Product'}
-                                className="w-full h-full"
-                                fallbackLabel="No Photo"
-                              />
-                            </div>
-                            <span className="text-[9px] font-mono text-[#444444] dark:text-[#AAAAAA] truncate block">
-                              {prod ? (prod.photo ? (prod.photo.includes('1796057906091') ? '⚠️ WRONG' : 'Custom') : 'Empty (Initials)') : 'No Product'}
-                            </span>
+                  {(() => {
+                    const isolatedProds = stallItems.filter(
+                      (si) => si.stallId === selectedStall.id && !si.isDeleted && si.status === 'active'
+                    );
+                    const urlCounts = new Map<string, number>();
+                    const track = (u?: string) => {
+                      const clean = (u || '').trim();
+                      if (!clean) return;
+                      urlCounts.set(clean, (urlCounts.get(clean) || 0) + 1);
+                    };
+                    track(selectedStall.image);
+                    track(selectedStall.profileImage);
+                    for (const p of isolatedProds.slice(0, 6)) track(p.photo);
+
+                    const describePhoto = (u?: string) => {
+                      const clean = (u || '').trim();
+                      if (!clean) return { label: 'Empty (No Photo)', warn: false };
+                      if (clean.includes('1796057906091')) return { label: '⚠️ Market Fallback', warn: true };
+                      if ((urlCounts.get(clean) || 0) > 1) return { label: '⚠️ Repeated Image', warn: true };
+                      return { label: 'Unique Custom', warn: false };
+                    };
+
+                    const coverMeta = describePhoto(selectedStall.image);
+                    const avatarMeta = describePhoto(selectedStall.profileImage);
+
+                    return (
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                        {/* 1. Cover */}
+                        <div className="rounded-lg border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-2 space-y-1 text-center">
+                          <p className="text-[10px] font-bold text-[#666666] truncate">1. Stall Cover</p>
+                          <div className="h-16 w-full rounded overflow-hidden bg-[#0A0A0A]">
+                            <MarketImage
+                              src={selectedStall.image}
+                              alt="Cover"
+                              className="w-full h-full"
+                              fallbackLabel="No Cover"
+                            />
                           </div>
-                        );
-                      });
-                    })()}
-                  </div>
+                          <span className={`text-[9px] font-mono truncate block ${coverMeta.warn ? 'text-[#DC2626] font-bold' : 'text-[#444444] dark:text-[#AAAAAA]'}`}>
+                            {coverMeta.label}
+                          </span>
+                        </div>
+                        {/* 2. Avatar */}
+                        <div className="rounded-lg border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-2 space-y-1 text-center">
+                          <p className="text-[10px] font-bold text-[#666666] truncate">2. Stall Avatar</p>
+                          <div className="h-16 w-full rounded overflow-hidden bg-[#0A0A0A] flex items-center justify-center">
+                            <StallProfileAvatar src={selectedStall.profileImage} alt="Avatar" sizeClass="h-12 w-12" />
+                          </div>
+                          <span className={`text-[9px] font-mono truncate block ${avatarMeta.warn ? 'text-[#DC2626] font-bold' : 'text-[#444444] dark:text-[#AAAAAA]'}`}>
+                            {avatarMeta.label}
+                          </span>
+                        </div>
+                        {/* Actual stall products strictly matched by stallId */}
+                        {[0, 1, 2].map((idx) => {
+                          const prod = isolatedProds[idx];
+                          const prodMeta = prod ? describePhoto(prod.photo) : { label: 'No Product', warn: false };
+                          return (
+                            <div key={prod ? prod.id : `empty_${idx}`} className="rounded-lg border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-2 space-y-1 text-center">
+                              <p className="text-[10px] font-bold text-[#666666] truncate">
+                                {idx + 3}. {prod ? prod.itemName : 'Empty Slot'}
+                              </p>
+                              <div className="h-16 w-full rounded overflow-hidden bg-[#0A0A0A]">
+                                <MarketImage
+                                  src={prod?.photo || ''}
+                                  alt={prod?.itemName || 'Product'}
+                                  className="w-full h-full"
+                                  fallbackLabel="No Photo"
+                                />
+                              </div>
+                              <span className={`text-[9px] font-mono truncate block ${prodMeta.warn ? 'text-[#DC2626] font-bold' : 'text-[#444444] dark:text-[#AAAAAA]'}`}>
+                                {prodMeta.label}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Admin Moderation Controls: Approve / Reject / Suspend / Delete Stall */}
@@ -8951,6 +9053,14 @@ export const AdminDashboardPage: React.FC = () => {
 
       {activeTab === 'payments' && (
         <div className="space-y-6">
+          {financialSyncError && (
+            <div
+              role="alert"
+              className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+            >
+              {financialSyncError}
+            </div>
+          )}
           {paymentError && (
             <div
               role="alert"
@@ -9183,6 +9293,14 @@ export const AdminDashboardPage: React.FC = () => {
               className="rounded-xl border border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
             >
               {orderDisputeError}
+            </div>
+          )}
+          {financialSyncError && (
+            <div
+              role="alert"
+              className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-sm font-bold text-[#DC2626] dark:text-[#F87171]"
+            >
+              {financialSyncError}
             </div>
           )}
           {orderDisputeMsg && (
@@ -10679,6 +10797,112 @@ export const AdminDashboardPage: React.FC = () => {
 
       {activeTab === 'price_plans' && (
         <div className="space-y-6">
+          {/* Admin Controls: Require Product Approval ON/OFF, Max Edits/Day & Grace Period */}
+          <Card className="p-4 sm:p-6 border-2 border-[#0A0A0A] dark:border-[#333333] space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#E5E5E5] dark:border-[#333333]">
+              <div>
+                <h2 className="text-base sm:text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                  Vendor Upload &amp; Moderation Controls
+                </h2>
+                <p className="text-xs text-[#333333] dark:text-[#CCCCCC]">
+                  Global rules saved in Supabase. Applies immediately to all vendors.
+                </p>
+              </div>
+              <span className="text-xs font-extrabold text-[#D4AF37]">
+                3% Safe Pay commission active
+              </span>
+            </div>
+
+            {modSettingsErr && (
+              <div className="rounded-lg border border-[#DC2626] bg-[#DC2626]/10 px-3 py-2 text-xs font-bold text-[#DC2626]">
+                {modSettingsErr}
+              </div>
+            )}
+            {modSettingsMsg && (
+              <div className="rounded-lg border border-[#25D366] bg-[#25D366]/10 px-3 py-2 text-xs font-bold text-[#15803D] dark:text-[#25D366]">
+                {modSettingsMsg}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+              <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] bg-[#F8F8F8] dark:bg-[#111111] p-3.5 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                    Require Product Approval
+                  </p>
+                  <p className="text-[11px] text-[#555555] dark:text-[#CCCCCC]">
+                    Hold new vendor products as pending
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModReqApprovalDraft((prev) => !prev)}
+                  className={`h-9 px-3.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
+                    modReqApprovalDraft
+                      ? 'bg-[#25D366] text-[#FFFFFF]'
+                      : 'bg-[#E5E5E5] dark:bg-[#262626] text-[#333333] dark:text-[#CCCCCC]'
+                  }`}
+                >
+                  {modReqApprovalDraft ? 'ON' : 'OFF'}
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                  Max Edits Per Day (per product)
+                </label>
+                <Input
+                  type="number"
+                  min={0}
+                  max={1000}
+                  value={modMaxEditsDraft}
+                  onChange={(e) => setModMaxEditsDraft(e.target.value)}
+                  className="font-mono h-11"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                  Grace Period Before Hide (days)
+                </label>
+                <div className="flex gap-2">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={modGraceDaysDraft}
+                    onChange={(e) => setModGraceDaysDraft(e.target.value)}
+                    className="font-mono h-11"
+                  />
+                  <Button
+                    type="button"
+                    disabled={modSettingsBusy}
+                    onClick={async () => {
+                      setModSettingsErr(null);
+                      setModSettingsMsg(null);
+                      setModSettingsBusy(true);
+                      try {
+                        await saveProductModerationSettings({
+                          requireProductApproval: modReqApprovalDraft,
+                          maxEditsPerDay: Math.max(0, Math.round(Number(modMaxEditsDraft) || 0)),
+                          graceDays: Math.max(0, Math.round(Number(modGraceDaysDraft) || 3)),
+                        });
+                        setModSettingsMsg('Moderation controls saved to database and active immediately.');
+                      } catch (err) {
+                        setModSettingsErr(err instanceof Error ? err.message : 'Unable to save controls.');
+                      } finally {
+                        setModSettingsBusy(false);
+                      }
+                    }}
+                    className="h-11 px-4 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold shrink-0"
+                  >
+                    {modSettingsBusy ? 'Saving...' : 'Save Controls'}
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </Card>
+
           <Card className="p-4 sm:p-6 border-2 border-[#D4AF37] space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#F5F5F5] dark:border-[#333333]">
               <div>
@@ -10824,6 +11048,12 @@ export const AdminDashboardPage: React.FC = () => {
                           </span>
                         </p>
                         <p className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Daily Upload Limit:{' '}
+                          <span className="font-mono text-[#D4AF37]">
+                            {(plan.dailyUploadLimit ?? 10) < 0 ? 'Unlimited/day' : `${plan.dailyUploadLimit ?? 10}/day`}
+                          </span>
+                        </p>
+                        <p className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
                           Photos / Product:{' '}
                           <span className="font-mono text-[#D4AF37]">{plan.maxPhotosPerProduct}</span>
                         </p>
@@ -10831,6 +11061,12 @@ export const AdminDashboardPage: React.FC = () => {
                           Max Stalls:{' '}
                           <span className="font-mono text-[#D4AF37]">
                             {maxStallsVal < 0 ? 'Unlimited' : maxStallsVal}
+                          </span>
+                        </p>
+                        <p className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                          Grace Period:{' '}
+                          <span className="font-mono text-[#D4AF37]">
+                            {plan.graceDays ?? 3} days
                           </span>
                         </p>
                         <p className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -11129,9 +11365,50 @@ export const AdminDashboardPage: React.FC = () => {
                       )}
                     </div>
                   </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      6. Daily Upload Limit *
+                    </label>
+                    <div className="flex items-center gap-2.5">
+                      <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer h-10 px-3 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] shrink-0">
+                        <input
+                          type="checkbox"
+                          checked={planDraftUnlimitedDailyUploads}
+                          onChange={(e) => setPlanDraftUnlimitedDailyUploads(e.target.checked)}
+                          className="h-4 w-4 accent-[#D4AF37]"
+                        />
+                        <span>Unlimited</span>
+                      </label>
+                      {!planDraftUnlimitedDailyUploads && (
+                        <Input
+                          type="number"
+                          min={1}
+                          max={10000}
+                          value={planDraftDailyUploadLimit}
+                          onChange={(e) => setPlanDraftDailyUploadLimit(e.target.value)}
+                          placeholder="e.g. 5"
+                          className="w-28 font-mono"
+                        />
+                      )}
+                    </div>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
+                      Grace Period (days)
+                    </label>
+                    <Input
+                      type="number"
+                      min={0}
+                      max={30}
+                      value={planDraftGraceDays}
+                      onChange={(e) => setPlanDraftGraceDays(e.target.value)}
+                      placeholder="3"
+                      className="w-28 font-mono"
+                    />
+                  </div>
                   <div className="sm:col-span-2 space-y-1.5">
                     <label className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                      6. Max Number of Stalls
+                      7. Max Number of Stalls
                     </label>
                     <div className="flex items-center gap-2.5">
                       <label className="inline-flex items-center gap-2 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer h-10 px-3 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] shrink-0">

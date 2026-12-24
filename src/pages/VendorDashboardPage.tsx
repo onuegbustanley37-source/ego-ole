@@ -167,6 +167,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     paymentSettings,
     vendorKycRecords,
     submitVendorKyc,
+    getStallDailyUploadCount,
   } = useMarket();
 
   const STATE_DEFAULT_CITY: Record<SEState, SECity> = {
@@ -1596,12 +1597,18 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     }
   };
 
+  const dailyUploadsToday = myStall ? getStallDailyUploadCount(myStall.id) : 0;
+  const atDailyUploadLimit =
+    !isAdmin &&
+    !editingStallItemId &&
+    planStatus.dailyUploadLimit >= 0 &&
+    dailyUploadsToday >= planStatus.dailyUploadLimit;
   const atStarterLimit =
     !editingStallItemId &&
     planStatus.productLimit >= 0 &&
     myItems.length >= planStatus.productLimit;
   const productAddBlocked =
-    !editingStallItemId && (onboardingBlocked || planExpired || atStarterLimit);
+    !editingStallItemId && (onboardingBlocked || planExpired || atStarterLimit || atDailyUploadLimit);
   const maxPhotosAllowed = planStatus.maxPhotosPerProduct;
   const totalPhotosCount = (itemPhoto ? 1 : 0) + extraPhotos.length;
   const atPhotoLimit = totalPhotosCount >= maxPhotosAllowed;
@@ -1638,6 +1645,11 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     if (atStarterLimit) {
       setFormError('You have reached your plan limit, upgrade to add more products');
       openPlanPaymentModal(nextUpgradePlan.id);
+      return;
+    }
+
+    if (atDailyUploadLimit) {
+      setFormError('Daily upload limit reached. You can add more tomorrow.');
       return;
     }
 
@@ -2308,8 +2320,14 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
           <p className="text-xs text-[#F5F5F5]/85">
             {planStatus.productLimit >= 0
-              ? `Products used: ${myItems.length}/${planStatus.productLimit} · ${planStatus.maxPhotosPerProduct} ${planStatus.maxPhotosPerProduct === 1 ? 'photo' : 'photos'} / product`
-              : `Unlimited products active (${myItems.length} published) · Up to ${planStatus.maxPhotosPerProduct} photos / product`}
+              ? `Products used: ${myItems.length}/${planStatus.productLimit}`
+              : `Unlimited products active (${myItems.length} published)`}
+            {' · '}
+            {planStatus.dailyUploadLimit >= 0
+              ? `Today: ${dailyUploadsToday}/${planStatus.dailyUploadLimit} uploads`
+              : `Today: ${dailyUploadsToday} uploads (Unlimited)`}
+            {' · '}
+            {`${planStatus.maxPhotosPerProduct} ${planStatus.maxPhotosPerProduct === 1 ? 'photo' : 'photos'} / product · 3 days grace`}
           </p>
         </div>
 
@@ -2329,7 +2347,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
             href="#vendor-plans"
             className="inline-flex items-center justify-center h-11 px-4 rounded-xl border border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37]/10 text-xs font-extrabold transition-colors"
           >
-            Compare All 5 Plans
+            Compare All Plans
           </a>
         </div>
       </div>
