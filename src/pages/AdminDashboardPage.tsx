@@ -5770,7 +5770,7 @@ export const AdminDashboardPage: React.FC = () => {
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Left: All Stalls List */}
-          <Card className="lg:col-span-5 min-w-0 p-4 space-y-4">
+          <Card className="lg:col-span-5 min-w-0 p-4 space-y-4 sticky top-20 self-start max-h-[calc(100vh-100px)] overflow-y-auto">
             <div className="relative">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#333333]" />
               <Input
@@ -6280,31 +6280,82 @@ export const AdminDashboardPage: React.FC = () => {
                         placeholder="Describe what this store sells..."
                       />
                     </div>
-                    <div className="space-y-1 sm:col-span-2">
+                    <div className="space-y-2 sm:col-span-2">
                       <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                        Assign Vendor Plan *
+                        Assign / Change Vendor Plan * (Select plan card below)
                       </label>
-                      <select
-                        required
-                        value={selectedVendorPlanId}
-                        onChange={(e) => setSelectedVendorPlanId(e.target.value)}
-                        className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
-                      >
-                        <option value="">-- Select Vendor Plan --</option>
-                        {vendorPlanDefinitions.filter((p) => p.isActive !== false).map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.name} · {p.amountNaira === 0 ? 'FREE' : formatNaira(p.amountNaira)} ({p.durationHours >= 24 ? `${p.durationHours / 24} days` : `${p.durationHours} hours`})
-                          </option>
-                        ))}
-                      </select>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3">
+                        {vendorPlanDefinitions.filter((p) => p.isActive !== false).map((p) => {
+                          const isSelected = selectedVendorPlanId === p.id;
+                          const days = p.durationHours >= 24 ? `${Math.round(p.durationHours / 24)} days` : `${p.durationHours} hours`;
+                          const prodLimit = p.productLimit < 0 ? 'Unlimited products' : `${p.productLimit} products`;
+                          return (
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => setSelectedVendorPlanId(p.id)}
+                              className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 ${
+                                isSelected
+                                  ? 'border-2 border-[#D4AF37] bg-[#D4AF37]/15 shadow-sm'
+                                  : 'border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] hover:border-[#D4AF37]/60'
+                              }`}
+                            >
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                    {p.name}
+                                  </span>
+                                  {p.badge && (
+                                    <span className="rounded bg-[#D4AF37] text-[#0A0A0A] text-[9px] font-extrabold px-1.5 py-0.5">
+                                      {p.badge}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-baseline gap-1">
+                                  <span className="font-mono text-base font-extrabold text-[#D4AF37]">
+                                    {p.priceDisplay}
+                                  </span>
+                                  <span className="text-[11px] font-semibold text-[#333333] dark:text-[#F5F5F5]">
+                                    {p.periodLabel}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="space-y-0.5 text-[11px] font-semibold text-[#333333] dark:text-[#F5F5F5]">
+                                <p>• Limit: <strong className="text-[#0A0A0A] dark:text-[#FFFFFF]">{prodLimit}</strong></p>
+                                <p>• Duration: <strong className="text-[#0A0A0A] dark:text-[#FFFFFF]">{days}</strong></p>
+                              </div>
+                              {isSelected && (
+                                <div className="pt-1.5 border-t border-[#D4AF37]/30 text-[10px] font-extrabold text-[#D4AF37] flex items-center gap-1">
+                                  <Check className="h-3 w-3" /> Selected · Start: Today · Expires in {days}
+                                </div>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {!selectedVendorPlanId && (
+                        <p className="text-xs font-bold text-[#DC2626] dark:text-[#F87171] mt-1">
+                          ⚠️ Please select a vendor plan above before saving.
+                        </p>
+                      )}
                       {selectedVendorPlanId && (() => {
                         const p = getPlanFromCatalog(vendorPlanDefinitions, selectedVendorPlanId);
-                        const days = p.durationHours >= 24 ? `${Math.round(p.durationHours / 24)} days` : `${p.durationHours} hours`;
-                        const prodLimit = p.productLimit < 0 ? 'Unlimited products' : `${p.productLimit} products`;
+                        const startDateStr = new Date().toLocaleDateString('en-NG', { dateStyle: 'medium' });
+                        const expiryDateMs = Date.now() + p.durationHours * 3600000;
+                        const expiryDateStr = new Date(expiryDateMs).toLocaleDateString('en-NG', { dateStyle: 'medium' });
+                        const prodLimitText = p.productLimit < 0 ? 'Unlimited products' : `${p.productLimit} products`;
                         return (
-                          <p className="text-[11px] font-bold text-[#D4AF37] pt-1">
-                            This plan allows {p.maxPhotosPerProduct} {p.maxPhotosPerProduct === 1 ? 'picture' : 'pictures'}, {prodLimit}, {days}.
-                          </p>
+                          <div className="mt-2 p-3 rounded-lg bg-[#D4AF37]/10 border border-[#D4AF37]/40 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] space-y-1">
+                            <p className="font-extrabold text-[#D4AF37]">
+                              Selected Plan: {p.name} ({p.priceDisplay})
+                            </p>
+                            <p>
+                              • Product Limit: <strong className="font-mono">{prodLimitText}</strong> ({p.maxPhotosPerProduct} photos/product)
+                            </p>
+                            <p>
+                              • Subscription Period: Start Date: <strong className="text-[#D4AF37]">{startDateStr}</strong> → Expiry Date: <strong className="text-[#D4AF37]">{expiryDateStr}</strong>
+                            </p>
+                          </div>
                         );
                       })()}
                     </div>
