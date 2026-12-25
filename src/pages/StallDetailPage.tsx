@@ -255,21 +255,11 @@ export const StallDetailPage: React.FC = () => {
   const items = useMemo(() => {
     if (!stall) return [];
     const q = searchText.trim().toLowerCase();
-    const stallVendorId = (stall.vendorId || stall.ownerId || '').trim();
-    const isGlory =
-      stall.id === 'stall_glory_smoothies_awka' ||
-      stall.phone === '08138611838' ||
-      stall.phone === '+2348138611838' ||
-      /glory/i.test(stall.stallName) ||
-      /glory/i.test(stall.vendorName);
 
     const filtered = stallItems
       .filter((si) => {
-        if (si.status !== 'active' || si.hiddenByAdmin) return false;
-        if (si.stallId === stall.id) return true;
-        if (stallVendorId && (si.ownerId === stallVendorId || si.ownerId === stall.ownerId)) return true;
-        if (isGlory && (si.id.startsWith('si_glory_') || /parfait|smoothie/i.test(si.itemName))) return true;
-        return false;
+        if (si.status !== 'active' || si.isDeleted || si.hiddenByAdmin) return false;
+        return si.stallId === stall.id;
       })
       .filter((si) => {
         if (q) {
@@ -303,22 +293,14 @@ export const StallDetailPage: React.FC = () => {
   }, [id, selectedProductId, refreshPaymentSettings]);
   const selectedProduct = useMemo(() => {
     if (!selectedProductId || !stall) return null;
-    const stallVendorId = (stall.vendorId || stall.ownerId || '').trim();
-    const isGlory =
-      stall.id === 'stall_glory_smoothies_awka' ||
-      stall.phone === '08138611838' ||
-      stall.phone === '+2348138611838' ||
-      /glory/i.test(stall.stallName) ||
-      /glory/i.test(stall.vendorName);
     return (
       stallItems.find(
         (si) =>
           si.id === selectedProductId &&
           si.status === 'active' &&
+          !si.isDeleted &&
           !si.hiddenByAdmin &&
-          (si.stallId === stall.id ||
-            (stallVendorId && (si.ownerId === stallVendorId || si.ownerId === stall.ownerId)) ||
-            (isGlory && (si.id.startsWith('si_glory_') || /parfait|smoothie/i.test(si.itemName))))
+          si.stallId === stall.id
       ) || null
     );
   }, [selectedProductId, stall, stallItems]);

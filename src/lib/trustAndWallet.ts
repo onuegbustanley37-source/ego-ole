@@ -356,7 +356,7 @@ export function getAdminPlatformAnalytics(params: {
 
   return {
     totalUsers,
-    totalVendors: Math.max(vendors.length, stalls.length),
+    totalVendors: stalls.filter((s) => s.status !== 'archived' && !s.isDeleted).length,
     verifiedVendorsCount: verifiedVendorIds.size,
     totalTransactions: activeOrders.length,
     gmvNaira,

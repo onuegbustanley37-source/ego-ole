@@ -1,7 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  buildAutoSeedStallsForVendors,
-  buildTwelveSeedProductsForStalls,
+  FAKE_SEED_STALL_IDS,
   ITEM_CATEGORIES,
   resolveMarketCity,
   resolveMarketTown,
@@ -9,9 +8,6 @@ import {
   SE_CITY_STATE_MAP,
   SEED_ITEMS,
   SEED_MARKETS,
-  SEED_PRICES,
-  SEED_STALLS,
-  SEED_STALL_ITEMS,
   STATE_LGAS,
 } from '../data/igboMarkets';
 import {
@@ -1259,14 +1255,7 @@ function readPersistedBuyerSession(): BuyerSession | null {
   return null;
 }
 
-const DEFAULT_SEED_ANALYTICS: AnalyticsEvent[] = [
-  { id: 'ev_1', type: 'stall_view', title: 'Mama Nkechi Grains & Oil', marketName: 'Eke Awka Market', marketDay: 'Eke', ownerName: 'Nkechi Okafor', status: 'approved', timestamp: Date.now() - 3 * 60 * 1000 },
-  { id: 'ev_2', type: 'whatsapp_click', title: 'Mama Nkechi Grains & Oil', marketName: 'Eke Awka Market', marketDay: 'Eke', ownerName: 'Nkechi Okafor', status: 'approved', timestamp: Date.now() - 5 * 60 * 1000 },
-  { id: 'ev_3', type: 'price_click', title: 'Fresh Tomatoes (Basket)', marketName: 'Onitsha Main Market', marketDay: 'Orie', price: 1500, timestamp: Date.now() - 10 * 60 * 1000 },
-  { id: 'ev_4', type: 'stall_view', title: 'Ifeoma Nsukka Pepper & Veg', marketName: 'Ogbete Main Market', marketDay: 'Eke', ownerName: 'Ifeoma Ugwu', status: 'approved', timestamp: Date.now() - 15 * 60 * 1000 },
-  { id: 'ev_5', type: 'price_click', title: 'Abakaliki Local Rice', marketName: 'Abakpa Main Market', marketDay: 'Eke', price: 3800, timestamp: Date.now() - 25 * 60 * 1000 },
-  { id: 'ev_6', type: 'market_day_view', title: 'Eke Market Day', marketDay: 'Eke', timestamp: Date.now() - 40 * 60 * 1000 },
-];
+const DEFAULT_SEED_ANALYTICS: AnalyticsEvent[] = [];
 
 const SEED_MARKET_BY_ID = new Map<string, Market>(SEED_MARKETS.map((m) => [m.id, m]));
 
@@ -2041,18 +2030,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const mergeFetchedStalls = useCallback((rows: Record<string, unknown>[]): Stall[] => {
     // Supabase rows are the single source of truth across PC & phone.
-    // Never overlay stale localStorage stalls on top of a live Supabase response.
+    // Never inject fake seed stalls or overlay stale localStorage stalls.
     const resultMap = new Map<string, Stall>();
     for (const row of rows) {
       const norm = normalizeStallRow(row);
-      if (!norm.id) continue;
+      if (!norm.id || FAKE_SEED_STALL_IDS.has(norm.id)) continue;
       resultMap.set(norm.id, norm);
-    }
-    // Keep essential seed stalls only if their ID is completely absent from Supabase AND rows was empty
-    if (resultMap.size === 0) {
-      for (const s of SEED_STALLS) {
-        if (s.id) resultMap.set(s.id, s);
-      }
     }
     return Array.from(resultMap.values());
   }, []);
@@ -2087,7 +2070,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const stallById = new Map<string, Stall>(currentStalls.map((s) => [s.id, s]));
       for (const row of rows) {
         const norm = normalizeProductRow(row);
-        if (!norm.id) continue;
+        if (!norm.id || FAKE_SEED_STALL_IDS.has(norm.stallId)) continue;
         // Remap duplicate Glory stall products into the single canonical Glory stall
         const effectiveStallId =
           canonicalGloryStallId &&
@@ -2160,7 +2143,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const refreshStallsFromSupabase = useCallback(async (): Promise<Stall[]> => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      return fsStalls.length > 0 ? fsStalls : readLocalJson<Stall[]>(LOCAL_STALLS_KEY, SEED_STALLS);
+      return fsStalls.length > 0
+        ? fsStalls.filter((s) => !FAKE_SEED_STALL_IDS.has(s.id))
+        : readLocalJson<Stall[]>(LOCAL_STALLS_KEY, []).filter((s) => !FAKE_SEED_STALL_IDS.has(s.id));
     }
     const stallsRes = await fetchTableRows('stalls');
     if (stallsRes.error) {
@@ -2170,18 +2155,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return fsStalls;
     }
     const freshStalls = mergeFetchedStalls(stallsRes.rows);
-    if (freshStalls.length > 0 || fsStalls.length === 0) {
-      setFsStalls(freshStalls);
-      writeLocalJson(LOCAL_STALLS_KEY, freshStalls);
-    }
-    return freshStalls.length > 0 ? freshStalls : fsStalls;
+    setFsStalls(freshStalls);
+    writeLocalJson(LOCAL_STALLS_KEY, freshStalls);
+    return freshStalls;
   }, [fsStalls, mergeFetchedStalls]);
 
   const refreshProductsFromSupabase = useCallback(async (): Promise<StallItem[]> => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       return fsStallItems.length > 0
-        ? fsStallItems
-        : readLocalJson<StallItem[]>(LOCAL_STALL_ITEMS_KEY, SEED_STALL_ITEMS);
+        ? fsStallItems.filter((si) => !FAKE_SEED_STALL_IDS.has(si.stallId))
+        : readLocalJson<StallItem[]>(LOCAL_STALL_ITEMS_KEY, []).filter(
+            (si) => !FAKE_SEED_STALL_IDS.has(si.stallId)
+          );
     }
     const productsRes = await fetchTableRows('products');
     if (productsRes.error) {
@@ -2195,11 +2180,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       productsRes.rows,
       fsStalls.length > 0 ? fsStalls : cachedStalls
     );
-    if (freshProducts.length > 0 || fsStallItems.length === 0) {
-      setFsStallItems(freshProducts);
-      writeLocalJson(LOCAL_STALL_ITEMS_KEY, freshProducts);
-    }
-    return freshProducts.length > 0 ? freshProducts : fsStallItems;
+    setFsStallItems(freshProducts);
+    writeLocalJson(LOCAL_STALL_ITEMS_KEY, freshProducts);
+    return freshProducts;
   }, [fsStallItems, fsStalls, mergeFetchedProducts]);
 
   const flushPendingOfflineQueue = useCallback(async () => {
@@ -2879,16 +2862,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
         setFsStalls(resolvedStalls);
         writeLocalJson(LOCAL_STALLS_KEY, resolvedStalls);
-      } else if (allowSeed) {
-        const autoStalls = buildAutoSeedStallsForVendors(resolvedVendors, []);
-        try {
-          await upsertResilient('stalls', autoStalls.map(serializeStallRow));
-        } catch {
-          // ignore if anon insert disallowed
-        }
-        resolvedStalls = autoStalls;
-        setFsStalls(autoStalls);
-        writeLocalJson(LOCAL_STALLS_KEY, autoStalls);
+      } else {
+        resolvedStalls = [];
+        setFsStalls([]);
+        writeLocalJson(LOCAL_STALLS_KEY, []);
       }
     }
 
@@ -2941,16 +2918,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const loadedProducts = mergeFetchedProducts(productsRes.rows, resolvedStalls);
         setFsStallItems(loadedProducts);
         writeLocalJson(LOCAL_STALL_ITEMS_KEY, loadedProducts);
-      } else if (allowSeed) {
-        const targetStalls = resolvedStalls.length > 0 ? resolvedStalls : SEED_STALLS;
-        const twelveProducts = buildTwelveSeedProductsForStalls(targetStalls);
-        try {
-          await upsertResilient('products', twelveProducts.map(serializeProductRow));
-        } catch {
-          // ignore if anon insert disallowed
-        }
-        setFsStallItems(twelveProducts);
-        writeLocalJson(LOCAL_STALL_ITEMS_KEY, twelveProducts);
+      } else {
+        setFsStallItems([]);
+        writeLocalJson(LOCAL_STALL_ITEMS_KEY, []);
       }
     }
 
@@ -3308,22 +3278,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const stalls = useMemo<Stall[]>(() => {
     const map = new Map<string, Stall>();
     const marketById = new Map<string, Market>(markets.map((m) => [m.id, m]));
-    const fsIds = new Set(fsStalls.map((s) => s.id));
-    const fsNames = new Set(fsStalls.map((s) => s.stallName.toLowerCase().trim()));
-    for (const s of SEED_STALLS) {
+    for (const s of fsStalls) {
+      if (!s.id || FAKE_SEED_STALL_IDS.has(s.id)) continue;
       const mod = seedStallOverrides[s.id];
       if (mod === 'deleted') continue;
-      if (
-        fsIds.has(s.id) ||
-        fsIds.has(toDeterministicUuid(s.id)) ||
-        fsNames.has(s.stallName.toLowerCase().trim())
-      ) {
-        continue;
-      }
       map.set(s.id, mod === 'suspended' ? { ...s, status: 'suspended' } : s);
-    }
-    for (const s of fsStalls) {
-      map.set(s.id, s);
     }
     return Array.from(map.values())
       .filter((st) => !trashRegistry.stalls[st.id] && !st.isDeleted)
@@ -3360,23 +3319,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const rawMergedStallItems = useMemo<StallItem[]>(() => {
     const map = new Map<string, StallItem>();
-    const fsItemIds = new Set<string>();
     for (const si of fsStallItems) {
-      fsItemIds.add(si.id);
-      fsItemIds.add(toDeterministicUuid(si.id));
-    }
-    const gloryHasLiveParfait = fsStallItems.some(
-      (si) => si.status === 'active' && !si.isDeleted && isGloryParfaitCandidate(si)
-    );
-    for (const si of SEED_STALL_ITEMS) {
+      if (!si.id || FAKE_SEED_STALL_IDS.has(si.stallId)) continue;
       const mod = seedItemOverrides[si.id];
       if (mod?.deleted) continue;
-      if (fsItemIds.has(si.id) || fsItemIds.has(toDeterministicUuid(si.id))) continue;
-      if (si.id === 'si_glory_parfait_awka' && gloryHasLiveParfait) continue;
       map.set(si.id, mod ? { ...si, ...mod } : si);
-    }
-    for (const si of fsStallItems) {
-      map.set(si.id, si);
     }
     const activeOnly = Array.from(map.values()).filter(
       (si) =>
@@ -3391,8 +3338,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const trashedStalls = useMemo<Stall[]>(() => {
     const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
     const allMap = new Map<string, Stall>();
-    for (const s of SEED_STALLS) allMap.set(s.id, s);
-    for (const s of fsStalls) allMap.set(s.id, s);
+    for (const s of fsStalls) {
+      if (!FAKE_SEED_STALL_IDS.has(s.id)) allMap.set(s.id, s);
+    }
     const out: Stall[] = [];
     for (const [id, deletedAt] of Object.entries(trashRegistry.stalls)) {
       const ts = Date.parse(deletedAt);
@@ -3418,8 +3366,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const trashedProducts = useMemo<StallItem[]>(() => {
     const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
     const allMap = new Map<string, StallItem>();
-    for (const si of SEED_STALL_ITEMS) allMap.set(si.id, si);
-    for (const si of fsStallItems) allMap.set(si.id, si);
+    for (const si of fsStallItems) {
+      if (!FAKE_SEED_STALL_IDS.has(si.stallId)) allMap.set(si.id, si);
+    }
     const out: StallItem[] = [];
     for (const [id, deletedAt] of Object.entries(trashRegistry.products)) {
       const ts = Date.parse(deletedAt);
@@ -3448,7 +3397,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         categoryRecords: fsCategories,
         stalls,
         stallItems: rawMergedStallItems,
-        prices: SEED_PRICES,
+        prices: [],
       }),
     [fsCategories, rawMergedStallItems, stalls]
   );
@@ -3482,7 +3431,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
   const prices = useMemo<PriceEntry[]>(() => {
     const map = new Map<string, PriceEntry>();
-    for (const pr of SEED_PRICES) map.set(pr.id, pr);
     const todayIso = getTodayIsoDate();
     for (const si of stallItems) {
       const mkt = markets.find((m) => m.id === si.marketId);
@@ -7301,12 +7249,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         createdAtMs: existing?.createdAtMs || nowMs,
         editCountToday: nextEditCountToday,
         editCountDate: todayYmd,
-        ownerId: existing?.ownerId || targetStall.ownerId || activeActorId,
+        ownerId: existing?.ownerId || targetStall.vendorId || targetStall.ownerId || activeActorId,
         updatedAtMs: nowMs,
       };
 
       const executeSave = async () => {
         let confirmedId = stallItemId;
+        let confirmedStallId = targetStall.id;
         const serializedProduct = serializeProductRow(newRecord);
         saveProductMetaEntry([stallItemId], {
           category: resolvedCategory,
@@ -7335,6 +7284,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             (!adminPrivilege ? currentVendor : null);
           const confirmedStallDbId = await ensureStallExistsInSupabase(targetStall, ownerVendorObj);
           const effectiveDbStallId = confirmedStallDbId || targetStall.id;
+          confirmedStallId = effectiveDbStallId;
           const dbProductRow = serializeProductRow({
             ...newRecord,
             stallId: effectiveDbStallId,
@@ -7374,6 +7324,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const confirmedRecord: StallItem = {
           ...newRecord,
           id: confirmedId,
+          stallId: confirmedStallId,
           category: resolvedCategory,
           unit: cleanUnit,
         };
@@ -7382,7 +7333,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           category: resolvedCategory,
           unit: cleanUnit,
           itemName: cleanName,
-          stallId: targetStall.id,
+          stallId: confirmedStallId,
           price: primaryPrice,
           updatedAtMs: nowMs,
         });
@@ -7604,12 +7555,22 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
 
       const nowMs = Date.now();
-      let updatedRow = await updateResilient('products', stallItemId, {
+      const photoPatch: Record<string, unknown> = {
         image_url: safePhoto,
+        photo: safePhoto,
+        image: safePhoto,
         updatedAtMs: nowMs,
         updated_at_ms: nowMs,
         updated_at: new Date(nowMs).toISOString(),
-      });
+      };
+      if (safeExtra !== undefined) {
+        photoPatch.extraPhotos = safeExtra;
+        photoPatch.extra_photos = safeExtra;
+      } else if (!safePhoto) {
+        photoPatch.extraPhotos = [];
+        photoPatch.extra_photos = [];
+      }
+      let updatedRow = await updateResilient('products', stallItemId, photoPatch);
 
       if (!updatedRow && targetItem) {
         const productPayload = serializeProductRow({
@@ -8034,11 +7995,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await updateResilient('products', pid, { stall_id: effectiveStallId, stallId: effectiveStallId });
       }
       setFsStallItems((prev) =>
-        prev.map((si) => (productIds.includes(si.id) ? { ...si, stallId } : si))
+        prev.map((si) => (productIds.includes(si.id) ? { ...si, stallId: effectiveStallId } : si))
       );
       await refreshProductsFromSupabase();
+      await refreshStallsFromSupabase();
     },
-    [isAdmin, isAppOwner, stalls, vendors, refreshProductsFromSupabase]
+    [isAdmin, isAppOwner, stalls, vendors, refreshProductsFromSupabase, refreshStallsFromSupabase]
   );
 
   const permanentlyDeleteStall = useCallback(

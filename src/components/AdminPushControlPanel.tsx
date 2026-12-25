@@ -52,6 +52,33 @@ interface PushQueueState {
   items: PushQueueItem[];
 }
 
+interface PushQueueApiResponse {
+  ok?: boolean;
+  error?: string;
+  queueState?: PushQueueState;
+}
+
+async function readPushQueueJson(resp: Response): Promise<PushQueueApiResponse> {
+  const raw = await resp.text();
+  const trimmed = raw.trim();
+  const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+  if (
+    !trimmed ||
+    (!contentType.includes('application/json') && !trimmed.startsWith('{') && !trimmed.startsWith('[')) ||
+    trimmed.startsWith('<') ||
+    trimmed.startsWith('The page')
+  ) {
+    throw new Error(
+      `Push API returned HTTP ${resp.status} instead of JSON (${trimmed.slice(0, 60) || 'empty response'}). Check that /api/push/queue routes are deployed.`
+    );
+  }
+  try {
+    return JSON.parse(trimmed) as PushQueueApiResponse;
+  } catch {
+    throw new Error(`Push API returned invalid JSON (HTTP ${resp.status}).`);
+  }
+}
+
 export const AdminPushControlPanel: React.FC<{ adminName?: string }> = ({ adminName = 'Admin' }) => {
   const [queueState, setQueueState] = useState<PushQueueState | null>(null);
   const [loading, setLoading] = useState(false);
@@ -65,10 +92,13 @@ export const AdminPushControlPanel: React.FC<{ adminName?: string }> = ({ adminN
     setLoading(true);
     setError(null);
     try {
-      const resp = await fetch('/api/push/queue', { cache: 'no-store' });
-      const data = await resp.json();
-      if (!resp.ok || !data.ok) {
-        throw new Error(data.error || 'Unable to fetch push queue state.');
+      const resp = await fetch('/api/push/queue', {
+        cache: 'no-store',
+        headers: { Accept: 'application/json' },
+      });
+      const data = await readPushQueueJson(resp);
+      if (!resp.ok || !data.ok || !data.queueState) {
+        throw new Error(data.error || `Unable to fetch push queue state (HTTP ${resp.status}).`);
       }
       setQueueState(data.queueState);
     } catch (err) {
@@ -88,7 +118,7 @@ export const AdminPushControlPanel: React.FC<{ adminName?: string }> = ({ adminN
     try {
       const resp = await fetch('/api/push/queue/control', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({
           action,
           reason: reasonInput.trim() || undefined,
@@ -96,9 +126,9 @@ export const AdminPushControlPanel: React.FC<{ adminName?: string }> = ({ adminN
           ...extra,
         }),
       });
-      const data = await resp.json();
-      if (!resp.ok || !data.ok) {
-        throw new Error(data.error || 'Action failed.');
+      const data = await readPushQueueJson(resp);
+      if (!resp.ok || !data.ok || !data.queueState) {
+        throw new Error(data.error || `Action failed (HTTP ${resp.status}).`);
       }
       setQueueState(data.queueState);
       setNotice(`Successfully executed: ${action.replace(/_/g, ' ')}`);
@@ -115,12 +145,12 @@ export const AdminPushControlPanel: React.FC<{ adminName?: string }> = ({ adminN
     try {
       const resp = await fetch('/api/push/queue/clear', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify({ adminName, reason: reasonInput.trim() || 'Queue cleared by admin' }),
       });
-      const data = await resp.json();
-      if (!resp.ok || !data.ok) {
-        throw new Error(data.error || 'Clear queue failed.');
+      const data = await readPushQueueJson(resp);
+      if (!resp.ok || !data.ok || !data.queueState) {
+        throw new Error(data.error || `Clear queue failed (HTTP ${resp.status}).`);
       }
       setQueueState(data.queueState);
       setNotice('Push queue cleared successfully.');
@@ -134,17 +164,37 @@ export const AdminPushControlPanel: React.FC<{ adminName?: string }> = ({ adminN
   const waitingCount =
     queueState?.items?.filter((i) => i.status === 'waiting' || i.status === 'paused').length || 0;
 
-  const isPaused =
-    queueState?.emergencyStopped ||
-    queueState?.allProductPushPaused ||
-    queueState?.newProductPushPaused ||
-    queueState?.productUpdatePushPaused ||
-    queueState?.scheduledPushPaused;
+  const isPaused = Boolean(
+    queueState &&
+      (queueState.emergencyStopped ||
+        queueState.allProductPushPaused ||
+        queueState.newProductPushPaused ||
+        queueState.productUpdatePushPaused ||
+        queueState.scheduledPushPaused)
+  );
 
   return (
     <div className="space-y-6">
-      {/* Dynamic Status Banners */}
-      {queueState?.emergencyStopped ? (
+      {/* Dynamic Status Banners — never claim PUSH RESUMED if queueState failed to load */}
+      {!queueState ? (
+        <div
+          role="status"
+          className={`rounded-2xl border p-4 text-xs sm:text-sm font-extrabold flex items-center gap-3 ${
+            error
+              ? 'border-red-300 bg-red-50 dark:bg-red-950/20 text-red-900 dark:text-red-200'
+              : 'border-[#D4AF37]/40 bg-[#FFFBEB] dark:bg-[#1E1A0D] text-[#78350F] dark:text-[#FDE68A]'
+          }`}
+        >
+          <AlertTriangle className="h-5 w-5 shrink-0" />
+          <div>
+            <p className="text-xs font-black uppercase tracking-wide">
+              {loading
+                ? 'Loading Push Queue Status...'
+                : 'Push Queue Unavailable — Verify /api/push/queue Endpoint'}
+            </p>
+          </div>
+        </div>
+      ) : queueState.emergencyStopped ? (
         <div
           role="alert"
           className="rounded-2xl border-2 border-[#DC2626] bg-[#FEF2F2] dark:bg-[#2A1010] p-4 text-xs sm:text-sm font-extrabold text-[#991B1B] dark:text-[#FCA5A5] flex items-center justify-between gap-3 shadow-lg"

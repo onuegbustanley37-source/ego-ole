@@ -1726,11 +1726,14 @@ async function startServer() {
 
       const osPayload: Record<string, unknown> = {
         app_id: onesignalAppId,
+        target_channel: 'push',
         headings: { en: title },
         contents: { en: message },
         chrome_web_icon: `${PUBLIC_APP_URL}/pwa-192x192.png`,
         chrome_web_badge: `${PUBLIC_APP_URL}/pwa-192x192.png`,
         url: targetUrl,
+        priority: 10,
+        ttl: 259200,
       };
       if (imageUrl) {
         osPayload.big_picture = imageUrl;
@@ -1803,15 +1806,19 @@ async function startServer() {
         return;
       }
 
-      const sentCount = recipients > 0 ? recipients : subscriptionIds.length > 0 ? subscriptionIds.length : 1;
+      const warningText =
+        inlineErr ||
+        (recipients === 0
+          ? 'OneSignal accepted the request, but 0 subscribed phones received it. Ask users to allow notifications on their phones.'
+          : '');
       res.json({
         ok: true,
         id: typeof osData.id === 'string' ? osData.id : null,
-        onesignalSent: sentCount,
+        onesignalSent: recipients,
         webPushSent: 0,
-        deliveredCount: sentCount,
+        deliveredCount: recipients,
         targetUrl: relPath,
-        ...(inlineErr ? { warning: inlineErr } : {}),
+        ...(warningText ? { warning: warningText } : {}),
       });
     } catch (err) {
       const msg = err instanceof Error ? err.message : typeof err === 'object' && err !== null ? JSON.stringify(err) : String(err);

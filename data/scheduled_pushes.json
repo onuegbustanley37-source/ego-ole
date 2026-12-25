@@ -500,6 +500,21 @@
     "pausedLocations": [],
     "queueLogs": [
       {
+        "id": "qlog_1798224540053_vqew",
+        "action": "clear_queue",
+        "scope": "Queue",
+        "reason": "verify",
+        "adminName": "SmokeTest",
+        "createdAtMs": 1798224540053
+      },
+      {
+        "id": "qlog_1798224539921_hrmk",
+        "action": "resume_emergency",
+        "scope": "Resume All Push",
+        "adminName": "SmokeTest",
+        "createdAtMs": 1798224539921
+      },
+      {
         "id": "qlog_1797969282478_o18k",
         "action": "clear_queue",
         "scope": "Queue",

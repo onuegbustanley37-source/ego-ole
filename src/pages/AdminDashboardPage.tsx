@@ -866,7 +866,9 @@ export const AdminDashboardPage: React.FC = () => {
   const selectedStallProducts = useMemo(
     () =>
       selectedStall
-        ? stallItems.filter((si) => si.stallId === selectedStall.id && si.status === 'active')
+        ? stallItems.filter(
+            (si) => si.stallId === selectedStall.id && si.status === 'active' && !si.isDeleted
+          )
         : [],
     [selectedStall, stallItems]
   );
@@ -874,7 +876,7 @@ export const AdminDashboardPage: React.FC = () => {
   const stallProductCountMap = useMemo(() => {
     const map = new Map<string, number>();
     for (const si of stallItems) {
-      if (si.status === 'active') {
+      if (si.status === 'active' && !si.isDeleted && si.stallId) {
         map.set(si.stallId, (map.get(si.stallId) || 0) + 1);
       }
     }
@@ -5788,7 +5790,7 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           )}
 
-          {orphanedProducts.length > 0 && (
+          {!showCreateStallForm && orphanedProducts.length > 0 && (
             <Card className="p-4 border-2 border-amber-400 bg-amber-50 dark:bg-amber-950/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-extrabold text-amber-900 dark:text-amber-200">
@@ -5817,7 +5819,8 @@ export const AdminDashboardPage: React.FC = () => {
           )}
 
           <div className="space-y-5 w-full">
-          {/* Top Full-Width Vendor / Stall Selector Bar (No Empty Left Column) */}
+          {/* Top Full-Width Vendor / Stall Selector Bar (hidden while Create/Edit Stall form is open so Create form is plain & empty) */}
+          {!showCreateStallForm && (
           <Card className="w-full min-w-0 p-4 sm:p-5 space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center">
               <div className="relative md:col-span-5">
@@ -5870,21 +5873,9 @@ export const AdminDashboardPage: React.FC = () => {
                   brandName: stall.brandName || stall.stallName,
                   stallName: stall.stallName,
                 });
-                const orphanedForStall = orphanedProducts.filter((p) => {
-                  const isGlory =
-                    stall.id === 'stall_glory_smoothies_awka' ||
-                    isGlorySmoothiesPhone(stall.phone) ||
-                    /glory/i.test(stall.stallName) ||
-                    /glory/i.test(stall.vendorName);
-                  if (isGlory && (p.id.startsWith('si_glory_') || /parfait|smoothie/i.test(p.itemName))) {
-                    return true;
-                  }
-                  return (
-                    p.ownerId === stall.vendorId ||
-                    p.ownerId === stall.ownerId ||
-                    p.stallId === stall.id
-                  );
-                });
+                const orphanedForStall = orphanedProducts.filter(
+                  (p) => p.stallId === stall.id
+                );
                 return (
                   <div
                     key={stall.id}
@@ -5973,6 +5964,7 @@ export const AdminDashboardPage: React.FC = () => {
               })}
             </div>
           </Card>
+          )}
 
           {/* Full-Width Create/Edit Stall Form OR Selected Stall Moderation + Details + Products */}
           <Card className="w-full min-w-0 p-4 sm:p-6 space-y-5">
@@ -6003,8 +5995,53 @@ export const AdminDashboardPage: React.FC = () => {
                   </button>
                 </div>
 
-                {/* New Vendor Store Form (all fields start empty) */}
+                {/* New / Edit Vendor Store Form — Pictures at the top so admin never scrolls past products */}
                 <form onSubmit={handleAdminCreateStallSubmit} autoComplete="off" className="space-y-4">
+                  <div className="rounded-xl border-2 border-[#D4AF37]/60 bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3.5 sm:p-4 space-y-2.5">
+                    <div>
+                      <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
+                        <Camera className="h-4 w-4 text-[#D4AF37]" />
+                        {editingStallId
+                          ? 'Update Stall Cover & Profile Picture'
+                          : 'Upload Cover Picture & Profile Picture (Optional)'}
+                      </p>
+                      <p className="text-[11px] text-[#555555] dark:text-[#CCCCCC]">
+                        {editingStallId
+                          ? 'Preview and save cover or profile picture directly at the top of this stall.'
+                          : 'Each stall stores its own cover and profile picture separately by stall ID.'}
+                      </p>
+                    </div>
+                    {(() => {
+                      const savedEditStall = editingStallId
+                        ? stalls.find((s) => s.id === editingStallId)
+                        : undefined;
+                      return (
+                        <StallPictureUploader
+                          stallId={editingStallId || makeSafeId(stallFormName || stallFormVendorName || 'new_stall')}
+                          stallName={stallFormName || stallFormVendorName || 'New Vendor Stall'}
+                          coverImage={stallFormCoverImage}
+                          profileImage={stallFormProfileImage}
+                          savedCoverImage={savedEditStall?.image || ''}
+                          savedProfileImage={savedEditStall?.profileImage || ''}
+                          canEdit={true}
+                          onChangeCover={setStallFormCoverImage}
+                          onChangeProfile={setStallFormProfileImage}
+                          onSavePictures={
+                            editingStallId
+                              ? async (cover, profile) => {
+                                  await updateStallPictures({
+                                    stallId: editingStallId,
+                                    image: cover,
+                                    profileImage: profile,
+                                  });
+                                }
+                              : undefined
+                          }
+                        />
+                      );
+                    })()}
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1 sm:col-span-2">
                       <label
@@ -6403,40 +6440,11 @@ export const AdminDashboardPage: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="space-y-2">
-                    <p className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Stall Cover &amp; Profile / Avatar Photo
-                    </p>
-                    <StallPictureUploader
-                      stallId={editingStallId || makeSafeId(stallFormName || stallFormVendorName || 'new_stall')}
-                      stallName={stallFormName || stallFormVendorName || 'New Vendor Stall'}
-                      coverImage={stallFormCoverImage}
-                      profileImage={stallFormProfileImage}
-                      canEdit={true}
-                      onChangeCover={setStallFormCoverImage}
-                      onChangeProfile={setStallFormProfileImage}
-                      onSavePictures={
-                        editingStallId
-                          ? async (cover, profile) => {
-                              await updateStallPictures({
-                                stallId: editingStallId,
-                                image: cover,
-                                profileImage: profile,
-                              });
-                            }
-                          : undefined
-                      }
-                    />
-                  </div>
-
                   {editingStallId && (() => {
                     const editTarget = stalls.find((s) => s.id === editingStallId);
                     if (!editTarget) return null;
                     const editProducts = stallItems.filter(
-                      (si) =>
-                        si.stallId === editTarget.id ||
-                        si.ownerId === editTarget.vendorId ||
-                        si.ownerId === editTarget.ownerId
+                      (si) => si.stallId === editTarget.id && si.status === 'active' && !si.isDeleted
                     );
                     return (
                       <div className="rounded-xl border border-[#D4AF37]/40 bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3.5 space-y-2.5">
