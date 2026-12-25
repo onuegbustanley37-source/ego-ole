@@ -28,6 +28,7 @@ import { VendorDashboardPage } from './pages/VendorDashboardPage';
 import { VendorTransactionsPage } from './pages/VendorTransactionsPage';
 import { LegalDocumentPage } from './pages/LegalDocumentPage';
 import { AdvertisePage } from './pages/AdvertisePage';
+import { VerifyReceiptPage } from './pages/VerifyReceiptPage';
 
 function VendorAutoRedirect() {
   const { authReady, currentVendor, currentBuyer, activeAdminAccount } = useMarket();
@@ -106,6 +107,8 @@ export default function App() {
               <Route path="/refund-policy" element={<LegalDocumentPage docType="refund" />} />
               <Route path="/stall/:id" element={<StallDetailPage />} />
               <Route path="/checkout" element={<CheckoutPage />} />
+              <Route path="/verify" element={<VerifyReceiptPage />} />
+              <Route path="/verify/:orderId" element={<VerifyReceiptPage />} />
               <Route path="/vendor" element={<VendorDashboardPage initialMode="dashboard" />} />
               <Route path="/vendor/login" element={<VendorDashboardPage initialMode="dashboard" />} />
               <Route path="/vendor/dashboard" element={<VendorDashboardPage initialMode="dashboard" />} />

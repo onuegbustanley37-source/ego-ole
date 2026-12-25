@@ -2,7 +2,7 @@ import type { Stall, VendorAccount, VendorPayoutBankDetails } from '../types/mar
 
 export const OWNER_SAFEPAY_ACCOUNT_NUMBER = '2087484005';
 export const LOCAL_VENDOR_PAYOUT_BANKS_KEY = 'ego_ole_vendor_payout_banks_v1';
-export const VENDOR_MISSING_BANK_MSG = 'This vendor has not added bank details yet.';
+export const VENDOR_MISSING_BANK_MSG = 'Vendor never add bank details yet, use Safe Pay';
 
 export const NIGERIAN_BANKS: string[] = [
   'Opay',

@@ -995,6 +995,78 @@ export async function deleteResilient(table: SupabaseTableName, id: string): Pro
   }
 }
 
+export function formatSupabaseDeleteError(
+  table: string,
+  error: { message?: string; code?: string; details?: string; hint?: string } | null | undefined
+): string {
+  if (!error) return `Failed deleting from "${table}".`;
+  const parts: string[] = [];
+  if (error.message?.trim()) parts.push(error.message.trim());
+  if (error.code?.trim()) parts.push(`[code: ${error.code.trim()}]`);
+  if (error.details?.trim() && error.details.trim() !== error.message?.trim()) {
+    parts.push(error.details.trim());
+  }
+  if (error.hint?.trim()) parts.push(`Hint: ${error.hint.trim()}`);
+  return parts.length > 0 ? parts.join(' — ') : `Failed deleting from "${table}".`;
+}
+
+export async function deleteRowConfirmed(table: SupabaseTableName, id: string): Promise<void> {
+  const cleanId = (id || '').trim();
+  if (!cleanId) return;
+
+  try {
+    let targetId = cleanId;
+    let res = await supabase.from(table).delete().eq('id', targetId).select('id');
+    if (
+      res.error &&
+      (res.error.message?.includes('invalid input syntax for type uuid') || res.error.code === '22P02')
+    ) {
+      targetId = toDeterministicUuid(cleanId);
+      res = await supabase.from(table).delete().eq('id', targetId).select('id');
+    }
+    if (res.error) {
+      throw new Error(formatSupabaseDeleteError(table, res.error));
+    }
+
+    const deletedCount = Array.isArray(res.data) ? res.data.length : 0;
+    if (deletedCount > 0) {
+      return;
+    }
+
+    // Supabase returns { error: null, data: [] } when RLS silently blocks DELETE OR when row is absent.
+    // Explicitly check if the row still exists so we never show fake success!
+    const idsToCheck = [cleanId];
+    const uuidId = toDeterministicUuid(cleanId);
+    if (uuidId && uuidId !== cleanId) idsToCheck.push(uuidId);
+
+    for (const checkId of idsToCheck) {
+      const checkRes = await supabase.from(table).select('id').eq('id', checkId).maybeSingle();
+      if (checkRes.error) {
+        if (
+          checkRes.error.message?.includes('invalid input syntax for type uuid') ||
+          checkRes.error.code === '22P02'
+        ) {
+          continue;
+        }
+        throw new Error(formatSupabaseDeleteError(table, checkRes.error));
+      }
+      if (checkRes.data) {
+        throw new Error(
+          `Supabase blocked deleting row "${checkId}" from "${table}" (0 rows deleted — row still exists). Check RLS DELETE policy on "${table}" or run migrations/fix_vendor_delete_rls.sql in Supabase SQL Editor.`
+        );
+      }
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.toLowerCase().includes('failed to fetch')) {
+      throw new Error(
+        `Unable to delete from "${table}" (network error or Supabase unreachable).`
+      );
+    }
+    throw err instanceof Error ? err : new Error(msg);
+  }
+}
+
 export async function deleteByColumnResilient(
   table: SupabaseTableName,
   column: string,
@@ -1009,21 +1081,23 @@ export async function deleteByColumnResilient(
     if (error) {
       const msg = error.message || '';
       const lower = msg.toLowerCase();
-      const missingCol =
+      const missingColOrTable =
         Boolean(parseUnknownColumnName(msg)) ||
         error.code === 'PGRST204' ||
+        error.code === 'PGRST205' ||
         error.code === '42703' ||
+        error.code === '42P01' ||
         lower.includes('could not find the') ||
         lower.includes('does not exist');
-      if (!missingCol) {
-        throw new Error(msg || `Failed deleting from ${table}`);
+      if (!missingColOrTable) {
+        throw new Error(formatSupabaseDeleteError(table, error));
       }
     }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.toLowerCase().includes('failed to fetch')) {
       throw new Error(
-        `Unable to delete from "${table}" (network or Supabase RLS DELETE policy missing). Run the SQL RLS policy script in Supabase SQL Editor.`
+        `Unable to delete from "${table}" (network error or Supabase unreachable).`
       );
     }
     throw err instanceof Error ? err : new Error(msg);
@@ -2587,6 +2661,14 @@ export function normalizeDeliveryRow(rawRow: Record<string, unknown>): Order {
         ? num(row.paymentConfirmedAtMs ?? row.payment_confirmed_at_ms)
         : undefined,
     directPayStatus: (str(row.directPayStatus ?? row.direct_pay_status) || undefined) as Order['directPayStatus'],
+    fakePaymentReason: str(row.fakePaymentReason ?? row.fake_payment_reason) || undefined,
+    fakePaymentReportedAtMs:
+      row.fakePaymentReportedAtMs != null || row.fake_payment_reported_at_ms != null
+        ? num(row.fakePaymentReportedAtMs ?? row.fake_payment_reported_at_ms)
+        : undefined,
+    verificationCode: str(row.verificationCode ?? row.verification_code) || undefined,
+    paymentReference: str(row.paymentReference ?? row.payment_reference) || undefined,
+    paymentVerifiedBy: str(row.paymentVerifiedBy ?? row.payment_verified_by) || undefined,
   };
 }
 
@@ -2667,6 +2749,9 @@ export function serializeDeliveryRow(o: Order): Record<string, unknown> {
     escrow_status: o.escrowStatus || 'not_applicable',
     snapshotTimestamp: o.snapshotTimestamp || Date.now(),
     snapshot_timestamp: o.snapshotTimestamp || Date.now(),
+    ...(o.verificationCode ? { verificationCode: o.verificationCode, verification_code: o.verificationCode } : {}),
+    ...(o.paymentReference ? { paymentReference: o.paymentReference, payment_reference: o.paymentReference } : {}),
+    ...(o.paymentVerifiedBy ? { paymentVerifiedBy: o.paymentVerifiedBy, payment_verified_by: o.paymentVerifiedBy } : {}),
   };
   return filterPayloadToKnownColumns('orders', extended);
 }

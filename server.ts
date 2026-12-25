@@ -4924,6 +4924,273 @@ async function startServer() {
     }
   });
 
+  // =========================================================================
+  // ANTI-FAKE SAFE PAY & DIRECT PAY RECEIPT VERIFICATION
+  // =========================================================================
+  const RECEIPT_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const INVALID_RECEIPT_API_MSG =
+    'INVALID RECEIPT - This code no dey EGO OLE system. No release goods.';
+
+  function generateServerVerificationCode(): string {
+    const bytes = crypto.randomBytes(8);
+    let out = '';
+    for (let i = 0; i < 8; i++) {
+      out += RECEIPT_CODE_ALPHABET[bytes[i] % RECEIPT_CODE_ALPHABET.length];
+    }
+    return `${out.slice(0, 4)}-${out.slice(4, 8)}`;
+  }
+
+  function maskReceiptPhone(phone: string): string {
+    const digits = phone.replace(/\D/g, '');
+    if (!digits) return '—';
+    if (digits.length < 7) return `${digits.slice(0, 2)}***`;
+    return `${digits.slice(0, 4)} *** ${digits.slice(-4)}`;
+  }
+
+  app.post('/api/receipts/issue-code', async (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
+    try {
+      const orderId = String(req.body?.orderId || '').trim();
+      const orderCode = String(req.body?.orderCode || '').trim();
+      if (!orderId && !orderCode) {
+        res.status(400).json({ ok: false, error: 'Order ID is required.' });
+        return;
+      }
+
+      const newCode = generateServerVerificationCode();
+      const sb = getServerSupabase();
+      if (!sb) {
+        res.status(200).json({ ok: true, verificationCode: newCode, persisted: false });
+        return;
+      }
+
+      let foundRow: Record<string, unknown> | null = null;
+      let foundTable = '';
+      for (const table of ['orders', 'deliveries']) {
+        if (orderId) {
+          const { data } = await sb.from(table).select('*').eq('id', orderId).limit(1);
+          if (Array.isArray(data) && data[0]) {
+            foundRow = data[0] as Record<string, unknown>;
+            foundTable = table;
+            break;
+          }
+        }
+        if (orderCode) {
+          const { data } = await sb
+            .from(table)
+            .select('*')
+            .filter('payload->>orderCode', 'eq', orderCode)
+            .limit(1);
+          if (Array.isArray(data) && data[0]) {
+            foundRow = data[0] as Record<string, unknown>;
+            foundTable = table;
+            break;
+          }
+        }
+      }
+
+      if (foundRow) {
+        const payload =
+          foundRow.payload && typeof foundRow.payload === 'object'
+            ? (foundRow.payload as Record<string, unknown>)
+            : {};
+        const existingCode = String(
+          payload.verificationCode ||
+            payload.verification_code ||
+            foundRow.verificationCode ||
+            foundRow.verification_code ||
+            ''
+        )
+          .trim()
+          .toUpperCase();
+        if (/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(existingCode)) {
+          res.status(200).json({ ok: true, verificationCode: existingCode, alreadyIssued: true });
+          return;
+        }
+        const nextPayload = { ...payload, verificationCode: newCode };
+        const rowId = String(foundRow.id || orderId);
+        for (const table of [foundTable, ...['orders', 'deliveries'].filter((t) => t !== foundTable)]) {
+          if (!table) continue;
+          await sb.from(table).update({ payload: nextPayload }).eq('id', rowId);
+        }
+        res.status(200).json({ ok: true, verificationCode: newCode, persisted: true });
+        return;
+      }
+
+      res.status(200).json({ ok: true, verificationCode: newCode, persisted: false });
+    } catch (err) {
+      console.error('[POST /api/receipts/issue-code Error]', err);
+      res.status(500).json({
+        ok: false,
+        error: 'We dey confirm your payment, refresh in few seconds.',
+      });
+    }
+  });
+
+  app.get('/api/receipts/verify', async (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
+    try {
+      const orderIdInput = String(req.query.orderId || '').trim();
+      const codeInput = String(req.query.code || '').trim().toUpperCase();
+      if (!orderIdInput || !codeInput || !/^[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(codeInput)) {
+        res.status(404).json({ valid: false, message: INVALID_RECEIPT_API_MSG });
+        return;
+      }
+
+      const sb = getServerSupabase();
+      if (!sb) {
+        res.status(503).json({
+          valid: false,
+          message: 'We dey confirm your payment, refresh in few seconds.',
+        });
+        return;
+      }
+
+      let foundRow: Record<string, unknown> | null = null;
+      for (const table of ['orders', 'deliveries']) {
+        const byCode = await sb
+          .from(table)
+          .select('*')
+          .filter('payload->>orderCode', 'eq', orderIdInput)
+          .limit(1);
+        if (Array.isArray(byCode.data) && byCode.data[0]) {
+          foundRow = byCode.data[0] as Record<string, unknown>;
+          break;
+        }
+        const byId = await sb.from(table).select('*').eq('id', orderIdInput).limit(1);
+        if (Array.isArray(byId.data) && byId.data[0]) {
+          foundRow = byId.data[0] as Record<string, unknown>;
+          break;
+        }
+      }
+
+      if (!foundRow) {
+        res.status(404).json({ valid: false, message: INVALID_RECEIPT_API_MSG });
+        return;
+      }
+
+      const payload =
+        foundRow.payload && typeof foundRow.payload === 'object'
+          ? (foundRow.payload as Record<string, unknown>)
+          : {};
+      const merged: Record<string, unknown> = { ...payload, ...foundRow };
+      const storedCode = String(
+        payload.verificationCode ||
+          payload.verification_code ||
+          merged.verificationCode ||
+          merged.verification_code ||
+          ''
+      )
+        .trim()
+        .toUpperCase();
+
+      const bufA = Buffer.from(storedCode, 'utf8');
+      const bufB = Buffer.from(codeInput, 'utf8');
+      const matches = bufA.length > 0 && bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
+      if (!matches) {
+        res.status(404).json({ valid: false, message: INVALID_RECEIPT_API_MSG });
+        return;
+      }
+
+      const paymentType = String(merged.paymentType ?? merged.payment_type ?? 'safe_pay');
+      const escrowStatus = String(merged.escrowStatus ?? merged.escrow_status ?? 'not_applicable');
+      const status = String(merged.status ?? 'pending');
+      const deliveryStatus = String(merged.deliveryStatus ?? merged.delivery_status ?? 'preparing');
+      const directPayStatus = String(merged.directPayStatus ?? merged.direct_pay_status ?? '');
+      const paidAtMs = Number(merged.paidAtMs ?? merged.paid_at_ms ?? 0) || 0;
+      const isDirectPay = paymentType === 'direct';
+      const isCancelled = status === 'cancelled';
+      const isDisputed = deliveryStatus === 'disputed' || escrowStatus === 'on_hold_dispute';
+      const isReleased =
+        escrowStatus === 'released' || deliveryStatus === 'confirmed_by_buyer' || status === 'completed';
+      const isDirectConfirmed =
+        isDirectPay &&
+        (Boolean(merged.paymentConfirmedByVendor ?? merged.payment_confirmed_by_vendor) ||
+          directPayStatus === 'paid');
+      const isSafePayPaid =
+        !isDirectPay &&
+        (escrowStatus === 'held' ||
+          escrowStatus === 'released' ||
+          escrowStatus === 'on_hold_dispute' ||
+          paidAtMs > 0);
+      const isPaid = isDirectPay ? isDirectConfirmed : isSafePayPaid;
+
+      let statusLabel = 'AWAITING VERIFICATION';
+      let badgeBg = '#EAB308';
+      let badgeText = '#0A0A0A';
+      if (isCancelled) {
+        statusLabel = 'CANCELLED / REFUNDED';
+        badgeBg = '#374151';
+        badgeText = '#FFFFFF';
+      } else if (isDirectPay) {
+        statusLabel = 'DIRECT PAY - SENT TO VENDOR';
+        badgeBg = isDirectConfirmed ? '#16A34A' : '#2563EB';
+        badgeText = '#FFFFFF';
+      } else if (isDisputed) {
+        statusLabel = 'DISPUTED - FUNDS ON HOLD';
+        badgeBg = '#DC2626';
+        badgeText = '#FFFFFF';
+      } else if (isReleased) {
+        statusLabel = 'PAID - RELEASED TO VENDOR';
+        badgeBg = '#16A34A';
+        badgeText = '#FFFFFF';
+      } else if (isSafePayPaid) {
+        statusLabel = 'PAID - IN ESCROW';
+        badgeBg = '#16A34A';
+        badgeText = '#FFFFFF';
+      }
+
+      const town = String(merged.vendorTown ?? merged.vendor_town ?? merged.buyerTown ?? '').trim();
+      const st = String(merged.vendorState ?? merged.vendor_state ?? merged.buyerState ?? '').trim();
+      const market = [town, st ? `${st} State` : ''].filter(Boolean).join(', ') || 'South East Nigeria';
+      const ts = paidAtMs || Number(merged.snapshotTimestamp ?? merged.snapshot_timestamp ?? 0) || Date.now();
+
+      res.status(200).json({
+        valid: true,
+        message: isPaid
+          ? 'VERIFIED AUTHENTIC EGO OLE RECEIPT'
+          : 'ORDER FOUND - PAYMENT AWAITING VERIFICATION',
+        receipt: {
+          orderId: String(merged.orderCode ?? merged.order_code ?? merged.id),
+          verificationCode: storedCode,
+          status,
+          statusLabel,
+          badgeBg,
+          badgeText,
+          isPaid,
+          paymentType,
+          totalAmount: Number(merged.totalAmount ?? merged.total_amount ?? 0),
+          vendorStallName: String(merged.stallName ?? merged.stall_name ?? merged.vendorName ?? 'Vendor Stall'),
+          market,
+          itemName: String(merged.itemName ?? merged.item_name ?? 'Market Item'),
+          quantity: Math.max(1, Number(merged.quantity ?? 1)),
+          variantLabel: String(merged.variantLabel ?? merged.variant_label ?? '') || undefined,
+          deliveryFee: Number(merged.deliveryFee ?? merged.delivery_fee ?? 0),
+          safePayFee: Number(merged.safePayFee ?? merged.safe_pay_fee ?? 0),
+          date: new Date(ts).toLocaleString('en-NG', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+            hour: 'numeric',
+            minute: '2-digit',
+            hour12: true,
+          }),
+          paymentMethod: String(merged.paymentMethod ?? merged.payment_method ?? 'Bank Transfer').replace(/_/g, ' '),
+          reference:
+            String(merged.paymentReference ?? merged.payment_reference ?? '') ||
+            (isPaid ? 'Confirmed' : 'Awaiting confirmation'),
+          buyerPhoneMasked: maskReceiptPhone(String(merged.buyerPhone ?? merged.buyer_phone ?? '')),
+        },
+      });
+    } catch (err) {
+      console.error('[GET /api/receipts/verify Error]', err);
+      res.status(500).json({
+        valid: false,
+        message: 'We dey confirm your payment, refresh in few seconds.',
+      });
+    }
+  });
+
   // Guarantee that all /api/* routes ALWAYS return valid JSON and never fall through to HTML/Vite
   app.all('/api/*', (req: Request, res: Response) => {
     res.setHeader('Content-Type', 'application/json');

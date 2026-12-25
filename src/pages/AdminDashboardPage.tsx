@@ -16,6 +16,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileCheck2,
   GitMerge,
   KeyRound,
   Landmark,
@@ -78,6 +79,9 @@ import {
   buildBuyerDisputeMessage,
   formatSnapshotTimestamp,
 } from '../lib/orderSnapshot';
+import { getUnifiedOrderPaymentState } from '../lib/receipt';
+import { OrderReceiptModal } from '../components/OrderReceiptModal';
+import { VerifyReceiptBox } from '../components/VerifyReceiptBox';
 import {
   DEFAULT_MARKET_DAY_PICTURES,
   getDefaultCategoryImage,
@@ -162,6 +166,7 @@ import { AdminNotificationsTab } from '../components/AdminNotificationsTab';
 import { AdminSecurityPanel } from '../components/AdminSecurityPanel';
 import { AdminTrashBin } from '../components/AdminTrashBin';
 import { SecurityOtpPrompt } from '../components/SecurityOtpPrompt';
+import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
 import { validateStrongPassword } from '../lib/security';
 import {
   AdminRecentActivitySection,
@@ -312,6 +317,8 @@ export const AdminDashboardPage: React.FC = () => {
     rejectVendorOnboardingRequest,
     orders,
     adminResolveOrderDispute,
+    adminConfirmSafePayPayment,
+    attachOrderVerificationCode,
     subscriberCountStats,
     vendorKycRecords,
     adminReviewVendorKyc,
@@ -329,6 +336,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [kycBusyVendorId, setKycBusyVendorId] = useState<string | null>(null);
   const [kycModerationMsg, setKycModerationMsg] = useState<string | null>(null);
   const [kycModerationError, setKycModerationError] = useState<string | null>(null);
+  const [receiptOrderId, setReceiptOrderId] = useState<string | null>(null);
 
   // Admin Login & Recovery State (Email+Password and Phone+4-digit PIN)
   const [loginMethod, setLoginMethod] = useState<'email' | 'phone'>('email');
@@ -444,6 +452,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [deleteTargetVendor, setDeleteTargetVendor] = useState<VendorAccount | null>(null);
   const [deleteVendorBusy, setDeleteVendorBusy] = useState(false);
+  const [deleteVendorError, setDeleteVendorError] = useState<string | null>(null);
   const [modBusy, setModBusy] = useState(false);
   const [modMsg, setModMsg] = useState<string | null>(null);
   const [modError, setModError] = useState<string | null>(null);
@@ -1990,13 +1999,19 @@ export const AdminDashboardPage: React.FC = () => {
     const targetVendor = deleteTargetVendor;
     setVendorError(null);
     setVendorMsg(null);
+    setDeleteVendorError(null);
     setDeleteVendorBusy(true);
     try {
       await adminDeleteVendor(targetVendor.id);
       setDeleteTargetVendor(null);
-      setVendorMsg(`Vendor "${targetVendor.brandName}" (${targetVendor.phone}) and their stalls have been deleted.`);
+      setDeleteVendorError(null);
+      setVendorMsg(
+        `Vendor deleted: "${targetVendor.brandName}" (${targetVendor.phone}), their stall(s), and products were permanently deleted from Supabase.`
+      );
     } catch (err) {
-      setVendorError(err instanceof Error ? err.message : 'Unable to delete vendor.');
+      const msg = err instanceof Error ? err.message : 'Unable to delete vendor from Supabase.';
+      setDeleteVendorError(msg);
+      setVendorError(msg);
     } finally {
       setDeleteVendorBusy(false);
     }
@@ -5901,15 +5916,43 @@ export const AdminDashboardPage: React.FC = () => {
                         sizeClass="h-10 w-10"
                       />
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                           <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
                             {sDisplay.mainName}
                           </p>
-                          {stall.status === 'suspended' && (
-                            <span className="rounded px-1 py-0.5 text-[9px] font-extrabold bg-[#DC2626] text-[#FFFFFF]">
-                              SUSP
-                            </span>
-                          )}
+                          {(() => {
+                            const ownerVendor = vendors.find((v) => v.id === stall.vendorId || v.id === stall.ownerId);
+                            const isExpired =
+                              typeof ownerVendor?.planExpiresAt === 'number' &&
+                              ownerVendor.planExpiresAt > 0 &&
+                              Date.now() > ownerVendor.planExpiresAt;
+                            if (stall.approvalStatus === 'pending') {
+                              return (
+                                <span className="rounded px-1.5 py-0.5 text-[9px] font-extrabold bg-amber-500 text-[#0A0A0A]">
+                                  Pending Review
+                                </span>
+                              );
+                            }
+                            if (stall.status === 'suspended' || stall.approvalStatus === 'rejected') {
+                              return (
+                                <span className="rounded px-1.5 py-0.5 text-[9px] font-extrabold bg-[#DC2626] text-[#FFFFFF]">
+                                  Hidden
+                                </span>
+                              );
+                            }
+                            if (isExpired) {
+                              return (
+                                <span className="rounded px-1.5 py-0.5 text-[9px] font-extrabold bg-orange-600 text-[#FFFFFF]">
+                                  Expired
+                                </span>
+                              );
+                            }
+                            return (
+                              <span className="rounded px-1.5 py-0.5 text-[9px] font-extrabold bg-[#16A34A] text-[#FFFFFF]">
+                                Active
+                              </span>
+                            );
+                          })()}
                         </div>
                         <p className="text-[11px] text-[#333333] dark:text-[#CCCCCC] truncate">
                           {stall.marketName} ({stall.state})
@@ -5969,18 +6012,34 @@ export const AdminDashboardPage: React.FC = () => {
           {/* Full-Width Create/Edit Stall Form OR Selected Stall Moderation + Details + Products */}
           <Card className="w-full min-w-0 p-4 sm:p-6 space-y-5">
             {showCreateStallForm && (isAdmin || isAppOwner) ? (
+              !editingStallId ? (
+                <VendorOnboardingCard
+                  mode="admin"
+                  defaultOpen
+                  collectedByAdminName={activeAdminAccount?.displayName || activeAdminAccount?.email || activeActorId || 'Admin'}
+                  onCancel={() => {
+                    setShowCreateStallForm(false);
+                    setEditingStallId(null);
+                  }}
+                  onAdminComplete={(result) => {
+                    setShowCreateStallForm(false);
+                    setEditingStallId(null);
+                    setSelectedStallId(result.stall.id);
+                    openManageProductsForStall(result.stall, true);
+                    setModMsg(
+                      `Stall "${result.stall.stallName}" is ACTIVE immediately. Login Phone: ${result.vendor.phone} · PIN: ${result.pinUsed}`
+                    );
+                  }}
+                />
+              ) : (
               <div className="space-y-5">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">
                   <div>
                     <h2 className="text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      {editingStallId
-                        ? `Edit Stall${stallFormName || stallFormVendorName ? `: ${stallFormName || stallFormVendorName}` : ''}`
-                        : 'Create Stall for Vendor'}
+                      {`Edit Stall${stallFormName || stallFormVendorName ? `: ${stallFormName || stallFormVendorName}` : ''}`}
                     </h2>
                     <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
-                      {editingStallId
-                        ? 'Update photos, store info, location, opening hours, delivery fees, or bank details. Save Changes updates this exact stall in place.'
-                        : 'Type the new vendor and store details fresh below to create a new vendor store.'}
+                      Update photos, store info, location, opening hours, delivery fees, or bank details. Save Changes updates this exact stall in place.
                     </p>
                   </div>
                   <button
@@ -6621,6 +6680,7 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                 </form>
               </div>
+              )
             ) : !selectedStall ? (
               <div className="py-12 text-center space-y-2">
                 <p className="text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -8293,179 +8353,28 @@ export const AdminDashboardPage: React.FC = () => {
             )}
           </Card>
 
-          {/* Admin / Owner Assisted Vendor Creation */}
+          {/* Admin / Owner Assisted Stall & Vendor Onboarding (Reuses exact 4-step vendor onboarding form) */}
           {(isAdmin || isAppOwner) && (
-            <Card className="p-4 sm:p-6 space-y-4 border border-[#D4AF37]/60">
+            <Card className="p-4 sm:p-6 space-y-3 border border-[#D4AF37]/60">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
-                    <UserPlus className="h-5 w-5 text-[#D4AF37]" />
-                    Onboard Vendor Directly (Owner / Admin)
+                    <Store className="h-5 w-5 text-[#D4AF37]" />
+                    Create Stall for Vendor (Admin Mode)
                   </h2>
                   <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
-                    Collect vendor details offline and create their profile + stall for market vendors who cannot use a smartphone themselves.
+                    Uses the exact same 4-step vendor onboarding form, fields, validation, and database tables. No separate Create Vendor form.
                   </p>
                 </div>
                 <Button
                   type="button"
-                  onClick={() => {
-                    setShowCreateVendorForm((prev) => !prev);
-                    setVendorError(null);
-                  }}
+                  onClick={() => openCreateStallForVendor()}
                   className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold shrink-0"
                 >
-                  <UserPlus className="h-4 w-4" />
-                  {showCreateVendorForm ? 'Hide Create Vendor Form' : 'Create Vendor'}
+                  <Plus className="h-4 w-4" />
+                  Create Stall for Vendor
                 </Button>
               </div>
-
-              {createdVendorSummary && (
-                <div className="rounded-xl border border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="space-y-1 text-xs">
-                    <p className="font-extrabold text-[#D4AF37]">
-                      Vendor Saved: {createdVendorSummary.fullName} — {createdVendorSummary.brandName}
-                    </p>
-                    <p className="font-mono text-[#F5F5F5]">
-                      Phone: {createdVendorSummary.phone} · Vendor ID: {createdVendorSummary.id}
-                      {createdVendorSummary.marketName ? ` · Market: ${createdVendorSummary.marketName}` : ''}
-                    </p>
-                    {createdVendorSummary.generatedPin && (
-                      <p className="font-mono font-bold text-[#D4AF37]">
-                        Auto-Generated Password / PIN: {createdVendorSummary.generatedPin}
-                      </p>
-                    )}
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => openCreateStallForVendor()}
-                    className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold shrink-0"
-                  >
-                    <Store className="h-4 w-4" />
-                    Create Stall for Vendor
-                  </Button>
-                </div>
-              )}
-
-              {showCreateVendorForm && (
-                <form
-                  onSubmit={handleCreateVendorSubmit}
-                  className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end pt-2 border-t border-[#F5F5F5] dark:border-[#333333]"
-                >
-                  <div className="sm:col-span-4 space-y-1">
-                    <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Real Name *
-                    </label>
-                    <Input
-                      required
-                      value={newVendorFullName}
-                      onChange={(e) => setNewVendorFullName(e.target.value)}
-                      placeholder="e.g. Glory Nwugo"
-                    />
-                  </div>
-                  <div className="sm:col-span-4 space-y-1">
-                    <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Phone / WhatsApp *
-                    </label>
-                    <Input
-                      required
-                      type="tel"
-                      inputMode="numeric"
-                      maxLength={15}
-                      value={newVendorPhone}
-                      onChange={(e) => setNewVendorPhone(cleanDigits(e.target.value).slice(0, 15))}
-                      placeholder="08012345678"
-                      className="font-mono"
-                    />
-                  </div>
-                  <div className="sm:col-span-4 space-y-1">
-                    <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Market
-                    </label>
-                    <select
-                      value={newVendorMarketId}
-                      onChange={(e) => setNewVendorMarketId(e.target.value)}
-                      className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
-                    >
-                      <option value="">-- Select Market (Optional) --</option>
-                      {markets.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.name} ({m.state})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="sm:col-span-5 space-y-1">
-                    <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Brand Name (Optional - leave empty if you no get brand name)
-                    </label>
-                    <Input
-                      value={newVendorBrand}
-                      onChange={(e) => setNewVendorBrand(e.target.value)}
-                      placeholder="e.g. Glory's Fresh Smoothies"
-                    />
-                  </div>
-                  <div className="sm:col-span-4 space-y-1">
-                    <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      Password (auto-generates if empty)
-                    </label>
-                    <div className="relative">
-                      <Input
-                        type={showNewVendorPin ? 'text' : 'password'}
-                        maxLength={64}
-                        value={newVendorPin}
-                        onChange={(e) => setNewVendorPin(e.target.value)}
-                        placeholder="Leave empty to auto-generate"
-                        className="font-mono pr-10"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowNewVendorPin((p) => !p)}
-                        aria-label={showNewVendorPin ? 'Hide password' : 'Show password'}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#333333] dark:text-[#F5F5F5] cursor-pointer"
-                      >
-                        {showNewVendorPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                      </button>
-                    </div>
-                  </div>
-                  <div className="sm:col-span-12 space-y-1">
-                    <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                      Choose Plan (Single Source of Truth) *
-                    </label>
-                    <select
-                      value={newVendorPlanId}
-                      onChange={(e) => setNewVendorPlanId(e.target.value)}
-                      className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
-                    >
-                      {vendorPlanDefinitions.filter((p) => p.isActive !== false).map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} · {p.amountNaira === 0 ? 'FREE' : formatNaira(p.amountNaira)} ({p.durationHours >= 24 ? `${p.durationHours / 24} days` : `${p.durationHours} hours`})
-                        </option>
-                      ))}
-                    </select>
-                    {(() => {
-                      const p = getPlanFromCatalog(vendorPlanDefinitions, newVendorPlanId);
-                      const days = p.durationHours >= 24 ? `${Math.round(p.durationHours / 24)} days` : `${p.durationHours} hours`;
-                      const prodLimit = p.productLimit < 0 ? 'Unlimited products' : `${p.productLimit} products`;
-                      return (
-                        <p className="text-[11px] font-bold text-[#D4AF37] pt-1">
-                          This plan allows {p.maxPhotosPerProduct} {p.maxPhotosPerProduct === 1 ? 'picture' : 'pictures'}, {prodLimit}, {days}.
-                        </p>
-                      );
-                    })()}
-                  </div>
-                  <div className="sm:col-span-3">
-                    <Button
-                      type="submit"
-                      disabled={vendorBusy}
-                      className="w-full h-11 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold"
-                    >
-                      <UserPlus className="h-4 w-4" />
-                      {vendorBusy ? 'Saving...' : 'Save Vendor'}
-                    </Button>
-                  </div>
-                </form>
-              )}
             </Card>
           )}
 
@@ -8847,7 +8756,10 @@ export const AdminDashboardPage: React.FC = () => {
                                   <button
                                     type="button"
                                     disabled={vendorBusy || deleteVendorBusy}
-                                    onClick={() => setDeleteTargetVendor(v)}
+                                    onClick={() => {
+                                      setDeleteVendorError(null);
+                                      setDeleteTargetVendor(v);
+                                    }}
                                     className="inline-flex items-center gap-1 h-9 px-3 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
@@ -9329,9 +9241,11 @@ export const AdminDashboardPage: React.FC = () => {
               </span>
             </div>
             <p className="text-xs text-[#F5F5F5]/85">
-              Monitor Safe Pay funds held in escrow. Disputed orders keep vendor payouts ON HOLD until you release payment, keep held, or refund/cancel.
+              Verify buyer receipts, confirm Bank Transfer payments into EGO OLE account to turn receipts green (PAID - IN ESCROW), and manage disputes.
             </p>
           </Card>
+
+          <VerifyReceiptBox title="Admin Verify Receipt (Anti-Fake Check)" />
 
           <div className="flex flex-wrap gap-2">
             {(
@@ -9388,11 +9302,10 @@ export const AdminDashboardPage: React.FC = () => {
                 {filteredSafePayOrders.map((ord) => {
                   const isBusy = orderDisputeBusyId === ord.id;
                   const sizeDisplay = ord.variantLabel || ord.unit;
-                  const isDisputed =
-                    ord.deliveryStatus === 'disputed' || ord.escrowStatus === 'on_hold_dispute';
-                  const isReleased =
-                    ord.deliveryStatus === 'confirmed_by_buyer' || ord.escrowStatus === 'released';
-                  const isCancelled = ord.status === 'cancelled';
+                  const paymentState = getUnifiedOrderPaymentState(ord);
+                  const isDisputed = paymentState.isDisputed;
+                  const isReleased = paymentState.isReleased;
+                  const isCancelled = paymentState.isCancelled;
 
                   const disputeSummary = isDisputed
                     ? buildBuyerDisputeMessage({
@@ -9411,7 +9324,9 @@ export const AdminDashboardPage: React.FC = () => {
                       className={`rounded-xl border p-4 space-y-3 ${
                         isDisputed
                           ? 'border-2 border-[#DC2626] bg-[#DC2626]/5'
-                          : 'border-[#333333]/20 dark:border-[#333333] bg-[#F5F5F5]/50 dark:bg-[#111111]'
+                          : !paymentState.isPaid && !isCancelled
+                            ? 'border-2 border-[#EAB308]/70 bg-[#FEFCE8]/40 dark:bg-[#422006]/20'
+                            : 'border-[#333333]/20 dark:border-[#333333] bg-[#F5F5F5]/50 dark:bg-[#111111]'
                       }`}
                     >
                       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -9421,27 +9336,16 @@ export const AdminDashboardPage: React.FC = () => {
                               {ord.orderCode}
                             </span>
                             <span
-                              className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded ${
-                                isCancelled
-                                  ? 'bg-[#333333] text-[#FFFFFF]'
-                                  : isDisputed
-                                    ? 'bg-[#DC2626] text-[#FFFFFF]'
-                                    : isReleased
-                                      ? 'bg-[#16A34A] text-[#FFFFFF]'
-                                      : ord.deliveryStatus === 'delivered'
-                                        ? 'bg-[#D4AF37] text-[#0A0A0A]'
-                                        : 'bg-[#0A0A0A] text-[#D4AF37]'
-                              }`}
+                              className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded"
+                              style={{
+                                backgroundColor: paymentState.badgeBg,
+                                color: paymentState.badgeText,
+                              }}
                             >
-                              {isCancelled
-                                ? 'Cancelled / Refunded'
-                                : isDisputed
-                                  ? 'Disputed · Funds On Hold'
-                                  : isReleased
-                                    ? 'Released to Vendor'
-                                    : ord.deliveryStatus === 'delivered'
-                                      ? 'Vendor Marked Delivered'
-                                      : 'Held in Escrow'}
+                              {paymentState.badgeLabel}
+                            </span>
+                            <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded border border-[#D4AF37]/60 text-[#0A0A0A] dark:text-[#D4AF37]">
+                              Code: {ord.verificationCode || '—'}
                             </span>
                           </div>
                           <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
@@ -9453,6 +9357,11 @@ export const AdminDashboardPage: React.FC = () => {
                               ? formatSnapshotTimestamp(ord.snapshotTimestamp)
                               : 'Recent'}
                           </p>
+                          {ord.paymentReference && (
+                            <p className="text-[11px] font-mono text-[#475569] dark:text-[#94A3B8]">
+                              Ref: {ord.paymentReference}
+                            </p>
+                          )}
                         </div>
 
                         <div className="text-right shrink-0">
@@ -9460,7 +9369,7 @@ export const AdminDashboardPage: React.FC = () => {
                             {formatNaira(ord.totalAmount)}
                           </p>
                           <p className="text-[10px] font-bold uppercase text-[#333333] dark:text-[#F5F5F5]/75">
-                            Total Held
+                            {paymentState.isPaid ? 'Total Held / Verified' : 'Awaiting Bank Alert'}
                           </p>
                         </div>
                       </div>
@@ -9473,7 +9382,48 @@ export const AdminDashboardPage: React.FC = () => {
 
                       {!isCancelled && (
                         <div className="flex flex-wrap items-center gap-2">
-                          {!isReleased && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            onClick={() => setReceiptOrderId(ord.id)}
+                            className="bg-[#0A0A0A] hover:bg-[#1F1F1F] text-[#D4AF37] border border-[#D4AF37] font-extrabold text-xs"
+                          >
+                            <FileCheck2 className="h-3.5 w-3.5" />
+                            View Receipt / QR
+                          </Button>
+
+                          {!paymentState.isPaid && (
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={isBusy}
+                              onClick={async () => {
+                                setOrderDisputeError(null);
+                                setOrderDisputeMsg(null);
+                                setOrderDisputeBusyId(ord.id);
+                                try {
+                                  await adminConfirmSafePayPayment(ord.id);
+                                  setOrderDisputeMsg(
+                                    `Order ${ord.orderCode} confirmed! Status is now PAID - IN ESCROW (green receipt ready).`
+                                  );
+                                } catch (err) {
+                                  setOrderDisputeError(
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Unable to confirm payment received.'
+                                  );
+                                } finally {
+                                  setOrderDisputeBusyId(null);
+                                }
+                              }}
+                              className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold text-xs"
+                            >
+                              <Check className="h-3.5 w-3.5" />
+                              Confirm Payment Received (PAID - IN ESCROW)
+                            </Button>
+                          )}
+
+                          {paymentState.isPaid && !isReleased && (
                             <Button
                               type="button"
                               size="sm"
@@ -13099,7 +13049,10 @@ export const AdminDashboardPage: React.FC = () => {
       <Dialog
         open={Boolean(deleteTargetVendor)}
         onOpenChange={(open) => {
-          if (!open && !deleteVendorBusy) setDeleteTargetVendor(null);
+          if (!open && !deleteVendorBusy) {
+            setDeleteTargetVendor(null);
+            setDeleteVendorError(null);
+          }
         }}
       >
         <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#DC2626]">
@@ -13110,7 +13063,7 @@ export const AdminDashboardPage: React.FC = () => {
                 Delete Vendor Account
               </DialogTitle>
               <DialogDescription className="text-xs text-[#FFFFFF]/80">
-                Permanent Admin Action
+                Permanent Supabase Delete (Products → Stalls → Vendor)
               </DialogDescription>
             </DialogHeader>
           </div>
@@ -13118,15 +13071,27 @@ export const AdminDashboardPage: React.FC = () => {
           <div className="p-6 space-y-5 bg-[#FFFFFF] dark:bg-[#0A0A0A]">
             <p className="text-sm sm:text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
               {deleteTargetVendor
-                ? `Are you sure? Vendor "${deleteTargetVendor.brandName}" (${deleteTargetVendor.phone}) and their stalls will go to Trash, you can restore them within 30 days.`
+                ? `Are you sure you want to permanently delete "${deleteTargetVendor.brandName}" (${deleteTargetVendor.phone})? This deletes their products first, then their stall(s), then their vendor account directly from Supabase.`
                 : ''}
             </p>
+
+            {deleteVendorError && (
+              <div
+                role="alert"
+                className="rounded-lg border border-[#DC2626] bg-[#DC2626]/10 px-3 py-2.5 text-xs font-bold text-[#DC2626] dark:text-[#F87171] break-words"
+              >
+                {deleteVendorError}
+              </div>
+            )}
 
             <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3">
               <button
                 type="button"
                 disabled={deleteVendorBusy}
-                onClick={() => setDeleteTargetVendor(null)}
+                onClick={() => {
+                  setDeleteTargetVendor(null);
+                  setDeleteVendorError(null);
+                }}
                 className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#E5E5E5] hover:bg-[#D4D4D4] text-[#0A0A0A] text-sm font-bold cursor-pointer disabled:opacity-50"
               >
                 Cancel
@@ -13138,7 +13103,7 @@ export const AdminDashboardPage: React.FC = () => {
                 className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-sm font-extrabold cursor-pointer disabled:opacity-50"
               >
                 <Trash2 className="h-4 w-4" />
-                {deleteVendorBusy ? 'Deleting...' : 'Yes, Delete Vendor'}
+                {deleteVendorBusy ? 'Deleting from Supabase...' : 'Yes, Delete Vendor'}
               </button>
             </div>
           </div>
@@ -13638,6 +13603,13 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         </DialogContent>
       </Dialog>
+
+      <OrderReceiptModal
+        order={receiptOrderId ? orders.find((o) => o.id === receiptOrderId) || null : null}
+        isOpen={Boolean(receiptOrderId)}
+        onClose={() => setReceiptOrderId(null)}
+        onVerificationCodeIssued={attachOrderVerificationCode}
+      />
     </div>
   );
 };

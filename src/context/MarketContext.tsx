@@ -19,6 +19,7 @@ import {
 import { rankCheapestItems, RankedItemOffer } from '../lib/cheapestEngine';
 import { getEffectiveVendorTown } from '../lib/deliveryUtils';
 import { verifyPaystackTransaction } from '../lib/paystack';
+import { requestOrderVerificationCodeFromServer } from '../lib/receipt';
 import {
   BANK_CHANGED_ALERT_MESSAGE,
   checkAccountLockout,
@@ -37,6 +38,7 @@ import {
   CORRUPT_EMPTY_ADVERT_ID,
   deleteByColumnResilient,
   deleteResilient,
+  deleteRowConfirmed,
   ensureBestEffortSupabaseSession,
   ensureStallExistsInSupabase,
   ensureTableColumnsLoaded,
@@ -314,6 +316,16 @@ export interface SubmitVendorOnboardingPayload {
   deliveryOtherSEEnabled?: boolean;
   deliveryOtherSEFee?: number;
   deliveryNote?: string;
+  mode?: 'vendor' | 'admin';
+  allowExistingVendor?: boolean;
+  bankName?: string;
+  accountNumber?: string;
+  accountName?: string;
+  planId?: string;
+  paymentStatus?: 'free_trial' | 'paid_cash' | 'paid_transfer' | 'paid_paystack' | 'not_paid_yet';
+  paidAmount?: number;
+  paidDate?: string;
+  collectedByAdmin?: string;
 }
 
 export interface SubmitVendorOnboardingResult {
@@ -322,6 +334,10 @@ export interface SubmitVendorOnboardingResult {
   stall: Stall;
   pinUsed: string;
   autoCreatedAccount: boolean;
+  reusedExistingVendor?: boolean;
+  planName?: string;
+  planExpiresAt?: number;
+  paymentStatus?: string;
 }
 
 interface StoredAdminAccount {
@@ -800,6 +816,11 @@ interface MarketContextValue {
     reference: string,
     verifiedLedger?: Record<string, unknown> | null
   ) => Promise<Order>;
+  adminConfirmSafePayPayment: (
+    orderId: string,
+    reference?: string
+  ) => Promise<Order>;
+  attachOrderVerificationCode: (orderId: string, code: string) => void;
   recordWhatsAppInquiryOrder: (payload: {
     orderCode: string;
     stallId: string;
@@ -2527,12 +2548,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           }))
       : [];
 
-    // Supabase is single source of truth for vendors (never revive stale localStorage vendors)
+    // Supabase is single source of truth for vendors (never revive stale localStorage vendors when DB fetch succeeded)
     const mergedMap = new Map<string, VendorAccount>();
     for (const v of [...remoteVendors, ...remoteAdmins]) {
       if (v.id) mergedMap.set(v.id, v);
     }
-    if (mergedMap.size === 0) {
+    if (mergedMap.size === 0 && (vendorsRes.error || vendorsRes.missingTable)) {
       const localSavedVendors = readLocalJson<VendorAccount[]>(LOCAL_VENDORS_KEY, []);
       for (const v of localSavedVendors) {
         if (v.id) mergedMap.set(v.id, v);
@@ -5994,94 +6015,136 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [isAdmin, currentVendor]
   );
 
-  const adminDeleteVendor = useCallback(
+  const executeConfirmedVendorDelete = useCallback(
     async (vendorId: string) => {
       if (!isAdmin && !isAppOwner) throw new Error('Only Owner or Admin can delete vendors.');
-      const deletedAt = new Date().toISOString();
-      const nextStalls = { ...trashRegistry.stalls };
-      const matchingStalls = fsStalls.filter(
-        (s) => s.vendorId === vendorId || s.ownerId === vendorId
-      );
-      for (const st of matchingStalls) {
-        nextStalls[st.id] = deletedAt;
-      }
-      await persistTrashRegistry({
-        stalls: nextStalls,
-        vendors: { ...trashRegistry.vendors, [vendorId]: deletedAt },
-        products: { ...trashRegistry.products },
-      });
-      if (currentVendor?.id === vendorId) {
-        setCurrentVendor(null);
-        try {
-          localStorage.removeItem(VENDOR_SESSION_KEY);
-        } catch {
-          // ignore
+      const cleanVendorId = (vendorId || '').trim();
+      if (!cleanVendorId) throw new Error('Invalid vendor ID.');
+
+      const targetVendor = vendors.find((v) => v.id === cleanVendorId);
+      const vendorUuid = toDeterministicUuid(cleanVendorId);
+      const vendorIdCandidates = new Set<string>([cleanVendorId]);
+      if (vendorUuid && vendorUuid !== cleanVendorId) vendorIdCandidates.add(vendorUuid);
+
+      // Gather ALL stalls belonging to this vendor from both local state AND live Supabase
+      const matchingStallIds = new Set<string>();
+      for (const s of fsStalls) {
+        if (
+          vendorIdCandidates.has(s.vendorId || '') ||
+          vendorIdCandidates.has(s.ownerId || '')
+        ) {
+          matchingStallIds.add(s.id);
         }
       }
-    },
-    [isAdmin, isAppOwner, fsStalls, trashRegistry, currentVendor, persistTrashRegistry]
-  );
-
-  const permanentlyDeleteVendor = useCallback(
-    async (vendorId: string) => {
-      if (!isAdmin && !isAppOwner) throw new Error('Only Owner or Admin can delete vendors.');
-      const targetVendor = vendors.find((v) => v.id === vendorId);
-      const matchingStalls = fsStalls.filter(
-        (s) => s.vendorId === vendorId || s.ownerId === vendorId
-      );
-
-      for (const st of matchingStalls) {
-        await deleteByColumnResilient('products', 'stall_id', st.id);
-        await deleteByColumnResilient('products', 'stallId', st.id);
-        await deleteResilient('stalls', st.id);
+      const remoteStallsRes = await fetchTableRows('stalls');
+      if (remoteStallsRes.error) {
+        throw new Error(`Failed loading stalls before delete: ${remoteStallsRes.error}`);
       }
-      await deleteByColumnResilient('products', 'owner_id', vendorId);
-      await deleteByColumnResilient('products', 'ownerId', vendorId);
-      await deleteByColumnResilient('stalls', 'vendor_id', vendorId);
-      await deleteByColumnResilient('stalls', 'vendorId', vendorId);
-
-      try {
-        let { error } = await supabase.from('vendors').delete().eq('id', vendorId);
-        if (error && (error.message?.includes('invalid input syntax for type uuid') || error.code === '22P02')) {
-          ({ error } = await supabase.from('vendors').delete().eq('id', toDeterministicUuid(vendorId)));
+      if (!remoteStallsRes.missingTable) {
+        for (const row of remoteStallsRes.rows) {
+          const normStall = normalizeStallRow(row);
+          if (
+            normStall.id &&
+            (vendorIdCandidates.has(normStall.vendorId || '') ||
+              vendorIdCandidates.has(normStall.ownerId || ''))
+          ) {
+            matchingStallIds.add(normStall.id);
+          }
         }
-        if (error) {
-          throw new Error(error.message || 'Failed deleting vendor from Supabase.');
-        }
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (msg.toLowerCase().includes('failed to fetch')) {
-          throw new Error(
-            'Unable to delete vendor (network or Supabase RLS DELETE policy missing). Run the RLS policy SQL script first.'
-          );
-        }
-        throw err instanceof Error ? err : new Error(msg);
       }
 
+      // 1) Delete the vendor's products FIRST to avoid foreign key errors
+      for (const stId of matchingStallIds) {
+        await deleteByColumnResilient('products', 'stall_id', stId);
+        await deleteByColumnResilient('products', 'stallId', stId);
+      }
+      const matchingProductIds = fsStallItems
+        .filter(
+          (si) =>
+            matchingStallIds.has(si.stallId) ||
+            vendorIdCandidates.has(si.ownerId || '')
+        )
+        .map((si) => si.id);
+      for (const pid of matchingProductIds) {
+        await deleteResilient('products', pid);
+      }
+      await deleteByColumnResilient('products', 'owner_id', cleanVendorId);
+      await deleteByColumnResilient('products', 'ownerId', cleanVendorId);
+      await deleteByColumnResilient('products', 'vendor_id', cleanVendorId);
+      await deleteByColumnResilient('products', 'vendorId', cleanVendorId);
+
+      // 2) Delete the vendor's stall(s) SECOND (verified deleted in Supabase)
+      for (const stId of matchingStallIds) {
+        await deleteRowConfirmed('stalls', stId);
+      }
+      await deleteByColumnResilient('stalls', 'vendor_id', cleanVendorId);
+      await deleteByColumnResilient('stalls', 'vendorId', cleanVendorId);
+      await deleteByColumnResilient('stalls', 'owner_id', cleanVendorId);
+      await deleteByColumnResilient('stalls', 'ownerId', cleanVendorId);
+
+      // 3) Delete the vendor/account record THIRD (verified deleted in Supabase — fails loudly on RLS/FK errors)
+      await deleteRowConfirmed('vendors', cleanVendorId);
+
+      // 4) Reload vendors from live Supabase & CONFIRM the vendor does not still exist
+      const verifyVendorsRes = await fetchTableRows('vendors');
+      if (verifyVendorsRes.error) {
+        throw new Error(`Delete verification failed: ${verifyVendorsRes.error}`);
+      }
+      const stillPresent =
+        !verifyVendorsRes.missingTable &&
+        verifyVendorsRes.rows.some((row) => {
+          const rowId = String(row.id || '').trim();
+          return rowId === cleanVendorId || rowId === vendorUuid;
+        });
+      if (stillPresent) {
+        throw new Error(
+          `Vendor "${targetVendor?.brandName || cleanVendorId}" still exists in Supabase after delete. Check RLS DELETE policy on "vendors" (run migrations/fix_vendor_delete_rls.sql in Supabase SQL Editor).`
+        );
+      }
+
+      // 5) Only AFTER Supabase confirms deletion, clear local caches & UI state and refresh from DB
       const localAuth = readLocalJson<Record<string, StoredVendorAuth>>(LOCAL_VENDOR_AUTH_KEY, {});
-      if (localAuth[vendorId]) {
-        delete localAuth[vendorId];
-        writeLocalJson(LOCAL_VENDOR_AUTH_KEY, localAuth);
+      let authChanged = false;
+      if (localAuth[cleanVendorId]) {
+        delete localAuth[cleanVendorId];
+        authChanged = true;
       }
       if (targetVendor?.phone) {
         const phoneKey = makeVendorDocId(targetVendor.phone);
         if (localAuth[phoneKey]) {
           delete localAuth[phoneKey];
-          writeLocalJson(LOCAL_VENDOR_AUTH_KEY, localAuth);
+          authChanged = true;
         }
+      }
+      if (authChanged) {
+        writeLocalJson(LOCAL_VENDOR_AUTH_KEY, localAuth);
       }
 
       setVendors((prev) => {
-        const next = prev.filter((v) => v.id !== vendorId);
+        const next = prev.filter((v) => !vendorIdCandidates.has(v.id));
         writeLocalJson(LOCAL_VENDORS_KEY, next);
         return next;
       });
-      const matchingIds = new Set(matchingStalls.map((s) => s.id));
-      setFsStalls((prev) => prev.filter((s) => s.vendorId !== vendorId && s.ownerId !== vendorId));
-      setFsStallItems((prev) =>
-        prev.filter((si) => !matchingIds.has(si.stallId) && si.ownerId !== vendorId)
-      );
-      if (currentVendor?.id === vendorId) {
+      setFsStalls((prev) => {
+        const next = prev.filter(
+          (s) =>
+            !matchingStallIds.has(s.id) &&
+            !vendorIdCandidates.has(s.vendorId || '') &&
+            !vendorIdCandidates.has(s.ownerId || '')
+        );
+        writeLocalJson(LOCAL_STALLS_KEY, next);
+        return next;
+      });
+      setFsStallItems((prev) => {
+        const next = prev.filter(
+          (si) =>
+            !matchingStallIds.has(si.stallId) &&
+            !vendorIdCandidates.has(si.ownerId || '')
+        );
+        writeLocalJson(LOCAL_STALL_ITEMS_KEY, next);
+        return next;
+      });
+      if (currentVendor && vendorIdCandidates.has(currentVendor.id)) {
         setCurrentVendor(null);
         try {
           localStorage.removeItem(VENDOR_SESSION_KEY);
@@ -6089,16 +6152,44 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           // ignore
         }
       }
+      const nextStallsTrash = { ...trashRegistry.stalls };
+      for (const stId of matchingStallIds) delete nextStallsTrash[stId];
       const nextVendorsTrash = { ...trashRegistry.vendors };
-      delete nextVendorsTrash[vendorId];
+      delete nextVendorsTrash[cleanVendorId];
       await persistTrashRegistry({
-        stalls: trashRegistry.stalls,
+        stalls: nextStallsTrash,
         vendors: nextVendorsTrash,
         products: trashRegistry.products,
       });
+
+      // Reload strictly from Supabase with allowSeed=false so deleted vendors are never recreated
       await refreshAllSupabaseTables(false);
     },
-    [isAdmin, isAppOwner, vendors, fsStalls, currentVendor, refreshAllSupabaseTables, trashRegistry, persistTrashRegistry]
+    [
+      isAdmin,
+      isAppOwner,
+      vendors,
+      fsStalls,
+      fsStallItems,
+      currentVendor,
+      trashRegistry,
+      persistTrashRegistry,
+      refreshAllSupabaseTables,
+    ]
+  );
+
+  const adminDeleteVendor = useCallback(
+    async (vendorId: string) => {
+      await executeConfirmedVendorDelete(vendorId);
+    },
+    [executeConfirmedVendorDelete]
+  );
+
+  const permanentlyDeleteVendor = useCallback(
+    async (vendorId: string) => {
+      await executeConfirmedVendorDelete(vendorId);
+    },
+    [executeConfirmedVendorDelete]
   );
 
   // =========================================================================
@@ -8125,12 +8216,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [isAdmin, isAppOwner, stalls, fsStalls, fsStallItems, vendors, currentVendor, refreshAllSupabaseTables, trashRegistry, persistTrashRegistry]
   );
 
-  // Vendor Onboarding Requests
+  // Vendor Onboarding Requests (Single shared logic for BOTH public vendor signup & Admin Create Stall for Vendor)
   const submitVendorOnboardingRequest = useCallback(
     async (payload: SubmitVendorOnboardingPayload): Promise<SubmitVendorOnboardingResult> => {
+      const mode: 'vendor' | 'admin' = payload.mode === 'admin' ? 'admin' : 'vendor';
+      if (mode === 'admin' && !isAdmin && !isAppOwner) {
+        throw new Error('Admin access required to create a stall in Admin Mode.');
+      }
+
       const cleanName = (payload.name || '').trim().slice(0, 80);
       const cleanPhone = normalizeVendorPhone(payload.phone);
-      const pinUsed = (payload.pin || '').trim() || cleanPhone.slice(-4) || '1234';
+      const rawPin = (payload.pin || '').trim();
       const rawBrandOrStall = (payload.stallName || payload.marketOrStall || '').trim().slice(0, 100);
       const cleanWhat = (payload.whatTheySell || 'General Market Goods').trim().slice(0, 240);
 
@@ -8146,41 +8242,154 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         Boolean(rawBrandOrStall) &&
         rawBrandOrStall.toLowerCase() !== cleanName.toLowerCase();
       if (!isValidTenPlusPhone(cleanPhone)) throw new Error('Please enter a valid 10-15 digit phone number.');
-      if (!isValidPin(pinUsed)) throw new Error('PIN must be 4 digits.');
+      if (rawPin && !isValidPin(rawPin)) throw new Error('PIN must be 4 digits.');
+
+      // Payout Bank Details validation (optional, but if ANY field is filled, ALL 3 are required)
+      const rawBankName = (payload.bankName || '').trim();
+      const rawAcctNum = cleanAccountDigits(payload.accountNumber);
+      const rawAcctName = (payload.accountName || '').trim();
+      const anyBankFieldFilled = Boolean(rawBankName || rawAcctNum || rawAcctName);
+      if (anyBankFieldFilled) {
+        if (!rawBankName) throw new Error('Please select a Bank Name for Payout Bank Details.');
+        if (rawAcctNum.length !== 10) {
+          throw new Error('Payout Account Number must be exactly 10 digits.');
+        }
+        if (isOwnerSafePayAccount(rawAcctNum, paymentSettings.accountNumber)) {
+          throw new Error(
+            "Enter the vendor's own payout bank account number, NOT the EGO OLE SafePay account."
+          );
+        }
+        if (rawAcctName.length < 2) {
+          throw new Error('Please enter the Account Name for Payout Bank Details.');
+        }
+      }
 
       const isBlacklisted = blacklistedAccounts.some(
-        (b) => b.accountNumber.includes(cleanPhone) || b.accountNumber === `PHONE:${cleanPhone}`
+        (b) =>
+          b.accountNumber.includes(cleanPhone) ||
+          b.accountNumber === `PHONE:${cleanPhone}` ||
+          (anyBankFieldFilled &&
+            rawAcctNum.length === 10 &&
+            (b.accountNumber === rawAcctNum || b.accountNumber.endsWith(rawAcctNum)))
       );
       if (isBlacklisted) {
         throw new Error('This phone number or associated bank account has been blacklisted. Registration not permitted.');
       }
 
-      const vendorId = makeVendorDocId(cleanPhone);
-      const pinSalt = generatePinSalt();
-      const pinHash = await hashPinWithSalt(pinUsed, pinSalt);
+      // Check existing vendor account by phone — NEVER create duplicate vendor account
+      const existingVendor = vendors.find(
+        (v) =>
+          v.role !== 'admin' &&
+          normalizeVendorPhone(v.phone) === cleanPhone
+      );
+      const reusedExistingVendor = Boolean(existingVendor);
+      const vendorId = existingVendor?.id || makeVendorDocId(cleanPhone);
+
+      const pinUsed =
+        rawPin ||
+        cleanPhone.slice(-4) ||
+        '1234';
+
+      const localAuth = readLocalJson<Record<string, StoredVendorAuth>>(LOCAL_VENDOR_AUTH_KEY, {});
+      let pinSalt = localAuth[vendorId]?.pinSalt || '';
+      let pinHash = localAuth[vendorId]?.pinHash || '';
+      const shouldUpdatePin = !reusedExistingVendor || Boolean(rawPin);
+      if (shouldUpdatePin) {
+        pinSalt = generatePinSalt();
+        pinHash = await hashPinWithSalt(pinUsed, pinSalt);
+        localAuth[vendorId] = {
+          pinSalt,
+          pinHash,
+          role: 'vendor',
+          brandName: existingVendor?.brandName || cleanStallName,
+          phone: cleanPhone,
+        };
+        writeLocalJson(LOCAL_VENDOR_AUTH_KEY, localAuth);
+      }
+
+      // Dynamic Plan & Payment Calculation (Admin Mode picks plan from single catalog source; Not Paid Yet / Free Trial -> Starter Trial)
+      const requestedPayStatus = payload.paymentStatus || 'free_trial';
+      const activePlans = vendorPlanDefinitions.filter((p) => p.isActive !== false);
+      const defaultTrialPlan =
+        activePlans.find((p) => p.id === 'starter_trial' || p.amountNaira === 0) ||
+        vendorPlanDefinitions[0];
+      const useSelectedPaidPlan =
+        mode === 'admin' &&
+        requestedPayStatus !== 'not_paid_yet' &&
+        Boolean(payload.planId);
+      const chosenPlanDef = useSelectedPaidPlan
+        ? getPlanFromCatalog(vendorPlanDefinitions, payload.planId!)
+        : mode === 'admin' && requestedPayStatus === 'free_trial' && payload.planId
+          ? getPlanFromCatalog(vendorPlanDefinitions, payload.planId)
+          : defaultTrialPlan;
+      const planStartedAtMs = Date.now();
+      const planExpiresAt =
+        chosenPlanDef && chosenPlanDef.durationHours > 0
+          ? planStartedAtMs + chosenPlanDef.durationHours * 3600000
+          : undefined;
+
+      const resolvedBankName = anyBankFieldFilled
+        ? rawBankName
+        : existingVendor?.bankName;
+      const resolvedAcctNum = anyBankFieldFilled
+        ? rawAcctNum
+        : existingVendor?.accountNumber;
+      const resolvedAcctName = anyBankFieldFilled
+        ? rawAcctName
+        : existingVendor?.accountName;
 
       const vendor: VendorAccount = {
+        ...(existingVendor || {}),
         id: vendorId,
-        fullName: cleanName,
-        displayName: cleanStallName,
-        brandName: cleanStallName,
+        fullName: existingVendor?.fullName || cleanName,
+        displayName: existingVendor?.displayName || cleanStallName,
+        brandName: existingVendor?.brandName || cleanStallName,
         phone: cleanPhone,
         role: 'vendor',
         status: 'active',
-        ownerId: vendorId,
-        pinResetCount: 0,
+        ownerId: existingVendor?.ownerId || vendorId,
+        pinResetCount: existingVendor?.pinResetCount || 0,
+        ...(resolvedBankName ? { bankName: resolvedBankName } : {}),
+        ...(resolvedAcctNum ? { accountNumber: resolvedAcctNum } : {}),
+        ...(resolvedAcctName ? { accountName: resolvedAcctName } : {}),
+        ...(mode === 'admin' && chosenPlanDef
+          ? {
+              currentPlan: chosenPlanDef.id,
+              planExpiresAt,
+              productLimit: chosenPlanDef.productLimit,
+            }
+          : existingVendor?.currentPlan
+            ? {}
+            : chosenPlanDef
+              ? {
+                  currentPlan: chosenPlanDef.id,
+                  planExpiresAt,
+                  productLimit: chosenPlanDef.productLimit,
+                }
+              : {}),
       };
 
-      const localAuth = readLocalJson<Record<string, StoredVendorAuth>>(LOCAL_VENDOR_AUTH_KEY, {});
-      localAuth[vendorId] = { pinSalt, pinHash, role: 'vendor', brandName: cleanStallName, phone: cleanPhone };
-      writeLocalJson(LOCAL_VENDOR_AUTH_KEY, localAuth);
-      await upsertResilient('vendors', serializeVendorRow({ ...vendor, pinSalt, pinHash }));
+      const serializedVendorPayload: Record<string, unknown> = serializeVendorRow({
+        ...vendor,
+        ...(shouldUpdatePin ? { pinSalt, pinHash } : {}),
+      });
+      if (!shouldUpdatePin) {
+        delete serializedVendorPayload.pinSalt;
+        delete serializedVendorPayload.pin_salt;
+        delete serializedVendorPayload.pinHash;
+        delete serializedVendorPayload.pin_hash;
+      }
+      await upsertResilient('vendors', serializedVendorPayload);
       setVendors((prev) => [
         vendor,
         ...prev.filter((v) => v.id !== vendorId && normalizeVendorPhone(v.phone) !== cleanPhone),
       ]);
-      setCurrentVendor(vendor);
-      writeLocalJson(VENDOR_SESSION_KEY, vendor);
+
+      // CRITICAL: Never sign Admin out / overwrite their vendor preview session when creating in Admin Mode
+      if (mode === 'vendor') {
+        setCurrentVendor(vendor);
+        writeLocalJson(VENDOR_SESSION_KEY, vendor);
+      }
 
       const isOnlineOnboarding = payload.marketId === '__online_only__' || payload.marketId === '__online_stall__';
       const isHomeOnboarding = payload.marketId === '__home_shop__';
@@ -8218,7 +8427,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? Boolean(payload.offersDelivery)
           : onboardingHasAnyTier;
 
-      const stallId = `stall_${vendorId}`;
+      // Ensure each additional stall for an existing vendor gets its own unique stall ID
+      const allKnownStallIds = new Set([...fsStalls, ...stalls].map((s) => s.id));
+      const baseStallId = `stall_${vendorId}`;
+      const stallId = allKnownStallIds.has(baseStallId)
+        ? `stall_${vendorId}_${Date.now().toString(36)}`
+        : baseStallId;
+
+      const isAdminImmediate = mode === 'admin';
       const stall: Stall = {
         id: stallId,
         slug: makeStallSlug(cleanStallName, stallId),
@@ -8261,7 +8477,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         deliveryOtherSEEnabled: Boolean(payload.deliveryOtherSEEnabled),
         deliveryOtherSEFee: Math.max(0, Math.round(Number(payload.deliveryOtherSEFee) || 0)),
         deliveryNote: payload.deliveryNote?.trim() || '',
-        approvalStatus: paymentSettings.planLockEnabled ? 'pending' : 'approved',
+        ...(anyBankFieldFilled
+          ? {
+              bankName: rawBankName,
+              accountNumber: rawAcctNum,
+              accountName: rawAcctName,
+            }
+          : resolvedBankName && resolvedAcctNum && resolvedAcctName
+            ? {
+                bankName: resolvedBankName,
+                accountNumber: resolvedAcctNum,
+                accountName: resolvedAcctName,
+              }
+            : {}),
+        approvalStatus: isAdminImmediate ? 'approved' : 'pending',
         status: 'active',
         ownerId: vendorId,
       };
@@ -8288,9 +8517,103 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               deliveryInStateFee: stall.deliveryInStateFee,
               deliveryOtherSEEnabled: stall.deliveryOtherSEEnabled,
               deliveryOtherSEFee: stall.deliveryOtherSEFee,
+              approvalStatus: stall.approvalStatus,
+              status: stall.status,
+              ...(stall.bankName ? { bankName: stall.bankName } : {}),
+              ...(stall.accountNumber ? { accountNumber: stall.accountNumber } : {}),
+              ...(stall.accountName ? { accountName: stall.accountName } : {}),
             }
           : stall;
       writeLocalStallCoverageMeta(confirmedStall);
+
+      if (anyBankFieldFilled) {
+        try {
+          const bankMap = readLocalJson<Record<string, VendorPayoutBankDetails>>(
+            LOCAL_VENDOR_PAYOUT_BANKS_KEY,
+            {}
+          );
+          const entry: VendorPayoutBankDetails = {
+            bankName: rawBankName,
+            accountNumber: rawAcctNum,
+            accountName: rawAcctName,
+          };
+          bankMap[vendorId] = entry;
+          bankMap[confirmedStall.id] = entry;
+          writeLocalJson(LOCAL_VENDOR_PAYOUT_BANKS_KEY, bankMap);
+        } catch {
+          // ignore local cache write error
+        }
+      }
+
+      // Admin Mode: if paid, record confirmed plan payment & transaction ledger entry (no receipt upload needed)
+      const isPaidStatus =
+        mode === 'admin' &&
+        (requestedPayStatus === 'paid_cash' ||
+          requestedPayStatus === 'paid_transfer' ||
+          requestedPayStatus === 'paid_paystack');
+      if (isPaidStatus && chosenPlanDef) {
+        const collector =
+          (payload.collectedByAdmin || '').trim() ||
+          activeActorId ||
+          SUPER_ADMIN_EMAIL;
+        const paidAmount =
+          payload.paidAmount !== undefined && Number(payload.paidAmount) >= 0
+            ? Math.round(Number(payload.paidAmount))
+            : Math.round(Number(chosenPlanDef.amountNaira) || 0);
+        const paidDateIso = payload.paidDate
+          ? `${payload.paidDate}T12:00:00.000Z`
+          : new Date().toISOString();
+        const paymentId = `pp_admin_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+        const methodLabel =
+          requestedPayStatus === 'paid_cash'
+            ? 'CASH'
+            : requestedPayStatus === 'paid_paystack'
+              ? 'PAYSTACK'
+              : 'TRANSFER';
+        const paymentRecord: PlanPayment = {
+          id: paymentId,
+          vendorId,
+          vendorName: cleanStallName,
+          planId: chosenPlanDef.id,
+          planName: chosenPlanDef.name,
+          amount: paidAmount,
+          method: requestedPayStatus === 'paid_paystack' ? 'paystack' : 'bank_transfer',
+          senderName: `Collected by ${collector} (${methodLabel})`,
+          reference: `ADMIN-${methodLabel}-${Date.now().toString(36).toUpperCase()}`,
+          proofImage: '',
+          status: 'approved',
+          durationHours: chosenPlanDef.durationHours,
+          productLimit: chosenPlanDef.productLimit,
+          reviewedBy: collector,
+          ownerId: vendorId,
+          createdAt: paidDateIso,
+        };
+        const txRecord: TransactionLedgerRecord = {
+          id: `tx_plan_${paymentId}`,
+          orderId: `PLAN-${paymentId}`,
+          paystackReference: requestedPayStatus === 'paid_paystack' ? paymentRecord.reference : '',
+          customer: `${cleanStallName} (${methodLabel})`,
+          vendorId,
+          grossAmount: paidAmount,
+          deliveryFee: 0,
+          commission3Percent: 0,
+          netVendorEarning: 0,
+          paymentStatus: 'paid',
+          payoutStatus: 'not_applicable',
+          refundStatus: 'none',
+          createdAt: paidDateIso,
+          updatedAtMs: Date.now(),
+        };
+        try {
+          await upsertFinancialRecordStrict('plan_payments', serializePlanPaymentRow(paymentRecord));
+          await upsertFinancialRecordStrict('transactions', serializeTransactionRow(txRecord));
+          setPlanPayments((prev) => [paymentRecord, ...prev.filter((p) => p.id !== paymentRecord.id)]);
+          setTransactions((prev) => [txRecord, ...prev.filter((t) => t.id !== txRecord.id)]);
+        } catch (finErr) {
+          console.warn('Admin plan payment ledger write failed:', finErr);
+        }
+      }
+
       try {
         await refreshStallsFromSupabase();
       } catch {
@@ -8303,9 +8626,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         phone: cleanPhone,
         marketOrStall: cleanStallName,
         whatTheySell: cleanWhat,
-        status: 'approved',
+        status: isAdminImmediate ? 'approved' : 'pending',
         vendorId,
         ownerId: vendorId,
+        ...(isAdminImmediate ? { reviewedBy: (payload.collectedByAdmin || '').trim() || activeActorId || SUPER_ADMIN_EMAIL } : {}),
         createdAt: Date.now(),
       };
       try {
@@ -8320,42 +8644,67 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error(msg);
       }
 
-      // Template 12: Reuse existing New Vendor Join push with Brand by Real Name (or Real Name if no Brand)
-      const vendorJoinLocation =
-        resolveMarketCity(confirmedStall) ||
-        (confirmedStall.customLocation || '').split(',')[0]?.trim() ||
-        confirmedStall.state ||
-        'South East';
-      void sendAutomatedTemplatePush({
-        templateNumber: 12,
-        state: confirmedStall.state,
-        location: vendorJoinLocation,
-        realName: vendor.fullName || confirmedStall.vendorName,
-        brandName:
-          confirmedStall.brandName ||
-          (vendor.brandName &&
-          vendor.fullName &&
-          vendor.brandName.trim().toLowerCase() !== vendor.fullName.trim().toLowerCase()
-            ? vendor.brandName
-            : undefined),
-        stallName: confirmedStall.brandName ? confirmedStall.stallName : undefined,
-        marketName: confirmedStall.marketName,
-        marketType:
-          confirmedStall.stallLocationType === 'online' ? 'Online' : 'Physical Market',
-        marketLocation: confirmedStall.customLocation || confirmedStall.marketName,
-        url: confirmedStall.slug ? `/stall/${confirmedStall.slug}` : '/stalls',
-        dedupeKey: `vendor_join_${vendorId}`,
-      });
+      // Template 12: New Vendor Join push (only notify when immediately active in Admin Mode)
+      if (isAdminImmediate) {
+        const vendorJoinLocation =
+          resolveMarketCity(confirmedStall) ||
+          (confirmedStall.customLocation || '').split(',')[0]?.trim() ||
+          confirmedStall.state ||
+          'South East';
+        void sendAutomatedTemplatePush({
+          templateNumber: 12,
+          state: confirmedStall.state,
+          location: vendorJoinLocation,
+          realName: vendor.fullName || confirmedStall.vendorName,
+          brandName:
+            confirmedStall.brandName ||
+            (vendor.brandName &&
+            vendor.fullName &&
+            vendor.brandName.trim().toLowerCase() !== vendor.fullName.trim().toLowerCase()
+              ? vendor.brandName
+              : undefined),
+          stallName: confirmedStall.brandName ? confirmedStall.stallName : undefined,
+          marketName: confirmedStall.marketName,
+          marketType:
+            confirmedStall.stallLocationType === 'online' ? 'Online' : 'Physical Market',
+          marketLocation: confirmedStall.customLocation || confirmedStall.marketName,
+          url: confirmedStall.slug ? `/stall/${confirmedStall.slug}` : '/stalls',
+          dedupeKey: `vendor_join_${confirmedStall.id}`,
+        });
+      }
 
-      return { request: req, vendor, stall: confirmedStall, pinUsed, autoCreatedAccount: true };
+      return {
+        request: req,
+        vendor,
+        stall: confirmedStall,
+        pinUsed: shouldUpdatePin ? pinUsed : '(existing PIN kept)',
+        autoCreatedAccount: !reusedExistingVendor,
+        reusedExistingVendor,
+        planName: chosenPlanDef?.name,
+        planExpiresAt,
+        paymentStatus: requestedPayStatus,
+      };
     },
-    [markets, refreshStallsFromSupabase, blacklistedAccounts]
+    [
+      isAdmin,
+      isAppOwner,
+      vendors,
+      fsStalls,
+      stalls,
+      markets,
+      refreshStallsFromSupabase,
+      blacklistedAccounts,
+      vendorPlanDefinitions,
+      paymentSettings.accountNumber,
+      activeActorId,
+    ]
   );
 
   const approveVendorOnboardingRequest = useCallback(
     async (requestId: string) => {
       if (!isAdmin) throw new Error('Admin access required.');
       const reviewedBy = activeActorId || 'admin';
+      const targetReq = vendorRequests.find((r) => r.id === requestId);
       try {
         await updateFinancialRecordStrict('vendor_requests', requestId, {
           status: 'approved',
@@ -8375,8 +8724,33 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           r.id === requestId ? { ...r, status: 'approved', reviewedBy } : r
         )
       );
+      // Activate linked pending stall(s) immediately so they appear publicly as Active
+      if (targetReq?.vendorId) {
+        const linkedPendingStalls = [...fsStalls, ...stalls].filter(
+          (s) =>
+            (s.vendorId === targetReq.vendorId || s.ownerId === targetReq.vendorId) &&
+            s.approvalStatus === 'pending'
+        );
+        const uniqueIds = Array.from(new Set(linkedPendingStalls.map((s) => s.id)));
+        for (const sId of uniqueIds) {
+          await updateResilient('stalls', sId, {
+            approvalStatus: 'approved',
+            approval_status: 'approved',
+            status: 'active',
+          }).catch(() => {});
+        }
+        if (uniqueIds.length > 0) {
+          setFsStalls((prev) =>
+            prev.map((s) =>
+              uniqueIds.includes(s.id)
+                ? { ...s, approvalStatus: 'approved', status: 'active' }
+                : s
+            )
+          );
+        }
+      }
     },
-    [isAdmin, activeActorId]
+    [isAdmin, activeActorId, vendorRequests, fsStalls, stalls]
   );
 
   const rejectVendorOnboardingRequest = useCallback(
@@ -8576,22 +8950,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         buyerAddress: payload.buyerAddress,
         deliveryNote: payload.deliveryNote || '',
         buyerOwnerId: activeActorId || guestSubscriberId,
-        // Step 2: Safe Pay orders awaiting Paystack MUST stay UNPAID until server verification/webhook!
-        status:
-          payload.paymentType === 'safe_pay' && !payload.awaitingPaystack
-            ? 'confirmed'
-            : 'pending',
+        // Safe Pay orders ALWAYS start AWAITING VERIFICATION until Admin confirms money entered
+        // EGO OLE account or Paystack webhook/server verify confirms payment.
+        status: 'pending',
         priceStatus: payload.priceStatus || 'confirmed',
         deliveryOption: payload.deliveryOption,
         deliveryStatus: 'preparing',
-        escrowStatus:
-          payload.paymentType === 'safe_pay' && !payload.awaitingPaystack
-            ? 'held'
-            : 'not_applicable',
-        paidAtMs:
-          payload.paymentType === 'safe_pay' && !payload.awaitingPaystack
-            ? payload.paidAtMs || ts
-            : undefined,
+        escrowStatus: 'not_applicable',
+        paidAtMs: undefined,
         snapshotTimestamp: ts,
         receiptImageUrl: payload.receiptImageUrl,
         // Direct Pay buyer CANNOT mark order as 'paid' — only receipt upload or awaiting transfer
@@ -8600,37 +8966,42 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ? payload.receiptImageUrl
               ? 'receipt_uploaded'
               : 'awaiting_transfer'
-            : payload.awaitingPaystack
+            : payload.paymentType === 'safe_pay'
               ? 'awaiting_transfer'
               : undefined,
       };
 
       await persistOrderRecord(order);
-      if (payload.paymentType === 'safe_pay' && !payload.awaitingPaystack) {
-        emitAppNotification({
-          type: 'order_confirmed',
-          title: `Safe Pay Escrow Held (${order.orderCode})`,
-          message: buildAfterSafePayVendorMessage({
-            orderId: order.orderCode,
-            itemName: order.itemName,
-            sizeLabel: order.variantLabel || order.unit,
-            lockedPrice: order.productPrice,
-            deliveryOption: order.deliveryOption,
-            deliveryFee: order.deliveryFee,
-            totalAmount: order.totalAmount,
-          }),
-          vendorId: payload.stall.vendorId || payload.stall.ownerId,
-          vendorName: payload.stall.stallName,
-          stallId: payload.stall.id,
-          stallSlug: payload.stall.slug,
-        });
-      } else if (payload.paymentType === 'direct') {
-        const vendorPushMsg = `Buyer ${order.buyerName} don pay ₦${Math.round(order.totalAmount).toLocaleString('en-NG')} for ${order.itemName} - EGOLE ID: ${order.orderCode} - Check your bank alert and confirm`;
-        const vendorOrderUrl = `/vendor?tab=orders&order=${encodeURIComponent(order.orderCode)}`;
+      // Ask server to generate an immutable XXXX-XXXX verification code for anti-fake receipt checks
+      let finalOrder: Order = order;
+      try {
+        const serverCode = await requestOrderVerificationCodeFromServer(order);
+        if (serverCode) {
+          finalOrder = { ...order, verificationCode: serverCode };
+          setFsOrders((prev) =>
+            prev.map((o) => (o.id === finalOrder.id ? finalOrder : o))
+          );
+          setLocalOrders((prev) => {
+            const next = prev.map((o) => (o.id === finalOrder.id ? finalOrder : o));
+            writeLocalJson(LOCAL_ORDERS_KEY, next);
+            return next;
+          });
+          void Promise.allSettled([
+            upsertResilient('deliveries', serializeDeliveryRow(finalOrder)),
+            upsertResilient('orders', serializeDeliveryRow(finalOrder)),
+          ]);
+        }
+      } catch {
+        // Non-blocking: modal can request code again when opened
+      }
+
+      if (payload.paymentType === 'direct') {
+        const vendorPushMsg = `Buyer ${finalOrder.buyerName} don pay ₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')} for ${finalOrder.itemName} - EGOLE ID: ${finalOrder.orderCode} - Check your bank alert and confirm`;
+        const vendorOrderUrl = `/vendor?tab=orders&order=${encodeURIComponent(finalOrder.orderCode)}`;
         const targetVendorId = payload.stall.vendorId || payload.stall.ownerId;
         emitAppNotification({
           type: 'order_placed',
-          title: `EGO OLE? - Payment Alert (${order.orderCode})`,
+          title: `EGO OLE? - Payment Alert (${finalOrder.orderCode})`,
           message: vendorPushMsg,
           vendorId: targetVendorId,
           vendorName: payload.stall.stallName,
@@ -8641,18 +9012,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            title: `EGO OLE? - Payment Alert (${order.orderCode})`,
+            title: `EGO OLE? - Payment Alert (${finalOrder.orderCode})`,
             message: vendorPushMsg,
             audience: 'vendors',
             targetVendorId,
             targetStallId: payload.stall.id,
-            orderCode: order.orderCode,
+            orderCode: finalOrder.orderCode,
             eventType: 'payment_received',
             url: vendorOrderUrl,
           }),
         }).catch(() => {});
       }
-      return order;
+      return finalOrder;
     },
     [
       orders,
@@ -8691,12 +9062,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Order record not found for payment confirmation.');
       }
       const nowMs = Date.now();
+      let verificationCode = target.verificationCode;
+      if (!verificationCode) {
+        const issued = await requestOrderVerificationCodeFromServer(target);
+        if (issued) verificationCode = issued;
+      }
       const updatedOrder: Order = {
         ...target,
         status: 'confirmed',
         escrowStatus: target.paymentType === 'safe_pay' ? 'held' : target.escrowStatus,
         paidAtMs: target.paidAtMs || nowMs,
         directPayStatus: 'paid',
+        paymentReference: cleanRef,
+        paymentVerifiedBy: 'paystack_verify',
+        verificationCode,
       };
 
       const baseLedger = buildTransactionLedgerFromOrder(updatedOrder);
@@ -8765,6 +9144,129 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return updatedOrder;
     },
     [orders, localOrders, emitAppNotification]
+  );
+
+  const attachOrderVerificationCode = useCallback((orderId: string, code: string) => {
+    const cleanCode = (code || '').trim().toUpperCase();
+    if (!orderId || !cleanCode) return;
+    setFsOrders((prev) =>
+      prev.map((o) =>
+        o.id === orderId && !o.verificationCode ? { ...o, verificationCode: cleanCode } : o
+      )
+    );
+    setLocalOrders((prev) => {
+      const next = prev.map((o) =>
+        o.id === orderId && !o.verificationCode ? { ...o, verificationCode: cleanCode } : o
+      );
+      writeLocalJson(LOCAL_ORDERS_KEY, next);
+      return next;
+    });
+  }, []);
+
+  const adminConfirmSafePayPayment = useCallback(
+    async (orderId: string, reference?: string): Promise<Order> => {
+      if (!isAdmin && !isAppOwner) {
+        throw new Error('Only Admin or Owner can confirm Safe Pay payment received.');
+      }
+      const target = [...orders, ...localOrders].find((o) => o.id === orderId);
+      if (!target) {
+        throw new Error('Order record not found.');
+      }
+      if (target.status === 'cancelled') {
+        throw new Error('Cannot confirm payment on a cancelled order.');
+      }
+      const nowMs = Date.now();
+      const cleanRef =
+        (reference || '').trim() ||
+        target.paymentReference ||
+        `BANK-${(target.orderCode || target.id).replace(/[^A-Z0-9]/gi, '').slice(-8).toUpperCase()}`;
+
+      let verificationCode = target.verificationCode;
+      if (!verificationCode) {
+        const issued = await requestOrderVerificationCodeFromServer(target);
+        if (issued) verificationCode = issued;
+      }
+
+      const updatedOrder: Order = {
+        ...target,
+        status: 'confirmed',
+        escrowStatus: target.paymentType === 'safe_pay' ? 'held' : target.escrowStatus,
+        paidAtMs: target.paidAtMs || nowMs,
+        directPayStatus: 'paid',
+        paymentReference: cleanRef,
+        paymentVerifiedBy: `admin:${activeActorId || 'owner'}`,
+        verificationCode,
+      };
+
+      const baseLedger = buildTransactionLedgerFromOrder(updatedOrder);
+      const confirmedTx: TransactionLedgerRecord = {
+        ...baseLedger,
+        id: `tx_adm_${updatedOrder.id.toLowerCase().replace(/[^a-z0-9_-]/g, '_')}`,
+        paystackReference: cleanRef,
+        paymentStatus: updatedOrder.paymentType === 'safe_pay' ? 'held_escrow' : 'paid',
+        payoutStatus: updatedOrder.paymentType === 'safe_pay' ? 'pending' : 'not_applicable',
+        updatedAtMs: nowMs,
+      };
+
+      try {
+        await upsertFinancialRecordStrict('transactions', serializeTransactionRow(confirmedTx));
+      } catch {
+        // Non-blocking if ledger row already exists or offline
+      }
+
+      await Promise.allSettled([
+        upsertResilient('deliveries', serializeDeliveryRow(updatedOrder)),
+        upsertResilient('orders', serializeDeliveryRow(updatedOrder)),
+      ]);
+
+      setFsOrders((prev) =>
+        prev.some((o) => o.id === updatedOrder.id)
+          ? prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o))
+          : [updatedOrder, ...prev]
+      );
+      setLocalOrders((prev) => {
+        const next = [updatedOrder, ...prev.filter((o) => o.id !== updatedOrder.id)].slice(0, 100);
+        writeLocalJson(LOCAL_ORDERS_KEY, next);
+        return next;
+      });
+      setTransactions((prev) =>
+        prev.some((t) => t.id === confirmedTx.id || t.orderId === updatedOrder.id)
+          ? prev.map((t) =>
+              t.id === confirmedTx.id || t.orderId === updatedOrder.id ? confirmedTx : t
+            )
+          : [confirmedTx, ...prev]
+      );
+
+      logAdminAuditEvent({
+        action: 'CONFIRM_SAFE_PAY_PAYMENT',
+        actorId: activeActorId || 'admin',
+        actorName: isAppOwner ? 'Owner' : 'Admin',
+        actorRole: isAppOwner ? 'owner' : 'admin',
+        targetType: 'order',
+        targetId: updatedOrder.id,
+        summary: `Confirmed Safe Pay payment (${cleanRef}) for ${updatedOrder.orderCode} - ₦${Math.round(updatedOrder.totalAmount).toLocaleString('en-NG')}`,
+      });
+
+      emitAppNotification({
+        type: 'order_confirmed',
+        title: `PAID - IN ESCROW (${updatedOrder.orderCode})`,
+        message: buildAfterSafePayVendorMessage({
+          orderId: updatedOrder.orderCode,
+          itemName: updatedOrder.itemName,
+          sizeLabel: updatedOrder.variantLabel || updatedOrder.unit,
+          lockedPrice: updatedOrder.productPrice,
+          deliveryOption: updatedOrder.deliveryOption,
+          deliveryFee: updatedOrder.deliveryFee,
+          totalAmount: updatedOrder.totalAmount,
+        }),
+        vendorId: updatedOrder.vendorOwnerId || updatedOrder.stallId,
+        vendorName: updatedOrder.stallName,
+        stallId: updatedOrder.stallId,
+      });
+
+      return updatedOrder;
+    },
+    [isAdmin, isAppOwner, orders, localOrders, activeActorId, emitAppNotification]
   );
 
   const recordWhatsAppInquiryOrder = useCallback(
@@ -11150,6 +11652,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       orders,
       createOrder,
       markOrderPaidAfterVerification,
+      adminConfirmSafePayPayment,
+      attachOrderVerificationCode,
       recordWhatsAppInquiryOrder,
       vendorRespondToOrder,
       vendorMarkOrderDelivered,
@@ -11379,6 +11883,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       orders,
       createOrder,
       markOrderPaidAfterVerification,
+      adminConfirmSafePayPayment,
+      attachOrderVerificationCode,
       recordWhatsAppInquiryOrder,
       vendorRespondToOrder,
       vendorMarkOrderDelivered,

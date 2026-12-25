@@ -99,33 +99,75 @@ export interface PaystackVerifyResponse {
   error?: string;
 }
 
+export const FRIENDLY_PAYMENT_CONFIRM_MSG =
+  'We dey confirm your payment, refresh in few seconds.';
+
+async function safeParseJsonResponse<T>(
+  res: Response
+): Promise<{ ok: boolean; data: Partial<T> | null }> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  const text = await res.text().catch(() => '');
+  if (!text.trim()) {
+    return { ok: false, data: null };
+  }
+  const looksLikeJson =
+    contentType.includes('application/json') ||
+    text.trim().startsWith('{') ||
+    text.trim().startsWith('[');
+  if (!looksLikeJson) {
+    return { ok: false, data: null };
+  }
+  try {
+    return { ok: true, data: JSON.parse(text) as Partial<T> };
+  } catch {
+    return { ok: false, data: null };
+  }
+}
+
 export async function fetchPaystackConfig(): Promise<PaystackClientConfig> {
-  const res = await fetch('/api/paystack/config', { cache: 'no-store' });
-  const data = (await res.json()) as Partial<PaystackClientConfig>;
-  return {
-    ok: Boolean(data.ok),
-    configured: Boolean(data.configured),
-    publicKey: typeof data.publicKey === 'string' ? data.publicKey : '',
-    mode:
-      data.mode === 'live' || data.mode === 'test'
-        ? data.mode
-        : 'unconfigured',
-  };
+  try {
+    const res = await fetch('/api/paystack/config', { cache: 'no-store' });
+    const parsed = await safeParseJsonResponse<PaystackClientConfig>(res);
+    const data = parsed.data || {};
+    return {
+      ok: Boolean(parsed.ok && data.ok),
+      configured: Boolean(data.configured),
+      publicKey: typeof data.publicKey === 'string' ? data.publicKey : '',
+      mode:
+        data.mode === 'live' || data.mode === 'test'
+          ? data.mode
+          : 'unconfigured',
+    };
+  } catch {
+    return {
+      ok: false,
+      configured: false,
+      publicKey: '',
+      mode: 'unconfigured',
+    };
+  }
 }
 
 export async function initializePaystackTransaction(
   payload: PaystackInitializeRequest
 ): Promise<PaystackInitializeResponse> {
-  const res = await fetch('/api/paystack/initialize', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
-  const data = (await res.json()) as Partial<PaystackInitializeResponse>;
-  if (!res.ok || !data.ok || !data.reference || !data.publicKey) {
+  let res: Response;
+  try {
+    res = await fetch('/api/paystack/initialize', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    throw new Error(FRIENDLY_PAYMENT_CONFIRM_MSG);
+  }
+  const parsed = await safeParseJsonResponse<PaystackInitializeResponse>(res);
+  const data = parsed.data || {};
+  if (!parsed.ok || !res.ok || !data.ok || !data.reference || !data.publicKey) {
     throw new Error(
-      data.error ||
-        `Unable to start Paystack checkout (HTTP ${res.status}). Check PAYSTACK_SECRET_KEY and PAYSTACK_PUBLIC_KEY on the server.`
+      typeof data.error === 'string' && data.error.trim()
+        ? data.error
+        : FRIENDLY_PAYMENT_CONFIRM_MSG
     );
   }
   return data as PaystackInitializeResponse;
@@ -136,23 +178,55 @@ export async function verifyPaystackTransaction(
 ): Promise<PaystackVerifyResponse> {
   const cleanRef = (reference || '').trim();
   if (!cleanRef) {
-    throw new Error('Missing Paystack payment reference.');
+    throw new Error(FRIENDLY_PAYMENT_CONFIRM_MSG);
   }
-  const res = await fetch(
-    `/api/paystack/verify/${encodeURIComponent(cleanRef)}`,
-    { cache: 'no-store' }
-  );
-  const data = (await res.json()) as Partial<PaystackVerifyResponse>;
-  if (!res.ok && res.status >= 500) {
-    throw new Error(
-      data.error || `Server could not verify payment (HTTP ${res.status}).`
+  let res: Response;
+  try {
+    res = await fetch(
+      `/api/paystack/verify/${encodeURIComponent(cleanRef)}`,
+      { cache: 'no-store' }
     );
+  } catch {
+    return {
+      ok: false,
+      verified: false,
+      status: 'pending',
+      reference: cleanRef,
+      message: FRIENDLY_PAYMENT_CONFIRM_MSG,
+    };
+  }
+  const parsed = await safeParseJsonResponse<PaystackVerifyResponse>(res);
+  if (!parsed.ok || !parsed.data) {
+    return {
+      ok: false,
+      verified: false,
+      status: 'pending',
+      reference: cleanRef,
+      message: FRIENDLY_PAYMENT_CONFIRM_MSG,
+    };
+  }
+  const data = parsed.data;
+  if (!res.ok && res.status >= 500) {
+    return {
+      ok: false,
+      verified: false,
+      status: 'pending',
+      reference: cleanRef,
+      message:
+        typeof data.message === 'string' && data.message.trim()
+          ? data.message
+          : FRIENDLY_PAYMENT_CONFIRM_MSG,
+      error:
+        typeof data.error === 'string' && !/unexpected token|json/i.test(data.error)
+          ? data.error
+          : FRIENDLY_PAYMENT_CONFIRM_MSG,
+    };
   }
   return {
     ok: Boolean(data.ok),
     verified: Boolean(data.verified),
     alreadyProcessed: Boolean(data.alreadyProcessed),
-    status: data.status || (data.verified ? 'success' : 'failed'),
+    status: data.status || (data.verified ? 'success' : 'pending'),
     reference: data.reference || cleanRef,
     amountNaira: data.amountNaira,
     purpose: data.purpose,

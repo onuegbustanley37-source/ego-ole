@@ -1,6 +1,7 @@
 import React from 'react';
 import { BadgeCheck, Check, ShieldCheck, Star } from 'lucide-react';
 import { Order } from '../types/market';
+import { getUnifiedOrderPaymentState } from '../lib/receipt';
 
 export const VerifiedVendorBadge: React.FC<{
   compact?: boolean;
@@ -73,28 +74,28 @@ export const BuyerProtectionNotice: React.FC<{
 };
 
 export interface EscrowStepState {
-  currentStepIndex: number; // 0: Paid, 1: In Escrow, 2: Delivered, 3: Released
+  currentStepIndex: number; // -1: Awaiting Verification, 0: Paid, 1: In Escrow, 2: Delivered, 3: Released
   isDisputed: boolean;
   isCancelled: boolean;
+  isAwaitingVerification: boolean;
 }
 
 export function getEscrowStepState(order?: Partial<Order> | null): EscrowStepState {
   if (!order) {
-    return { currentStepIndex: 1, isDisputed: false, isCancelled: false };
+    return {
+      currentStepIndex: -1,
+      isDisputed: false,
+      isCancelled: false,
+      isAwaitingVerification: true,
+    };
   }
-  const isCancelled = order.status === 'cancelled';
-  const isDisputed =
-    order.deliveryStatus === 'disputed' || order.escrowStatus === 'on_hold_dispute';
-  const isReleased =
-    order.escrowStatus === 'released' ||
-    order.deliveryStatus === 'confirmed_by_buyer' ||
-    order.status === 'completed';
-  const isDelivered = order.deliveryStatus === 'delivered';
-
-  if (isReleased) return { currentStepIndex: 3, isDisputed: false, isCancelled };
-  if (isDisputed) return { currentStepIndex: 1, isDisputed: true, isCancelled };
-  if (isDelivered) return { currentStepIndex: 2, isDisputed: false, isCancelled };
-  return { currentStepIndex: 1, isDisputed: false, isCancelled };
+  const unified = getUnifiedOrderPaymentState(order);
+  return {
+    currentStepIndex: unified.escrowStepIndex,
+    isDisputed: unified.isDisputed,
+    isCancelled: unified.isCancelled,
+    isAwaitingVerification: !unified.isPaid && !unified.isCancelled,
+  };
 }
 
 const ESCROW_STEPS = [
@@ -110,8 +111,13 @@ export const EscrowProgressStepper: React.FC<{
   compact?: boolean;
   className?: string;
 }> = ({ order, previewMode = false, compact = false, className = '' }) => {
-  const { currentStepIndex, isDisputed, isCancelled } = previewMode
-    ? { currentStepIndex: 1, isDisputed: false, isCancelled: false }
+  const { currentStepIndex, isDisputed, isCancelled, isAwaitingVerification } = previewMode
+    ? {
+        currentStepIndex: 1,
+        isDisputed: false,
+        isCancelled: false,
+        isAwaitingVerification: false,
+      }
     : getEscrowStepState(order);
 
   return (
@@ -129,6 +135,10 @@ export const EscrowProgressStepper: React.FC<{
           <span className="text-[11px] font-bold text-[#DC2626]">Cancelled / Refunded</span>
         ) : isDisputed ? (
           <span className="text-[11px] font-bold text-[#DC2626]">Disputed · Held Safely</span>
+        ) : isAwaitingVerification ? (
+          <span className="text-[11px] font-extrabold text-[#A16207] dark:text-[#FACC15]">
+            Awaiting Verification
+          </span>
         ) : previewMode ? (
           <span className="text-[11px] font-semibold text-[#475569] dark:text-[#94A3B8]">
             Paid &rarr; In Escrow &rarr; Delivered &rarr; Released
@@ -138,8 +148,8 @@ export const EscrowProgressStepper: React.FC<{
 
       <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
         {ESCROW_STEPS.map((step, idx) => {
-          const completed = !isCancelled && idx <= currentStepIndex;
-          const isCurrent = !isCancelled && idx === currentStepIndex;
+          const completed = !isCancelled && currentStepIndex >= 0 && idx <= currentStepIndex;
+          const isCurrent = !isCancelled && currentStepIndex >= 0 && idx === currentStepIndex;
           const disputedPause = isDisputed && idx === 1;
 
           return (
@@ -164,7 +174,7 @@ export const EscrowProgressStepper: React.FC<{
                   className={`h-0.5 flex-1 rounded-full ${
                     idx === ESCROW_STEPS.length - 1
                       ? 'bg-transparent'
-                      : idx < currentStepIndex && !isCancelled
+                      : !isCancelled && currentStepIndex >= 0 && idx < currentStepIndex
                         ? 'bg-[#16A34A]'
                         : 'bg-[#E2E8F0] dark:bg-[#262626]'
                   }`}

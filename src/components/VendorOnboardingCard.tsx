@@ -6,7 +6,12 @@ import {
   Camera,
   Check,
   CheckCircle2,
+  Copy,
+  CreditCard,
+  Eye,
+  EyeOff,
   ImagePlus,
+  Landmark,
   Lock,
   MapPin,
   MessageCircle,
@@ -27,13 +32,16 @@ import {
   STATE_LGAS,
 } from '../data/igboMarkets';
 import { SubmitVendorOnboardingResult, useMarket } from '../context/MarketContext';
+import { cleanAccountDigits, isOwnerSafePayAccount, NIGERIAN_BANKS } from '../lib/bankUtils';
 import {
   compressImageForStorageUpload,
   formatUploadErrorMessage,
 } from '../lib/imageUpload';
 import { BUYER_CANNOT_CHANGE_PICTURE_MSG, isPureBuyerSession } from '../lib/picturePermissions';
 import { uploadStallImageToStorage } from '../lib/supabase';
-import { cleanDigits, isValidPin } from '../lib/phoneAuth';
+import { cleanDigits, isValidPin, normalizeVendorPhone } from '../lib/phoneAuth';
+import { formatNaira, getLocalYmdDate } from '../lib/utils';
+import { DEFAULT_GRACE_PERIOD_DAYS, getPlanFromCatalog } from '../lib/vendorPlans';
 import {
   ItemCategory,
   SECity,
@@ -53,9 +61,20 @@ import { VendorPricingSection } from './VendorPricingSection';
 
 interface VendorOnboardingCardProps {
   compact?: boolean;
+  mode?: 'vendor' | 'admin';
+  defaultOpen?: boolean;
+  onAdminComplete?: (result: SubmitVendorOnboardingResult) => void;
+  onCancel?: () => void;
+  collectedByAdminName?: string;
 }
 
 type FormStep = 1 | 2 | 3 | 4;
+type AdminPlanPaymentStatus =
+  | 'free_trial'
+  | 'paid_cash'
+  | 'paid_transfer'
+  | 'paid_paystack'
+  | 'not_paid_yet';
 
 const STEP_LABELS: Array<{ step: FormStep; shortLabel: string }> = [
   { step: 1, shortLabel: 'Name & Phone' },
@@ -68,19 +87,30 @@ const QUICK_CATEGORY_CHIPS: ItemCategory[] = ITEM_CATEGORIES.slice(0, 10);
 
 export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   compact = false,
+  mode = 'vendor',
+  defaultOpen = false,
+  onAdminComplete,
+  onCancel,
+  collectedByAdminName,
 }) => {
+  const isAdminMode = mode === 'admin';
   const {
     currentVendor,
     currentBuyer,
     activeActorId,
     isAdmin,
+    isAppOwner,
     markets,
+    stalls,
+    vendors,
+    vendorPlanDefinitions,
+    paymentSettings,
     selectedCity,
     selectedState,
     submitVendorOnboardingRequest,
   } = useMarket();
 
-  const isPureBuyer = isPureBuyerSession({
+  const isPureBuyer = !isAdminMode && isPureBuyerSession({
     isAdmin,
     currentVendor,
     currentBuyer,
@@ -105,9 +135,10 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   const initialLga: string = STATE_LGAS[initialState]?.[0] || 'Awka South';
 
   const location = useLocation();
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(Boolean(defaultOpen || isAdminMode));
 
   useEffect(() => {
+    if (isAdminMode) return undefined;
     if (location.hash === '#become-a-vendor') {
       setFormOpen(true);
       const timer = window.setTimeout(() => {
@@ -116,17 +147,19 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
       return () => window.clearTimeout(timer);
     }
     return undefined;
-  }, [location.hash]);
+  }, [location.hash, isAdminMode]);
   const [step, setStep] = useState<FormStep>(1);
 
   // Step 1: Full Name + Phone (+ optional PIN)
   const [name, setName] = useState(
-    currentVendor?.brandName && !currentVendor.brandName.startsWith('Vendor ')
+    !isAdminMode && currentVendor?.brandName && !currentVendor.brandName.startsWith('Vendor ')
       ? currentVendor.brandName
       : ''
   );
-  const [phone, setPhone] = useState(currentVendor?.phone || '');
+  const [phone, setPhone] = useState(!isAdminMode ? currentVendor?.phone || '' : '');
   const [pin, setPin] = useState('');
+  const [showPin, setShowPin] = useState(false);
+  const [confirmAddToExistingVendor, setConfirmAddToExistingVendor] = useState(false);
 
   // Step 2: State + LGA + Town + Market
   const [vendorState, setVendorState] = useState<SEState>(initialState);
@@ -146,16 +179,97 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
     EMPTY_SOUTH_EAST_DELIVERY_VALUE
   );
 
-  // Step 4: Upload Stall Picture
+  // Step 4: Upload Stall Picture + Optional Payout Bank Details
   const [stallImage, setStallImage] = useState('');
   const [pendingCropFile, setPendingCropFile] = useState<File | null>(null);
   const [cropModalOpen, setCropModalOpen] = useState(false);
   const [processingImg, setProcessingImg] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [payoutBankName, setPayoutBankName] = useState('');
+  const [payoutAccountNumber, setPayoutAccountNumber] = useState('');
+  const [payoutAccountName, setPayoutAccountName] = useState('');
+
+  // Admin Mode: Plan & Payment controls (prices read strictly from vendorPlanDefinitions)
+  const activePlanList = useMemo(
+    () => vendorPlanDefinitions.filter((p) => p.isActive !== false),
+    [vendorPlanDefinitions]
+  );
+  const defaultStarterPlanId = useMemo(
+    () =>
+      activePlanList.find((p) => p.id === 'starter_trial' || p.amountNaira === 0)?.id ||
+      activePlanList[0]?.id ||
+      'starter_trial',
+    [activePlanList]
+  );
+  const [selectedPlanId, setSelectedPlanId] = useState<string>(defaultStarterPlanId);
+  const [planPaymentStatus, setPlanPaymentStatus] =
+    useState<AdminPlanPaymentStatus>('free_trial');
+  const [paidAmount, setPaidAmount] = useState<string>('0');
+  const [paidDate, setPaidDate] = useState<string>(() => getLocalYmdDate());
+  const [collectorAdmin, setCollectorAdmin] = useState<string>(
+    collectedByAdminName || activeActorId || (isAppOwner ? 'Owner' : 'Admin')
+  );
+  const [copiedLogin, setCopiedLogin] = useState(false);
+
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [submittedResult, setSubmittedResult] = useState<SubmitVendorOnboardingResult | null>(null);
+
+  const selectedPlanDef = useMemo(() => {
+    const effectiveId =
+      planPaymentStatus === 'not_paid_yet' ? defaultStarterPlanId : selectedPlanId || defaultStarterPlanId;
+    return getPlanFromCatalog(vendorPlanDefinitions, effectiveId);
+  }, [vendorPlanDefinitions, selectedPlanId, planPaymentStatus, defaultStarterPlanId]);
+
+  useEffect(() => {
+    if (!selectedPlanId && defaultStarterPlanId) {
+      setSelectedPlanId(defaultStarterPlanId);
+    }
+  }, [defaultStarterPlanId, selectedPlanId]);
+
+  useEffect(() => {
+    const isPaid =
+      planPaymentStatus === 'paid_cash' ||
+      planPaymentStatus === 'paid_transfer' ||
+      planPaymentStatus === 'paid_paystack';
+    if (isPaid) {
+      setPaidAmount(String(Math.round(selectedPlanDef.amountNaira || 0)));
+    }
+  }, [planPaymentStatus, selectedPlanDef.amountNaira]);
+
+  // Detect existing vendor account & stall by entered phone (prevents duplicate vendor accounts)
+  const existingPhoneMatch = useMemo(() => {
+    const normalized = normalizeVendorPhone(phone);
+    if (normalized.length < 10) return null;
+    const matchedVendor = vendors.find(
+      (v) => v.role !== 'admin' && normalizeVendorPhone(v.phone) === normalized
+    );
+    const matchedStall = stalls.find(
+      (s) =>
+        normalizeVendorPhone(s.phone || '') === normalized ||
+        (matchedVendor && (s.vendorId === matchedVendor.id || s.ownerId === matchedVendor.id))
+    );
+    if (!matchedVendor && !matchedStall) return null;
+    return {
+      vendor: matchedVendor,
+      stallName: matchedStall?.stallName || matchedVendor?.brandName || matchedVendor?.fullName || normalized,
+    };
+  }, [phone, vendors, stalls]);
+
+  useEffect(() => {
+    setConfirmAddToExistingVendor(false);
+  }, [phone]);
+
+  const computedExpiryDateStr = useMemo(() => {
+    if (!selectedPlanDef || !selectedPlanDef.durationHours) return '—';
+    const expMs = Date.now() + selectedPlanDef.durationHours * 3600000;
+    return new Date(expMs).toLocaleDateString('en-NG', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  }, [selectedPlanDef]);
 
   const availableTowns = useMemo(
     () => getTownsForStateAndLga(vendorState, vendorLga, markets),
@@ -222,6 +336,12 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         setError('Stall PIN must be 4 digits (or leave blank to use last 4 digits of phone).');
         return false;
       }
+      if (existingPhoneMatch && !confirmAddToExistingVendor) {
+        setError(
+          `Please confirm you want to add another stall to existing vendor "${existingPhoneMatch.stallName}" (tick the box below).`
+        );
+        return false;
+      }
     } else if (targetStep === 2) {
       if (!vendorState) {
         setError('Please select your State.');
@@ -257,16 +377,67 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         setError('Please select your Target Audience Area.');
         return false;
       }
-      if (
-        deliveryConfig.offersDelivery &&
-        !deliveryConfig.deliveryInMarketEnabled &&
-        !deliveryConfig.deliveryInTownEnabled &&
-        !deliveryConfig.deliveryInLgaEnabled &&
-        !deliveryConfig.deliveryInStateEnabled &&
-        !deliveryConfig.deliveryOtherSEEnabled
-      ) {
-        setError('Please select at least one Delivery Coverage level and enter its Delivery Fee.');
-        return false;
+      if (deliveryConfig.offersDelivery) {
+        const tickedTiers: Array<{ label: string; enabled: boolean; fee: string }> = [
+          {
+            label: 'My Market Only',
+            enabled: deliveryConfig.deliveryInMarketEnabled,
+            fee: deliveryConfig.deliveryInMarketFee,
+          },
+          {
+            label: 'My Town Only',
+            enabled: deliveryConfig.deliveryInTownEnabled,
+            fee: deliveryConfig.deliveryInTownFee,
+          },
+          {
+            label: 'My LGA Only',
+            enabled: deliveryConfig.deliveryInLgaEnabled,
+            fee: deliveryConfig.deliveryInLgaFee,
+          },
+          {
+            label: 'My State Only',
+            enabled: deliveryConfig.deliveryInStateEnabled,
+            fee: deliveryConfig.deliveryInStateFee,
+          },
+          {
+            label: 'All South East',
+            enabled: deliveryConfig.deliveryOtherSEEnabled,
+            fee: deliveryConfig.deliveryOtherSEFee,
+          },
+        ];
+        const enabledOnes = tickedTiers.filter((t) => t.enabled);
+        if (enabledOnes.length === 0) {
+          setError('Please select at least one Delivery Coverage level and enter its Delivery Fee.');
+          return false;
+        }
+        const missingFee = enabledOnes.find((t) => t.fee.trim() === '' || Number(t.fee) < 0 || Number.isNaN(Number(t.fee)));
+        if (missingFee) {
+          setError(`Please enter a Delivery Fee (₦) for "${missingFee.label}".`);
+          return false;
+        }
+      }
+    } else if (targetStep === 4) {
+      const bName = payoutBankName.trim();
+      const bNum = cleanAccountDigits(payoutAccountNumber);
+      const bAcctName = payoutAccountName.trim();
+      const anyBank = Boolean(bName || bNum || bAcctName);
+      if (anyBank) {
+        if (!bName) {
+          setError('Please select a Bank Name in Payout Bank Details (or clear all 3 bank fields).');
+          return false;
+        }
+        if (bNum.length !== 10) {
+          setError('Account Number must be exactly 10 digits.');
+          return false;
+        }
+        if (isOwnerSafePayAccount(bNum, paymentSettings.accountNumber)) {
+          setError("Enter the vendor's own bank account number, NOT the EGO OLE SafePay account.");
+          return false;
+        }
+        if (bAcctName.length < 2) {
+          setError('Please enter Account Name in Payout Bank Details.');
+          return false;
+        }
       }
     }
     return true;
@@ -339,6 +510,10 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
       setStep(3);
       return;
     }
+    if (!validateStep(4)) {
+      setStep(4);
+      return;
+    }
 
     setSubmitting(true);
     setError(null);
@@ -377,7 +552,15 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
               ? 'Online Stall'
               : selectedMarketObj?.name || '';
 
+      const isPaidStatus =
+        isAdminMode &&
+        (planPaymentStatus === 'paid_cash' ||
+          planPaymentStatus === 'paid_transfer' ||
+          planPaymentStatus === 'paid_paystack');
+
       const result = await submitVendorOnboardingRequest({
+        mode: isAdminMode ? 'admin' : 'vendor',
+        allowExistingVendor: Boolean(existingPhoneMatch && confirmAddToExistingVendor),
         name: name.trim(),
         phone: cleanDigits(phone),
         pin: pin.trim() || undefined,
@@ -420,6 +603,18 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         deliveryOtherSEEnabled:
           deliveryConfig.offersDelivery && deliveryConfig.deliveryOtherSEEnabled,
         deliveryOtherSEFee: feeAllSe,
+        bankName: payoutBankName.trim() || undefined,
+        accountNumber: cleanAccountDigits(payoutAccountNumber) || undefined,
+        accountName: payoutAccountName.trim() || undefined,
+        ...(isAdminMode
+          ? {
+              planId: planPaymentStatus === 'not_paid_yet' ? defaultStarterPlanId : selectedPlanId,
+              paymentStatus: planPaymentStatus,
+              paidAmount: isPaidStatus ? Math.max(0, Math.round(Number(paidAmount) || 0)) : undefined,
+              paidDate: isPaidStatus ? paidDate : undefined,
+              collectedByAdmin: isPaidStatus ? collectorAdmin.trim() || undefined : undefined,
+            }
+          : {}),
       });
       setSubmittedResult(result);
     } catch (err) {
@@ -433,10 +628,65 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
     }
   };
 
+  const handleCopyLoginDetails = async () => {
+    if (!submittedResult) return;
+    const text = [
+      'EGO OLE Vendor Login Details',
+      `Stall Name: ${submittedResult.stall.stallName}`,
+      `Market & State: ${submittedResult.stall.marketName} (${submittedResult.stall.state})`,
+      `Login Phone: ${submittedResult.vendor.phone}`,
+      `4-Digit PIN: ${submittedResult.pinUsed}`,
+      submittedResult.planName ? `Plan: ${submittedResult.planName}` : '',
+      submittedResult.planExpiresAt
+        ? `Plan Expiry: ${new Date(submittedResult.planExpiresAt).toLocaleDateString('en-NG')}`
+        : '',
+      typeof window !== 'undefined' ? `Login: ${window.location.origin}/vendor/dashboard` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedLogin(true);
+      window.setTimeout(() => setCopiedLogin(false), 2500);
+    } catch {
+      setCopiedLogin(false);
+    }
+  };
+
+  const resetFormForAnother = () => {
+    setSubmittedResult(null);
+    setStep(1);
+    setName('');
+    setPhone('');
+    setPin('');
+    setShowPin(false);
+    setConfirmAddToExistingVendor(false);
+    setStallName('');
+    setWhatTheySell('');
+    setSelectedCategories(['Foodstuff']);
+    setDeliveryConfig(EMPTY_SOUTH_EAST_DELIVERY_VALUE);
+    setStallImage('');
+    setPayoutBankName('');
+    setPayoutAccountNumber('');
+    setPayoutAccountName('');
+    setSelectedPlanId(defaultStarterPlanId);
+    setPlanPaymentStatus('free_trial');
+    setPaidAmount('0');
+    setPaidDate(getLocalYmdDate());
+    setError(null);
+    setFormOpen(true);
+  };
+
   return (
     <section
-      id="become-a-vendor"
-      className={compact ? 'mx-auto max-w-lg px-4 sm:px-6' : 'mx-auto max-w-7xl px-4 sm:px-6'}
+      id={isAdminMode ? undefined : 'become-a-vendor'}
+      className={
+        isAdminMode
+          ? 'w-full'
+          : compact
+            ? 'mx-auto max-w-lg px-4 sm:px-6'
+            : 'mx-auto max-w-7xl px-4 sm:px-6'
+      }
     >
       {/* Hidden Gallery / Camera file input */}
       <input
@@ -460,11 +710,11 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
       />
 
       <div className="rounded-2xl border-2 border-[#D4AF37] bg-[#FFFFFF] text-[#0A0A0A] overflow-hidden shadow-md">
-        {/* Compact Black #0A0A0A Header: ONLY ONE Main Apply Button + Small Grey Help Link Below */}
+        {/* Compact Black #0A0A0A Header: Public Apply Button OR Admin Mode Header */}
         <div
           className={`bg-[#0A0A0A] text-[#FFFFFF] ${isExpanded ? 'border-b-2 border-[#D4AF37]' : ''} ${
-            compact
-              ? 'p-5 space-y-4'
+            compact || isAdminMode
+              ? 'p-5 space-y-4 sm:space-y-0 sm:flex sm:items-center sm:justify-between gap-4'
               : 'p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-5'
           }`}
         >
@@ -473,49 +723,67 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
             <div className="min-w-0 space-y-1">
               <span className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#0A0A0A]">
                 <Store className="h-3.5 w-3.5" />
-                Vendor Onboarding
+                {isAdminMode ? 'Admin Mode' : 'Vendor Onboarding'}
               </span>
               <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#FFFFFF]">
-                Become a Vendor on EGO OLE
+                {isAdminMode
+                  ? 'Create Stall for Vendor (Admin Mode)'
+                  : 'Become a Vendor on EGO OLE'}
               </h2>
               <p className="text-xs sm:text-sm text-[#CCCCCC]">
-                Open your market stall inside the app in under 2 minutes across South East Nigeria.
+                {isAdminMode
+                  ? 'Uses the exact same 4-step vendor onboarding form & database. Stall becomes ACTIVE immediately.'
+                  : 'Open your market stall inside the app in under 2 minutes across South East Nigeria.'}
               </p>
             </div>
           </div>
 
-          <div
-            className={
-              compact
-                ? 'flex flex-col items-stretch gap-2'
-                : 'flex flex-col items-stretch sm:items-end gap-2 shrink-0'
-            }
-          >
-            {/* SINGLE PRIMARY APPLY CTA BUTTON */}
-            <button
-              type="button"
-              aria-expanded={isExpanded}
-              onClick={handleOpenForm}
-              data-testid="vendor-apply-main-btn"
-              className="inline-flex items-center justify-center gap-2 min-h-[48px] px-6 py-3 rounded-xl bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 active:scale-[0.99] text-[#FFFFFF] text-sm sm:text-base font-extrabold transition-all shadow-lg cursor-pointer"
+          {isAdminMode ? (
+            <div className="flex items-center gap-2 shrink-0">
+              {onCancel && (
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  className="inline-flex items-center justify-center min-h-[42px] px-4 rounded-xl border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37]/10 text-xs font-extrabold cursor-pointer"
+                >
+                  Close
+                </button>
+              )}
+            </div>
+          ) : (
+            <div
+              className={
+                compact
+                  ? 'flex flex-col items-stretch gap-2'
+                  : 'flex flex-col items-stretch sm:items-end gap-2 shrink-0'
+              }
             >
-              <span>APPLY NOW - Open My Stall →</span>
-            </button>
-
-            {/* Small Grey Help Text Link Below (NOT a button) */}
-            <p className="text-xs text-[#9CA3AF] text-center sm:text-right flex items-center justify-center sm:justify-end gap-1.5">
-              <span>Need help to apply?</span>
-              <a
-                href={VENDOR_WHATSAPP_ONBOARDING_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 text-[#9CA3AF] hover:text-[#25D366] underline underline-offset-2 transition-colors"
+              {/* SINGLE PRIMARY APPLY CTA BUTTON */}
+              <button
+                type="button"
+                aria-expanded={isExpanded}
+                onClick={handleOpenForm}
+                data-testid="vendor-apply-main-btn"
+                className="inline-flex items-center justify-center gap-2 min-h-[48px] px-6 py-3 rounded-xl bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 active:scale-[0.99] text-[#FFFFFF] text-sm sm:text-base font-extrabold transition-all shadow-lg cursor-pointer"
               >
-                <MessageCircle className="h-3.5 w-3.5 text-[#25D366] shrink-0" />
-                <span>Chat with us on WhatsApp</span>
-              </a>
-            </p>
-          </div>
+                <span>APPLY NOW - Open My Stall →</span>
+              </button>
+
+              {/* Small Grey Help Text Link Below (NOT a button) */}
+              <p className="text-xs text-[#9CA3AF] text-center sm:text-right flex items-center justify-center sm:justify-end gap-1.5">
+                <span>Need help to apply?</span>
+                <a
+                  href={VENDOR_WHATSAPP_ONBOARDING_URL}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-[#9CA3AF] hover:text-[#25D366] underline underline-offset-2 transition-colors"
+                >
+                  <MessageCircle className="h-3.5 w-3.5 text-[#25D366] shrink-0" />
+                  <span>Chat with us on WhatsApp</span>
+                </a>
+              </p>
+            </div>
+          )}
         </div>
 
         {/* Expandable Inside-App Multi-Step Form */}
@@ -541,15 +809,33 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                       </span>
                       <div className="space-y-1">
                         <p className="text-base sm:text-xl font-extrabold text-[#D4AF37]">
-                          Application Sent ✅ We go review in 24hrs
+                          {isAdminMode
+                            ? 'Stall Created & ACTIVE Immediately ✅'
+                            : 'Application Sent ✅ We go review in 24hrs'}
                         </p>
                         <p className="text-xs sm:text-sm text-[#F5F5F5]/90">
-                          Your Vendor Account and Stall{' '}
-                          <span className="font-bold text-[#FFFFFF]">
-                            ({submittedResult.stall.stallName} — {submittedResult.stall.marketName})
-                          </span>{' '}
-                          have been created and added under{' '}
-                          <span className="font-bold text-[#D4AF37]">My Stall</span> in your Profile.
+                          {isAdminMode ? (
+                            <>
+                              Stall{' '}
+                              <span className="font-bold text-[#FFFFFF]">
+                                {submittedResult.stall.stallName} ({submittedResult.stall.marketName},{' '}
+                                {submittedResult.stall.state})
+                              </span>{' '}
+                              is live now.{' '}
+                              {submittedResult.reusedExistingVendor
+                                ? 'Linked to existing vendor account (no duplicate created).'
+                                : 'New vendor account created.'}
+                            </>
+                          ) : (
+                            <>
+                              Application sent, we go review in 24hrs. Your stall{' '}
+                              <span className="font-bold text-[#FFFFFF]">
+                                ({submittedResult.stall.stallName} — {submittedResult.stall.marketName})
+                              </span>{' '}
+                              is saved as <span className="font-bold text-[#D4AF37]">Pending Review</span> under{' '}
+                              <span className="font-bold text-[#D4AF37]">My Stall</span> in your Profile.
+                            </>
+                          )}
                         </p>
                       </div>
                     </div>
@@ -572,52 +858,121 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                         {submittedResult.vendor.phone} · PIN: {submittedResult.pinUsed}
                       </span>
                     </div>
+                    {isAdminMode && submittedResult.planName && (
+                      <div className="sm:col-span-3 pt-2 border-t border-[#2A2A2A] flex flex-wrap gap-4">
+                        <span>
+                          <span className="text-[#9CA3AF]">Plan:</span>{' '}
+                          <span className="font-extrabold text-[#FFFFFF]">{submittedResult.planName}</span>
+                        </span>
+                        {submittedResult.planExpiresAt && (
+                          <span>
+                            <span className="text-[#9CA3AF]">Expiry Date:</span>{' '}
+                            <span className="font-extrabold text-[#D4AF37]">
+                              {new Date(submittedResult.planExpiresAt).toLocaleDateString('en-NG', {
+                                day: 'numeric',
+                                month: 'short',
+                                year: 'numeric',
+                              })}
+                            </span>
+                          </span>
+                        )}
+                        <span>
+                          <span className="text-[#9CA3AF]">Status:</span>{' '}
+                          <span className="font-extrabold text-[#4ADE80]">ACTIVE</span>
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3 pt-1">
-                    <Button
-                      asChild
-                      className="min-h-[46px] bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold px-6"
-                    >
-                      <Link to="/vendor/dashboard">
-                        <Store className="h-4 w-4" />
-                        Go to My Stall
-                        <ArrowRight className="h-4 w-4" />
-                      </Link>
-                    </Button>
-                    <Button
-                      asChild
-                      variant="outline"
-                      className="min-h-[46px] border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] font-extrabold px-5"
-                    >
-                      <Link to="/profile">
-                        View My Stall in Profile
-                      </Link>
-                    </Button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSubmittedResult(null);
-                        setFormOpen(false);
-                      }}
-                      className="text-xs font-bold text-[#9CA3AF] hover:text-[#FFFFFF] underline underline-offset-2 ml-auto cursor-pointer"
-                    >
-                      Close
-                    </button>
+                    {isAdminMode ? (
+                      <>
+                        <Button
+                          type="button"
+                          onClick={() => void handleCopyLoginDetails()}
+                          className="min-h-[46px] bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] font-extrabold px-5"
+                        >
+                          <Copy className="h-4 w-4" />
+                          {copiedLogin ? 'Copied Login Details!' : 'Copy Login Details'}
+                        </Button>
+                        {onAdminComplete && (
+                          <Button
+                            type="button"
+                            onClick={() => onAdminComplete(submittedResult)}
+                            className="min-h-[46px] bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold px-6"
+                          >
+                            <Package className="h-4 w-4" />
+                            Open Stall &amp; Add Products
+                            <ArrowRight className="h-4 w-4" />
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={resetFormForAnother}
+                          className="min-h-[46px] border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] font-extrabold px-5"
+                        >
+                          Create Another Stall
+                        </Button>
+                        {onCancel && (
+                          <button
+                            type="button"
+                            onClick={onCancel}
+                            className="text-xs font-bold text-[#9CA3AF] hover:text-[#FFFFFF] underline underline-offset-2 ml-auto cursor-pointer"
+                          >
+                            Close
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <Button
+                          asChild
+                          className="min-h-[46px] bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold px-6"
+                        >
+                          <Link to="/vendor/dashboard">
+                            <Store className="h-4 w-4" />
+                            Go to My Stall
+                            <ArrowRight className="h-4 w-4" />
+                          </Link>
+                        </Button>
+                        <Button
+                          asChild
+                          variant="outline"
+                          className="min-h-[46px] border-[#D4AF37] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] font-extrabold px-5"
+                        >
+                          <Link to="/profile">
+                            View My Stall in Profile
+                          </Link>
+                        </Button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubmittedResult(null);
+                            setFormOpen(false);
+                          }}
+                          className="text-xs font-bold text-[#9CA3AF] hover:text-[#FFFFFF] underline underline-offset-2 ml-auto cursor-pointer"
+                        >
+                          Close
+                        </button>
+                      </>
+                    )}
                   </div>
 
-                  <p className="text-xs text-[#9CA3AF] flex items-center gap-1.5 pt-1">
-                    <span>Need help?</span>
-                    <a
-                      href={VENDOR_WHATSAPP_ONBOARDING_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-[#9CA3AF] hover:text-[#25D366] underline underline-offset-2"
-                    >
-                      <MessageCircle className="h-3.5 w-3.5 text-[#25D366] shrink-0" />
-                      <span>Chat with us on WhatsApp</span>
-                    </a>
-                  </p>
+                  {!isAdminMode && (
+                    <p className="text-xs text-[#9CA3AF] flex items-center gap-1.5 pt-1">
+                      <span>Need help?</span>
+                      <a
+                        href={VENDOR_WHATSAPP_ONBOARDING_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-[#9CA3AF] hover:text-[#25D366] underline underline-offset-2"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5 text-[#25D366] shrink-0" />
+                        <span>Chat with us on WhatsApp</span>
+                      </a>
+                    </p>
+                  )}
                 </div>
               ) : (
                 <form onSubmit={handleSubmit} className="space-y-5">
@@ -625,19 +980,35 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h3 className="text-base sm:text-lg font-extrabold text-[#0A0A0A]">
-                        Open Your Stall on EGO OLE — Step {step} of 4
+                        {isAdminMode
+                          ? `Create Stall for Vendor (Admin Mode) — Step ${step} of 4`
+                          : `Open Your Stall on EGO OLE — Step ${step} of 4`}
                       </h3>
                       <p className="text-xs text-[#555555]">
-                        Complete inside the app. Your Vendor Account is created immediately on submit.
+                        {isAdminMode
+                          ? 'Stall becomes ACTIVE immediately after submit. No 24hr review wait.'
+                          : 'Application sent, we go review in 24hrs before your stall goes live.'}
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setFormOpen(false)}
-                      className="text-xs font-bold text-[#555555] hover:text-[#0A0A0A] underline underline-offset-2 cursor-pointer"
-                    >
-                      Hide form
-                    </button>
+                    {isAdminMode ? (
+                      onCancel && (
+                        <button
+                          type="button"
+                          onClick={onCancel}
+                          className="text-xs font-bold text-[#555555] hover:text-[#0A0A0A] underline underline-offset-2 cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      )
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setFormOpen(false)}
+                        className="text-xs font-bold text-[#555555] hover:text-[#0A0A0A] underline underline-offset-2 cursor-pointer"
+                      >
+                        Hide form
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -719,19 +1090,49 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                           <Lock className="h-3.5 w-3.5 text-[#D4AF37]" />
                           4-Digit Stall PIN (Optional)
                         </label>
-                        <Input
-                          type="password"
-                          inputMode="numeric"
-                          maxLength={4}
-                          value={pin}
-                          onChange={(e) => {
-                            setPin(cleanDigits(e.target.value).slice(0, 4));
-                            if (error) setError(null);
-                          }}
-                          placeholder="Blank = last 4 phone digits"
-                          className="h-11 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
-                        />
+                        <div className="relative">
+                          <Input
+                            type={showPin ? 'text' : 'password'}
+                            inputMode="numeric"
+                            maxLength={4}
+                            value={pin}
+                            onChange={(e) => {
+                              setPin(cleanDigits(e.target.value).slice(0, 4));
+                              if (error) setError(null);
+                            }}
+                            placeholder="Blank = last 4 phone digits"
+                            className="h-11 pr-10 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPin((prev) => !prev)}
+                            aria-label={showPin ? 'Hide PIN' : 'Show PIN'}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-[#555555] hover:text-[#0A0A0A] cursor-pointer"
+                          >
+                            {showPin ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                          </button>
+                        </div>
                       </div>
+
+                      {existingPhoneMatch && (
+                        <div className="sm:col-span-3 rounded-xl border-2 border-amber-500 bg-amber-50 p-3.5 text-xs text-amber-950 space-y-2">
+                          <p className="font-extrabold">
+                            This phone already has a stall: {existingPhoneMatch.stallName}. Add another stall to same vendor?
+                          </p>
+                          <label className="inline-flex items-center gap-2 cursor-pointer font-bold">
+                            <input
+                              type="checkbox"
+                              checked={confirmAddToExistingVendor}
+                              onChange={(e) => {
+                                setConfirmAddToExistingVendor(e.target.checked);
+                                if (error) setError(null);
+                              }}
+                              className="h-4 w-4 rounded border-amber-600 text-amber-700 focus:ring-amber-600"
+                            />
+                            <span>Yes, link this new stall to the same vendor account (no duplicate account)</span>
+                          </label>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -1104,6 +1505,181 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                           </div>
                         </div>
                       </div>
+
+                      {/* Optional Payout Bank Details (vendor's own receiving bank — separate from EGO OLE account) */}
+                      <div className="rounded-xl border-2 border-[#D4AF37]/60 bg-[#FAFAFA] p-4 space-y-3">
+                        <div className="flex items-start gap-2.5">
+                          <Landmark className="h-4 w-4 text-[#C9A227] shrink-0 mt-0.5" />
+                          <div>
+                            <p className="text-xs sm:text-sm font-extrabold text-[#0A0A0A]">
+                              Payout Bank Details (Optional - for Direct Pay and Safe Pay payout. You can add later in My Stall)
+                            </p>
+                            <p className="text-[11px] text-[#555555]">
+                              This is the vendor&apos;s own bank account for receiving buyer payments and Safe Pay payouts. It is different from EGO OLE&apos;s plan-payment bank account. If you fill one field, all 3 are required.
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div className="space-y-1">
+                            <label className="text-xs font-bold text-[#0A0A0A]">Bank Name</label>
+                            <select
+                              aria-label="Payout Bank Name"
+                              value={payoutBankName}
+                              onChange={(e) => {
+                                setPayoutBankName(e.target.value);
+                                if (error) setError(null);
+                              }}
+                              className="h-11 w-full rounded-lg border-2 border-[#333333]/25 bg-[#FFFFFF] px-3 text-sm font-semibold text-[#0A0A0A] focus:border-[#D4AF37] focus:outline-none"
+                            >
+                              <option value="">-- Select Bank --</option>
+                              {NIGERIAN_BANKS.map((bank) => (
+                                <option key={bank} value={bank}>
+                                  {bank}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-xs font-bold text-[#0A0A0A]">Account Number (10 digits)</label>
+                            <Input
+                              inputMode="numeric"
+                              maxLength={10}
+                              value={payoutAccountNumber}
+                              onChange={(e) => {
+                                setPayoutAccountNumber(cleanAccountDigits(e.target.value).slice(0, 10));
+                                if (error) setError(null);
+                              }}
+                              placeholder="e.g. 0123456789"
+                              className="h-11 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <label className="text-xs font-bold text-[#0A0A0A]">Account Name</label>
+                            <Input
+                              value={payoutAccountName}
+                              onChange={(e) => {
+                                setPayoutAccountName(e.target.value);
+                                if (error) setError(null);
+                              }}
+                              placeholder="e.g. Glory Nwugo"
+                              className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Admin Mode Only: Plan & Payment section (single pricing source) */}
+                      {isAdminMode && (
+                        <div className="rounded-xl border-2 border-[#0A0A0A] bg-[#0A0A0A]/5 p-4 space-y-3">
+                          <div className="flex items-start gap-2.5">
+                            <CreditCard className="h-4 w-4 text-[#0A0A0A] shrink-0 mt-0.5" />
+                            <div>
+                              <p className="text-xs sm:text-sm font-extrabold text-[#0A0A0A]">
+                                Plan &amp; Payment (Admin Mode)
+                              </p>
+                              <p className="text-[11px] text-[#555555]">
+                                Prices come directly from Stall &amp; Vendor Pricing. No receipt upload required in Admin Mode.
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div className="space-y-1">
+                              <label className="text-xs font-bold text-[#0A0A0A]">Select Plan</label>
+                              <select
+                                aria-label="Select Vendor Plan"
+                                value={selectedPlanId}
+                                onChange={(e) => setSelectedPlanId(e.target.value)}
+                                className="h-11 w-full rounded-lg border-2 border-[#333333]/25 bg-[#FFFFFF] px-3 text-sm font-semibold text-[#0A0A0A] focus:border-[#D4AF37] focus:outline-none"
+                              >
+                                {activePlanList.map((p) => (
+                                  <option key={p.id} value={p.id}>
+                                    {p.name} — {p.amountNaira === 0 ? 'FREE' : formatNaira(p.amountNaira)} (
+                                    {p.durationHours >= 24 ? `${Math.round(p.durationHours / 24)} days` : `${p.durationHours} hrs`}
+                                    )
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className="text-xs font-bold text-[#0A0A0A]">Payment Status</label>
+                              <select
+                                aria-label="Plan Payment Status"
+                                value={planPaymentStatus}
+                                onChange={(e) =>
+                                  setPlanPaymentStatus(e.target.value as AdminPlanPaymentStatus)
+                                }
+                                className="h-11 w-full rounded-lg border-2 border-[#333333]/25 bg-[#FFFFFF] px-3 text-sm font-semibold text-[#0A0A0A] focus:border-[#D4AF37] focus:outline-none"
+                              >
+                                <option value="free_trial">Free Trial</option>
+                                <option value="paid_cash">Paid Cash</option>
+                                <option value="paid_transfer">Paid Transfer</option>
+                                <option value="paid_paystack">Paid Paystack</option>
+                                <option value="not_paid_yet">Not Paid Yet</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          {(planPaymentStatus === 'paid_cash' ||
+                            planPaymentStatus === 'paid_transfer' ||
+                            planPaymentStatus === 'paid_paystack') && (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                              <div className="space-y-1">
+                                <label className="text-xs font-bold text-[#0A0A0A]">Amount Paid (₦)</label>
+                                <Input
+                                  type="number"
+                                  min={0}
+                                  inputMode="numeric"
+                                  value={paidAmount}
+                                  onChange={(e) => setPaidAmount(e.target.value)}
+                                  className="h-11 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-xs font-bold text-[#0A0A0A]">Payment Date</label>
+                                <Input
+                                  type="date"
+                                  value={paidDate}
+                                  onChange={(e) => setPaidDate(e.target.value)}
+                                  className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <label className="text-xs font-bold text-[#0A0A0A]">Collected By Admin</label>
+                                <Input
+                                  value={collectorAdmin}
+                                  onChange={(e) => setCollectorAdmin(e.target.value)}
+                                  placeholder="Admin name or email"
+                                  className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          <div className="rounded-lg bg-[#FFFFFF] border border-[#E5E5E5] px-3 py-2 text-[11px] text-[#333333] flex flex-wrap gap-x-4 gap-y-1">
+                            <span>
+                              Start Date: <strong className="text-[#0A0A0A]">Today</strong>
+                            </span>
+                            <span>
+                              Expiry Date:{' '}
+                              <strong className="text-[#0A0A0A]">{computedExpiryDateStr}</strong>
+                            </span>
+                            <span>
+                              Effective Plan:{' '}
+                              <strong className="text-[#0A0A0A]">
+                                {planPaymentStatus === 'not_paid_yet'
+                                  ? 'Starter Trial (Not Paid Yet)'
+                                  : selectedPlanDef.name}
+                              </strong>
+                            </span>
+                            <span>
+                              Includes {selectedPlanDef.graceDays ?? DEFAULT_GRACE_PERIOD_DAYS} days grace + expiry reminders.
+                            </span>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -1148,7 +1724,11 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                         disabled={submitting || processingImg}
                         className="min-h-[48px] px-7 bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold text-sm sm:text-base rounded-xl ml-auto"
                       >
-                        {submitting ? 'Creating Your Stall...' : 'Submit Application'}
+                        {submitting
+                          ? 'Creating Stall...'
+                          : isAdminMode
+                            ? 'Create Active Stall Now'
+                            : 'Submit Application'}
                         <ArrowRight className="h-4 w-4" />
                       </Button>
                     )}
@@ -1156,9 +1736,11 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                 </form>
               )}
 
-              <div className="pt-4 mt-4 border-t border-[#E5E5E5]">
-                <VendorPricingSection collapsible />
-              </div>
+              {!isAdminMode && (
+                <div className="pt-4 mt-4 border-t border-[#E5E5E5]">
+                  <VendorPricingSection collapsible />
+                </div>
+              )}
             </div>
           </div>
         </div>

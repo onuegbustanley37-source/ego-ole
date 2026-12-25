@@ -472,6 +472,9 @@ export interface Order {
   directPayStatus?: 'awaiting_transfer' | 'receipt_uploaded' | 'paid' | 'fake_payment_reported';
   fakePaymentReason?: string;
   fakePaymentReportedAtMs?: number;
+  verificationCode?: string;
+  paymentReference?: string;
+  paymentVerifiedBy?: string;
 }
 
 export type BuiltInVendorPlanId = 'starter' | 'daily' | 'weekly' | 'pro' | 'premium';

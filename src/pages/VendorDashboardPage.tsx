@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { AlertTriangle, ArrowRight, Banknote, Bell, Camera, Check, Clock, Copy, Download, ExternalLink, FileText, ImagePlus, Landmark, Link2, Lock, LogOut, MessageCircle, Pencil, Phone, PhoneCall, Plus, Printer, ShieldCheck, Sparkles, Tag, Trash2, Wallet, X, XCircle } from 'lucide-react';
+import { AlertTriangle, ArrowRight, Banknote, Bell, Camera, Check, Clock, Copy, Download, ExternalLink, FileCheck2, FileText, ImagePlus, Landmark, Link2, Lock, LogOut, MessageCircle, Pencil, Phone, PhoneCall, Plus, Printer, ShieldAlert, ShieldCheck, Sparkles, Tag, Trash2, Wallet, X, XCircle } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import {
   formatCategoryDisplay,
@@ -97,6 +97,9 @@ import {
   SouthEastDeliveryFormValue,
 } from '../components/SouthEastDeliveryFields';
 import { EscrowProgressStepper, VendorTrustLine } from '../components/TrustSignals';
+import { OrderReceiptModal } from '../components/OrderReceiptModal';
+import { VerifyReceiptBox } from '../components/VerifyReceiptBox';
+import { getUnifiedOrderPaymentState } from '../lib/receipt';
 import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
 import { VendorPricingSection } from '../components/VendorPricingSection';
 import { VendorSalesChart } from '../components/VendorSalesChart';
@@ -168,7 +171,9 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
     vendorKycRecords,
     submitVendorKyc,
     getStallDailyUploadCount,
+    attachOrderVerificationCode,
   } = useMarket();
+  const [receiptOrderId, setReceiptOrderId] = useState<string | null>(null);
 
   const STATE_DEFAULT_CITY: Record<SEState, SECity> = {
     Anambra: 'Awka',
@@ -2491,10 +2496,10 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
           <div className="space-y-1">
             <p className="text-sm font-extrabold text-[#D4AF37] flex items-center gap-1.5">
               <Clock className="h-4 w-4 shrink-0" />
-              Application Sent ✅ We go review in 24hrs
+              Status: Pending Review — Application sent, we go review in 24hrs
             </p>
             <p className="text-xs text-[#F5F5F5]/90">
-              Your Vendor Account &amp; Stall are set up. Adding products unlocks as soon as Admin approves your application (within 24 hours).
+              Your application has been submitted for Admin review (within 24 hours). Once approved, your stall becomes Active and adding products unlocks.
             </p>
           </div>
           <p className="text-xs text-[#9CA3AF] shrink-0">
@@ -2509,6 +2514,29 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               Chat with us on WhatsApp
             </a>
           </p>
+        </div>
+      )}
+
+      {!myVendorPayoutBank && (!myStall?.accountNumber || isOwnerSafePayAccount(myStall.accountNumber, paymentSettings.accountNumber)) && (
+        <div
+          role="alert"
+          className="rounded-xl border-2 border-amber-500 bg-amber-50 dark:bg-amber-950/35 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5">
+            <p className="text-xs sm:text-sm font-extrabold text-amber-950 dark:text-amber-200 flex items-center gap-1.5">
+              <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+              Add your Payout Bank Details to enable Direct Pay &amp; Safe Pay payouts
+            </p>
+            <p className="text-[11px] sm:text-xs text-amber-900 dark:text-amber-100/90">
+              Buyers currently see &ldquo;Vendor never add bank details yet, use Safe Pay&rdquo; at checkout until you save your own bank account below.
+            </p>
+          </div>
+          <a
+            href="#vendor-bank-details"
+            className="inline-flex items-center justify-center min-h-[38px] px-4 rounded-lg bg-amber-600 hover:bg-amber-700 text-[#FFFFFF] text-xs font-extrabold shrink-0"
+          >
+            Add Bank Details
+          </a>
         </div>
       )}
 
@@ -3163,7 +3191,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         </Card>
 
         {/* Vendor Bank Details (Used for Direct Pay Buyer Transfers & Safe Pay Payouts) */}
-        <Card className="p-4 sm:p-6 space-y-4 border-2 border-[#D4AF37]">
+        <Card id="vendor-bank-details" className="p-4 sm:p-6 space-y-4 border-2 border-[#D4AF37]">
           <div className="flex items-start gap-3">
             <div className="h-9 w-9 rounded-xl bg-[#0A0A0A] text-[#D4AF37] flex items-center justify-center shrink-0">
               <Banknote className="h-5 w-5" />
@@ -4480,6 +4508,20 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 </span>
               </div>
 
+              <div className="rounded-xl border-2 border-[#DC2626] bg-[#FEF2F2] dark:bg-[#450A0A]/40 p-3.5 flex items-start gap-2.5">
+                <ShieldAlert className="h-5 w-5 text-[#DC2626] shrink-0 mt-0.5" />
+                <div className="text-xs leading-snug">
+                  <p className="font-extrabold text-[#991B1B] dark:text-[#FCA5A5]">
+                    No release goods based on WhatsApp picture. Confirm PAID here or verify code.
+                  </p>
+                  <p className="text-[#7F1D1D] dark:text-[#FECACA] mt-0.5">
+                    Always check that the order badge below says PAID - IN ESCROW (green) or enter the Verification Code below before handing over goods.
+                  </p>
+                </div>
+              </div>
+
+              <VerifyReceiptBox compact title="Verify Buyer Receipt Code" />
+
               {orderActionError && (
                 <p className="rounded-lg border border-[#DC2626]/40 bg-[#DC2626]/10 px-3 py-2 text-xs font-bold text-[#DC2626] dark:text-[#FCA5A5]">
                   {orderActionError}
@@ -4544,6 +4586,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     const isPriceChanged =
                       ord.priceStatus === 'price_changed' || ord.status === 'cancelled';
                     const isSafePay = ord.paymentType === 'safe_pay';
+                    const paymentState = getUnifiedOrderPaymentState(ord);
                     const isBusy = orderActionBusyId === ord.id;
                     const sizeDisplay = ord.variantLabel || ord.unit;
                     const confirmMsg = buildVendorConfirmMessage({
@@ -4597,24 +4640,31 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                                 {ord.orderCode}
                               </span>
                               <span
-                                className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded ${
-                                  isPriceChanged
-                                    ? 'bg-[#DC2626] text-[#FFFFFF]'
-                                    : isSafePay
-                                      ? 'bg-[#16A34A] text-[#FFFFFF]'
-                                      : isConfirmed
-                                        ? 'bg-[#D4AF37] text-[#0A0A0A]'
-                                        : 'bg-[#333333] text-[#FFFFFF]'
-                                }`}
+                                className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded"
+                                style={{
+                                  backgroundColor: isPriceChanged
+                                    ? '#DC2626'
+                                    : paymentState.badgeBg,
+                                  color: isPriceChanged ? '#FFFFFF' : paymentState.badgeText,
+                                }}
                               >
                                 {isPriceChanged
                                   ? 'Invalidated · Price Changed'
-                                  : isSafePay
-                                    ? 'Safe Pay Escrow'
-                                    : isConfirmed
-                                      ? 'Price Confirmed'
-                                      : 'Awaiting Confirmation'}
+                                  : paymentState.badgeLabel}
                               </span>
+                              {ord.verificationCode && (
+                                <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded border border-[#D4AF37]/60 text-[#0A0A0A] dark:text-[#D4AF37]">
+                                  Code: {ord.verificationCode}
+                                </span>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => setReceiptOrderId(ord.id)}
+                                className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2 py-0.5 rounded bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37] hover:bg-[#1F1F1F] cursor-pointer"
+                              >
+                                <FileCheck2 className="h-3 w-3" />
+                                View Receipt / Verify
+                              </button>
                             </div>
                             <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                               {ord.itemName} ({sizeDisplay}) × {ord.quantity}
@@ -4741,14 +4791,20 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                           return (
                             <div className="space-y-2.5">
                               <EscrowProgressStepper order={ord} compact />
-                              <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3 border border-[#16A34A]/60 text-xs space-y-1">
-                                <p className="font-extrabold text-[#16A34A]">
-                                  Safe Pay Escrow Notice
-                                </p>
-                                <p className="text-[#F5F5F5]/90 leading-relaxed">{safePayNotice}</p>
-                              </div>
+                              {!paymentState.isPaid ? (
+                                <div className="rounded-lg bg-[#FEFCE8] dark:bg-[#422006]/40 text-[#92400E] dark:text-[#FDE047] p-3 border border-[#EAB308] text-xs font-extrabold">
+                                  AWAITING VERIFICATION — Do NOT release goods yet. Wait until Admin confirms payment and this badge turns green (PAID - IN ESCROW).
+                                </div>
+                              ) : (
+                                <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3 border border-[#16A34A]/60 text-xs space-y-1">
+                                  <p className="font-extrabold text-[#16A34A]">
+                                    PAID - IN ESCROW (Safe to Prepare &amp; Deliver)
+                                  </p>
+                                  <p className="text-[#F5F5F5]/90 leading-relaxed">{safePayNotice}</p>
+                                </div>
+                              )}
 
-                              {!isMarkedDelivered && !isConfirmedByBuyer && !isDisputed && (
+                              {paymentState.isPaid && !isMarkedDelivered && !isConfirmedByBuyer && !isDisputed && (
                                 <Button
                                   type="button"
                                   size="sm"
@@ -5442,6 +5498,13 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         trustSummary={myTrustSummary}
         wallet={myWalletMetrics}
         orders={myStallOrders}
+      />
+
+      <OrderReceiptModal
+        order={receiptOrderId ? orders.find((o) => o.id === receiptOrderId) || null : null}
+        isOpen={Boolean(receiptOrderId)}
+        onClose={() => setReceiptOrderId(null)}
+        onVerificationCodeIssued={attachOrderVerificationCode}
       />
     </div>
   );
