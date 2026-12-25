@@ -8557,6 +8557,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const safePayFee = payload.paymentType === 'safe_pay' ? Math.round(productPrice * 0.03) : 0;
       const totalAmount = productPrice + deliveryFee + safePayFee;
       const orderCode = payload.orderCode || generateEgoOrderId();
+      // Idempotency: if an order with this orderCode already exists, return it immediately
+      const existing = orders.find(
+        (o) => o.orderCode === orderCode || o.id === `ord_${orderCode}`
+      );
+      if (existing) {
+        return existing;
+      }
       const ts = payload.snapshotTimestamp || Date.now();
 
       createAndSavePriceSnapshot({
@@ -8572,7 +8579,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
 
       const order: Order = {
-        id: `ord_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        id: `ord_${orderCode}`,
         orderCode,
         stallId: payload.stall.id,
         stallName: payload.stall.stallName,
@@ -8686,6 +8693,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       return order;
     },
     [
+      orders,
       activeActorId,
       guestSubscriberId,
       paymentSettings.bankName,

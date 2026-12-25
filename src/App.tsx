@@ -94,6 +94,8 @@ export default function App() {
               <Route path="/market/:id" element={<MarketDetailPage />} />
               <Route path="/notifications" element={<NotificationsPage />} />
               <Route path="/profile" element={<ProfileNotificationsPage />} />
+              <Route path="/orders" element={<ProfileNotificationsPage />} />
+              <Route path="/my-orders" element={<ProfileNotificationsPage />} />
               <Route path="/download" element={<DownloadPage />} />
               <Route path="/install" element={<Navigate to="/download" replace />} />
               <Route path="/partners" element={<PartnersPage />} />

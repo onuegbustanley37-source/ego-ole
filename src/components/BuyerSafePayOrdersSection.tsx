@@ -60,14 +60,33 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
   }, [stalls, activeActorId]);
 
   const safePayOrders = useMemo(() => {
-    return orders.filter((ord) => {
-      if (ord.paymentType !== 'safe_pay') return false;
-      if (excludeOrderId && ord.id === excludeOrderId) return false;
+    const map = new Map<string, Order>();
+    for (const ord of orders) {
+      if (ord.paymentType !== 'safe_pay') continue;
+      if (excludeOrderId && (ord.id === excludeOrderId || ord.orderCode === excludeOrderId)) continue;
       const isOwnVendorStall = myStallIds.has(ord.stallId);
       const placedByMe =
         (user?.uid && ord.buyerOwnerId === user.uid) || ord.buyerOwnerId === 'guest';
-      if (isOwnVendorStall && !placedByMe) return false;
-      return true;
+      if (isOwnVendorStall && !placedByMe) continue;
+
+      const dedupeKey = ord.orderCode || ord.id;
+      const existing = map.get(dedupeKey);
+      if (!existing) {
+        map.set(dedupeKey, ord);
+      } else {
+        const isBetter =
+          Boolean(ord.paidAtMs && !existing.paidAtMs) ||
+          (ord.deliveryStatus === 'confirmed_by_buyer' && existing.deliveryStatus !== 'confirmed_by_buyer') ||
+          (ord.status === 'confirmed' && existing.status === 'pending');
+        if (isBetter) {
+          map.set(dedupeKey, ord);
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      const timeA = a.snapshotTimestamp || a.paidAtMs || 0;
+      const timeB = b.snapshotTimestamp || b.paidAtMs || 0;
+      return timeB - timeA;
     });
   }, [orders, excludeOrderId, myStallIds, user?.uid]);
 

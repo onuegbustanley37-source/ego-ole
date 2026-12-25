@@ -26,7 +26,9 @@ const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT || 3000);
+// In AI Studio / Cloud Run, Nginx binds to port 8080 and proxies traffic to port 3000.
+// Node server must always listen on port 3000 to prevent EADDRINUSE conflicts with Nginx.
+const PORT = 3000;
 
 interface StallRedesignRequestBody {
   photoDataUrl?: string;
@@ -4986,6 +4988,7 @@ async function startServer() {
       server: {
         middlewareMode: true,
         hmr: false,
+        ws: false,
         allowedHosts: true,
       },
       appType: 'spa',

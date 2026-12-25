@@ -3,15 +3,13 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowLeft } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
-import { BuyerSafePayOrdersSection } from '../components/BuyerSafePayOrdersSection';
 import { CheckoutPanel } from '../components/CheckoutPanel';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
 
 export const CheckoutPage: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { stalls, stallItems, paymentSettings, refreshPaymentSettings } = useMarket();
-  const isWhatsAppOnly = (paymentSettings.paymentMode || 'safe_pay_whatsapp') === 'whatsapp_only';
+  const { stalls, stallItems, refreshPaymentSettings } = useMarket();
 
   useEffect(() => {
     void refreshPaymentSettings();
@@ -65,7 +63,6 @@ export const CheckoutPage: React.FC = () => {
             <Link to="/stalls">Browse Online Stalls</Link>
           </Button>
         </div>
-        {!isWhatsAppOnly && <BuyerSafePayOrdersSection />}
       </div>
     );
   }
@@ -124,8 +121,6 @@ export const CheckoutPage: React.FC = () => {
         initialQuantity={qtyParam}
         initialVariantLabel={variantParam}
       />
-
-      {!isWhatsAppOnly && <BuyerSafePayOrdersSection />}
     </div>
   );
 };

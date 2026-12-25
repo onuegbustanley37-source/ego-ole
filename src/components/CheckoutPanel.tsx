@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -145,6 +145,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   const [orderError, setOrderError] = useState('');
   const [savedOrder, setSavedOrder] = useState<Order | null>(null);
   const [orderSubmitted, setOrderSubmitted] = useState(false);
+  const isSubmittingOrderRef = useRef(false);
   const [snapshotCode, setSnapshotCode] = useState<string>(() => generateEgoOrderId());
   const [snapshotTimeMs, setSnapshotTimeMs] = useState<number>(() => Date.now());
   const [deliveryActionBusy, setDeliveryActionBusy] = useState(false);
@@ -292,7 +293,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   }, [isDeliveryOrder, deliveryConfig.pickupLocation, deliveryConfig.vendorState, vendorTown, buyerAddress, buyerTown, buyerState]);
 
   const handlePay = async () => {
-    if (!selectedType || savingOrder) return;
+    if (!selectedType || savingOrder || paystackBusy || isSubmittingOrderRef.current) return;
+    if (orderSubmitted && savedOrder) {
+      if (selectedType === 'safe_pay') {
+        await launchPaystackForOrder(savedOrder);
+      }
+      return;
+    }
     if (!isOnline) {
       setOrderError('Internet connection is required to place an order or open WhatsApp chat.');
       return;
@@ -324,6 +331,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
       }
     }
     setOrderError('');
+    isSubmittingOrderRef.current = true;
     setSavingOrder(true);
     try {
       const effectiveItem: StallItem = activeVariant
@@ -374,6 +382,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
       );
     } finally {
       setSavingOrder(false);
+      isSubmittingOrderRef.current = false;
     }
   };
 
@@ -1641,12 +1650,14 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               !selectedType ||
               !isPriceLocked ||
               savingOrder ||
+              paystackBusy ||
+              orderSubmitted ||
               (selectedType === 'direct' && !vendorDirectBank)
             }
             onClick={handlePay}
             className="w-full"
           >
-            {savingOrder ? (
+            {savingOrder || paystackBusy ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : !isOnline ? (
               <WifiOff className="h-4 w-4" />
@@ -1655,19 +1666,21 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
             )}
             {!isOnline
               ? 'Internet Required to Place Order'
-              : savingOrder
-                ? 'Locking Price & Saving Order...'
-                : !isPriceLocked
-                  ? 'Select Size Above First'
-                  : !selectedType
-                    ? 'Select Checkout Option Above'
-                    : selectedType === 'safe_pay'
-                      ? `Pay Safely via EGO OLE · ${formatNaira(finalTotal)}`
-                      : selectedType === 'direct'
-                        ? !vendorDirectBank
-                          ? VENDOR_MISSING_BANK_MSG
-                          : 'I Don Pay, Upload Receipt'
-                        : `Lock Price & Save Order (${formatNaira(finalTotal)})`}
+              : savingOrder || paystackBusy
+                ? 'Processing Order & Payment...'
+                : orderSubmitted
+                  ? `Order ${displayOrderCode} Placed`
+                  : !isPriceLocked
+                    ? 'Select Size Above First'
+                    : !selectedType
+                      ? 'Select Checkout Option Above'
+                      : selectedType === 'safe_pay'
+                        ? `Pay Safely via EGO OLE · ${formatNaira(finalTotal)}`
+                        : selectedType === 'direct'
+                          ? !vendorDirectBank
+                            ? VENDOR_MISSING_BANK_MSG
+                            : 'I Don Pay, Upload Receipt'
+                          : `Lock Price & Save Order (${formatNaira(finalTotal)})`}
           </Button>
 
           {orderSubmitted && liveSavedOrder && selectedType && (

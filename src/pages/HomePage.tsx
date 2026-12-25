@@ -1229,12 +1229,29 @@ export const HomePage: React.FC = () => {
 
         {/* Centered Animated Tagline Directly Under Hero Card */}
         <div
-          aria-label="Shop safe. Shop Ego Ole."
-          className="w-full flex items-center justify-center pt-3.5 pb-1 text-center pointer-events-none select-none overflow-hidden"
+          aria-label="Shop Safe. Shop Ego Ole."
+          className="w-full flex items-center justify-center pt-3.5 pb-1 text-center pointer-events-none select-none overflow-hidden gap-2.5 sm:gap-3 px-4"
         >
-          <span className="shop-safe-tagline font-ego-playfair text-[15px] sm:text-[17px] font-semibold tracking-[0.05em] m-0">
-            Shop safe. Shop Ego Ole.
-          </span>
+          <span className="h-[1px] w-6 sm:w-10 bg-gradient-to-r from-transparent via-[#D4AF37] to-[#D4AF37] opacity-80 shrink-0" />
+          <div className="inline-flex items-center gap-1.5 shrink-0">
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="#D4AF37"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-4 w-4 sm:h-4.5 sm:w-4.5 shrink-0 text-[#D4AF37] drop-shadow-[0_0_6px_rgba(212,175,55,0.6)]"
+              aria-hidden="true"
+            >
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+              <polyline points="9 12 11 14 15 10" />
+            </svg>
+            <span className="shop-safe-tagline font-ego-playfair text-[15px] sm:text-[17px] font-semibold tracking-[0.05em] m-0">
+              Shop Safe. Shop Ego Ole.
+            </span>
+          </div>
+          <span className="h-[1px] w-6 sm:w-10 bg-gradient-to-l from-transparent via-[#D4AF37] to-[#D4AF37] opacity-80 shrink-0" />
         </div>
       </section>
 
