@@ -103,7 +103,7 @@ export const MarketDetailPage: React.FC = () => {
     if (!market) return [];
     return stalls.filter((s) => {
       if (s.marketId !== market.id) return false;
-      if (s.status !== 'active' || s.approvalStatus === 'rejected') return false;
+      if (s.status !== 'active' || s.approvalStatus === 'pending' || s.approvalStatus === 'rejected') return false;
       const ownerVendor = vendors.find((v) => v.id === (s.vendorId || s.ownerId));
       if (
         ownerVendor &&
@@ -124,7 +124,7 @@ export const MarketDetailPage: React.FC = () => {
         if (si.marketId !== market.id) return false;
         if (si.status !== 'active' || si.hiddenByAdmin) return false;
         const stall = activeStallMap.get(si.stallId) || stalls.find((s) => s.id === si.stallId);
-        if (!stall || stall.status !== 'active' || stall.approvalStatus === 'rejected') return false;
+        if (!stall || stall.status !== 'active' || stall.approvalStatus === 'pending' || stall.approvalStatus === 'rejected') return false;
         const ownerVendor = vendors.find((v) => v.id === (stall.vendorId || stall.ownerId));
         if (
           ownerVendor &&

@@ -361,7 +361,20 @@ export const PlanPaymentModal: React.FC = () => {
                   I Have Paid
                 </Button>
               ) : (
-                <form onSubmit={handleSubmitBankTransfer} className="space-y-3">
+                <form
+                  onSubmit={handleSubmitBankTransfer}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      const target = e.target as HTMLElement | null;
+                      const tag = target?.tagName?.toLowerCase() || '';
+                      const type = (target as HTMLInputElement | HTMLButtonElement | null)?.type?.toLowerCase() || '';
+                      if (tag !== 'textarea' && !(tag === 'button' && type === 'submit')) {
+                        e.preventDefault();
+                      }
+                    }
+                  }}
+                  className="space-y-3"
+                >
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div className="space-y-1">
                       <label className="text-xs font-extrabold text-[#0A0A0A] block">

@@ -47,6 +47,8 @@ export interface VendorPlansCatalogSnapshot {
 }
 
 export const DEFAULT_GRACE_PERIOD_DAYS = 3;
+export const PLAN_REQUIRED_ERROR =
+  'Choose a plan first before you continue. Starter Trial na free if you never ready pay.';
 
 export const EGO_OLE_PLANS: VendorPlanDefinition[] = [
   {

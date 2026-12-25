@@ -409,7 +409,7 @@ export const HomePage: React.FC = () => {
   const { trendingDrop, secondaryTrendingDrop } = useMemo(() => {
     const activeStallIds = new Set(
       stalls
-        .filter((s) => s.status === 'active' && s.approvalStatus !== 'rejected')
+        .filter((s) => s.status === 'active' && s.approvalStatus !== 'pending' && s.approvalStatus !== 'rejected')
         .map((s) => s.id)
     );
 
@@ -519,7 +519,7 @@ export const HomePage: React.FC = () => {
   const visibleStalls = useMemo(
     () =>
       stalls.filter((s) => {
-        if (s.status !== 'active' || s.approvalStatus === 'rejected') return false;
+        if (s.status !== 'active' || s.approvalStatus === 'pending' || s.approvalStatus === 'rejected') return false;
         const ownerVendor = vendors.find((v) => v.id === (s.vendorId || s.ownerId));
         if (ownerVendor && computeVendorPlanStatus(ownerVendor, null, Date.now(), vendorPlanDefinitions).isExpired) return false;
         return true;

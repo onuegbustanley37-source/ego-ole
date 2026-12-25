@@ -79,7 +79,7 @@ export const StallsPage: React.FC = () => {
     const targetCatKey = category === 'All' ? '' : normalizeCategoryKey(resolveCategory(category));
 
     const matched = stalls.filter((s) => {
-      if (s.status !== 'active' || s.approvalStatus === 'rejected') return false;
+      if (s.status !== 'active' || s.approvalStatus === 'pending' || s.approvalStatus === 'rejected') return false;
       const ownerVendor = vendors.find((v) => v.id === (s.vendorId || s.ownerId));
       if (ownerVendor && computeVendorPlanStatus(ownerVendor, null, Date.now(), vendorPlanDefinitions).isExpired) return false;
       if (selectedCity !== 'All SE' && resolveMarketCity(s) !== selectedCity) return false;

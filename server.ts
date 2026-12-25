@@ -1082,6 +1082,266 @@ async function startServer() {
     next();
   });
 
+  let serverSupabaseClient: SupabaseClient | null = null;
+  const getServerSupabase = (): SupabaseClient | null => {
+    if (serverSupabaseClient) return serverSupabaseClient;
+    const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+    const key = (
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.SUPABASE_ANON_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      ''
+    ).trim();
+    if (!url || !key) return null;
+    serverSupabaseClient = createClient(url, key, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    return serverSupabaseClient;
+  };
+
+  const extractUnknownColFromPgErr = (errMsg: string): string | null => {
+    const pgrst = /Could not find the '([^']+)' column/i.exec(errMsg);
+    if (pgrst?.[1]) return pgrst[1];
+    const pg = /column "([^"]+)" of relation/i.exec(errMsg);
+    if (pg?.[1]) return pg[1];
+    const pg2 = /column ([a-zA-Z0-9_]+) does not exist/i.exec(errMsg);
+    if (pg2?.[1]) return pg2[1];
+    return null;
+  };
+
+  const upsertNotificationRowResilient = async (
+    sb: SupabaseClient,
+    rawRow: Record<string, unknown>
+  ): Promise<{ ok: boolean; row?: Record<string, unknown>; error?: string }> => {
+    const current: Record<string, unknown> = { ...rawRow };
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const { data, error } = await sb
+        .from('notifications')
+        .upsert(current, { onConflict: 'id' })
+        .select('*')
+        .maybeSingle();
+      if (!error) {
+        return { ok: true, row: (data as Record<string, unknown> | null) || current };
+      }
+      const msg = error.message || '';
+      const badCol = extractUnknownColFromPgErr(msg);
+      if (badCol && Object.prototype.hasOwnProperty.call(current, badCol)) {
+        delete current[badCol];
+        continue;
+      }
+      return { ok: false, error: msg };
+    }
+    return { ok: false, error: 'Too many unknown column retries on notifications upsert.' };
+  };
+
+  const updateNotificationRowResilient = async (
+    sb: SupabaseClient,
+    id: string,
+    rawPatch: Record<string, unknown>
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const current: Record<string, unknown> = { ...rawPatch };
+    for (let attempt = 0; attempt < 16; attempt++) {
+      if (Object.keys(current).length === 0) return { ok: true };
+      const { error } = await sb.from('notifications').update(current).eq('id', id);
+      if (!error) return { ok: true };
+      const msg = error.message || '';
+      const badCol = extractUnknownColFromPgErr(msg);
+      if (badCol && Object.prototype.hasOwnProperty.call(current, badCol)) {
+        delete current[badCol];
+        continue;
+      }
+      return { ok: false, error: msg };
+    }
+    return { ok: false, error: 'Failed updating notification row.' };
+  };
+
+  interface ServerCreateNotificationInput {
+    id?: string;
+    type: string;
+    title: string;
+    message: string;
+    whatsappMessage?: string;
+    relatedId?: string;
+    targetRole?: 'admin' | 'owner' | 'vendor' | 'buyer' | 'all';
+    targetUserId?: string;
+    targetPhone?: string;
+    linkUrl?: string;
+    createdBy?: string;
+    vendorId?: string;
+    vendorName?: string;
+    vendorPhoto?: string;
+    vendorPhone?: string;
+    stallId?: string;
+    stallSlug?: string;
+    stallLocation?: string;
+    marketId?: string;
+    marketName?: string;
+    marketDay?: string;
+    stallItemId?: string;
+    productName?: string;
+    productPhoto?: string;
+    oldPrice?: number;
+    newPrice?: number;
+    targetAudience?: string;
+    sendApp?: boolean;
+    sendPush?: boolean;
+    sendWhatsapp?: boolean;
+    dedupeKey?: string;
+    createdAtMs?: number;
+    ownerId?: string;
+  }
+
+  const createServerNotification = async (input: ServerCreateNotificationInput) => {
+    const nowMs = Math.round(Number(input.createdAtMs) || Date.now());
+    const cleanType = (input.type || 'admin_broadcast').trim();
+    const cleanTitle = (input.title || '').trim().slice(0, 180);
+    const cleanMessage = (input.message || '').trim().slice(0, 1000);
+    const cleanDedupeKey = (input.dedupeKey || '').trim().slice(0, 180);
+    const cleanId =
+      (input.id || '').trim() ||
+      `notif_${nowMs.toString(36)}_${crypto.randomBytes(3).toString('hex')}`;
+    const targetRole = input.targetRole || 'all';
+    const targetUserId = (input.targetUserId || '').trim();
+    const targetPhone = (input.targetPhone || '').trim();
+    const relatedId = (input.relatedId || '').trim();
+    const linkUrl = (input.linkUrl || '').trim();
+    const createdBy = (input.createdBy || input.ownerId || 'system').trim();
+
+    const payloadObj = {
+      id: cleanId,
+      type: cleanType,
+      title: cleanTitle,
+      message: cleanMessage,
+      whatsappMessage: (input.whatsappMessage || cleanMessage).slice(0, 1000),
+      vendorId: (input.vendorId || '').trim(),
+      vendorName: (input.vendorName || 'EGO OLE Market').trim(),
+      vendorPhoto: (input.vendorPhoto || '').trim(),
+      vendorPhone: (input.vendorPhone || '').trim(),
+      stallId: (input.stallId || '').trim(),
+      stallSlug: (input.stallSlug || '').trim(),
+      stallLocation: (input.stallLocation || input.marketName || 'Southeast Market').trim(),
+      marketId: (input.marketId || '').trim(),
+      marketName: (input.marketName || '').trim(),
+      marketDay: (input.marketDay || 'All').trim(),
+      stallItemId: (input.stallItemId || '').trim(),
+      productName: (input.productName || '').trim(),
+      productPhoto: (input.productPhoto || '').trim(),
+      oldPrice: Number(input.oldPrice) || 0,
+      newPrice: Number(input.newPrice) || 0,
+      targetAudience: (input.targetAudience || 'all').trim(),
+      targetRole,
+      targetUserId,
+      targetPhone,
+      relatedId,
+      linkUrl,
+      isRead: false,
+      readByUserIds: [] as string[],
+      createdBy,
+      sendApp: input.sendApp !== false,
+      sendWhatsapp: Boolean(input.sendWhatsapp),
+      appSentCount: 1,
+      whatsappSentCount: input.sendWhatsapp ? 1 : 0,
+      groupedUpdateCount: 1,
+      dedupeKey: cleanDedupeKey || `${cleanType}_${relatedId || cleanId}`,
+      createdAtMs: nowMs,
+      ownerId: (input.ownerId || createdBy || 'system').trim(),
+    };
+
+    const sb = getServerSupabase();
+    let persistedToSupabase = false;
+    let supabaseError: string | undefined;
+
+    if (sb) {
+      if (cleanDedupeKey) {
+        const { data: existingRows } = await sb
+          .from('notifications')
+          .select('*')
+          .eq('dedupe_key', cleanDedupeKey)
+          .limit(1);
+        if (Array.isArray(existingRows) && existingRows.length > 0) {
+          return {
+            ok: true,
+            duplicate: true,
+            persistedToSupabase: true,
+            notification: existingRows[0],
+          };
+        }
+      }
+
+      const dbRow: Record<string, unknown> = {
+        id: payloadObj.id,
+        type: payloadObj.type,
+        title: payloadObj.title,
+        message: payloadObj.message,
+        whatsapp_message: payloadObj.whatsappMessage,
+        vendor_id: payloadObj.vendorId,
+        vendor_name: payloadObj.vendorName,
+        vendor_photo: payloadObj.vendorPhoto,
+        vendor_phone: payloadObj.vendorPhone,
+        stall_id: payloadObj.stallId,
+        stall_slug: payloadObj.stallSlug,
+        stall_location: payloadObj.stallLocation,
+        market_id: payloadObj.marketId,
+        market_name: payloadObj.marketName,
+        market_day: payloadObj.marketDay,
+        stall_item_id: payloadObj.stallItemId,
+        product_name: payloadObj.productName,
+        product_photo: payloadObj.productPhoto,
+        old_price: payloadObj.oldPrice,
+        new_price: payloadObj.newPrice,
+        target_audience: payloadObj.targetAudience,
+        target_role: payloadObj.targetRole,
+        target_user_id: payloadObj.targetUserId,
+        target_phone: payloadObj.targetPhone,
+        related_id: payloadObj.relatedId,
+        link_url: payloadObj.linkUrl,
+        is_read: false,
+        read_by_user_ids: [],
+        created_by: payloadObj.createdBy,
+        send_app: payloadObj.sendApp,
+        send_whatsapp: payloadObj.sendWhatsapp,
+        app_sent_count: payloadObj.appSentCount,
+        whatsapp_sent_count: payloadObj.whatsappSentCount,
+        grouped_update_count: payloadObj.groupedUpdateCount,
+        dedupe_key: payloadObj.dedupeKey,
+        created_at_ms: payloadObj.createdAtMs,
+        owner_id: payloadObj.ownerId,
+        payload: payloadObj,
+        created_at: new Date(nowMs).toISOString(),
+      };
+
+      const savedRes = await upsertNotificationRowResilient(sb, dbRow);
+      persistedToSupabase = savedRes.ok;
+      supabaseError = savedRes.error;
+    }
+
+    if (input.sendPush && cleanTitle && cleanMessage) {
+      const pushAudience =
+        targetRole === 'vendor'
+          ? 'vendors'
+          : targetRole === 'buyer'
+            ? 'buyers'
+            : 'all';
+      void dispatchPushToAudience({
+        title: cleanTitle,
+        message: cleanMessage,
+        audience: pushAudience,
+        url: linkUrl || '/notifications',
+        tag: payloadObj.dedupeKey || payloadObj.id,
+        targetVendorId: targetRole === 'vendor' ? targetUserId || payloadObj.vendorId : undefined,
+        targetOwnerId: targetRole === 'buyer' ? targetUserId || payloadObj.ownerId : undefined,
+      }).catch(() => {});
+    }
+
+    return {
+      ok: true,
+      duplicate: false,
+      persistedToSupabase,
+      ...(supabaseError ? { supabaseError } : {}),
+      notification: payloadObj,
+    };
+  };
+
   // Cloud Run health check endpoint
   app.get('/api/health', (_req: Request, res: Response) => {
     res.status(200).json({ status: 'ok', port: PORT, uptime: process.uptime() });
@@ -1977,6 +2237,203 @@ async function startServer() {
     } catch (err) {
       console.error('Failed to dispatch custom push:', err);
       res.status(500).json({ ok: false, error: 'Failed to send custom push notification.' });
+    }
+  });
+
+  // Server-Side Cross-Device Notification Creation (persists to Supabase + optional Web Push)
+  app.post('/api/notifications/create', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as Record<string, unknown>;
+      const title = typeof body.title === 'string' ? body.title.trim() : '';
+      const message = typeof body.message === 'string' ? body.message.trim() : '';
+      if (!title || !message) {
+        res.status(400).json({ ok: false, error: 'Notification title and message are required.' });
+        return;
+      }
+      const rawRole = typeof body.targetRole === 'string' ? body.targetRole.trim().toLowerCase() : 'all';
+      const targetRole: 'admin' | 'owner' | 'vendor' | 'buyer' | 'all' =
+        rawRole === 'admin' ||
+        rawRole === 'owner' ||
+        rawRole === 'vendor' ||
+        rawRole === 'buyer'
+          ? rawRole
+          : 'all';
+
+      const result = await createServerNotification({
+        id: typeof body.id === 'string' ? body.id : undefined,
+        type: typeof body.type === 'string' ? body.type : 'admin_broadcast',
+        title,
+        message,
+        whatsappMessage: typeof body.whatsappMessage === 'string' ? body.whatsappMessage : undefined,
+        relatedId: typeof body.relatedId === 'string' ? body.relatedId : undefined,
+        targetRole,
+        targetUserId: typeof body.targetUserId === 'string' ? body.targetUserId : undefined,
+        targetPhone: typeof body.targetPhone === 'string' ? body.targetPhone : undefined,
+        linkUrl: typeof body.linkUrl === 'string' ? body.linkUrl : undefined,
+        createdBy: typeof body.createdBy === 'string' ? body.createdBy : undefined,
+        vendorId: typeof body.vendorId === 'string' ? body.vendorId : undefined,
+        vendorName: typeof body.vendorName === 'string' ? body.vendorName : undefined,
+        vendorPhoto: typeof body.vendorPhoto === 'string' ? body.vendorPhoto : undefined,
+        vendorPhone: typeof body.vendorPhone === 'string' ? body.vendorPhone : undefined,
+        stallId: typeof body.stallId === 'string' ? body.stallId : undefined,
+        stallSlug: typeof body.stallSlug === 'string' ? body.stallSlug : undefined,
+        stallLocation: typeof body.stallLocation === 'string' ? body.stallLocation : undefined,
+        marketId: typeof body.marketId === 'string' ? body.marketId : undefined,
+        marketName: typeof body.marketName === 'string' ? body.marketName : undefined,
+        marketDay: typeof body.marketDay === 'string' ? body.marketDay : undefined,
+        stallItemId: typeof body.stallItemId === 'string' ? body.stallItemId : undefined,
+        productName: typeof body.productName === 'string' ? body.productName : undefined,
+        productPhoto: typeof body.productPhoto === 'string' ? body.productPhoto : undefined,
+        oldPrice: Number(body.oldPrice) || 0,
+        newPrice: Number(body.newPrice) || 0,
+        targetAudience: typeof body.targetAudience === 'string' ? body.targetAudience : undefined,
+        sendApp: body.sendApp !== false,
+        sendPush: Boolean(body.sendPush),
+        sendWhatsapp: Boolean(body.sendWhatsapp),
+        dedupeKey: typeof body.dedupeKey === 'string' ? body.dedupeKey : undefined,
+        createdAtMs: Number(body.createdAtMs) || Date.now(),
+        ownerId: typeof body.ownerId === 'string' ? body.ownerId : undefined,
+      });
+
+      res.json(result);
+    } catch (err) {
+      console.error('[POST /api/notifications/create Error]', err);
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to create notification.',
+      });
+    }
+  });
+
+  // Server-Side List Notifications + Per-User Read Receipts
+  app.get('/api/notifications/list', async (req: Request, res: Response) => {
+    try {
+      const sb = getServerSupabase();
+      const userKey = typeof req.query.userKey === 'string' ? req.query.userKey.trim() : '';
+      if (!sb) {
+        res.json({ ok: true, notifications: [], readIds: [], source: 'unconfigured' });
+        return;
+      }
+
+      const [notifRes, readsRes] = await Promise.all([
+        sb
+          .from('notifications')
+          .select('*')
+          .order('created_at_ms', { ascending: false })
+          .limit(150),
+        userKey
+          ? sb
+              .from('notification_reads')
+              .select('notification_id')
+              .eq('user_key', userKey)
+              .eq('is_read', true)
+              .limit(300)
+          : Promise.resolve({ data: [], error: null }),
+      ]);
+
+      const readIds = Array.isArray(readsRes?.data)
+        ? readsRes.data
+            .map((r: Record<string, unknown>) => String(r.notification_id || ''))
+            .filter(Boolean)
+        : [];
+
+      res.json({
+        ok: true,
+        notifications: Array.isArray(notifRes.data) ? notifRes.data : [],
+        readIds,
+        source: 'supabase',
+      });
+    } catch (err) {
+      console.error('[GET /api/notifications/list Error]', err);
+      res.status(500).json({
+        ok: false,
+        error: err instanceof Error ? err.message : 'Unable to fetch notifications.',
+      });
+    }
+  });
+
+  // Server-Side Mark Read Sync (updates notification_reads + notifications.payload.readByUserIds)
+  app.post('/api/notifications/read', async (req: Request, res: Response) => {
+    try {
+      const body = (req.body || {}) as {
+        id?: string;
+        ids?: string[];
+        userKey?: string;
+        userKeys?: string[];
+      };
+      const idSet = new Set<string>();
+      if (typeof body.id === 'string' && body.id.trim()) idSet.add(body.id.trim());
+      if (Array.isArray(body.ids)) {
+        for (const x of body.ids) {
+          if (typeof x === 'string' && x.trim()) idSet.add(x.trim());
+        }
+      }
+      const userKeys = Array.from(
+        new Set(
+          [
+            ...(typeof body.userKey === 'string' ? [body.userKey] : []),
+            ...(Array.isArray(body.userKeys) ? body.userKeys.map((k) => String(k || '')) : []),
+          ]
+            .map((k) => k.trim())
+            .filter(Boolean)
+        )
+      );
+
+      const ids = Array.from(idSet).slice(0, 120);
+      if (ids.length === 0) {
+        res.json({ ok: true, updated: 0 });
+        return;
+      }
+
+      const sb = getServerSupabase();
+      let updatedCount = 0;
+      if (sb) {
+        const primaryKey = userKeys[0] || 'default';
+        const readRows = ids.map((nid) => ({
+          id: `nr_${nid}_${primaryKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`.slice(0, 180),
+          notification_id: nid,
+          user_key: primaryKey,
+          is_read: true,
+          read_at: new Date().toISOString(),
+        }));
+        await sb.from('notification_reads').upsert(readRows, { onConflict: 'id' }).then(
+          () => {},
+          () => {}
+        );
+
+        const { data: rows } = await sb
+          .from('notifications')
+          .select('id, payload')
+          .in('id', ids.slice(0, 60));
+
+        if (Array.isArray(rows)) {
+          for (const row of rows as Array<{ id: string; payload?: Record<string, unknown> }>) {
+            const payload =
+              row.payload && typeof row.payload === 'object' ? { ...row.payload } : {};
+            const existingReadBy = Array.isArray(payload.readByUserIds)
+              ? payload.readByUserIds.map((k) => String(k || '')).filter(Boolean)
+              : [];
+            const mergedReadBy = Array.from(new Set([...existingReadBy, ...userKeys]));
+            const targetRole = String(payload.targetRole || 'all').toLowerCase();
+            const markSingle = targetRole !== 'all';
+            payload.readByUserIds = mergedReadBy;
+            if (markSingle) payload.isRead = true;
+
+            const patch: Record<string, unknown> = {
+              read_by_user_ids: mergedReadBy,
+              payload,
+            };
+            if (markSingle) patch.is_read = true;
+            await updateNotificationRowResilient(sb, row.id, patch);
+            updatedCount += 1;
+          }
+        }
+      }
+
+      res.json({ ok: true, updated: updatedCount });
+    } catch (err) {
+      console.error('[POST /api/notifications/read Error]', err);
+      res.status(500).json({ ok: false, error: 'Unable to sync notification read status.' });
     }
   });
 
@@ -4221,23 +4678,6 @@ async function startServer() {
     return 'test';
   };
 
-  let serverSupabaseClient: SupabaseClient | null = null;
-  const getServerSupabase = (): SupabaseClient | null => {
-    if (serverSupabaseClient) return serverSupabaseClient;
-    const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
-    const key = (
-      process.env.SUPABASE_SERVICE_ROLE_KEY ||
-      process.env.SUPABASE_ANON_KEY ||
-      process.env.VITE_SUPABASE_ANON_KEY ||
-      ''
-    ).trim();
-    if (!url || !key) return null;
-    serverSupabaseClient = createClient(url, key, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-    return serverSupabaseClient;
-  };
-
   const PAYSTACK_REF_RE = /^[A-Za-z0-9._-]{4,120}$/;
   const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
   const paystackInFlightLocks = new Map<string, Promise<Record<string, unknown>>>();
@@ -4559,6 +4999,37 @@ async function startServer() {
                 console.error('[Paystack Plan Payment Write Error]', ppErr);
               }
             }
+          }
+          // Emit server-side notifications when Paystack webhook/verify completes payment
+          if (meta.purpose === 'order' && meta.orderId) {
+            void createServerNotification({
+              type: 'safepay_paid_escrow',
+              title: `PAID - IN ESCROW (${meta.orderCode || meta.orderId})`,
+              message: `Safe Pay payment of ₦${Math.round(paidNaira).toLocaleString('en-NG')} verified via Paystack for order ${meta.orderCode || meta.orderId}.`,
+              relatedId: meta.orderCode || meta.orderId,
+              targetRole: 'vendor',
+              targetUserId: meta.vendorId,
+              vendorId: meta.vendorId,
+              linkUrl: '/vendor/dashboard?tab=orders',
+              dedupeKey: `psk_order_paid_${reference}`,
+              sendPush: true,
+              createdBy: `paystack_${source}`,
+            }).catch(() => {});
+          }
+          if (meta.purpose === 'plan' && meta.planId && meta.vendorId) {
+            void createServerNotification({
+              type: 'plan_payment_approved',
+              title: `${meta.planName || meta.planId} Activated`,
+              message: `Your Paystack payment of ₦${Math.round(paidNaira).toLocaleString('en-NG')} was verified and your plan is active.`,
+              relatedId: reference,
+              targetRole: 'vendor',
+              targetUserId: meta.vendorId,
+              vendorId: meta.vendorId,
+              linkUrl: '/vendor/dashboard',
+              dedupeKey: `psk_plan_paid_${reference}`,
+              sendPush: true,
+              createdBy: `paystack_${source}`,
+            }).catch(() => {});
           }
         }
       }

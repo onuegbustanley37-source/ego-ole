@@ -47,7 +47,11 @@ import {
   PHONE_VALIDATION_ERROR,
 } from '../lib/phoneAuth';
 import { formatNaira, getLocalYmdDate } from '../lib/utils';
-import { DEFAULT_GRACE_PERIOD_DAYS, getPlanFromCatalog } from '../lib/vendorPlans';
+import {
+  DEFAULT_GRACE_PERIOD_DAYS,
+  getPlanFromCatalog,
+  PLAN_REQUIRED_ERROR,
+} from '../lib/vendorPlans';
 import {
   ItemCategory,
   SECity,
@@ -63,7 +67,6 @@ import {
 } from './SouthEastDeliveryFields';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
-import { VendorPricingSection } from './VendorPricingSection';
 
 interface VendorOnboardingCardProps {
   compact?: boolean;
@@ -86,7 +89,7 @@ const STEP_LABELS: Array<{ step: FormStep; shortLabel: string }> = [
   { step: 1, shortLabel: 'Name & Phone' },
   { step: 2, shortLabel: 'State, LGA & Market' },
   { step: 3, shortLabel: 'Store & Delivery' },
-  { step: 4, shortLabel: 'Stall Photo' },
+  { step: 4, shortLabel: 'Photo, Plan & Review' },
 ];
 
 const QUICK_CATEGORY_CHIPS: ItemCategory[] = ITEM_CATEGORIES.slice(0, 10);
@@ -196,19 +199,14 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   const [payoutAccountNumber, setPayoutAccountNumber] = useState('');
   const [payoutAccountName, setPayoutAccountName] = useState('');
 
-  // Admin Mode: Plan & Payment controls (prices read strictly from vendorPlanDefinitions)
+  // Plan & Payment controls (prices read strictly from vendorPlanDefinitions; NEVER pre-selected)
   const activePlanList = useMemo(
     () => vendorPlanDefinitions.filter((p) => p.isActive !== false),
     [vendorPlanDefinitions]
   );
-  const defaultStarterPlanId = useMemo(
-    () =>
-      activePlanList.find((p) => p.id === 'starter_trial' || p.amountNaira === 0)?.id ||
-      activePlanList[0]?.id ||
-      'starter_trial',
-    [activePlanList]
-  );
-  const [selectedPlanId, setSelectedPlanId] = useState<string>(defaultStarterPlanId);
+  const [selectedPlanId, setSelectedPlanId] = useState<string>('');
+  const [planErrorHighlight, setPlanErrorHighlight] = useState(false);
+  const planSectionRef = useRef<HTMLDivElement | null>(null);
   const [planPaymentStatus, setPlanPaymentStatus] =
     useState<AdminPlanPaymentStatus>('free_trial');
   const [paidAmount, setPaidAmount] = useState<string>('0');
@@ -223,18 +221,23 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   const [submittedResult, setSubmittedResult] = useState<SubmitVendorOnboardingResult | null>(null);
 
   const selectedPlanDef = useMemo(() => {
-    const effectiveId =
-      planPaymentStatus === 'not_paid_yet' ? defaultStarterPlanId : selectedPlanId || defaultStarterPlanId;
-    return getPlanFromCatalog(vendorPlanDefinitions, effectiveId);
-  }, [vendorPlanDefinitions, selectedPlanId, planPaymentStatus, defaultStarterPlanId]);
+    if (!selectedPlanId) return null;
+    return getPlanFromCatalog(vendorPlanDefinitions, selectedPlanId);
+  }, [vendorPlanDefinitions, selectedPlanId]);
 
   useEffect(() => {
-    if (!selectedPlanId && defaultStarterPlanId) {
-      setSelectedPlanId(defaultStarterPlanId);
+    if (!selectedPlanDef) return;
+    if (selectedPlanDef.amountNaira <= 0) {
+      if (
+        planPaymentStatus === 'paid_cash' ||
+        planPaymentStatus === 'paid_transfer' ||
+        planPaymentStatus === 'paid_paystack'
+      ) {
+        setPlanPaymentStatus('free_trial');
+        setPaidAmount('0');
+      }
+      return;
     }
-  }, [defaultStarterPlanId, selectedPlanId]);
-
-  useEffect(() => {
     const isPaid =
       planPaymentStatus === 'paid_cash' ||
       planPaymentStatus === 'paid_transfer' ||
@@ -242,7 +245,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
     if (isPaid) {
       setPaidAmount(String(Math.round(selectedPlanDef.amountNaira || 0)));
     }
-  }, [planPaymentStatus, selectedPlanDef.amountNaira]);
+  }, [planPaymentStatus, selectedPlanDef]);
 
   // Detect existing vendor account & stall by entered phone (prevents duplicate vendor accounts)
   const existingPhoneMatch = useMemo(() => {
@@ -446,6 +449,15 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
           return false;
         }
       }
+      if (!selectedPlanId || !selectedPlanDef) {
+        setError(PLAN_REQUIRED_ERROR);
+        setPlanErrorHighlight(true);
+        window.setTimeout(() => {
+          planSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }, 40);
+        return false;
+      }
+      setPlanErrorHighlight(false);
     }
     return true;
   };
@@ -505,6 +517,10 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Never create a stall before user reaches Step 4 summary review
+    if (step !== 4) {
+      return;
+    }
     if (!validateStep(1)) {
       setStep(1);
       return;
@@ -613,15 +629,20 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         bankName: payoutBankName.trim() || undefined,
         accountNumber: cleanAccountDigits(payoutAccountNumber) || undefined,
         accountName: payoutAccountName.trim() || undefined,
+        planId: selectedPlanId,
         ...(isAdminMode
           ? {
-              planId: planPaymentStatus === 'not_paid_yet' ? defaultStarterPlanId : selectedPlanId,
               paymentStatus: planPaymentStatus,
               paidAmount: isPaidStatus ? Math.max(0, Math.round(Number(paidAmount) || 0)) : undefined,
               paidDate: isPaidStatus ? paidDate : undefined,
               collectedByAdmin: isPaidStatus ? collectorAdmin.trim() || undefined : undefined,
             }
-          : {}),
+          : {
+              paymentStatus:
+                selectedPlanDef && selectedPlanDef.amountNaira > 0
+                  ? 'not_paid_yet'
+                  : 'free_trial',
+            }),
       });
       setSubmittedResult(result);
     } catch (err) {
@@ -676,7 +697,8 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
     setPayoutBankName('');
     setPayoutAccountNumber('');
     setPayoutAccountName('');
-    setSelectedPlanId(defaultStarterPlanId);
+    setSelectedPlanId('');
+    setPlanErrorHighlight(false);
     setPlanPaymentStatus('free_trial');
     setPaidAmount('0');
     setPaidDate(getLocalYmdDate());
@@ -818,7 +840,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                         <p className="text-base sm:text-xl font-extrabold text-[#D4AF37]">
                           {isAdminMode
                             ? 'Stall Created & ACTIVE Immediately ✅'
-                            : 'Application Sent ✅ We go review in 24hrs'}
+                            : 'Application Submitted — PENDING REVIEW'}
                         </p>
                         <p className="text-xs sm:text-sm text-[#F5F5F5]/90">
                           {isAdminMode ? (
@@ -835,18 +857,46 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                             </>
                           ) : (
                             <>
-                              Application sent, we go review in 24hrs. Your stall{' '}
+                              Your stall{' '}
                               <span className="font-bold text-[#FFFFFF]">
-                                ({submittedResult.stall.stallName} — {submittedResult.stall.marketName})
+                                {submittedResult.stall.stallName} ({submittedResult.stall.marketName})
                               </span>{' '}
-                              is saved as <span className="font-bold text-[#D4AF37]">Pending Review</span> under{' '}
-                              <span className="font-bold text-[#D4AF37]">My Stall</span> in your Profile.
+                              is saved as <span className="font-bold text-[#D4AF37]">PENDING REVIEW</span> and is hidden from public buyers until Admin approves.{' '}
+                              {submittedResult.planAmount && submittedResult.planAmount > 0
+                                ? 'Complete bank transfer below — your stall stays Pending Review until payment is confirmed AND Admin approves.'
+                                : 'Starter Trial na free — only Admin approval is needed before your stall goes live.'}
                             </>
                           )}
                         </p>
                       </div>
                     </div>
                   </div>
+
+                  {!isAdminMode && submittedResult.planAmount !== undefined && submittedResult.planAmount > 0 && (
+                    <div className="rounded-xl border-2 border-[#D4AF37] bg-[#1A1608] p-4 space-y-2 text-xs">
+                      <p className="font-extrabold text-[#D4AF37] uppercase tracking-wider">
+                        Payment Instructions — {submittedResult.planName} ({formatNaira(submittedResult.planAmount)})
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                        <div>
+                          <span className="text-[#9CA3AF] block">Bank</span>
+                          <span className="font-extrabold text-[#FFFFFF]">{paymentSettings.bankName}</span>
+                        </div>
+                        <div>
+                          <span className="text-[#9CA3AF] block">Account Number</span>
+                          <span className="font-mono font-extrabold text-[#D4AF37]">{paymentSettings.accountNumber}</span>
+                        </div>
+                        <div>
+                          <span className="text-[#9CA3AF] block">Account Name</span>
+                          <span className="font-extrabold text-[#FFFFFF]">{paymentSettings.accountName}</span>
+                        </div>
+                      </div>
+                      <p className="text-[#F5F5F5]/85">
+                        Transfer <strong className="text-[#FFFFFF]">{formatNaira(submittedResult.planAmount)}</strong> and use your stall phone{' '}
+                        <strong className="font-mono text-[#D4AF37]">{submittedResult.vendor.phone}</strong> as transfer narration. You can also upload payment proof inside <strong className="text-[#FFFFFF]">My Stall</strong>. Stall stays <strong className="text-[#D4AF37]">Pending Review</strong> until payment is confirmed AND Admin approves.
+                      </p>
+                    </div>
+                  )}
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 rounded-xl border border-[#333333] bg-[#141414] p-3.5 text-xs">
                     <div>
@@ -865,11 +915,16 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                         {submittedResult.vendor.phone} · PIN: {submittedResult.pinUsed}
                       </span>
                     </div>
-                    {isAdminMode && submittedResult.planName && (
+                    {submittedResult.planName && (
                       <div className="sm:col-span-3 pt-2 border-t border-[#2A2A2A] flex flex-wrap gap-4">
                         <span>
                           <span className="text-[#9CA3AF]">Plan:</span>{' '}
-                          <span className="font-extrabold text-[#FFFFFF]">{submittedResult.planName}</span>
+                          <span className="font-extrabold text-[#FFFFFF]">
+                            {submittedResult.planName}
+                            {submittedResult.planAmount !== undefined
+                              ? ` (${submittedResult.planAmount === 0 ? 'FREE' : formatNaira(submittedResult.planAmount)})`
+                              : ''}
+                          </span>
                         </span>
                         {submittedResult.planExpiresAt && (
                           <span>
@@ -885,7 +940,13 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                         )}
                         <span>
                           <span className="text-[#9CA3AF]">Status:</span>{' '}
-                          <span className="font-extrabold text-[#4ADE80]">ACTIVE</span>
+                          <span
+                            className={`font-extrabold ${
+                              isAdminMode ? 'text-[#4ADE80]' : 'text-[#D4AF37]'
+                            }`}
+                          >
+                            {isAdminMode ? 'ACTIVE' : 'PENDING REVIEW'}
+                          </span>
                         </span>
                       </div>
                     )}
@@ -982,7 +1043,20 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                   )}
                 </div>
               ) : (
-                <form onSubmit={handleSubmit} className="space-y-5">
+                <form
+                  onSubmit={handleSubmit}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      const target = e.target as HTMLElement | null;
+                      const tag = target?.tagName?.toLowerCase() || '';
+                      const type = (target as HTMLInputElement | HTMLButtonElement | null)?.type?.toLowerCase() || '';
+                      if (tag !== 'textarea' && !(tag === 'button' && type === 'submit')) {
+                        e.preventDefault();
+                      }
+                    }
+                  }}
+                  className="space-y-5"
+                >
                   {/* Top Bar & 4-Step Progress */}
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -1575,117 +1649,240 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                         </div>
                       </div>
 
-                      {/* Admin Mode Only: Plan & Payment section (single pricing source) */}
-                      {isAdminMode && (
-                        <div className="rounded-xl border-2 border-[#0A0A0A] bg-[#0A0A0A]/5 p-4 space-y-3">
+                      {/* Plan Selection (REQUIRED in BOTH Vendor Mode & Admin Mode — NEVER pre-selected) */}
+                      <div
+                        ref={planSectionRef}
+                        data-testid="onboarding-plan-section"
+                        className={`rounded-xl border-2 p-4 space-y-3 transition-colors ${
+                          planErrorHighlight && !selectedPlanId
+                            ? 'border-[#DC2626] bg-[#DC2626]/5 ring-2 ring-[#DC2626]/30'
+                            : 'border-[#0A0A0A] bg-[#0A0A0A]/5'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2.5 flex-wrap">
                           <div className="flex items-start gap-2.5">
                             <CreditCard className="h-4 w-4 text-[#0A0A0A] shrink-0 mt-0.5" />
                             <div>
                               <p className="text-xs sm:text-sm font-extrabold text-[#0A0A0A]">
-                                Plan &amp; Payment (Admin Mode)
+                                {isAdminMode
+                                  ? 'Select Plan & Payment (Admin Mode) *'
+                                  : 'Select a Plan (Required) *'}
                               </p>
                               <p className="text-[11px] text-[#555555]">
-                                Prices come directly from Stall &amp; Vendor Pricing. No receipt upload required in Admin Mode.
+                                Clicking a plan card ONLY selects it — nothing is created until you click{' '}
+                                <strong>{isAdminMode ? 'Create Stall' : 'Submit Application'}</strong>. Starter Trial na free (₦0).
                               </p>
                             </div>
                           </div>
-
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div className="space-y-1">
-                              <label className="text-xs font-bold text-[#0A0A0A]">Select Plan</label>
-                              <select
-                                aria-label="Select Vendor Plan"
-                                value={selectedPlanId}
-                                onChange={(e) => setSelectedPlanId(e.target.value)}
-                                className="h-11 w-full rounded-lg border-2 border-[#333333]/25 bg-[#FFFFFF] px-3 text-sm font-semibold text-[#0A0A0A] focus:border-[#D4AF37] focus:outline-none"
-                              >
-                                {activePlanList.map((p) => (
-                                  <option key={p.id} value={p.id}>
-                                    {p.name} — {p.amountNaira === 0 ? 'FREE' : formatNaira(p.amountNaira)} (
-                                    {p.durationHours >= 24 ? `${Math.round(p.durationHours / 24)} days` : `${p.durationHours} hrs`}
-                                    )
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-
-                            <div className="space-y-1">
-                              <label className="text-xs font-bold text-[#0A0A0A]">Payment Status</label>
-                              <select
-                                aria-label="Plan Payment Status"
-                                value={planPaymentStatus}
-                                onChange={(e) =>
-                                  setPlanPaymentStatus(e.target.value as AdminPlanPaymentStatus)
-                                }
-                                className="h-11 w-full rounded-lg border-2 border-[#333333]/25 bg-[#FFFFFF] px-3 text-sm font-semibold text-[#0A0A0A] focus:border-[#D4AF37] focus:outline-none"
-                              >
-                                <option value="free_trial">Free Trial</option>
-                                <option value="paid_cash">Paid Cash</option>
-                                <option value="paid_transfer">Paid Transfer</option>
-                                <option value="paid_paystack">Paid Paystack</option>
-                                <option value="not_paid_yet">Not Paid Yet</option>
-                              </select>
-                            </div>
-                          </div>
-
-                          {(planPaymentStatus === 'paid_cash' ||
-                            planPaymentStatus === 'paid_transfer' ||
-                            planPaymentStatus === 'paid_paystack') && (
-                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
-                              <div className="space-y-1">
-                                <label className="text-xs font-bold text-[#0A0A0A]">Amount Paid (₦)</label>
-                                <Input
-                                  type="number"
-                                  min={0}
-                                  inputMode="numeric"
-                                  value={paidAmount}
-                                  onChange={(e) => setPaidAmount(e.target.value)}
-                                  className="h-11 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
-                                />
-                              </div>
-                              <div className="space-y-1">
-                                <label className="text-xs font-bold text-[#0A0A0A]">Payment Date</label>
-                                <Input
-                                  type="date"
-                                  value={paidDate}
-                                  onChange={(e) => setPaidDate(e.target.value)}
-                                  className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
-                                />
-                              </div>
-                              <div className="space-y-1">
-                                <label className="text-xs font-bold text-[#0A0A0A]">Collected By Admin</label>
-                                <Input
-                                  value={collectorAdmin}
-                                  onChange={(e) => setCollectorAdmin(e.target.value)}
-                                  placeholder="Admin name or email"
-                                  className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
-                                />
-                              </div>
-                            </div>
+                          {selectedPlanDef ? (
+                            <span className="rounded-md bg-[#16A34A] text-[#FFFFFF] px-2.5 py-1 text-[11px] font-extrabold">
+                              Selected: {selectedPlanDef.name}
+                            </span>
+                          ) : (
+                            <span className="rounded-md bg-[#DC2626]/10 border border-[#DC2626]/40 text-[#DC2626] px-2.5 py-1 text-[11px] font-extrabold">
+                              No plan selected yet
+                            </span>
                           )}
-
-                          <div className="rounded-lg bg-[#FFFFFF] border border-[#E5E5E5] px-3 py-2 text-[11px] text-[#333333] flex flex-wrap gap-x-4 gap-y-1">
-                            <span>
-                              Start Date: <strong className="text-[#0A0A0A]">Today</strong>
-                            </span>
-                            <span>
-                              Expiry Date:{' '}
-                              <strong className="text-[#0A0A0A]">{computedExpiryDateStr}</strong>
-                            </span>
-                            <span>
-                              Effective Plan:{' '}
-                              <strong className="text-[#0A0A0A]">
-                                {planPaymentStatus === 'not_paid_yet'
-                                  ? 'Starter Trial (Not Paid Yet)'
-                                  : selectedPlanDef.name}
-                              </strong>
-                            </span>
-                            <span>
-                              Includes {selectedPlanDef.graceDays ?? DEFAULT_GRACE_PERIOD_DAYS} days grace + expiry reminders.
-                            </span>
-                          </div>
                         </div>
-                      )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                          {activePlanList.map((p) => {
+                            const isSelected = selectedPlanId === p.id;
+                            const durLabel =
+                              p.durationLabel ||
+                              (p.durationHours >= 24
+                                ? `${Math.round(p.durationHours / 24)} ${Math.round(p.durationHours / 24) === 1 ? 'day' : 'days'}`
+                                : `${p.durationHours} hrs`);
+                            return (
+                              <button
+                                key={p.id}
+                                type="button"
+                                aria-pressed={isSelected}
+                                onClick={() => {
+                                  setSelectedPlanId(p.id);
+                                  setPlanErrorHighlight(false);
+                                  if (error === PLAN_REQUIRED_ERROR) setError(null);
+                                  if (p.amountNaira <= 0) {
+                                    setPlanPaymentStatus('free_trial');
+                                    setPaidAmount('0');
+                                  } else if (isAdminMode && planPaymentStatus === 'free_trial') {
+                                    setPlanPaymentStatus('not_paid_yet');
+                                  }
+                                }}
+                                className={`text-left rounded-xl border-2 p-3 transition-all cursor-pointer ${
+                                  isSelected
+                                    ? 'border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] shadow-md'
+                                    : 'border-[#E5E5E5] bg-[#FFFFFF] text-[#0A0A0A] hover:border-[#D4AF37]/70'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-xs font-extrabold truncate">{p.name}</p>
+                                    <p
+                                      className={`font-mono text-base font-extrabold ${
+                                        isSelected ? 'text-[#D4AF37]' : 'text-[#0A0A0A]'
+                                      }`}
+                                    >
+                                      {p.amountNaira === 0 ? '₦0 (FREE)' : formatNaira(p.amountNaira)}
+                                    </p>
+                                  </div>
+                                  <span
+                                    className={`h-5 w-5 rounded-full flex items-center justify-center shrink-0 border ${
+                                      isSelected
+                                        ? 'border-[#D4AF37] bg-[#D4AF37] text-[#0A0A0A]'
+                                        : 'border-[#CCCCCC] bg-transparent'
+                                    }`}
+                                  >
+                                    {isSelected && <Check className="h-3.5 w-3.5" />}
+                                  </span>
+                                </div>
+                                <p
+                                  className={`text-[11px] mt-1 ${
+                                    isSelected ? 'text-[#CCCCCC]' : 'text-[#555555]'
+                                  }`}
+                                >
+                                  {durLabel} ·{' '}
+                                  {p.productLimit < 0
+                                    ? 'Unlimited products'
+                                    : `Max ${p.productLimit} ${p.productLimit === 1 ? 'product' : 'products'}`}
+                                </p>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        {planErrorHighlight && !selectedPlanId && (
+                          <p className="text-xs font-extrabold text-[#DC2626]" role="alert">
+                            {PLAN_REQUIRED_ERROR}
+                          </p>
+                        )}
+
+                        {isAdminMode && selectedPlanDef && (
+                          <div className="pt-2 border-t border-[#0A0A0A]/15 space-y-3">
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                              <div className="space-y-1">
+                                <label className="text-xs font-bold text-[#0A0A0A]">Payment Status</label>
+                                <select
+                                  aria-label="Plan Payment Status"
+                                  value={planPaymentStatus}
+                                  onChange={(e) =>
+                                    setPlanPaymentStatus(e.target.value as AdminPlanPaymentStatus)
+                                  }
+                                  className="h-11 w-full rounded-lg border-2 border-[#333333]/25 bg-[#FFFFFF] px-3 text-sm font-semibold text-[#0A0A0A] focus:border-[#D4AF37] focus:outline-none"
+                                >
+                                  <option value="free_trial">Free Trial</option>
+                                  <option value="paid_cash">Paid Cash</option>
+                                  <option value="paid_transfer">Paid Transfer</option>
+                                  <option value="paid_paystack">Paid Paystack</option>
+                                  <option value="not_paid_yet">Not Paid Yet</option>
+                                </select>
+                              </div>
+                            </div>
+
+                            {(planPaymentStatus === 'paid_cash' ||
+                              planPaymentStatus === 'paid_transfer' ||
+                              planPaymentStatus === 'paid_paystack') && (
+                              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                                <div className="space-y-1">
+                                  <label className="text-xs font-bold text-[#0A0A0A]">Amount Paid (₦)</label>
+                                  <Input
+                                    type="number"
+                                    min={0}
+                                    inputMode="numeric"
+                                    value={paidAmount}
+                                    onChange={(e) => setPaidAmount(e.target.value)}
+                                    className="h-11 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-xs font-bold text-[#0A0A0A]">Payment Date</label>
+                                  <Input
+                                    type="date"
+                                    value={paidDate}
+                                    onChange={(e) => setPaidDate(e.target.value)}
+                                    className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <label className="text-xs font-bold text-[#0A0A0A]">Collected By Admin</label>
+                                  <Input
+                                    value={collectorAdmin}
+                                    onChange={(e) => setCollectorAdmin(e.target.value)}
+                                    placeholder="Admin name or email"
+                                    className="h-11 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
+                                  />
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="rounded-lg bg-[#FFFFFF] border border-[#E5E5E5] px-3 py-2 text-[11px] text-[#333333] flex flex-wrap gap-x-4 gap-y-1">
+                              <span>
+                                Start Date: <strong className="text-[#0A0A0A]">Today</strong>
+                              </span>
+                              <span>
+                                Expiry Date:{' '}
+                                <strong className="text-[#0A0A0A]">{computedExpiryDateStr}</strong>
+                              </span>
+                              <span>
+                                Selected Plan:{' '}
+                                <strong className="text-[#0A0A0A]">{selectedPlanDef.name}</strong>
+                              </span>
+                              <span>
+                                Includes {selectedPlanDef.graceDays ?? DEFAULT_GRACE_PERIOD_DAYS} days grace + expiry reminders.
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Final Summary Review before Submit / Create */}
+                      <div className="rounded-xl border border-[#D4AF37]/70 bg-[#FFFDF5] p-4 space-y-2 text-xs">
+                        <p className="font-extrabold text-[#0A0A0A] uppercase tracking-wider">
+                          Summary Review Before {isAdminMode ? 'Creating Stall' : 'Submitting Application'}
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[#333333]">
+                          <p>
+                            Vendor: <strong className="text-[#0A0A0A]">{name || '—'}</strong> ({normalizePhone(phone) || '—'})
+                          </p>
+                          <p>
+                            Stall / Brand: <strong className="text-[#0A0A0A]">{stallName || name || '—'}</strong>
+                          </p>
+                          <p>
+                            Location:{' '}
+                            <strong className="text-[#0A0A0A]">
+                              {marketId === '__unlisted_market__'
+                                ? unlistedMarketName
+                                : marketId === '__home_shop__'
+                                  ? 'Home Shop'
+                                  : marketId === '__online_only__'
+                                    ? 'Online Stall'
+                                    : selectedMarketObj?.name || '—'}
+                              , {effectiveTownName || vendorLga}, {vendorState}
+                            </strong>
+                          </p>
+                          <p>
+                            Plan:{' '}
+                            <strong className={selectedPlanDef ? 'text-[#16A34A]' : 'text-[#DC2626]'}>
+                              {selectedPlanDef
+                                ? `${selectedPlanDef.name} (${
+                                    selectedPlanDef.amountNaira === 0
+                                      ? 'FREE'
+                                      : formatNaira(selectedPlanDef.amountNaira)
+                                  })`
+                                : 'Not selected yet'}
+                            </strong>
+                          </p>
+                          <p>
+                            What You Sell: <strong className="text-[#0A0A0A]">{whatTheySell || '—'}</strong>
+                          </p>
+                          <p>
+                            Status After Submit:{' '}
+                            <strong className={isAdminMode ? 'text-[#16A34A]' : 'text-[#B45309]'}>
+                              {isAdminMode ? 'ACTIVE IMMEDIATELY' : 'PENDING REVIEW (Admin Approval)'}
+                            </strong>
+                          </p>
+                        </div>
+                      </div>
                     </div>
                   )}
 
@@ -1731,21 +1928,17 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                         className="min-h-[48px] px-7 bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 text-[#FFFFFF] font-extrabold text-sm sm:text-base rounded-xl ml-auto"
                       >
                         {submitting
-                          ? 'Creating Stall...'
+                          ? isAdminMode
+                            ? 'Creating Stall...'
+                            : 'Submitting Application...'
                           : isAdminMode
-                            ? 'Create Active Stall Now'
+                            ? 'Create Stall'
                             : 'Submit Application'}
                         <ArrowRight className="h-4 w-4" />
                       </Button>
                     )}
                   </div>
                 </form>
-              )}
-
-              {!isAdminMode && (
-                <div className="pt-4 mt-4 border-t border-[#E5E5E5]">
-                  <VendorPricingSection collapsible />
-                </div>
               )}
             </div>
           </div>

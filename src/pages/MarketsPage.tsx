@@ -337,7 +337,7 @@ export const MarketsPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
               {(showAllMarkets ? filteredMarkets : filteredMarkets.slice(0, visibleLimit)).map((mkt) => {
                 const mTown = mkt.town || resolveMarketTown(mkt);
-                const stallCount = stalls.filter((s) => s.marketId === mkt.id && s.status === 'active').length;
+                const stallCount = stalls.filter((s) => s.marketId === mkt.id && s.status === 'active' && s.approvalStatus !== 'pending' && s.approvalStatus !== 'rejected').length;
                 const livePriceCount = stallItems.filter(
                   (si) => si.marketId === mkt.id && si.status === 'active' && !si.hiddenByAdmin
                 ).length;

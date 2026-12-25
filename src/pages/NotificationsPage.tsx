@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
+  ArrowRight,
   Bell,
   BellOff,
   Check,
@@ -9,6 +10,7 @@ import {
   Heart,
   MapPin,
   MessageCircle,
+  RefreshCw,
   Settings,
   SlidersHorizontal,
   Store,
@@ -31,7 +33,76 @@ import {
 import { formatWhatsAppUrl } from '../lib/utils';
 import { AppNotification } from '../types/market';
 
-type FilterTab = 'all' | 'unread' | 'prices' | 'new_items' | 'stock_location' | 'reminders';
+type FilterTab =
+  | 'all'
+  | 'unread'
+  | 'orders_safepay'
+  | 'approvals_plans'
+  | 'prices'
+  | 'new_items'
+  | 'stock_location'
+  | 'reminders';
+
+const ORDER_SAFEPAY_TYPES = new Set([
+  'order_placed',
+  'order_confirmed',
+  'safepay_awaiting_confirmation',
+  'safepay_paid_escrow',
+  'order_out_for_delivery',
+  'order_delivered',
+  'delivery_confirmed',
+  'payout_requested',
+  'money_released',
+  'escrow_refunded',
+  'dispute_reported',
+  'fake_payment_reported',
+]);
+
+const APPROVAL_PLAN_TYPES = new Set([
+  'vendor_application',
+  'stall_approved',
+  'stall_rejected',
+  'plan_payment_submitted',
+  'plan_payment_approved',
+  'plan_payment_rejected',
+  'plan_expiring',
+  'new_vendor',
+]);
+
+function getPrimaryCtaLabel(notif: AppNotification, targetPath: string): string {
+  switch (notif.type) {
+    case 'vendor_application':
+      return 'Review Application';
+    case 'plan_payment_submitted':
+      return 'Open Payment Queue';
+    case 'safepay_awaiting_confirmation':
+    case 'payout_requested':
+    case 'dispute_reported':
+    case 'fake_payment_reported':
+      return 'Open Admin Orders';
+    case 'stall_approved':
+    case 'stall_rejected':
+    case 'plan_payment_approved':
+    case 'plan_payment_rejected':
+    case 'plan_expiring':
+      return 'Open My Stall';
+    case 'order_placed':
+    case 'safepay_paid_escrow':
+    case 'delivery_confirmed':
+    case 'money_released':
+      return 'Manage Order';
+    case 'order_out_for_delivery':
+    case 'order_delivered':
+    case 'escrow_refunded':
+      return 'View My Order';
+    case 'order_confirmed':
+      return targetPath.startsWith('/orders') ? 'View My Order' : 'Open Order';
+    case 'market_reminder':
+      return 'Check Market Prices';
+    default:
+      return notif.stallId ? 'View Store' : 'Open in App';
+  }
+}
 
 export const NotificationsPage: React.FC = () => {
   const {
@@ -39,6 +110,9 @@ export const NotificationsPage: React.FC = () => {
     unreadNotificationCount,
     userNotificationPrefs,
     getNotificationPhotos,
+    isNotificationRead,
+    resolveNotificationLink,
+    refreshNotificationsLive,
     markNotificationRead,
     markAllNotificationsRead,
     clearAllNotifications,
@@ -49,15 +123,13 @@ export const NotificationsPage: React.FC = () => {
 
   const [filterTab, setFilterTab] = useState<FilterTab>('all');
   const [feedback, setFeedback] = useState<string | null>(null);
-
-  const readSet = useMemo(
-    () => new Set(userNotificationPrefs.readNotificationIds),
-    [userNotificationPrefs.readNotificationIds]
-  );
+  const [syncing, setSyncing] = useState(false);
 
   const filtered = useMemo(() => {
     return visibleNotifications.filter((n) => {
-      if (filterTab === 'unread') return !readSet.has(n.id);
+      if (filterTab === 'unread') return !isNotificationRead(n);
+      if (filterTab === 'orders_safepay') return ORDER_SAFEPAY_TYPES.has(n.type);
+      if (filterTab === 'approvals_plans') return APPROVAL_PLAN_TYPES.has(n.type);
       if (filterTab === 'prices') return n.type === 'price_drop' || n.type === 'price_change';
       if (filterTab === 'new_items') return n.type === 'new_item';
       if (filterTab === 'stock_location') {
@@ -73,11 +145,23 @@ export const NotificationsPage: React.FC = () => {
       }
       return true;
     });
-  }, [visibleNotifications, filterTab, readSet]);
+  }, [visibleNotifications, filterTab, isNotificationRead]);
+
+  const handleSyncNow = async () => {
+    if (syncing) return;
+    setSyncing(true);
+    try {
+      await refreshNotificationsLive();
+      setFeedback('Notifications synced across your devices.');
+      window.setTimeout(() => setFeedback(null), 2500);
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   const handleMarkAll = async () => {
     await markAllNotificationsRead();
-    setFeedback('All notifications marked as read.');
+    setFeedback('All notifications marked as read across your devices.');
     window.setTimeout(() => setFeedback(null), 2500);
   };
 
@@ -111,6 +195,8 @@ export const NotificationsPage: React.FC = () => {
   const filterOptions: Array<{ id: FilterTab; label: string }> = [
     { id: 'all', label: `All (${visibleNotifications.length})` },
     { id: 'unread', label: `Unread (${unreadNotificationCount})` },
+    { id: 'orders_safepay', label: 'Orders & Safe Pay' },
+    { id: 'approvals_plans', label: 'Stalls & Plans' },
     { id: 'prices', label: 'Price Drops' },
     { id: 'new_items', label: 'New Items' },
     { id: 'stock_location', label: 'Stock & Location' },
@@ -137,11 +223,22 @@ export const NotificationsPage: React.FC = () => {
               </h1>
             </div>
             <p className="text-sm text-[#F5F5F5]">
-              Live price drops, new items, stock updates, stall location changes & 6:00 AM market reminders.
+              Synced live across all your devices — orders, Safe Pay escrow, stall approvals, price drops &amp; market alerts.
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={syncing}
+              onClick={() => void handleSyncNow()}
+              className="h-10 border-[#333333] bg-[#171717] text-[#FFFFFF] hover:bg-[#262626]"
+            >
+              <RefreshCw className={`h-4 w-4 text-[#D4AF37] ${syncing ? 'animate-spin' : ''}`} />
+              <span>{syncing ? 'Syncing...' : 'Sync Now'}</span>
+            </Button>
             <Link
               to="/profile"
               className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-xl bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs sm:text-sm font-extrabold transition-colors"
@@ -229,7 +326,7 @@ export const NotificationsPage: React.FC = () => {
                 No notifications here right now
               </h2>
               <p className="text-sm text-[#555555] dark:text-[#CCCCCC] max-w-md mx-auto">
-                Follow stalls or tap Notify Me on markets and prices so you get automatic updates whenever prices drop or new foodstuff arrives.
+                Follow stalls or tap Notify Me on markets and prices so you get automatic updates whenever prices drop or orders update.
               </p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3">
@@ -251,32 +348,50 @@ export const NotificationsPage: React.FC = () => {
       ) : (
         <div className="space-y-3">
           {filtered.map((notif) => {
-            const isUnread = !readSet.has(notif.id);
+            const isUnread = !isNotificationRead(notif);
             const thumbs = resolveThumb(notif);
+            const targetPath = resolveNotificationLink(notif);
+            const primaryCtaLabel = getPrimaryCtaLabel(notif, targetPath);
             const vendorKey = notif.vendorId || notif.stallId;
+            const showFollowBtn = Boolean(
+              vendorKey &&
+                notif.targetRole !== 'admin' &&
+                notif.targetRole !== 'owner' &&
+                !ORDER_SAFEPAY_TYPES.has(notif.type) &&
+                notif.type !== 'vendor_application' &&
+                notif.type !== 'plan_payment_submitted'
+            );
             const isFollowing = Boolean(
               vendorKey &&
                 (userNotificationPrefs.followedVendorIds.includes(vendorKey) ||
                   (notif.stallId && userNotificationPrefs.followedVendorIds.includes(notif.stallId)))
             );
-            const storePath = notif.stallSlug || notif.stallId
-              ? `/stall/${notif.stallSlug || notif.stallId}`
-              : '/prices';
             const showPriceDelta = notif.oldPrice > 0 && notif.newPrice > 0 && notif.oldPrice !== notif.newPrice;
             const isPriceDrop = showPriceDelta && notif.newPrice < notif.oldPrice;
             const typeBadgeClass =
-              notif.type === 'price_drop' || notif.type === 'back_in_stock'
+              notif.type === 'price_drop' ||
+              notif.type === 'back_in_stock' ||
+              notif.type === 'stall_approved' ||
+              notif.type === 'plan_payment_approved' ||
+              notif.type === 'safepay_paid_escrow' ||
+              notif.type === 'delivery_confirmed' ||
+              notif.type === 'money_released'
                 ? 'bg-[#25D366]/15 text-[#14532D] dark:text-[#25D366] border-[#25D366]/40'
-                : notif.type === 'out_of_stock'
+                : notif.type === 'out_of_stock' ||
+                    notif.type === 'stall_rejected' ||
+                    notif.type === 'plan_payment_rejected' ||
+                    notif.type === 'dispute_reported' ||
+                    notif.type === 'fake_payment_reported'
                   ? 'bg-[#DC2626]/10 text-[#DC2626] border-[#DC2626]/30'
                   : 'bg-[#D4AF37]/15 text-[#8A6213] dark:text-[#D4AF37] border-[#D4AF37]/40';
 
-            const waVendorUrl = notif.vendorPhone
-              ? formatWhatsAppUrl(
-                  notif.vendorPhone,
-                  `Hello ${notif.vendorName}, I saw your EGO OLE update: ${notif.message}`
-                )
-              : null;
+            const waVendorUrl =
+              notif.vendorPhone && !ORDER_SAFEPAY_TYPES.has(notif.type)
+                ? formatWhatsAppUrl(
+                    notif.vendorPhone,
+                    `Hello ${notif.vendorName}, I saw your EGO OLE update: ${notif.message}`
+                  )
+                : null;
 
             return (
               <Card
@@ -289,18 +404,18 @@ export const NotificationsPage: React.FC = () => {
               >
                 <CardContent className="p-4 sm:p-5">
                   <div className="flex flex-col sm:flex-row gap-4">
-                    {/* Product Picture */}
+                    {/* Thumbnail */}
                     <Link
-                      to={storePath}
+                      to={targetPath}
                       onClick={() => void markNotificationRead(notif.id)}
                       className="w-full sm:w-28 h-40 sm:h-28 rounded-xl overflow-hidden border border-[#E5E5E5] dark:border-[#333333] shrink-0 bg-[#111111]"
                     >
                       <MarketImage
                         src={thumbs.productPhoto}
                         fallbackSrc={getDefaultCategoryImage()}
-                        alt={notif.productName || notif.vendorName}
+                        alt={notif.productName || notif.vendorName || notif.title}
                         className="w-full h-full object-cover"
-                        fallbackLabel={notif.productName || 'EGO OLE?'}
+                        fallbackLabel={notif.productName || notif.title || 'EGO OLE'}
                       />
                     </Link>
 
@@ -310,14 +425,18 @@ export const NotificationsPage: React.FC = () => {
                         <div className="flex items-center gap-2.5 min-w-0">
                           <StallProfileAvatar
                             src={thumbs.vendorPhoto}
-                            alt={notif.vendorName}
+                            alt={notif.vendorName || 'EGO OLE'}
                             sizeClass="h-9 w-9"
                           />
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              <span className="font-extrabold text-sm text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
-                                {notif.vendorName}
-                              </span>
+                              <Link
+                                to={targetPath}
+                                onClick={() => void markNotificationRead(notif.id)}
+                                className="font-extrabold text-sm text-[#0A0A0A] dark:text-[#FFFFFF] hover:text-[#D4AF37] truncate"
+                              >
+                                {notif.title || notif.vendorName}
+                              </Link>
                               {isUnread && (
                                 <span
                                   className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-extrabold bg-[#DC2626] text-[#FFFFFF]"
@@ -332,18 +451,26 @@ export const NotificationsPage: React.FC = () => {
                               </span>
                               {notif.groupedUpdateCount > 1 && (
                                 <span className="inline-flex items-center rounded border border-[#D4AF37]/50 bg-[#D4AF37]/10 px-2 py-0.5 text-[10px] font-bold text-[#8A6213] dark:text-[#D4AF37]">
-                                  {notif.groupedUpdateCount} updates combined (1hr anti-spam)
+                                  {notif.groupedUpdateCount} updates combined
                                 </span>
                               )}
                             </div>
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-[#555555] dark:text-[#CCCCCC] mt-0.5">
-                              <span className="inline-flex items-center gap-1">
-                                <MapPin className="h-3 w-3 text-[#D4AF37]" />
-                                {notif.marketName}
-                                {notif.stallLocation && notif.stallLocation !== notif.marketName
-                                  ? ` • ${notif.stallLocation}`
-                                  : ''}
-                              </span>
+                              {notif.vendorName && (
+                                <span className="inline-flex items-center gap-1 font-semibold">
+                                  <Store className="h-3 w-3 text-[#D4AF37]" />
+                                  {notif.vendorName}
+                                </span>
+                              )}
+                              {notif.marketName && (
+                                <span className="inline-flex items-center gap-1">
+                                  <MapPin className="h-3 w-3 text-[#D4AF37]" />
+                                  {notif.marketName}
+                                  {notif.stallLocation && notif.stallLocation !== notif.marketName
+                                    ? ` • ${notif.stallLocation}`
+                                    : ''}
+                                </span>
+                              )}
                               <span className="inline-flex items-center gap-1 font-mono">
                                 <Clock className="h-3 w-3 text-[#D4AF37]" />
                                 {formatTimeAgo(notif.createdAtMs)}
@@ -353,10 +480,14 @@ export const NotificationsPage: React.FC = () => {
                         </div>
                       </div>
 
-                      {/* Friendly Nigerian English Message */}
-                      <p className="text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] leading-snug">
+                      {/* Friendly Message */}
+                      <Link
+                        to={targetPath}
+                        onClick={() => void markNotificationRead(notif.id)}
+                        className="block text-sm font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] leading-snug hover:text-[#8A6213] dark:hover:text-[#D4AF37]"
+                      >
                         {notif.message}
-                      </p>
+                      </Link>
 
                       {/* Price Comparison Bar */}
                       {(showPriceDelta || notif.newPrice > 0) && (
@@ -393,15 +524,15 @@ export const NotificationsPage: React.FC = () => {
                       {/* Action Buttons Row */}
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         <Link
-                          to={storePath}
+                          to={targetPath}
                           onClick={() => void markNotificationRead(notif.id)}
                           className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 text-xs font-extrabold transition-colors"
                         >
-                          <Store className="h-3.5 w-3.5" />
-                          <span>{notif.stallId ? 'View Store' : 'Open in App'}</span>
+                          <span>{primaryCtaLabel}</span>
+                          <ArrowRight className="h-3.5 w-3.5" />
                         </Link>
 
-                        {vendorKey && (
+                        {showFollowBtn && vendorKey && (
                           <button
                             type="button"
                             onClick={() => void toggleFollowVendor(vendorKey)}

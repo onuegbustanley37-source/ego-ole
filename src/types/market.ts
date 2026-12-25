@@ -136,7 +136,7 @@ export interface Stall {
   deliveryOtherSEEnabled?: boolean;
   deliveryOtherSEFee?: number;
   deliveryNote?: string;
-  status: 'active' | 'suspended' | 'archived';
+  status: 'active' | 'pending' | 'suspended' | 'archived';
   ownerId: string;
   updatedAtMs?: number;
   kycStatus?: VendorKycStatus;
@@ -149,6 +149,11 @@ export interface Stall {
   salesCount?: number;
   rating?: number;
   plan?: string;
+  planId?: string;
+  planName?: string;
+  planStartedAt?: number;
+  planExpiresAt?: number;
+  rejectionReason?: string;
   isSample?: boolean;
   isOwnerStall?: boolean;
   isDeleted?: boolean;
@@ -744,6 +749,25 @@ export interface VendorOnboardingRequest {
   whatTheySell: string;
   status: VendorRequestStatus;
   vendorId: string;
+  linkedStallId?: string;
+  planId?: string;
+  planName?: string;
+  planAmount?: number;
+  paymentStatus?: string;
+  state?: string;
+  lga?: string;
+  town?: string;
+  marketName?: string;
+  categories?: string[];
+  stallImage?: string;
+  offersDelivery?: boolean;
+  deliveryAreas?: string;
+  estimatedDeliveryTime?: string;
+  deliveryNote?: string;
+  bankName?: string;
+  accountNumber?: string;
+  accountName?: string;
+  rejectionReason?: string;
   reviewedBy?: string;
   ownerId: string;
   createdAt?: unknown;
@@ -812,8 +836,25 @@ export type AppNotificationType =
   | 'market_day_change'
   | 'market_reminder'
   | 'new_vendor'
+  | 'vendor_application'
+  | 'stall_approved'
+  | 'stall_rejected'
+  | 'plan_payment_submitted'
+  | 'plan_payment_approved'
+  | 'plan_payment_rejected'
+  | 'plan_expiring'
   | 'order_placed'
   | 'order_confirmed'
+  | 'safepay_awaiting_confirmation'
+  | 'safepay_paid_escrow'
+  | 'order_out_for_delivery'
+  | 'order_delivered'
+  | 'delivery_confirmed'
+  | 'payout_requested'
+  | 'money_released'
+  | 'escrow_refunded'
+  | 'dispute_reported'
+  | 'fake_payment_reported'
   | 'admin_broadcast';
 
 export type NotificationTargetAudience =
@@ -821,6 +862,8 @@ export type NotificationTargetAudience =
   | 'market'
   | 'vendor_followers'
   | 'product_watchers';
+
+export type NotificationTargetRole = 'admin' | 'owner' | 'vendor' | 'buyer' | 'all';
 
 export interface AppNotification {
   id: string;
@@ -844,6 +887,14 @@ export interface AppNotification {
   oldPrice: number;
   newPrice: number;
   targetAudience: NotificationTargetAudience;
+  targetRole?: NotificationTargetRole;
+  targetUserId?: string;
+  targetPhone?: string;
+  relatedId?: string;
+  linkUrl?: string;
+  isRead?: boolean;
+  readByUserIds?: string[];
+  createdBy?: string;
   sendApp: boolean;
   sendWhatsapp: boolean;
   appSentCount: number;

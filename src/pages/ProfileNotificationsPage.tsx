@@ -240,18 +240,24 @@ export const ProfileNotificationsPage: React.FC = () => {
                 className={`rounded-md px-2 py-0.5 text-[10px] font-extrabold uppercase ${
                   isPushEnabledForUser
                     ? 'bg-[#16A34A] text-[#FFFFFF]'
-                    : 'bg-[#E5E5E5] dark:bg-[#262626] text-[#555555] dark:text-[#CCCCCC]'
+                    : notificationPermission === 'denied'
+                      ? 'bg-[#DC2626] text-[#FFFFFF]'
+                      : 'bg-[#E5E5E5] dark:bg-[#262626] text-[#555555] dark:text-[#CCCCCC]'
                 }`}
               >
-                {isPushEnabledForUser ? 'ON' : 'OFF'}
+                {isPushEnabledForUser
+                  ? 'Enabled'
+                  : notificationPermission === 'denied'
+                    ? 'Blocked'
+                    : 'Not Enabled Yet'}
               </span>
             </div>
             <p className="text-xs text-[#555555] dark:text-[#CCCCCC]">
               {isPushEnabledForUser
-                ? 'Active — Price drops, Market Day reminders, New Vendors, and Order updates appear in your phone notification bar even when app is closed.'
+                ? 'Active — Price drops, Market Day reminders, Stall approvals, and Order updates arrive in your phone notification bar even when app is closed.'
                 : notificationPermission === 'denied'
-                  ? 'Blocked by your browser settings. Allow notifications in browser site settings to turn ON phone alerts.'
-                  : 'Turn ON to get live price drop alerts and market reminders on your phone when the app is closed.'}
+                  ? 'Blocked by your browser settings. Allow notifications in browser site settings to turn ON phone push alerts. Your in-app bell notifications still sync across all devices.'
+                  : 'Turn ON to get live order and price alerts on your phone when app is closed. Your in-app bell & unread badge already sync across all devices automatically.'}
             </p>
             {pushFeedback && (
               <p className="text-xs font-bold text-[#8A6213] dark:text-[#D4AF37] pt-0.5">

@@ -8,6 +8,7 @@ import type {
   Market,
   MarketDay,
   NotificationTargetAudience,
+  NotificationTargetRole,
   Order,
   PaymentSettings,
   PlanPayment,
@@ -153,6 +154,7 @@ export type SupabaseTableName =
   | 'vendor_requests'
   | 'vendor_kyc'
   | 'notifications'
+  | 'notification_reads'
   | 'transactions'
   | 'payouts';
 
@@ -233,6 +235,7 @@ const KNOWN_TABLES: SupabaseTableName[] = [
   'vendor_requests',
   'vendor_kyc',
   'notifications',
+  'notification_reads',
   'transactions',
   'payouts',
 ];
@@ -533,6 +536,14 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
     'old_price',
     'new_price',
     'target_audience',
+    'target_role',
+    'target_user_id',
+    'target_phone',
+    'related_id',
+    'link_url',
+    'is_read',
+    'read_by_user_ids',
+    'created_by',
     'send_app',
     'send_whatsapp',
     'app_sent_count',
@@ -543,6 +554,13 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
     'owner_id',
     'payload',
     'created_at',
+  ],
+  notification_reads: [
+    'id',
+    'notification_id',
+    'user_key',
+    'is_read',
+    'read_at',
   ],
   transactions: [
     'id',
@@ -1808,7 +1826,9 @@ export function writeLocalStallCoverageMeta(stall: Stall): void {
 export function normalizeStallRow(row: Record<string, unknown>): Stall {
   const rawStatus = str(row.status, 'active').toLowerCase();
   const status: Stall['status'] =
-    rawStatus === 'suspended' || rawStatus === 'archived' ? rawStatus : 'active';
+    rawStatus === 'pending' || rawStatus === 'suspended' || rawStatus === 'archived'
+      ? rawStatus
+      : 'active';
   const rawApproval = str(row.approvalStatus ?? row.approval_status, 'approved').toLowerCase();
   const approvalStatus: Stall['approvalStatus'] =
     rawApproval === 'pending' || rawApproval === 'rejected' ? rawApproval : 'approved';
@@ -2067,6 +2087,18 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     trustScore: row.trustScore != null || row.trust_score != null ? num(row.trustScore ?? row.trust_score) : undefined,
     salesCount: row.salesCount != null || row.sales_count != null ? num(row.salesCount ?? row.sales_count) : undefined,
     rating: row.rating != null ? num(row.rating) : undefined,
+    plan: str(row.plan ?? row.plan_id ?? row.planId) || undefined,
+    planId: str(row.planId ?? row.plan_id ?? row.plan) || undefined,
+    planName: str(row.planName ?? row.plan_name) || undefined,
+    planStartedAt:
+      row.planStartedAt != null || row.plan_started_at != null
+        ? parseTimestampMs(row.planStartedAt ?? row.plan_started_at) || undefined
+        : undefined,
+    planExpiresAt:
+      row.planExpiresAt != null || row.plan_expires_at != null
+        ? parseTimestampMs(row.planExpiresAt ?? row.plan_expires_at) || undefined
+        : undefined,
+    rejectionReason: str(row.rejectionReason ?? row.rejection_reason) || undefined,
   };
 }
 
@@ -2203,6 +2235,13 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     ...(s.bankName !== undefined ? { bankName: s.bankName, bank_name: s.bankName } : {}),
     ...(s.accountNumber !== undefined ? { accountNumber: s.accountNumber, account_number: s.accountNumber } : {}),
     ...(s.accountName !== undefined ? { accountName: s.accountName, account_name: s.accountName } : {}),
+    ...(s.planId ? { plan: s.planId, planId: s.planId, plan_id: s.planId } : {}),
+    ...(s.planName ? { planName: s.planName, plan_name: s.planName } : {}),
+    ...(s.planStartedAt ? { planStartedAt: s.planStartedAt, plan_started_at: s.planStartedAt } : {}),
+    ...(s.planExpiresAt ? { planExpiresAt: s.planExpiresAt, plan_expires_at: s.planExpiresAt } : {}),
+    ...(s.rejectionReason !== undefined
+      ? { rejectionReason: s.rejectionReason, rejection_reason: s.rejectionReason }
+      : {}),
   };
   return filterPayloadToKnownColumns('stalls', extended);
 }
@@ -3971,6 +4010,33 @@ export function normalizeVendorRequestRow(
   const reviewedBy = str(row.reviewed_by ?? payload.reviewedBy);
   const createdRaw = row.created_at ?? row.createdAt ?? payload.createdAt;
 
+  const linkedStallId = str(row.linked_stall_id ?? payload.linkedStallId);
+  const planId = str(row.plan_id ?? payload.planId);
+  const planName = str(row.plan_name ?? payload.planName);
+  const planAmountRaw = row.plan_amount ?? payload.planAmount;
+  const planAmount =
+    planAmountRaw !== undefined && planAmountRaw !== null && planAmountRaw !== ''
+      ? num(planAmountRaw, 0)
+      : undefined;
+  const paymentStatus = str(row.payment_status ?? payload.paymentStatus);
+  const state = str(row.state ?? payload.state);
+  const lga = str(row.lga ?? payload.lga);
+  const town = str(row.town ?? payload.town);
+  const marketName = str(row.market_name ?? payload.marketName);
+  const categories = Array.isArray(payload.categories)
+    ? payload.categories.map((c) => str(c)).filter(Boolean)
+    : undefined;
+  const stallImage = str(row.stall_image ?? payload.stallImage);
+  const offersDelivery =
+    payload.offersDelivery !== undefined ? bool(payload.offersDelivery, false) : undefined;
+  const deliveryAreas = str(payload.deliveryAreas);
+  const estimatedDeliveryTime = str(payload.estimatedDeliveryTime);
+  const deliveryNote = str(payload.deliveryNote);
+  const bankName = str(payload.bankName);
+  const accountNumber = str(payload.accountNumber);
+  const accountName = str(payload.accountName);
+  const rejectionReason = str(row.rejection_reason ?? payload.rejectionReason);
+
   return {
     id: str(row.id ?? payload.id),
     name: str(row.name ?? payload.name),
@@ -3979,6 +4045,25 @@ export function normalizeVendorRequestRow(
     whatTheySell: str(row.what_they_sell ?? payload.whatTheySell),
     status,
     vendorId: str(row.vendor_id ?? payload.vendorId),
+    ...(linkedStallId ? { linkedStallId } : {}),
+    ...(planId ? { planId } : {}),
+    ...(planName ? { planName } : {}),
+    ...(planAmount !== undefined ? { planAmount } : {}),
+    ...(paymentStatus ? { paymentStatus } : {}),
+    ...(state ? { state } : {}),
+    ...(lga ? { lga } : {}),
+    ...(town ? { town } : {}),
+    ...(marketName ? { marketName } : {}),
+    ...(categories && categories.length > 0 ? { categories } : {}),
+    ...(stallImage ? { stallImage } : {}),
+    ...(offersDelivery !== undefined ? { offersDelivery } : {}),
+    ...(deliveryAreas ? { deliveryAreas } : {}),
+    ...(estimatedDeliveryTime ? { estimatedDeliveryTime } : {}),
+    ...(deliveryNote ? { deliveryNote } : {}),
+    ...(bankName ? { bankName } : {}),
+    ...(accountNumber ? { accountNumber } : {}),
+    ...(accountName ? { accountName } : {}),
+    ...(rejectionReason ? { rejectionReason } : {}),
     ...(reviewedBy ? { reviewedBy } : {}),
     ownerId: str(row.owner_id ?? payload.ownerId),
     createdAt: createdRaw ?? Date.now(),
@@ -4083,6 +4168,19 @@ export function normalizeNotificationRow(
     rawAudience === 'product_watchers'
       ? rawAudience
       : 'all';
+  const rawRole = str(row.target_role ?? payload.targetRole, '').toLowerCase();
+  const targetRole: NotificationTargetRole | undefined =
+    rawRole === 'admin' ||
+    rawRole === 'owner' ||
+    rawRole === 'vendor' ||
+    rawRole === 'buyer' ||
+    rawRole === 'all'
+      ? (rawRole as NotificationTargetRole)
+      : undefined;
+  const rawReadBy = row.read_by_user_ids ?? payload.readByUserIds;
+  const readByUserIds = Array.isArray(rawReadBy)
+    ? Array.from(new Set(rawReadBy.map((x) => str(x)).filter(Boolean)))
+    : [];
 
   return {
     id: str(row.id ?? payload.id),
@@ -4106,6 +4204,24 @@ export function normalizeNotificationRow(
     oldPrice: num(row.old_price ?? payload.oldPrice, 0),
     newPrice: num(row.new_price ?? payload.newPrice, 0),
     targetAudience,
+    ...(targetRole ? { targetRole } : {}),
+    ...(str(row.target_user_id ?? payload.targetUserId)
+      ? { targetUserId: str(row.target_user_id ?? payload.targetUserId) }
+      : {}),
+    ...(str(row.target_phone ?? payload.targetPhone)
+      ? { targetPhone: str(row.target_phone ?? payload.targetPhone) }
+      : {}),
+    ...(str(row.related_id ?? payload.relatedId)
+      ? { relatedId: str(row.related_id ?? payload.relatedId) }
+      : {}),
+    ...(str(row.link_url ?? payload.linkUrl)
+      ? { linkUrl: str(row.link_url ?? payload.linkUrl) }
+      : {}),
+    isRead: bool(row.is_read ?? payload.isRead, false),
+    readByUserIds,
+    ...(str(row.created_by ?? payload.createdBy)
+      ? { createdBy: str(row.created_by ?? payload.createdBy) }
+      : {}),
     sendApp: bool(row.send_app ?? payload.sendApp, true),
     sendWhatsapp: bool(row.send_whatsapp ?? payload.sendWhatsapp, false),
     appSentCount: num(row.app_sent_count ?? payload.appSentCount, 1),
@@ -4121,6 +4237,21 @@ export function serializeNotificationRow(
   notif: AppNotification
 ): Record<string, unknown> {
   const createdAtMs = Math.round(Number(notif.createdAtMs) || Date.now());
+  const readByUserIds = Array.isArray(notif.readByUserIds)
+    ? Array.from(new Set(notif.readByUserIds.map((x) => str(x)).filter(Boolean)))
+    : [];
+  const enrichedPayload = {
+    ...notif,
+    targetRole: notif.targetRole || 'all',
+    targetUserId: notif.targetUserId || '',
+    targetPhone: notif.targetPhone || '',
+    relatedId: notif.relatedId || '',
+    linkUrl: notif.linkUrl || '',
+    isRead: Boolean(notif.isRead),
+    readByUserIds,
+    createdBy: notif.createdBy || notif.ownerId || 'system',
+    createdAtMs,
+  };
   return {
     id: notif.id,
     type: notif.type,
@@ -4143,6 +4274,14 @@ export function serializeNotificationRow(
     old_price: Number(notif.oldPrice) || 0,
     new_price: Number(notif.newPrice) || 0,
     target_audience: notif.targetAudience || 'all',
+    target_role: notif.targetRole || 'all',
+    target_user_id: notif.targetUserId || '',
+    target_phone: notif.targetPhone || '',
+    related_id: notif.relatedId || '',
+    link_url: notif.linkUrl || '',
+    is_read: Boolean(notif.isRead),
+    read_by_user_ids: readByUserIds,
+    created_by: notif.createdBy || notif.ownerId || 'system',
     send_app: Boolean(notif.sendApp),
     send_whatsapp: Boolean(notif.sendWhatsapp),
     app_sent_count: Math.max(0, Math.round(Number(notif.appSentCount) || 0)),
@@ -4151,9 +4290,52 @@ export function serializeNotificationRow(
     dedupe_key: notif.dedupeKey || '',
     created_at_ms: createdAtMs,
     owner_id: notif.ownerId || '',
-    payload: { ...notif, createdAtMs },
+    payload: enrichedPayload,
     created_at: new Date(createdAtMs).toISOString(),
   };
+}
+
+export async function upsertNotificationSafe(
+  notif: AppNotification
+): Promise<Record<string, unknown>[]> {
+  return upsertResilient('notifications', serializeNotificationRow(notif));
+}
+
+export async function syncNotificationReadsToSupabase(
+  notifs: AppNotification[],
+  userKeys: string[]
+): Promise<void> {
+  if (!supabaseConfigured || !supabase || notifs.length === 0 || userKeys.length === 0) return;
+  const cleanKeys = Array.from(new Set(userKeys.map((k) => k.trim()).filter(Boolean)));
+  if (cleanKeys.length === 0) return;
+
+  // 1) Try writing normalized read rows to notification_reads (best-effort if table exists)
+  const primaryKey = cleanKeys[0];
+  const readRows = notifs.map((n) => ({
+    id: `nr_${n.id}_${primaryKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`.slice(0, 180),
+    notification_id: n.id,
+    user_key: primaryKey,
+    is_read: true,
+    read_at: new Date().toISOString(),
+  }));
+  await upsertResilient('notification_reads', readRows, 'id').catch(() => {});
+
+  // 2) Also update notifications.payload.readByUserIds + is_read so existing Supabase schema broadcasts UPDATE immediately
+  for (const n of notifs.slice(0, 40)) {
+    const mergedReadBy = Array.from(new Set([...(n.readByUserIds || []), ...cleanKeys]));
+    const markSingleRead = Boolean(n.targetRole && n.targetRole !== 'all') || Boolean(n.isRead);
+    const updatedNotif: AppNotification = {
+      ...n,
+      isRead: markSingleRead,
+      readByUserIds: mergedReadBy,
+    };
+    const serialized = serializeNotificationRow(updatedNotif);
+    await updateResilient('notifications', n.id, {
+      is_read: serialized.is_read,
+      read_by_user_ids: serialized.read_by_user_ids,
+      payload: serialized.payload,
+    }).catch(() => {});
+  }
 }
 
 export function normalizeTransactionRow(

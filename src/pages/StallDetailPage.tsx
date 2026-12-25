@@ -250,7 +250,7 @@ export const StallDetailPage: React.FC = () => {
   const isHiddenStall =
     !stall ||
     isExpiredForPublic ||
-    ((stall.status !== 'active' || stall.approvalStatus === 'rejected') && !canViewRejected);
+    ((stall.status !== 'active' || stall.approvalStatus === 'pending' || stall.approvalStatus === 'rejected') && !canViewRejected);
 
   const items = useMemo(() => {
     if (!stall) return [];

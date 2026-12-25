@@ -62,6 +62,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     todayMarketDay,
     unreadNotificationCount,
     unreadExpiryAlertCount,
+    visibleNotifications,
+    isNotificationRead,
     cartCount,
     setCartDrawerOpen,
     activeActorId,
@@ -191,7 +193,10 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     },
   ];
 
-  const totalUnread = unreadNotificationCount + unreadExpiryAlertCount;
+  const hasPlanExpiringInFeed = visibleNotifications.some(
+    (n) => n.type === 'plan_expiring' && !isNotificationRead(n)
+  );
+  const totalUnread = unreadNotificationCount + (hasPlanExpiringInFeed ? 0 : unreadExpiryAlertCount);
 
   return (
     <div className="min-h-screen flex flex-col bg-[#FFFFFF] text-[#0A0A0A] dark:bg-[#0A0A0A] dark:text-[#FFFFFF] transition-colors duration-150 pb-[60px] lg:pb-0">

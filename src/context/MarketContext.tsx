@@ -80,11 +80,13 @@ import {
   serializeVendorRequestRow,
   serializeVendorRow,
   supabase,
+  syncNotificationReadsToSupabase,
   syncProfileToSupabase,
   toDeterministicUuid,
   updateFinancialRecordStrict,
   updateResilient,
   upsertFinancialRecordStrict,
+  upsertNotificationSafe,
   upsertResilient,
   uploadStallImageToStorage,
   writeLocalStallCoverageMeta,
@@ -186,6 +188,7 @@ import {
   MarketDayPicturesConfig,
   MarketItem,
   NotificationTargetAudience,
+  NotificationTargetRole,
   Order,
   OrderBankPaymentMethod,
   OrderDeliveryType,
@@ -241,12 +244,18 @@ import {
   buildPublicAppUrl,
   buildStoreUrl,
   buildWhatsAppUpdateMessage,
+  computeViewerReadKeys,
+  dedupeNotifications,
   formatNairaPlain,
   formatStallLocationLabel,
   getTodayIsoDate,
+  isNotificationReadForViewer,
+  NotificationViewerIdentity,
   parseUserNotificationPrefsJson,
+  resolveNotificationRoute,
   sanitizeNotificationPhotoUrl,
   shouldShowNotificationInApp,
+  shouldUserSeeNotification,
 } from '../lib/notifications';
 import OneSignal, { type SubscriptionChangeEvent } from 'react-onesignal';
 import {
@@ -270,6 +279,7 @@ import {
   normalizeVendorPlan,
   normalizeVendorPlansArray,
   parseVendorPlansCatalogJson,
+  PLAN_REQUIRED_ERROR,
   resolvePaymentSettings,
   VendorExpiryAlertLevel,
   VendorExpiryBannerState,
@@ -338,6 +348,7 @@ export interface SubmitVendorOnboardingResult {
   autoCreatedAccount: boolean;
   reusedExistingVendor?: boolean;
   planName?: string;
+  planAmount?: number;
   planExpiresAt?: number;
   paymentStatus?: string;
 }
@@ -785,7 +796,7 @@ interface MarketContextValue {
     payload: SubmitVendorOnboardingPayload
   ) => Promise<SubmitVendorOnboardingResult>;
   approveVendorOnboardingRequest: (requestId: string) => Promise<void>;
-  rejectVendorOnboardingRequest: (requestId: string) => Promise<void>;
+  rejectVendorOnboardingRequest: (requestId: string, reason?: string) => Promise<void>;
 
   orders: Order[];
   createOrder: (payload: {
@@ -949,6 +960,9 @@ interface MarketContextValue {
   notifications: AppNotification[];
   visibleNotifications: AppNotification[];
   unreadNotificationCount: number;
+  isNotificationRead: (notif: AppNotification) => boolean;
+  resolveNotificationLink: (notif: AppNotification) => string;
+  refreshNotificationsLive: () => Promise<void>;
   userNotificationPrefs: UserNotificationPreferences;
   adminNotificationSettings: AdminNotificationSettings;
   subscriberCountStats: { total: number; whatsappOptedIn: number };
@@ -1673,8 +1687,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return Notification.permission;
   });
 
-  // Notifications load solely from Supabase `notifications` table (no localStorage fallback)
+  // Notifications load from Supabase `notifications` table + server sync queue
   const [localNotifications, setLocalNotifications] = useState<AppNotification[]>([]);
+  const [serverReadNotifIds, setServerReadNotifIds] = useState<string[]>([]);
   const [adminNotificationSettings, setAdminNotificationSettings] =
     useState<AdminNotificationSettings>(() => ({
       ...DEFAULT_ADMIN_NOTIFICATION_SETTINGS,
@@ -2214,17 +2229,49 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       'ego_ole_offline_sync_queue_v1',
       []
     );
-    if (!Array.isArray(queue) || queue.length === 0) return;
-
-    const remaining: typeof queue = [];
-    for (const entry of queue) {
-      try {
-        await upsertResilient(entry.table, entry.row);
-      } catch {
-        remaining.push(entry);
+    if (Array.isArray(queue) && queue.length > 0) {
+      const remaining: typeof queue = [];
+      for (const entry of queue) {
+        try {
+          await upsertResilient(entry.table, entry.row);
+        } catch {
+          remaining.push(entry);
+        }
       }
+      writeLocalJson('ego_ole_offline_sync_queue_v1', remaining);
     }
-    writeLocalJson('ego_ole_offline_sync_queue_v1', remaining);
+
+    // Also flush pending offline notification creates & read-receipt mutations
+    const notifQueue = readLocalJson<
+      Array<
+        | { kind: 'create'; notification: AppNotification }
+        | { kind: 'read'; ids: string[]; userKeys: string[] }
+      >
+    >('ego_ole_offline_notif_queue_v1', []);
+    if (Array.isArray(notifQueue) && notifQueue.length > 0) {
+      const remainingNotifOps: typeof notifQueue = [];
+      for (const op of notifQueue) {
+        try {
+          if (op.kind === 'create' && op.notification?.id) {
+            await upsertNotificationSafe(op.notification);
+            await fetch('/api/notifications/create', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(op.notification),
+            }).catch(() => {});
+          } else if (op.kind === 'read' && Array.isArray(op.ids) && op.ids.length > 0) {
+            await fetch('/api/notifications/read', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ ids: op.ids, userKeys: op.userKeys }),
+            });
+          }
+        } catch {
+          remainingNotifOps.push(op);
+        }
+      }
+      writeLocalJson('ego_ole_offline_notif_queue_v1', remainingNotifOps);
+    }
   }, []);
 
   // 2. Load Supabase Data & Auto-Seed When Empty + Realtime Subscriptions
@@ -3087,34 +3134,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       else {
         const remoteNotifs = notificationsRes.rows
           .map(normalizeNotificationRow)
-          .filter((n) => Boolean(n.id))
-          .sort((a, b) => b.createdAtMs - a.createdAtMs);
-        setLocalNotifications(remoteNotifs.slice(0, 120));
-
-        if (!financialMigrationDoneRef.current.notifications) {
-          financialMigrationDoneRef.current.notifications = true;
-          const legacyNotifs = readLocalJson<AppNotification[]>(LOCAL_NOTIFICATIONS_KEY, []);
-          if (Array.isArray(legacyNotifs) && legacyNotifs.length > 0) {
-            const remoteIds = new Set(remoteNotifs.map((n) => n.id));
-            const migrated: AppNotification[] = [];
-            for (const ln of legacyNotifs.slice(0, 60)) {
-              if (!ln?.id || remoteIds.has(ln.id)) continue;
-              try {
-                await upsertFinancialRecordStrict('notifications', serializeNotificationRow(ln));
-                migrated.push(ln);
-              } catch (migErr) {
-                console.warn('Legacy notifications migration skipped row:', ln.id, migErr);
-              }
-            }
-            if (migrated.length > 0) {
-              setLocalNotifications(
-                [...migrated, ...remoteNotifs]
-                  .sort((a, b) => b.createdAtMs - a.createdAtMs)
-                  .slice(0, 120)
-              );
-            }
-          }
-        }
+          .filter((n) => Boolean(n.id));
+        setLocalNotifications((prev) =>
+          dedupeNotifications([...remoteNotifs, ...prev.filter((p) =>
+            remoteNotifs.some((r) => r.id === p.id) ? false : p.createdAtMs > Date.now() - 15000
+          )]).slice(0, 150)
+        );
       }
 
       if (transactionsRes.missingTable) missingFinancialTables.push('transactions');
@@ -3160,13 +3185,99 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     await refreshAllSupabaseTables(false);
   }, [refreshAllSupabaseTables]);
 
+  // Lightweight live notification & read-receipt sync (works across PC, Phone, Tablet & PWA)
+  const refreshNotificationsLive = useCallback(async () => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    await flushPendingOfflineQueue();
+
+    const primaryReadKey = isAdmin || isAppOwner
+      ? 'role:admin'
+      : currentVendor?.id
+        ? `vendor:${currentVendor.id}`
+        : currentBuyer?.phone
+          ? `phone:${normalizePhone(currentBuyer.phone)}`
+          : activeActorId
+            ? `actor:${activeActorId}`
+            : '';
+
+    const [supaNotifsRes, readsTableRes, serverListRes] = await Promise.all([
+      fetchTableRows('notifications'),
+      fetchTableRows('notification_reads').catch(() => ({ rows: [], missingTable: true, error: undefined })),
+      fetch(
+        `/api/notifications/list${primaryReadKey ? `?userKey=${encodeURIComponent(primaryReadKey)}` : ''}`,
+        { cache: 'no-store' }
+      )
+        .then((r) => (r.ok ? r.json() : null))
+        .catch(() => null),
+    ]);
+
+    const mergedRows: AppNotification[] = [];
+    if (!supaNotifsRes.missingTable && !supaNotifsRes.error) {
+      mergedRows.push(
+        ...supaNotifsRes.rows.map(normalizeNotificationRow).filter((n) => Boolean(n.id))
+      );
+    }
+    if (
+      serverListRes &&
+      Array.isArray((serverListRes as { notifications?: unknown[] }).notifications)
+    ) {
+      mergedRows.push(
+        ...((serverListRes as { notifications: Record<string, unknown>[] }).notifications)
+          .map(normalizeNotificationRow)
+          .filter((n) => Boolean(n.id))
+      );
+    }
+
+    if (mergedRows.length > 0) {
+      setLocalNotifications((prev) =>
+        dedupeNotifications([...mergedRows, ...prev.filter((p) => p.createdAtMs > Date.now() - 10000)]).slice(0, 150)
+      );
+    }
+
+    const activeUserKeys = new Set<string>();
+    if (isAdmin || isAppOwner) activeUserKeys.add('role:admin');
+    if (currentVendor?.id) activeUserKeys.add(`vendor:${currentVendor.id}`);
+    if (currentVendor?.phone) activeUserKeys.add(`phone:${normalizePhone(currentVendor.phone)}`);
+    if (currentBuyer?.phone) activeUserKeys.add(`phone:${normalizePhone(currentBuyer.phone)}`);
+    if (activeActorId) activeUserKeys.add(`actor:${activeActorId}`);
+    if (user?.uid) activeUserKeys.add(`actor:${user.uid}`);
+
+    const readIdsFromRemote = new Set<string>();
+    if (!readsTableRes.missingTable && !readsTableRes.error && Array.isArray(readsTableRes.rows)) {
+      for (const r of readsTableRes.rows) {
+        const uk = String(r.user_key || '').trim();
+        const nid = String(r.notification_id || '').trim();
+        if (nid && r.is_read !== false && activeUserKeys.has(uk)) {
+          readIdsFromRemote.add(nid);
+        }
+      }
+    }
+    if (serverListRes && Array.isArray((serverListRes as { readIds?: unknown[] }).readIds)) {
+      for (const rid of (serverListRes as { readIds: unknown[] }).readIds) {
+        if (typeof rid === 'string' && rid.trim()) {
+          readIdsFromRemote.add(rid.trim());
+        }
+      }
+    }
+    if (readIdsFromRemote.size > 0) {
+      setServerReadNotifIds((prev) =>
+        Array.from(new Set([...prev, ...Array.from(readIdsFromRemote)])).slice(-300)
+      );
+    }
+  }, [flushPendingOfflineQueue, isAdmin, isAppOwner, currentVendor?.id, currentVendor?.phone, currentBuyer?.phone, activeActorId, user?.uid]);
+
   const refreshAppInstallsRef = useRef<(() => Promise<void>) | null>(null);
+  const refreshNotificationsLiveRef = useRef(refreshNotificationsLive);
+  useEffect(() => {
+    refreshNotificationsLiveRef.current = refreshNotificationsLive;
+  }, [refreshNotificationsLive]);
 
   useEffect(() => {
     if (!authReady) return;
     const shouldSeed = !seedAttemptedRef.current;
     seedAttemptedRef.current = true;
     void refreshAllSupabaseTables(shouldSeed);
+    void refreshNotificationsLiveRef.current();
 
     let realtimeDebounceTimer: number | undefined;
     const scheduleRealtimeRefresh = () => {
@@ -3194,7 +3305,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_payments' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'vendor_requests' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'vendor_kyc' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, (payload) => {
+        if (payload?.new && typeof payload.new === 'object') {
+          const incoming = normalizeNotificationRow(payload.new as Record<string, unknown>);
+          if (incoming.id) {
+            setLocalNotifications((prev) =>
+              dedupeNotifications([incoming, ...prev]).slice(0, 150)
+            );
+          }
+        }
+        void refreshNotificationsLiveRef.current();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notification_reads' }, () => {
+        void refreshNotificationsLiveRef.current();
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'payouts' }, scheduleRealtimeRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'app_installs' }, () => {
@@ -3206,18 +3330,22 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           void refreshAllSupabaseTables(false);
+          void refreshNotificationsLiveRef.current();
         }
       });
 
     const handleVisibilityRefresh = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void refreshNotificationsLiveRef.current();
         void refreshAllSupabaseTables(false);
       }
     };
     const handleFocusRefresh = () => {
+      void refreshNotificationsLiveRef.current();
       void refreshAllSupabaseTables(false);
     };
     const handleOnlineRefresh = () => {
+      void refreshNotificationsLiveRef.current();
       void refreshAllSupabaseTables(false);
     };
 
@@ -3226,10 +3354,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
     if (typeof window !== 'undefined') {
       window.addEventListener('focus', handleFocusRefresh);
+      window.addEventListener('pageshow', handleFocusRefresh);
       window.addEventListener('online', handleOnlineRefresh);
     }
 
-    // Periodic visible-tab safety poll (60s) so live catalog syncs silently without causing UI jitter
+    // Fast 20s fallback notification poll for mobile / locked PWA browsers
+    const notifPollIntervalId = window.setInterval(() => {
+      if (
+        (typeof navigator === 'undefined' || navigator.onLine) &&
+        (typeof document === 'undefined' || document.visibilityState === 'visible')
+      ) {
+        void refreshNotificationsLiveRef.current();
+      }
+    }, 20000);
+
+    // Periodic visible-tab safety poll (60s) for catalog tables
     const pollIntervalId = window.setInterval(() => {
       if (
         (typeof navigator === 'undefined' || navigator.onLine) &&
@@ -3243,6 +3382,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       if (realtimeDebounceTimer !== undefined) {
         window.clearTimeout(realtimeDebounceTimer);
       }
+      window.clearInterval(notifPollIntervalId);
       window.clearInterval(pollIntervalId);
       void supabase.removeChannel(channel);
       if (typeof document !== 'undefined') {
@@ -3250,6 +3390,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       if (typeof window !== 'undefined') {
         window.removeEventListener('focus', handleFocusRefresh);
+        window.removeEventListener('pageshow', handleFocusRefresh);
         window.removeEventListener('online', handleOnlineRefresh);
       }
     };
@@ -3739,6 +3880,16 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     } catch {
       // ignore
     }
+    const expNotifId = `notif_plan_exp_${vendorExpirySignature}`;
+    setUserNotificationPrefs((prev) => {
+      if (prev.readNotificationIds.includes(expNotifId)) return prev;
+      const next = {
+        ...prev,
+        readNotificationIds: [...prev.readNotificationIds, expNotifId].slice(-300),
+      };
+      writeLocalJson(LOCAL_USER_NOTIF_PREFS_KEY, next);
+      return next;
+    });
   }, [vendorExpirySignature]);
 
   const triggeredAlerts = useMemo<TriggeredAlertNotification[]>(() => {
@@ -3805,9 +3956,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setNotifyHourState(safe);
   }, []);
 
-  // Notifications dispatch helper
+  // Notifications dispatch helper (server-side + Supabase + offline queue + deduplication)
   const emitAppNotification = useCallback(
     (payload: {
+      id?: string;
       type: AppNotificationType;
       title: string;
       message: string;
@@ -3827,11 +3979,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       oldPrice?: number;
       newPrice?: number;
       targetAudience?: NotificationTargetAudience;
+      targetRole?: NotificationTargetRole;
+      targetUserId?: string;
+      targetPhone?: string;
+      relatedId?: string;
+      linkUrl?: string;
+      createdBy?: string;
+      dedupeKey?: string;
       sendApp?: boolean;
       sendPush?: boolean;
       sendWhatsapp?: boolean;
     }): AppNotification => {
-      const id = `notif_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      const nowMs = Date.now();
+      const id = payload.id || `notif_${nowMs.toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       const stallLocation = payload.stallLocation || payload.marketName || 'Southeast Market';
       const whatsappMessage = buildWhatsAppUpdateMessage({
         vendorName: payload.vendorName || 'EGO OLE Vendor',
@@ -3842,6 +4002,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? buildStoreUrl(payload.stallSlug)
           : buildPublicAppUrl('/markets'),
       });
+      const resolvedDedupeKey =
+        (payload.dedupeKey || '').trim() ||
+        `${payload.type}_${payload.targetRole || 'all'}_${payload.relatedId || payload.stallItemId || payload.marketId || id}`;
 
       const rec: AppNotification = {
         id,
@@ -3865,36 +4028,74 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         oldPrice: payload.oldPrice || 0,
         newPrice: payload.newPrice || 0,
         targetAudience: payload.targetAudience || 'all',
+        targetRole: payload.targetRole || 'all',
+        targetUserId: payload.targetUserId || '',
+        targetPhone: payload.targetPhone || '',
+        relatedId: payload.relatedId || '',
+        linkUrl: payload.linkUrl || '',
+        isRead: false,
+        readByUserIds: [],
+        createdBy: payload.createdBy || activeActorId || 'system',
         sendApp: payload.sendApp !== false,
         sendWhatsapp: Boolean(payload.sendWhatsapp),
         appSentCount: 1,
         whatsappSentCount: payload.sendWhatsapp ? 1 : 0,
         groupedUpdateCount: 1,
-        dedupeKey: `${payload.type}_${payload.stallItemId || payload.marketId || id}`,
-        createdAtMs: Date.now(),
-        ownerId: activeActorId || 'system',
+        dedupeKey: resolvedDedupeKey,
+        createdAtMs: nowMs,
+        ownerId: payload.createdBy || activeActorId || 'system',
       };
 
-      setLocalNotifications((prev) => [rec, ...prev].slice(0, 120));
-      void upsertFinancialRecordStrict('notifications', serializeNotificationRow(rec))
+      setLocalNotifications((prev) => dedupeNotifications([rec, ...prev]).slice(0, 150));
+
+      const persistToServerAndSupabase = async () => {
+        if (typeof navigator !== 'undefined' && !navigator.onLine) {
+          throw new Error('Offline: queued for sync');
+        }
+        const [supaRes, apiRes] = await Promise.allSettled([
+          upsertNotificationSafe(rec),
+          fetch('/api/notifications/create', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(rec),
+          }).then((r) => {
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            return r.json();
+          }),
+        ]);
+        if (supaRes.status === 'rejected' && apiRes.status === 'rejected') {
+          throw supaRes.reason || apiRes.reason || new Error('Failed to sync notification');
+        }
+      };
+
+      void persistToServerAndSupabase()
         .then(() => {
           setFinancialSyncError((prev) => (prev && prev.includes('notifications') ? null : prev));
         })
-        .catch((err) => {
-          const msg =
-            err instanceof Error
-              ? err.message
-              : 'Failed to save notification to Supabase.';
-          setFinancialSyncError(msg);
-          setLocalNotifications((prev) => prev.filter((n) => n.id !== rec.id));
-          console.error('[EGO OLE] notification Supabase save failed:', err);
+        .catch(() => {
+          // Queue offline notification so it automatically syncs when back online (no lost alert!)
+          const q = readLocalJson<
+            Array<
+              | { kind: 'create'; notification: AppNotification }
+              | { kind: 'read'; ids: string[]; userKeys: string[] }
+            >
+          >('ego_ole_offline_notif_queue_v1', []);
+          if (!q.some((item) => item.kind === 'create' && item.notification?.dedupeKey === rec.dedupeKey)) {
+            writeLocalJson(
+              'ego_ole_offline_notif_queue_v1',
+              [{ kind: 'create', notification: rec }, ...q].slice(0, 100)
+            );
+          }
         });
 
       if (payload.sendPush) {
+        const pushUrl =
+          rec.linkUrl ||
+          (payload.stallSlug ? `/stall/${payload.stallSlug}` : '/notifications');
         void sendServerPushNotification({
           title: rec.title,
           body: rec.message,
-          url: payload.stallSlug ? `/stall/${payload.stallSlug}` : '/markets',
+          url: pushUrl,
           tag: rec.dedupeKey || rec.id,
           fallbackLocalPreview: true,
         }).catch(() => {
@@ -3906,6 +4107,27 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     },
     [activeActorId]
   );
+
+  // Sync plan expiry alert across vendor devices when plan is expiring or expired
+  useEffect(() => {
+    if (!currentVendor?.id || vendorExpiryBanner.level === 'none') return;
+    emitAppNotification({
+      id: `notif_plan_exp_${vendorExpirySignature}`,
+      type: 'plan_expiring',
+      title: vendorExpiryBanner.alertTitle || 'Vendor Plan Expiring Soon',
+      message: vendorExpiryBanner.alertBody || vendorExpiryBanner.message,
+      targetRole: 'vendor',
+      targetUserId: currentVendor.id,
+      targetPhone: currentVendor.phone,
+      vendorId: currentVendor.id,
+      vendorName: currentVendor.brandName || currentVendor.fullName,
+      vendorPhone: currentVendor.phone,
+      relatedId: currentVendor.id,
+      linkUrl: '/vendor/dashboard',
+      dedupeKey: `plan_expiring_${vendorExpirySignature}`,
+      sendPush: vendorExpiryBanner.level === 'expired',
+    });
+  }, [currentVendor?.id, currentVendor?.brandName, currentVendor?.fullName, currentVendor?.phone, vendorExpiryBanner.level, vendorExpiryBanner.alertTitle, vendorExpiryBanner.alertBody, vendorExpiryBanner.message, vendorExpirySignature, emitAppNotification]);
 
   // Market Day Reminder once per day
   useEffect(() => {
@@ -3925,34 +4147,94 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         Math.max(1, vendors.length)
       );
       emitAppNotification({
+        id: `notif_mkt_${todayIso}_${todayMarketDay.toLowerCase()}`,
         type: 'market_reminder',
         title: copy.title,
         message: copy.message,
+        targetRole: 'all',
         marketId: openMarkets[0].id,
         marketName: openMarkets[0].name,
         marketDay: todayMarketDay,
+        dedupeKey: `market_reminder_${todayIso}_${todayMarketDay}`,
       });
     }
   }, [markets, todayMarketDay, subscribedMarketDays, vendors.length, emitAppNotification]);
 
   const notifications = useMemo(
-    () =>
-      [...localNotifications].sort((a, b) => b.createdAtMs - a.createdAtMs),
+    () => dedupeNotifications(localNotifications),
     [localNotifications]
+  );
+
+  const notificationViewer = useMemo<NotificationViewerIdentity>(() => {
+    const vendorStallIds = currentVendor
+      ? stalls
+          .filter((s) => s.vendorId === currentVendor.id || s.ownerId === currentVendor.id)
+          .map((s) => s.id)
+      : [];
+    const actorIds = Array.from(
+      new Set(
+        [
+          activeActorId || '',
+          user?.uid || '',
+          currentBuyer?.id || '',
+        ].filter(Boolean)
+      )
+    );
+    return {
+      isAdmin,
+      isAppOwner,
+      vendorId: currentVendor?.id,
+      vendorPhone: currentVendor?.phone,
+      vendorStallIds,
+      actorIds,
+      buyerPhone: currentBuyer?.phone,
+    };
+  }, [isAdmin, isAppOwner, currentVendor, stalls, activeActorId, user?.uid, currentBuyer]);
+
+  const viewerReadKeys = useMemo(
+    () => computeViewerReadKeys(notificationViewer),
+    [notificationViewer]
+  );
+
+  const localReadNotifSet = useMemo(
+    () => new Set(userNotificationPrefs.readNotificationIds || []),
+    [userNotificationPrefs.readNotificationIds]
+  );
+
+  const serverReadNotifSet = useMemo(
+    () => new Set(serverReadNotifIds),
+    [serverReadNotifIds]
+  );
+
+  const isNotificationRead = useCallback(
+    (notif: AppNotification): boolean =>
+      isNotificationReadForViewer(notif, notificationViewer, localReadNotifSet, serverReadNotifSet),
+    [notificationViewer, localReadNotifSet, serverReadNotifSet]
+  );
+
+  const resolveNotificationLink = useCallback(
+    (notif: AppNotification): string =>
+      resolveNotificationRoute(notif, notificationViewer),
+    [notificationViewer]
   );
 
   const visibleNotifications = useMemo(
     () =>
       notifications.filter((n) =>
-        shouldShowNotificationInApp(n, userNotificationPrefs, subscribedMarketDays, favorites)
+        shouldUserSeeNotification(
+          n,
+          notificationViewer,
+          userNotificationPrefs,
+          subscribedMarketDays,
+          favorites
+        )
       ),
-    [notifications, userNotificationPrefs, subscribedMarketDays, favorites]
+    [notifications, notificationViewer, userNotificationPrefs, subscribedMarketDays, favorites]
   );
 
   const unreadNotificationCount = useMemo(() => {
-    const readSet = new Set(userNotificationPrefs.readNotificationIds || []);
-    return visibleNotifications.filter((n) => !readSet.has(n.id)).length;
-  }, [visibleNotifications, userNotificationPrefs.readNotificationIds]);
+    return visibleNotifications.filter((n) => !isNotificationRead(n)).length;
+  }, [visibleNotifications, isNotificationRead]);
 
   const updateUserNotificationPrefs = useCallback(
     async (patch: Partial<UserNotificationPreferences>) => {
@@ -4256,31 +4538,89 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     [userNotificationPrefs.marketRemindersByMarketId, updateUserNotificationPrefs]
   );
 
+  const persistReadIdsCrossDevice = useCallback(
+    async (notifsToRead: AppNotification[]) => {
+      const ids = Array.from(new Set(notifsToRead.map((n) => n.id).filter(Boolean)));
+      if (ids.length === 0) return;
+
+      const keys = viewerReadKeys.length > 0 ? viewerReadKeys : ['default'];
+
+      // Optimistic local & in-memory merge so badge updates instantly everywhere on this device
+      setServerReadNotifIds((prev) => Array.from(new Set([...prev, ...ids])).slice(-300));
+      setLocalNotifications((prev) =>
+        prev.map((n) => {
+          if (!ids.includes(n.id)) return n;
+          const mergedReadBy = Array.from(new Set([...(n.readByUserIds || []), ...keys]));
+          const singleRead = Boolean(n.targetRole && n.targetRole !== 'all') || Boolean(n.isRead);
+          return { ...n, isRead: singleRead, readByUserIds: mergedReadBy };
+        })
+      );
+      const existingPrefsRead = userNotificationPrefs.readNotificationIds || [];
+      await updateUserNotificationPrefs({
+        readNotificationIds: Array.from(new Set([...existingPrefsRead, ...ids])).slice(-300),
+      });
+
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        const q = readLocalJson<
+          Array<
+            | { kind: 'create'; notification: AppNotification }
+            | { kind: 'read'; ids: string[]; userKeys: string[] }
+          >
+        >('ego_ole_offline_notif_queue_v1', []);
+        writeLocalJson(
+          'ego_ole_offline_notif_queue_v1',
+          [{ kind: 'read', ids, userKeys: keys }, ...q].slice(0, 100)
+        );
+        return;
+      }
+
+      await Promise.allSettled([
+        syncNotificationReadsToSupabase(notifsToRead, keys),
+        fetch('/api/notifications/read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids, userKeys: keys }),
+        }),
+      ]);
+    },
+    [viewerReadKeys, userNotificationPrefs.readNotificationIds, updateUserNotificationPrefs]
+  );
+
   const markNotificationRead = useCallback(
     async (notifId: string) => {
-      const existing = userNotificationPrefs.readNotificationIds || [];
-      if (!existing.includes(notifId)) {
-        await updateUserNotificationPrefs({ readNotificationIds: [...existing, notifId].slice(-200) });
+      if (vendorExpirySignature && notifId === `notif_plan_exp_${vendorExpirySignature}`) {
+        markExpiryAlertRead();
+      }
+      const target = notifications.find((n) => n.id === notifId);
+      if (target) {
+        await persistReadIdsCrossDevice([target]);
+      } else {
+        const existing = userNotificationPrefs.readNotificationIds || [];
+        if (!existing.includes(notifId)) {
+          await updateUserNotificationPrefs({ readNotificationIds: [...existing, notifId].slice(-300) });
+        }
       }
     },
-    [userNotificationPrefs.readNotificationIds, updateUserNotificationPrefs]
+    [notifications, persistReadIdsCrossDevice, userNotificationPrefs.readNotificationIds, updateUserNotificationPrefs, vendorExpirySignature, markExpiryAlertRead]
   );
 
   const markAllNotificationsRead = useCallback(async () => {
-    const allIds = visibleNotifications.map((n) => n.id);
-    await updateUserNotificationPrefs({
-      readNotificationIds: Array.from(new Set([...(userNotificationPrefs.readNotificationIds || []), ...allIds])),
-    });
-  }, [visibleNotifications, userNotificationPrefs.readNotificationIds, updateUserNotificationPrefs]);
+    markExpiryAlertRead();
+    const unreadTargets = visibleNotifications.filter((n) => !isNotificationRead(n));
+    if (unreadTargets.length > 0) {
+      await persistReadIdsCrossDevice(unreadTargets);
+    }
+  }, [visibleNotifications, isNotificationRead, persistReadIdsCrossDevice, markExpiryAlertRead]);
 
   const clearAllNotifications = useCallback(async () => {
-    const allIds = notifications.map((n) => n.id);
+    const allIds = visibleNotifications.map((n) => n.id);
+    await persistReadIdsCrossDevice(visibleNotifications);
     await updateUserNotificationPrefs({
       clearedNotificationIds: Array.from(
         new Set([...(userNotificationPrefs.clearedNotificationIds || []), ...allIds])
       ),
     });
-  }, [notifications, userNotificationPrefs.clearedNotificationIds, updateUserNotificationPrefs]);
+  }, [visibleNotifications, persistReadIdsCrossDevice, userNotificationPrefs.clearedNotificationIds, updateUserNotificationPrefs]);
 
   const getNotificationPhotos = useCallback(
     (notif: AppNotification) => {
@@ -6653,7 +6993,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : ['Foodstuff'],
         approvalStatus: isAdminSaving
           ? existing?.approvalStatus || 'approved'
-          : existing?.approvalStatus || 'pending',
+          : existing?.approvalStatus === 'rejected'
+            ? 'pending'
+            : existing?.approvalStatus || 'pending',
+        rejectionReason:
+          !isAdminSaving && existing?.approvalStatus === 'rejected'
+            ? ''
+            : existing?.rejectionReason,
         pictureHidden: existing?.pictureHidden || false,
         townOrMarket: resolvedTown || cleanCustomLocation || payload.townOrMarket?.trim() || marketName,
         targetAudienceArea: payload.targetAudienceArea || existing?.targetAudienceArea,
@@ -6700,7 +7046,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         deliveryOtherSEEnabled: Boolean(payload.deliveryOtherSEEnabled),
         deliveryOtherSEFee: Math.max(0, Math.round(Number(payload.deliveryOtherSEFee) || 0)),
         deliveryNote: payload.deliveryNote?.trim() || '',
-        status: existing?.status || 'active',
+        status: isAdminSaving
+          ? existing?.status || 'active'
+          : !existing || existing.approvalStatus === 'rejected'
+            ? 'pending'
+            : existing.status || 'pending',
         ownerId: safeOwnerId,
         updatedAtMs: nowMs,
       };
@@ -6838,7 +7188,53 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // state & localStorage already reflect confirmed Supabase row
       }
 
-      if (!existing) {
+      if (!isAdminSaving && existing?.approvalStatus === 'rejected') {
+        const linkedRejReq = vendorRequests.find(
+          (r) =>
+            r.status === 'rejected' &&
+            (r.linkedStallId === confirmedStall.id || r.vendorId === confirmedStall.vendorId)
+        );
+        if (linkedRejReq) {
+          const reopenedReq: VendorOnboardingRequest = {
+            ...linkedRejReq,
+            status: 'pending',
+            marketOrStall: confirmedStall.stallName,
+            marketName: confirmedStall.marketName,
+            whatTheySell: confirmedStall.description || linkedRejReq.whatTheySell,
+            rejectionReason: undefined,
+            reviewedBy: undefined,
+          };
+          void upsertFinancialRecordStrict('vendor_requests', serializeVendorRequestRow(reopenedReq)).catch(
+            () => {}
+          );
+          setVendorRequests((prev) =>
+            prev.map((r) => (r.id === reopenedReq.id ? reopenedReq : r))
+          );
+        }
+        emitAppNotification({
+          id: `notif_vreq_resubmit_${confirmedStall.id}_${Date.now().toString(36)}`,
+          type: 'vendor_application',
+          title: 'Vendor Application Resubmitted',
+          message: `New vendor application: ${confirmedStall.stallName}, ${confirmedStall.marketName}, Plan: ${confirmedStall.planName || 'Selected Plan'}, Phone: ${confirmedStall.phone}`,
+          vendorId: confirmedStall.vendorId,
+          vendorName: confirmedStall.stallName,
+          vendorPhoto: confirmedStall.profileImage || confirmedStall.image,
+          vendorPhone: confirmedStall.phone,
+          stallId: confirmedStall.id,
+          stallSlug: confirmedStall.slug,
+          stallLocation: `${confirmedStall.marketName}, ${confirmedStall.state}`,
+          marketId: confirmedStall.marketId,
+          marketName: confirmedStall.marketName,
+          marketDay: confirmedStall.marketDay,
+          targetRole: 'admin',
+          relatedId: confirmedStall.id,
+          linkUrl: '/ego-ole-owner-2026?tab=vendors',
+          dedupeKey: `vendor_app_resubmit_${confirmedStall.id}_${confirmedStall.updatedAtMs || Date.now()}`,
+          sendPush: true,
+        });
+      }
+
+      if (!existing && isAdminSaving) {
         emitAppNotification({
           type: 'new_vendor',
           title: `New Vendor: ${confirmedStall.stallName}`,
@@ -8309,21 +8705,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         writeLocalJson(LOCAL_VENDOR_AUTH_KEY, localAuth);
       }
 
-      // Dynamic Plan & Payment Calculation (Admin Mode picks plan from single catalog source; Not Paid Yet / Free Trial -> Starter Trial)
-      const requestedPayStatus = payload.paymentStatus || 'free_trial';
-      const activePlans = vendorPlanDefinitions.filter((p) => p.isActive !== false);
-      const defaultTrialPlan =
-        activePlans.find((p) => p.id === 'starter_trial' || p.amountNaira === 0) ||
-        vendorPlanDefinitions[0];
-      const useSelectedPaidPlan =
-        mode === 'admin' &&
-        requestedPayStatus !== 'not_paid_yet' &&
-        Boolean(payload.planId);
-      const chosenPlanDef = useSelectedPaidPlan
-        ? getPlanFromCatalog(vendorPlanDefinitions, payload.planId!)
-        : mode === 'admin' && requestedPayStatus === 'free_trial' && payload.planId
-          ? getPlanFromCatalog(vendorPlanDefinitions, payload.planId)
-          : defaultTrialPlan;
+      // Plan selection is strictly REQUIRED in BOTH Vendor Mode and Admin Mode
+      const requestedPlanId = (payload.planId || '').trim();
+      if (!requestedPlanId) {
+        throw new Error(PLAN_REQUIRED_ERROR);
+      }
+      const chosenPlanDef = getPlanFromCatalog(vendorPlanDefinitions, requestedPlanId);
+      const requestedPayStatus =
+        payload.paymentStatus ||
+        (chosenPlanDef.amountNaira > 0 && mode === 'vendor' ? 'not_paid_yet' : 'free_trial');
       const planStartedAtMs = Date.now();
       const planExpiresAt =
         chosenPlanDef && chosenPlanDef.durationHours > 0
@@ -8493,7 +8883,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               }
             : {}),
         approvalStatus: isAdminImmediate ? 'approved' : 'pending',
-        status: 'active',
+        status: isAdminImmediate ? 'active' : 'pending',
+        plan: chosenPlanDef.id,
+        planId: chosenPlanDef.id,
+        planName: chosenPlanDef.name,
+        planStartedAt: planStartedAtMs,
+        ...(planExpiresAt ? { planExpiresAt } : {}),
         ownerId: vendorId,
       };
 
@@ -8630,8 +9025,34 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         whatTheySell: cleanWhat,
         status: isAdminImmediate ? 'approved' : 'pending',
         vendorId,
+        linkedStallId: confirmedStall.id,
+        planId: chosenPlanDef.id,
+        planName: chosenPlanDef.name,
+        planAmount: Math.round(Number(chosenPlanDef.amountNaira) || 0),
+        paymentStatus: requestedPayStatus,
+        state: resolvedOnboardingState,
+        lga: resolvedOnboardingLga,
+        town: resolvedOnboardingTown,
+        marketName: resolvedOnboardingMarketName,
+        categories:
+          payload.categories && payload.categories.length > 0 ? payload.categories : ['Foodstuff'],
+        ...(payload.stallImage ? { stallImage: payload.stallImage } : {}),
+        offersDelivery: onboardingOffersDelivery,
+        ...(payload.deliveryAreas?.trim() ? { deliveryAreas: payload.deliveryAreas.trim() } : {}),
+        ...(payload.estimatedDeliveryTime?.trim()
+          ? { estimatedDeliveryTime: payload.estimatedDeliveryTime.trim() }
+          : {}),
+        ...(payload.deliveryNote?.trim() ? { deliveryNote: payload.deliveryNote.trim() } : {}),
+        ...(resolvedBankName ? { bankName: resolvedBankName } : {}),
+        ...(resolvedAcctNum ? { accountNumber: resolvedAcctNum } : {}),
+        ...(resolvedAcctName ? { accountName: resolvedAcctName } : {}),
         ownerId: vendorId,
-        ...(isAdminImmediate ? { reviewedBy: (payload.collectedByAdmin || '').trim() || activeActorId || SUPER_ADMIN_EMAIL } : {}),
+        ...(isAdminImmediate
+          ? {
+              reviewedBy:
+                (payload.collectedByAdmin || '').trim() || activeActorId || SUPER_ADMIN_EMAIL,
+            }
+          : {}),
         createdAt: Date.now(),
       };
       try {
@@ -8644,6 +9065,33 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             : 'Failed to save vendor onboarding request to Supabase.';
         setFinancialSyncError(msg);
         throw new Error(msg);
+      }
+
+      // Emit exact Admin notification for vendor self-applications
+      if (!isAdminImmediate) {
+        emitAppNotification({
+          id: `notif_vreq_${req.id}`,
+          type: 'vendor_application',
+          title: 'New Vendor Application (Pending Review)',
+          message: `New vendor application: ${cleanStallName}, ${resolvedOnboardingMarketName}, Plan: ${chosenPlanDef.name}, Phone: ${cleanPhone}`,
+          vendorId,
+          vendorName: cleanStallName,
+          vendorPhoto: payload.stallImage || '',
+          vendorPhone: cleanPhone,
+          stallId: confirmedStall.id,
+          stallSlug: confirmedStall.slug || confirmedStall.id,
+          stallLocation: `${resolvedOnboardingMarketName}, ${resolvedOnboardingState}`,
+          marketId: confirmedStall.marketId || '',
+          marketName: resolvedOnboardingMarketName,
+          marketDay: confirmedStall.marketDay || 'All',
+          targetRole: 'admin',
+          relatedId: req.id,
+          linkUrl: '/ego-ole-owner-2026?tab=vendors',
+          createdBy: vendorId,
+          dedupeKey: `new_vendor_app_${req.id}`,
+          sendApp: true,
+          sendPush: true,
+        });
       }
 
       // Template 12: New Vendor Join push (only notify when immediately active in Admin Mode)
@@ -8682,7 +9130,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         pinUsed: shouldUpdatePin ? pinUsed : '(existing PIN kept)',
         autoCreatedAccount: !reusedExistingVendor,
         reusedExistingVendor,
-        planName: chosenPlanDef?.name,
+        planName: chosenPlanDef.name,
+        planAmount: Math.round(Number(chosenPlanDef.amountNaira) || 0),
         planExpiresAt,
         paymentStatus: requestedPayStatus,
       };
@@ -8699,6 +9148,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       vendorPlanDefinitions,
       paymentSettings.accountNumber,
       activeActorId,
+      emitAppNotification,
     ]
   );
 
@@ -8727,44 +9177,84 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         )
       );
       // Activate linked pending stall(s) immediately so they appear publicly as Active
-      if (targetReq?.vendorId) {
-        const linkedPendingStalls = [...fsStalls, ...stalls].filter(
-          (s) =>
+      const linkedPendingStalls = [...fsStalls, ...stalls].filter(
+        (s) =>
+          (targetReq?.linkedStallId && s.id === targetReq.linkedStallId) ||
+          (targetReq?.vendorId &&
             (s.vendorId === targetReq.vendorId || s.ownerId === targetReq.vendorId) &&
-            s.approvalStatus === 'pending'
+            (s.approvalStatus === 'pending' || s.status === 'pending'))
+      );
+      const uniqueIds = Array.from(new Set(linkedPendingStalls.map((s) => s.id)));
+      for (const sId of uniqueIds) {
+        await updateResilient('stalls', sId, {
+          approvalStatus: 'approved',
+          approval_status: 'approved',
+          status: 'active',
+          rejectionReason: '',
+          rejection_reason: '',
+        }).catch(() => {});
+      }
+      if (uniqueIds.length > 0) {
+        setFsStalls((prev) =>
+          prev.map((s) =>
+            uniqueIds.includes(s.id)
+              ? { ...s, approvalStatus: 'approved', status: 'active', rejectionReason: undefined }
+              : s
+          )
         );
-        const uniqueIds = Array.from(new Set(linkedPendingStalls.map((s) => s.id)));
-        for (const sId of uniqueIds) {
-          await updateResilient('stalls', sId, {
-            approvalStatus: 'approved',
-            approval_status: 'approved',
-            status: 'active',
-          }).catch(() => {});
-        }
-        if (uniqueIds.length > 0) {
-          setFsStalls((prev) =>
-            prev.map((s) =>
-              uniqueIds.includes(s.id)
-                ? { ...s, approvalStatus: 'approved', status: 'active' }
-                : s
-            )
-          );
-        }
+      }
+      if (targetReq) {
+        emitAppNotification({
+          id: `notif_vapp_ok_${requestId}`,
+          type: 'stall_approved',
+          title: 'Stall Approved — You Are LIVE!',
+          message: `Your stall "${targetReq.marketOrStall}" has been approved by Admin and is now active on EGO OLE!`,
+          vendorId: targetReq.vendorId || '',
+          vendorName: targetReq.marketOrStall,
+          vendorPhoto: targetReq.stallImage || '',
+          vendorPhone: targetReq.phone,
+          stallId: targetReq.linkedStallId || uniqueIds[0] || '',
+          stallLocation: targetReq.marketName || targetReq.marketOrStall,
+          marketName: targetReq.marketName || '',
+          targetRole: 'vendor',
+          targetUserId: targetReq.vendorId || targetReq.ownerId || '',
+          targetPhone: targetReq.phone,
+          relatedId: targetReq.linkedStallId || requestId,
+          linkUrl: '/vendor/dashboard',
+          createdBy: reviewedBy,
+          dedupeKey: `vendor_approved_${requestId}`,
+          sendApp: true,
+          sendPush: true,
+        });
       }
     },
-    [isAdmin, activeActorId, vendorRequests, fsStalls, stalls]
+    [isAdmin, activeActorId, vendorRequests, fsStalls, stalls, emitAppNotification]
   );
 
   const rejectVendorOnboardingRequest = useCallback(
-    async (requestId: string) => {
+    async (requestId: string, reason?: string) => {
       if (!isAdmin) throw new Error('Admin access required.');
       const reviewedBy = activeActorId || 'admin';
+      const cleanReason = (reason || '').trim();
+      const targetReq = vendorRequests.find((r) => r.id === requestId);
+      const updatedReq: VendorOnboardingRequest | null = targetReq
+        ? {
+            ...targetReq,
+            status: 'rejected',
+            reviewedBy,
+            ...(cleanReason ? { rejectionReason: cleanReason } : {}),
+          }
+        : null;
       try {
-        await updateFinancialRecordStrict('vendor_requests', requestId, {
-          status: 'rejected',
-          reviewed_by: reviewedBy,
-          updated_at: new Date().toISOString(),
-        });
+        if (updatedReq) {
+          await upsertFinancialRecordStrict('vendor_requests', serializeVendorRequestRow(updatedReq));
+        } else {
+          await updateFinancialRecordStrict('vendor_requests', requestId, {
+            status: 'rejected',
+            reviewed_by: reviewedBy,
+            updated_at: new Date().toISOString(),
+          });
+        }
       } catch (err) {
         const msg =
           err instanceof Error
@@ -8775,11 +9265,76 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       }
       setVendorRequests((prev) =>
         prev.map((r) =>
-          r.id === requestId ? { ...r, status: 'rejected', reviewedBy } : r
+          r.id === requestId
+            ? {
+                ...r,
+                status: 'rejected',
+                reviewedBy,
+                ...(cleanReason ? { rejectionReason: cleanReason } : {}),
+              }
+            : r
         )
       );
+      // Mark linked pending stall(s) as rejected with reason so vendor sees it & can resubmit
+      if (targetReq) {
+        const linkedPendingStalls = [...fsStalls, ...stalls].filter(
+          (s) =>
+            (targetReq.linkedStallId && s.id === targetReq.linkedStallId) ||
+            (targetReq.vendorId &&
+              (s.vendorId === targetReq.vendorId || s.ownerId === targetReq.vendorId) &&
+              (s.approvalStatus === 'pending' || s.status === 'pending'))
+        );
+        const uniqueIds = Array.from(new Set(linkedPendingStalls.map((s) => s.id)));
+        for (const sId of uniqueIds) {
+          await updateResilient('stalls', sId, {
+            approvalStatus: 'rejected',
+            approval_status: 'rejected',
+            status: 'pending',
+            rejectionReason: cleanReason,
+            rejection_reason: cleanReason,
+          }).catch(() => {});
+        }
+        if (uniqueIds.length > 0) {
+          setFsStalls((prev) =>
+            prev.map((s) =>
+              uniqueIds.includes(s.id)
+                ? {
+                    ...s,
+                    approvalStatus: 'rejected',
+                    status: 'pending',
+                    rejectionReason: cleanReason || undefined,
+                  }
+                : s
+            )
+          );
+        }
+        emitAppNotification({
+          id: `notif_vapp_rej_${requestId}_${Date.now().toString(36)}`,
+          type: 'stall_rejected',
+          title: 'Vendor Application Rejected',
+          message: `Your stall application "${targetReq.marketOrStall}" was rejected.${
+            cleanReason ? ` Reason: ${cleanReason}` : ''
+          } Update your details in My Stall and resubmit.`,
+          vendorId: targetReq.vendorId || '',
+          vendorName: targetReq.marketOrStall,
+          vendorPhoto: targetReq.stallImage || '',
+          vendorPhone: targetReq.phone,
+          stallId: targetReq.linkedStallId || uniqueIds[0] || '',
+          stallLocation: targetReq.marketName || targetReq.marketOrStall,
+          marketName: targetReq.marketName || '',
+          targetRole: 'vendor',
+          targetUserId: targetReq.vendorId || targetReq.ownerId || '',
+          targetPhone: targetReq.phone,
+          relatedId: targetReq.linkedStallId || requestId,
+          linkUrl: '/vendor/dashboard',
+          createdBy: reviewedBy,
+          dedupeKey: `vendor_rejected_${requestId}_${cleanReason.slice(0, 24)}`,
+          sendApp: true,
+          sendPush: true,
+        });
+      }
     },
-    [isAdmin, activeActorId]
+    [isAdmin, activeActorId, vendorRequests, fsStalls, stalls, emitAppNotification]
   );
 
   // =========================================================================
@@ -8997,25 +9552,66 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // Non-blocking: modal can request code again when opened
       }
 
-      if (payload.paymentType === 'direct') {
-        const vendorPushMsg = `Buyer ${finalOrder.buyerName} don pay ₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')} for ${finalOrder.itemName} - EGOLE ID: ${finalOrder.orderCode} - Check your bank alert and confirm`;
+      const targetVendorId = payload.stall.vendorId || payload.stall.ownerId;
+      // 1) Vendor notification for ANY new order (Direct Pay, Safe Pay, or POD)
+      const isDirect = payload.paymentType === 'direct';
+      const isSafePay = payload.paymentType === 'safe_pay';
+      const vendorOrderMsg = isDirect
+        ? `Buyer ${finalOrder.buyerName} don pay ₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')} for ${finalOrder.itemName} - EGOLE ID: ${finalOrder.orderCode} - Check your bank alert and confirm`
+        : isSafePay
+          ? `New Safe Pay order ${finalOrder.orderCode} from ${finalOrder.buyerName} for ${finalOrder.itemName} (₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}). AWAITING VERIFICATION — wait for green PAID badge before releasing goods.`
+          : `New order ${finalOrder.orderCode} from ${finalOrder.buyerName} for ${finalOrder.itemName} (₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}).`;
+
+      emitAppNotification({
+        id: `notif_ord_vnd_${finalOrder.orderCode}`,
+        type: 'order_placed',
+        title: isDirect
+          ? `Direct Payment Alert (${finalOrder.orderCode})`
+          : `New Order Received (${finalOrder.orderCode})`,
+        message: vendorOrderMsg,
+        vendorId: targetVendorId,
+        vendorName: payload.stall.stallName,
+        vendorPhoto: payload.stall.profileImage || payload.stall.image,
+        vendorPhone: payload.stall.phone,
+        stallId: payload.stall.id,
+        stallSlug: payload.stall.slug,
+        targetRole: 'vendor',
+        targetUserId: targetVendorId,
+        targetPhone: payload.stall.phone,
+        relatedId: finalOrder.orderCode,
+        linkUrl: '/vendor/dashboard?tab=orders',
+        dedupeKey: `vendor_new_order_${finalOrder.orderCode}`,
+        sendPush: true,
+      });
+
+      // 2) Admin notification for new orders & Safe Pay awaiting confirmation
+      emitAppNotification({
+        id: `notif_ord_adm_${finalOrder.orderCode}`,
+        type: isSafePay ? 'safepay_awaiting_confirmation' : 'order_placed',
+        title: isSafePay
+          ? `Safe Pay Awaiting Confirmation (${finalOrder.orderCode})`
+          : `New Order (${finalOrder.orderCode})`,
+        message: isSafePay
+          ? `${finalOrder.buyerName} placed Safe Pay order ${finalOrder.orderCode} (₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}) for ${payload.stall.stallName}. Confirm bank alert to move to escrow.`
+          : `${finalOrder.buyerName} placed order ${finalOrder.orderCode} (₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}) at ${payload.stall.stallName}.`,
+        vendorId: targetVendorId,
+        vendorName: payload.stall.stallName,
+        stallId: payload.stall.id,
+        targetRole: 'admin',
+        relatedId: finalOrder.orderCode,
+        linkUrl: '/ego-ole-owner-2026?tab=orders_disputes',
+        dedupeKey: `admin_new_order_${finalOrder.orderCode}`,
+        sendPush: isSafePay,
+      });
+
+      if (isDirect) {
         const vendorOrderUrl = `/vendor?tab=orders&order=${encodeURIComponent(finalOrder.orderCode)}`;
-        const targetVendorId = payload.stall.vendorId || payload.stall.ownerId;
-        emitAppNotification({
-          type: 'order_placed',
-          title: `EGO OLE? - Payment Alert (${finalOrder.orderCode})`,
-          message: vendorPushMsg,
-          vendorId: targetVendorId,
-          vendorName: payload.stall.stallName,
-          stallId: payload.stall.id,
-          stallSlug: payload.stall.slug,
-        });
         void fetch('/api/push/custom-send', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             title: `EGO OLE? - Payment Alert (${finalOrder.orderCode})`,
-            message: vendorPushMsg,
+            message: vendorOrderMsg,
             audience: 'vendors',
             targetVendorId,
             targetStallId: payload.stall.id,
@@ -9127,8 +9723,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       );
 
       emitAppNotification({
-        type: 'order_confirmed',
-        title: `Safe Pay Escrow Held (${updatedOrder.orderCode})`,
+        id: `notif_sp_escrow_${updatedOrder.orderCode}`,
+        type: 'safepay_paid_escrow',
+        title: `PAID - IN ESCROW (${updatedOrder.orderCode})`,
         message: buildAfterSafePayVendorMessage({
           orderId: updatedOrder.orderCode,
           itemName: updatedOrder.itemName,
@@ -9140,7 +9737,31 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }),
         vendorId: updatedOrder.vendorOwnerId || updatedOrder.stallId,
         vendorName: updatedOrder.stallName,
+        vendorPhone: updatedOrder.vendorPhone,
         stallId: updatedOrder.stallId,
+        targetRole: 'vendor',
+        targetUserId: updatedOrder.vendorOwnerId || updatedOrder.stallId,
+        targetPhone: updatedOrder.vendorPhone,
+        relatedId: updatedOrder.orderCode,
+        linkUrl: '/vendor/dashboard?tab=orders',
+        dedupeKey: `safepay_escrow_vnd_${updatedOrder.orderCode}`,
+        sendPush: true,
+      });
+
+      emitAppNotification({
+        id: `notif_sp_buyer_${updatedOrder.orderCode}`,
+        type: 'order_confirmed',
+        title: `Order Confirmed — Paid in Escrow (${updatedOrder.orderCode})`,
+        message: `Your Safe Pay payment for ${updatedOrder.itemName} (₦${Math.round(updatedOrder.totalAmount).toLocaleString('en-NG')}) is verified in escrow.`,
+        vendorName: updatedOrder.stallName,
+        stallId: updatedOrder.stallId,
+        targetRole: 'buyer',
+        targetUserId: updatedOrder.buyerOwnerId,
+        targetPhone: updatedOrder.buyerPhone,
+        relatedId: updatedOrder.orderCode,
+        linkUrl: '/orders',
+        dedupeKey: `safepay_escrow_buyer_${updatedOrder.orderCode}`,
+        sendPush: true,
       });
 
       return updatedOrder;
@@ -9250,7 +9871,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
 
       emitAppNotification({
-        type: 'order_confirmed',
+        id: `notif_sp_adm_escrow_${updatedOrder.orderCode}`,
+        type: 'safepay_paid_escrow',
         title: `PAID - IN ESCROW (${updatedOrder.orderCode})`,
         message: buildAfterSafePayVendorMessage({
           orderId: updatedOrder.orderCode,
@@ -9263,7 +9885,31 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }),
         vendorId: updatedOrder.vendorOwnerId || updatedOrder.stallId,
         vendorName: updatedOrder.stallName,
+        vendorPhone: updatedOrder.vendorPhone,
         stallId: updatedOrder.stallId,
+        targetRole: 'vendor',
+        targetUserId: updatedOrder.vendorOwnerId || updatedOrder.stallId,
+        targetPhone: updatedOrder.vendorPhone,
+        relatedId: updatedOrder.orderCode,
+        linkUrl: '/vendor/dashboard?tab=orders',
+        dedupeKey: `safepay_escrow_vnd_${updatedOrder.orderCode}`,
+        sendPush: true,
+      });
+
+      emitAppNotification({
+        id: `notif_sp_adm_buyer_${updatedOrder.orderCode}`,
+        type: 'order_confirmed',
+        title: `Safe Pay Payment Confirmed (${updatedOrder.orderCode})`,
+        message: `Admin confirmed your Safe Pay transfer for ${updatedOrder.itemName}. Your receipt is now green (PAID - IN ESCROW).`,
+        vendorName: updatedOrder.stallName,
+        stallId: updatedOrder.stallId,
+        targetRole: 'buyer',
+        targetUserId: updatedOrder.buyerOwnerId,
+        targetPhone: updatedOrder.buyerPhone,
+        relatedId: updatedOrder.orderCode,
+        linkUrl: '/orders',
+        dedupeKey: `safepay_escrow_buyer_${updatedOrder.orderCode}`,
+        sendPush: true,
       });
 
       return updatedOrder;
@@ -9358,8 +10004,29 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         deliveryOption: payload.deliveryOption || target.deliveryOption,
       };
       await persistOrderRecord(next);
+      emitAppNotification({
+        id: `notif_vnd_resp_${target.orderCode}_${payload.action}`,
+        type: 'order_confirmed',
+        title:
+          payload.action === 'confirm'
+            ? `Vendor Accepted Order (${target.orderCode})`
+            : `Price Update on Order (${target.orderCode})`,
+        message:
+          payload.action === 'confirm'
+            ? `${target.stallName} accepted your order for ${target.itemName} and is preparing it.`
+            : `${target.stallName} updated price/availability on your order ${target.orderCode}. Check your order details.`,
+        vendorName: target.stallName,
+        stallId: target.stallId,
+        targetRole: 'buyer',
+        targetUserId: target.buyerOwnerId,
+        targetPhone: target.buyerPhone,
+        relatedId: target.orderCode,
+        linkUrl: '/orders',
+        dedupeKey: `buyer_resp_${target.orderCode}_${payload.action}`,
+        sendPush: true,
+      });
     },
-    [orders, persistOrderRecord]
+    [orders, persistOrderRecord, emitAppNotification]
   );
 
   const vendorMarkOrderDelivered = useCallback(
@@ -9373,7 +10040,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
       await persistOrderRecord(next);
       emitAppNotification({
-        type: 'order_confirmed',
+        id: `notif_deliv_buyer_${target.orderCode}`,
+        type: 'order_delivered',
         title: `Order Delivered (${target.orderCode})`,
         message: buildVendorMarkedDeliveredMessage({
           orderId: target.orderCode,
@@ -9382,6 +10050,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           totalAmount: target.totalAmount,
           stallName: target.stallName,
         }),
+        vendorName: target.stallName,
+        stallId: target.stallId,
+        targetRole: 'buyer',
+        targetUserId: target.buyerOwnerId,
+        targetPhone: target.buyerPhone,
+        relatedId: target.orderCode,
+        linkUrl: '/orders',
+        dedupeKey: `buyer_delivered_${target.orderCode}`,
+        sendPush: true,
       });
     },
     [orders, persistOrderRecord, emitAppNotification]
@@ -9417,12 +10094,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       await persistOrderRecord(next);
       const buyerConfirmMsg = 'Vendor don confirm your payment, e dey package your order';
       emitAppNotification({
+        id: `notif_direct_ok_${target.orderCode}`,
         type: 'order_confirmed',
         title: `EGO OLE? - Payment Confirmed (${target.orderCode})`,
         message: buyerConfirmMsg,
         vendorId: target.vendorOwnerId,
         vendorName: target.stallName,
         stallId: target.stallId,
+        targetRole: 'buyer',
+        targetUserId: target.buyerOwnerId,
+        targetPhone: target.buyerPhone,
+        relatedId: target.orderCode,
+        linkUrl: '/orders',
+        dedupeKey: `buyer_direct_confirmed_${target.orderCode}`,
+        sendPush: true,
       });
       void fetch('/api/push/custom-send', {
         method: 'POST',
@@ -9435,7 +10120,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           targetStallId: target.stallId,
           orderCode: target.orderCode,
           eventType: 'payment_confirmed',
-          url: '/transactions',
+          url: '/orders',
         }),
       }).catch(() => {});
     },
@@ -9485,12 +10170,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
       const alertMsg = `ALERT: Vendor ${target.stallName} reported FAKE PAYMENT on ${target.orderCode} (₦${Math.round(target.totalAmount).toLocaleString('en-NG')}) by ${target.buyerName}. Reason: ${cleanReason}`;
       emitAppNotification({
-        type: 'order_placed',
+        id: `notif_fake_pay_${target.orderCode}`,
+        type: 'fake_payment_reported',
         title: `Fake Payment Reported (${target.orderCode})`,
         message: alertMsg,
         vendorId: target.vendorOwnerId,
         vendorName: target.stallName,
         stallId: target.stallId,
+        targetRole: 'admin',
+        relatedId: target.orderCode,
+        linkUrl: '/ego-ole-owner-2026?tab=orders_disputes',
+        dedupeKey: `admin_fake_payment_${target.orderCode}`,
+        sendPush: true,
       });
       void fetch('/api/push/custom-send', {
         method: 'POST',
@@ -9501,7 +10192,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           audience: 'all',
           targetRole: 'admin',
           eventType: 'fake_payment_reported',
-          url: '/admin',
+          url: '/ego-ole-owner-2026?tab=orders_disputes',
         }),
       }).catch(() => {});
     },
@@ -9520,14 +10211,43 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         buyerConfirmedAtMs: Date.now(),
       };
       await persistOrderRecord(next);
-      emitAppNotification({
-        type: 'order_confirmed',
-        title: `Delivery Confirmed (${target.orderCode})`,
-        message: buildBuyerConfirmedDeliveryMessage({
-          orderId: target.orderCode,
-          totalAmount: target.totalAmount,
-        }),
+      const confirmMsg = buildBuyerConfirmedDeliveryMessage({
+        orderId: target.orderCode,
+        totalAmount: target.totalAmount,
       });
+      emitAppNotification({
+        id: `notif_bconf_vnd_${target.orderCode}`,
+        type: 'delivery_confirmed',
+        title: `Delivery Confirmed (${target.orderCode})`,
+        message: confirmMsg,
+        vendorId: target.vendorOwnerId || target.stallId,
+        vendorName: target.stallName,
+        vendorPhone: target.vendorPhone,
+        stallId: target.stallId,
+        targetRole: 'vendor',
+        targetUserId: target.vendorOwnerId || target.stallId,
+        targetPhone: target.vendorPhone,
+        relatedId: target.orderCode,
+        linkUrl: '/vendor/dashboard?tab=orders',
+        dedupeKey: `vendor_delivery_confirmed_${target.orderCode}`,
+        sendPush: true,
+      });
+      if (target.paymentType === 'safe_pay') {
+        emitAppNotification({
+          id: `notif_payout_req_${target.orderCode}`,
+          type: 'payout_requested',
+          title: `Safe Pay Ready for Vendor Payout (${target.orderCode})`,
+          message: `Buyer confirmed delivery on ${target.orderCode} (₦${Math.round(target.totalAmount).toLocaleString('en-NG')}). Vendor ${target.stallName} is ready for payout release.`,
+          vendorId: target.vendorOwnerId || target.stallId,
+          vendorName: target.stallName,
+          stallId: target.stallId,
+          targetRole: 'admin',
+          relatedId: target.orderCode,
+          linkUrl: '/ego-ole-owner-2026?tab=orders_disputes',
+          dedupeKey: `admin_payout_ready_${target.orderCode}`,
+          sendPush: true,
+        });
+      }
     },
     [orders, persistOrderRecord, emitAppNotification]
   );
@@ -9544,17 +10264,43 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         disputeReason: reason,
       };
       await persistOrderRecord(next);
+      const disputeMsg = buildBuyerDisputeMessage({
+        orderId: target.orderCode,
+        itemName: target.itemName,
+        sizeLabel: target.variantLabel || target.unit,
+        totalAmount: target.totalAmount,
+        stallName: target.stallName,
+        reason,
+      });
       emitAppNotification({
-        type: 'order_placed',
+        id: `notif_disp_adm_${target.orderCode}`,
+        type: 'dispute_reported',
         title: `Dispute Reported (${target.orderCode})`,
-        message: buildBuyerDisputeMessage({
-          orderId: target.orderCode,
-          itemName: target.itemName,
-          sizeLabel: target.variantLabel || target.unit,
-          totalAmount: target.totalAmount,
-          stallName: target.stallName,
-          reason,
-        }),
+        message: disputeMsg,
+        vendorId: target.vendorOwnerId || target.stallId,
+        vendorName: target.stallName,
+        stallId: target.stallId,
+        targetRole: 'admin',
+        relatedId: target.orderCode,
+        linkUrl: '/ego-ole-owner-2026?tab=orders_disputes',
+        dedupeKey: `admin_dispute_${target.orderCode}`,
+        sendPush: true,
+      });
+      emitAppNotification({
+        id: `notif_disp_vnd_${target.orderCode}`,
+        type: 'dispute_reported',
+        title: `Buyer Dispute Open (${target.orderCode})`,
+        message: disputeMsg,
+        vendorId: target.vendorOwnerId || target.stallId,
+        vendorName: target.stallName,
+        vendorPhone: target.vendorPhone,
+        stallId: target.stallId,
+        targetRole: 'vendor',
+        targetUserId: target.vendorOwnerId || target.stallId,
+        targetPhone: target.vendorPhone,
+        relatedId: target.orderCode,
+        linkUrl: '/vendor/dashboard?tab=orders',
+        dedupeKey: `vendor_dispute_${target.orderCode}`,
       });
     },
     [orders, persistOrderRecord, emitAppNotification]
@@ -9584,8 +10330,58 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               : 'not_applicable',
       };
       await persistOrderRecord(next);
+
+      if (resolution === 'release_to_vendor') {
+        emitAppNotification({
+          id: `notif_rel_vnd_${target.orderCode}`,
+          type: 'money_released',
+          title: `Safe Pay Money Released (${target.orderCode})`,
+          message: `₦${Math.round(target.totalAmount).toLocaleString('en-NG')} from order ${target.orderCode} has been released to your vendor payout account.`,
+          vendorId: target.vendorOwnerId || target.stallId,
+          vendorName: target.stallName,
+          vendorPhone: target.vendorPhone,
+          stallId: target.stallId,
+          targetRole: 'vendor',
+          targetUserId: target.vendorOwnerId || target.stallId,
+          targetPhone: target.vendorPhone,
+          relatedId: target.orderCode,
+          linkUrl: '/vendor/dashboard?tab=orders',
+          dedupeKey: `vendor_money_released_${target.orderCode}`,
+          sendPush: true,
+        });
+        emitAppNotification({
+          id: `notif_rel_buy_${target.orderCode}`,
+          type: 'money_released',
+          title: `Order Completed & Escrow Released (${target.orderCode})`,
+          message: `Admin released Safe Pay funds for order ${target.orderCode} (${target.itemName}) to ${target.stallName}.`,
+          vendorName: target.stallName,
+          stallId: target.stallId,
+          targetRole: 'buyer',
+          targetUserId: target.buyerOwnerId,
+          targetPhone: target.buyerPhone,
+          relatedId: target.orderCode,
+          linkUrl: '/orders',
+          dedupeKey: `buyer_money_released_${target.orderCode}`,
+        });
+      } else if (resolution === 'refund_cancelled') {
+        emitAppNotification({
+          id: `notif_ref_buy_${target.orderCode}`,
+          type: 'escrow_refunded',
+          title: `Safe Pay Escrow Refunded (${target.orderCode})`,
+          message: `Admin approved a Safe Pay refund/cancellation for your order ${target.orderCode} (₦${Math.round(target.totalAmount).toLocaleString('en-NG')}).`,
+          vendorName: target.stallName,
+          stallId: target.stallId,
+          targetRole: 'buyer',
+          targetUserId: target.buyerOwnerId,
+          targetPhone: target.buyerPhone,
+          relatedId: target.orderCode,
+          linkUrl: '/orders',
+          dedupeKey: `buyer_escrow_refunded_${target.orderCode}`,
+          sendPush: true,
+        });
+      }
     },
-    [isAdmin, orders, persistOrderRecord]
+    [isAdmin, orders, persistOrderRecord, emitAppNotification]
   );
 
   const saveVendorPayoutBank = useCallback(
@@ -9729,6 +10525,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         vendorId: targetVendorId,
         vendorName: existingVendor?.brandName || actorName,
         stallId: linkedStalls[0]?.id,
+        targetRole: 'vendor',
+        targetUserId: targetVendorId,
+        targetPhone: existingVendor?.phone,
+        linkUrl: '/vendor/dashboard',
+        dedupeKey: `bank_changed_${targetVendorId}_${clean.updatedAtMs}`,
       });
       void fetch('/api/push/custom-send', {
         method: 'POST',
@@ -10560,9 +11361,23 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error(msg);
       }
       setPlanPayments((prev) => [record, ...prev.filter((p) => p.id !== record.id)]);
+      emitAppNotification({
+        id: `notif_plan_sub_${record.id}`,
+        type: 'plan_payment_submitted',
+        title: `Plan Payment Submitted (${planDef.name})`,
+        message: `${record.vendorName} submitted ₦${Math.round(record.amount).toLocaleString('en-NG')} transfer for ${planDef.name}. Review & confirm in Payments.`,
+        vendorId: record.vendorId,
+        vendorName: record.vendorName,
+        targetRole: 'admin',
+        relatedId: record.id,
+        linkUrl: '/ego-ole-owner-2026?tab=payments',
+        createdBy: record.vendorId,
+        dedupeKey: `admin_plan_pay_sub_${record.id}`,
+        sendPush: true,
+      });
       return record;
     },
-    [activeActorId, vendorPlanDefinitions, currentVendor, user]
+    [activeActorId, vendorPlanDefinitions, currentVendor, user, emitAppNotification]
   );
 
   const completePaystackPlanPayment = useCallback(
@@ -10672,9 +11487,39 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? prev
           : [txRecord, ...prev]
       );
+      emitAppNotification({
+        id: `notif_plan_paystack_v_${record.id}`,
+        type: 'plan_payment_approved',
+        title: `${planDef.name} Activated!`,
+        message: `Your Paystack payment of ₦${Math.round(Number(record.amount) || 0).toLocaleString('en-NG')} succeeded. Your ${planDef.name} is now live.`,
+        vendorId: activeActorId,
+        vendorName: record.vendorName,
+        vendorPhone: currentVendor?.phone || '',
+        targetRole: 'vendor',
+        targetUserId: activeActorId,
+        targetPhone: currentVendor?.phone || '',
+        relatedId: record.id,
+        linkUrl: '/vendor/dashboard',
+        dedupeKey: `vendor_plan_approved_${cleanRef.toLowerCase()}`,
+        sendPush: true,
+      });
+      emitAppNotification({
+        id: `notif_plan_paystack_a_${record.id}`,
+        type: 'plan_payment_submitted',
+        title: `Paystack Plan Paid: ${record.vendorName}`,
+        message: `${record.vendorName} paid ₦${Math.round(Number(record.amount) || 0).toLocaleString('en-NG')} via Paystack for ${planDef.name}.`,
+        vendorId: activeActorId,
+        vendorName: record.vendorName,
+        vendorPhone: currentVendor?.phone || '',
+        targetRole: 'admin',
+        relatedId: record.id,
+        linkUrl: '/ego-ole-owner-2026?tab=payments',
+        dedupeKey: `admin_plan_paid_${cleanRef.toLowerCase()}`,
+        sendPush: true,
+      });
       return record;
     },
-    [activeActorId, vendorPlanDefinitions, activateStarterPlan, currentVendor, user, planPayments]
+    [activeActorId, vendorPlanDefinitions, activateStarterPlan, currentVendor, user, planPayments, emitAppNotification]
   );
 
   const adminConfirmPlanPayment = useCallback(
@@ -10748,8 +11593,22 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? prev.map((t) => (t.id === txRecord.id ? txRecord : t))
           : [txRecord, ...prev]
       );
+      emitAppNotification({
+        id: `notif_plan_ok_${paymentId}`,
+        type: 'plan_payment_approved',
+        title: `${planDef.name} Approved & Active!`,
+        message: `Admin confirmed your transfer of ₦${Math.round(Number(pData.amount) || 0).toLocaleString('en-NG')} for ${planDef.name}.`,
+        vendorId: pData.vendorId,
+        vendorName: pData.vendorName || 'Vendor',
+        targetRole: 'vendor',
+        targetUserId: pData.vendorId,
+        relatedId: paymentId,
+        linkUrl: '/vendor/dashboard',
+        dedupeKey: `vendor_plan_approved_${paymentId}`,
+        sendPush: true,
+      });
     },
-    [isAdmin, planPayments, vendorPlanDefinitions, activeActorId]
+    [isAdmin, planPayments, vendorPlanDefinitions, activeActorId, emitAppNotification]
   );
 
   const adminRejectPlanPayment = useCallback(
@@ -10777,8 +11636,24 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           p.id === paymentId ? { ...p, status: 'rejected', reviewedBy } : p
         )
       );
+      if (existing) {
+        emitAppNotification({
+          id: `notif_plan_rej_${paymentId}`,
+          type: 'plan_payment_rejected',
+          title: `Plan Payment Rejected (${existing.planName})`,
+          message: `Your plan payment transfer for ${existing.planName} could not be confirmed. Check details and re-submit in My Stall.`,
+          vendorId: existing.vendorId,
+          vendorName: existing.vendorName || 'Vendor',
+          targetRole: 'vendor',
+          targetUserId: existing.vendorId,
+          relatedId: paymentId,
+          linkUrl: '/vendor/dashboard',
+          dedupeKey: `vendor_plan_rejected_${paymentId}`,
+          sendPush: true,
+        });
+      }
     },
-    [isAdmin, activeActorId, planPayments]
+    [isAdmin, activeActorId, planPayments, emitAppNotification]
   );
 
   const adminApproveAllPendingPayments = useCallback(async (): Promise<{ count: number }> => {
@@ -11698,6 +12573,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       notifications,
       visibleNotifications,
       unreadNotificationCount,
+      isNotificationRead,
+      resolveNotificationLink,
+      refreshNotificationsLive,
       userNotificationPrefs,
       adminNotificationSettings,
       subscriberCountStats,
@@ -11927,6 +12805,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       notifications,
       visibleNotifications,
       unreadNotificationCount,
+      isNotificationRead,
+      resolveNotificationLink,
+      refreshNotificationsLive,
       userNotificationPrefs,
       adminNotificationSettings,
       subscriberCountStats,

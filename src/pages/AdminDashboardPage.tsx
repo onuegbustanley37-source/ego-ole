@@ -3092,10 +3092,36 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
+  const [rejectingRequestId, setRejectingRequestId] = useState<string | null>(null);
+  const [rejectReasonText, setRejectReasonText] = useState<string>('');
+  const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null);
+
   const pendingVendorRequests = useMemo(
     () => vendorRequests.filter((r) => r.status === 'pending'),
     [vendorRequests]
   );
+
+  // List of incomplete / half-created stalls for manual Owner/Admin cleanup (NEVER auto-deleted)
+  const incompleteStalls = useMemo(() => {
+    return stalls
+      .map((s) => {
+        const ownerVendor = vendors.find((v) => v.id === (s.vendorId || s.ownerId));
+        const reasons: string[] = [];
+        if (!s.plan && !s.planId && !ownerVendor?.currentPlan) reasons.push('Missing plan');
+        if (!s.marketName?.trim() || !s.state?.trim()) reasons.push('Missing market/location');
+        if (!s.description?.trim() || s.description.trim().length < 2) {
+          reasons.push('Missing what they sell');
+        }
+        if (s.approvalStatus === 'pending' || s.status === 'pending') {
+          reasons.push('Pending review');
+        }
+        if (s.approvalStatus === 'rejected') {
+          reasons.push('Rejected');
+        }
+        return { stall: s, reasons };
+      })
+      .filter((entry) => entry.reasons.length > 0);
+  }, [stalls, vendors]);
 
   const handleApproveVendorRequest = async (req: VendorOnboardingRequest) => {
     setVendorError(null);
@@ -3104,7 +3130,7 @@ export const AdminDashboardPage: React.FC = () => {
     try {
       await approveVendorOnboardingRequest(req.id);
       setVendorMsg(
-        `Approved "${req.name}" (${req.phone}) — they can now create/update their stall and add products.`
+        `Approved "${req.marketOrStall || req.name}" (${req.phone}) — stall is now ACTIVE and visible publicly.`
       );
     } catch (err) {
       setVendorError(
@@ -3115,13 +3141,20 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
-  const handleRejectVendorRequest = async (req: VendorOnboardingRequest) => {
+  const handleRejectVendorRequest = async (req: VendorOnboardingRequest, reason?: string) => {
     setVendorError(null);
     setVendorMsg(null);
     setVendorBusy(true);
     try {
-      await rejectVendorOnboardingRequest(req.id);
-      setVendorMsg(`Rejected vendor onboarding request from "${req.name}" (${req.phone}).`);
+      const cleanReason = (reason ?? rejectReasonText).trim();
+      await rejectVendorOnboardingRequest(req.id, cleanReason || undefined);
+      setRejectingRequestId(null);
+      setRejectReasonText('');
+      setVendorMsg(
+        `Rejected vendor application "${req.marketOrStall || req.name}" (${req.phone})${
+          cleanReason ? ` — Reason: ${cleanReason}` : ''
+        }.`
+      );
     } catch (err) {
       setVendorError(
         err instanceof Error ? err.message : 'Unable to reject vendor onboarding request.'
@@ -5075,6 +5108,39 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         </Card>
       </div>
+
+      {/* Pending Vendor Applications Notification Alert Banner */}
+      {pendingVendorRequests.length > 0 && (
+        <div
+          role="status"
+          className="rounded-xl border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] px-4 py-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+        >
+          <div className="space-y-1 min-w-0">
+            <p className="text-xs sm:text-sm font-extrabold text-[#D4AF37] flex items-center gap-2">
+              <Clock className="h-4 w-4 shrink-0" />
+              {pendingVendorRequests.length} Pending Vendor{' '}
+              {pendingVendorRequests.length === 1 ? 'Application' : 'Applications'} Waiting for Approval
+            </p>
+            <div className="space-y-0.5 text-xs text-[#F5F5F5]/90">
+              {pendingVendorRequests.slice(0, 3).map((req) => (
+                <p key={req.id} className="truncate">
+                  New vendor application: <strong className="text-[#FFFFFF]">{req.marketOrStall}</strong>,{' '}
+                  {req.marketName || req.state || req.marketOrStall}, Plan:{' '}
+                  <strong className="text-[#D4AF37]">{req.planName || 'Not specified'}</strong>, Phone:{' '}
+                  <span className="font-mono">{req.phone}</span>
+                </p>
+              ))}
+            </div>
+          </div>
+          <Button
+            type="button"
+            onClick={() => setActiveTab('vendors')}
+            className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold shrink-0"
+          >
+            Review Applications ({pendingVendorRequests.length})
+          </Button>
+        </div>
+      )}
 
       {/* Platform Business Analytics (Admin Only) */}
       <Card className="p-4 sm:p-5 border border-[#16A34A]/35 bg-[#FFFFFF] dark:bg-[#0E1410] space-y-4">
@@ -8258,16 +8324,16 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           )}
 
-          {/* WhatsApp Vendor Onboarding Requests */}
+          {/* Vendor Onboarding Requests / Applications */}
           <Card className="p-4 sm:p-6 space-y-4 border-2 border-[#D4AF37]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
                   <Store className="h-5 w-5 text-[#D4AF37]" />
-                  Vendor Onboarding Requests
+                  Vendor Onboarding Applications
                 </h2>
                 <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
-                  Review vendors who applied on WhatsApp or in-app. Approved vendors can immediately add products with price, photo, and quantity.
+                  Review full submitted details before approving or rejecting with a reason. Pending stalls stay hidden from buyers until approved.
                 </p>
               </div>
               <span className="rounded-md bg-[#0A0A0A] border border-[#D4AF37] px-2.5 py-1 text-xs font-mono font-extrabold text-[#D4AF37]">
@@ -8281,74 +8347,265 @@ export const AdminDashboardPage: React.FC = () => {
               </p>
             ) : (
               <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
-                {vendorRequests.map((req) => (
+                {vendorRequests.map((req) => {
+                  const isExpandedReq = expandedRequestId === req.id;
+                  const isRejectingReq = rejectingRequestId === req.id;
+                  return (
+                    <div key={req.id} className="py-4 space-y-3">
+                      <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                        <div className="space-y-1.5 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                              {req.status === 'pending'
+                                ? `New vendor application: ${req.marketOrStall}, ${
+                                    req.marketName || req.marketOrStall
+                                  }, Plan: ${req.planName || 'Not specified'}, Phone: ${req.phone}`
+                                : req.marketOrStall || req.name}
+                            </p>
+                            <span
+                              className={`rounded px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                                req.status === 'pending'
+                                  ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                                  : req.status === 'approved'
+                                    ? 'bg-[#16A34A] text-[#FFFFFF]'
+                                    : 'bg-[#DC2626] text-[#FFFFFF]'
+                              }`}
+                            >
+                              {req.status}
+                            </span>
+                            {req.planName && (
+                              <span className="rounded bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37]/50 px-2 py-0.5 text-[10px] font-extrabold">
+                                Plan: {req.planName}
+                                {req.planAmount !== undefined
+                                  ? ` (${req.planAmount === 0 ? 'FREE' : formatNaira(req.planAmount)})`
+                                  : ''}
+                              </span>
+                            )}
+                            {req.paymentStatus && (
+                              <span className="rounded bg-[#F5F5F5] dark:bg-[#222222] text-[#333333] dark:text-[#CCCCCC] px-2 py-0.5 text-[10px] font-bold uppercase">
+                                {req.paymentStatus.replace(/_/g, ' ')}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-mono font-bold text-[#0A0A0A] dark:text-[#D4AF37]">
+                            Owner: {req.name} · {req.phone} · {req.marketName || req.marketOrStall}
+                            {req.state ? `, ${req.state}` : ''}
+                          </p>
+                          <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                            What they sell: <span className="font-semibold">{req.whatTheySell}</span>
+                          </p>
+                          {req.status === 'rejected' && req.rejectionReason && (
+                            <p className="text-xs font-bold text-[#DC2626] dark:text-[#F87171]">
+                              Rejection Reason: {req.rejectionReason}
+                            </p>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedRequestId((prev) => (prev === req.id ? null : req.id))
+                            }
+                            className="text-xs font-bold text-[#0A0A0A] dark:text-[#D4AF37] underline underline-offset-2 cursor-pointer"
+                          >
+                            {isExpandedReq ? 'Hide Details' : 'View All Filled Details'}
+                          </button>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <a
+                            href={formatWhatsAppUrl(
+                              req.phone,
+                              `Hello ${req.name}, regarding your EGO OLE vendor application (${req.marketOrStall}). Support: ${VENDOR_WHATSAPP_NUMBER_DISPLAY}`
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-3.5 rounded-lg bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90 text-xs font-extrabold transition-colors"
+                          >
+                            <MessageCircle className="h-4 w-4 shrink-0" />
+                            WhatsApp
+                          </a>
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={vendorBusy || req.status === 'approved'}
+                            onClick={() => handleApproveVendorRequest(req)}
+                            className="min-h-[42px] px-4 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold disabled:opacity-50"
+                          >
+                            <Check className="h-4 w-4" />
+                            {req.status === 'approved' ? 'Approved' : 'Approve'}
+                          </Button>
+                          <button
+                            type="button"
+                            disabled={vendorBusy || req.status === 'rejected'}
+                            onClick={() => {
+                              setRejectingRequestId((prev) => (prev === req.id ? null : req.id));
+                              setRejectReasonText(req.rejectionReason || '');
+                            }}
+                            className="inline-flex items-center justify-center gap-1.5 min-h-[42px] px-4 rounded-lg border-2 border-[#DC2626] text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                          >
+                            <XCircle className="h-4 w-4" />
+                            {req.status === 'rejected' ? 'Rejected' : 'Reject'}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isExpandedReq && (
+                        <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] bg-[#FAFAFA] dark:bg-[#141414] p-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                          {req.stallImage && (
+                            <div className="sm:col-span-2 lg:col-span-1">
+                              <img
+                                src={req.stallImage}
+                                alt={req.marketOrStall}
+                                className="h-28 w-full object-cover rounded-lg border border-[#D4AF37]/40"
+                              />
+                            </div>
+                          )}
+                          <div className="space-y-1">
+                            <p className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">Location</p>
+                            <p>Market: {req.marketName || req.marketOrStall || '—'}</p>
+                            <p>
+                              Town / LGA / State: {req.town || '—'}, {req.lga || '—'}, {req.state || '—'}
+                            </p>
+                            <p>
+                              Categories: {req.categories?.length ? req.categories.join(', ') : '—'}
+                            </p>
+                          </div>
+                          <div className="space-y-1">
+                            <p className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                              Plan &amp; Delivery
+                            </p>
+                            <p>
+                              Plan: {req.planName || 'Not specified'}
+                              {req.planAmount !== undefined
+                                ? ` (${req.planAmount === 0 ? 'FREE' : formatNaira(req.planAmount)})`
+                                : ''}
+                            </p>
+                            <p>
+                              Delivery:{' '}
+                              {req.offersDelivery === undefined
+                                ? '—'
+                                : req.offersDelivery
+                                  ? `Yes${req.deliveryAreas ? ` (${req.deliveryAreas})` : ''}`
+                                  : 'Pickup Only'}
+                            </p>
+                            {req.estimatedDeliveryTime && <p>ETA: {req.estimatedDeliveryTime}</p>}
+                          </div>
+                          {(req.bankName || req.accountNumber) && (
+                            <div className="space-y-1">
+                              <p className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                Payout Bank Details
+                              </p>
+                              <p>Bank: {req.bankName || '—'}</p>
+                              <p className="font-mono">Acct: {req.accountNumber || '—'}</p>
+                              <p>Name: {req.accountName || '—'}</p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {isRejectingReq && (
+                        <div className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/5 p-3.5 space-y-2.5">
+                          <label className="block text-xs font-extrabold text-[#DC2626] dark:text-[#F87171]">
+                            Reason for rejecting &ldquo;{req.marketOrStall}&rdquo; (shown to vendor so they can fix &amp; resubmit)
+                          </label>
+                          <Input
+                            value={rejectReasonText}
+                            onChange={(e) => setRejectReasonText(e.target.value)}
+                            placeholder="e.g. Payment not confirmed yet, unclear stall photo, wrong market..."
+                            className="h-10 bg-[#FFFFFF] dark:bg-[#0A0A0A]"
+                          />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={vendorBusy}
+                              onClick={() => handleRejectVendorRequest(req, rejectReasonText)}
+                              className="bg-[#DC2626] text-[#FFFFFF] hover:bg-[#B91C1C] font-extrabold"
+                            >
+                              Confirm Reject
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setRejectingRequestId(null);
+                                setRejectReasonText('');
+                              }}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+
+          {/* Incomplete / Half-Created Stalls (Cleanup Review — never auto-deleted) */}
+          {incompleteStalls.length > 0 && (
+            <Card className="p-4 sm:p-6 space-y-3 border-2 border-amber-500 bg-amber-50/40 dark:bg-amber-950/20">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
+                    <AlertTriangle className="h-5 w-5 text-amber-600" />
+                    Incomplete / Half-Created Stalls ({incompleteStalls.length})
+                  </h3>
+                  <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                    These existing stalls are missing a plan, location, description, or are stuck pending/rejected. Nothing is auto-deleted — review and choose to Complete/Edit or Delete manually.
+                  </p>
+                </div>
+              </div>
+              <div className="divide-y divide-amber-200 dark:divide-amber-800/40">
+                {incompleteStalls.map(({ stall, reasons }) => (
                   <div
-                    key={req.id}
-                    className="py-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                    key={stall.id}
+                    className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
                   >
                     <div className="space-y-1 min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                          {req.name}
-                        </p>
-                        <span
-                          className={`rounded px-2 py-0.5 text-[10px] font-extrabold uppercase ${
-                            req.status === 'pending'
-                              ? 'bg-[#D4AF37] text-[#0A0A0A]'
-                              : req.status === 'approved'
-                                ? 'bg-[#16A34A] text-[#FFFFFF]'
-                                : 'bg-[#DC2626] text-[#FFFFFF]'
-                          }`}
-                        >
-                          {req.status}
+                      <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        {stall.stallName || stall.vendorName}{' '}
+                        <span className="font-mono text-xs font-bold text-[#666666] dark:text-[#CCCCCC]">
+                          ({stall.phone || 'no phone'})
                         </span>
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {reasons.map((r) => (
+                          <span
+                            key={r}
+                            className="rounded bg-amber-200 dark:bg-amber-900/60 text-amber-950 dark:text-amber-200 px-2 py-0.5 text-[10px] font-extrabold"
+                          >
+                            {r}
+                          </span>
+                        ))}
                       </div>
-                      <p className="text-xs font-mono font-bold text-[#0A0A0A] dark:text-[#D4AF37]">
-                        {req.phone} · {req.marketOrStall}
-                      </p>
-                      <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                        What they sell: <span className="font-semibold">{req.whatTheySell}</span>
-                      </p>
                     </div>
-
-                    <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      <a
-                        href={formatWhatsAppUrl(
-                          req.phone,
-                          `Hello ${req.name}, thank you for applying to become a vendor on EGO OLE? (${req.marketOrStall}). Support: ${VENDOR_WHATSAPP_NUMBER_DISPLAY}`
-                        )}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 rounded-lg bg-[#25D366] text-[#FFFFFF] hover:bg-[#25D366]/90 text-xs font-extrabold transition-colors"
-                      >
-                        <MessageCircle className="h-4 w-4 shrink-0" />
-                        WhatsApp
-                      </a>
+                    <div className="flex items-center gap-2 shrink-0">
                       <Button
                         type="button"
                         size="sm"
-                        disabled={vendorBusy || req.status === 'approved'}
-                        onClick={() => handleApproveVendorRequest(req)}
-                        className="min-h-[44px] px-4 bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold disabled:opacity-50"
+                        variant="outline"
+                        onClick={() => openEditStallForm(stall)}
+                        className="font-bold"
                       >
-                        <Check className="h-4 w-4" />
-                        {req.status === 'approved' ? 'Approved' : 'Approve'}
+                        Edit / Complete
                       </Button>
                       <button
                         type="button"
-                        disabled={vendorBusy || req.status === 'rejected'}
-                        onClick={() => handleRejectVendorRequest(req)}
-                        className="inline-flex items-center justify-center gap-1.5 min-h-[44px] px-4 rounded-lg border-2 border-[#DC2626] text-[#DC2626] dark:text-[#F87171] hover:bg-[#DC2626]/10 text-xs font-extrabold cursor-pointer disabled:opacity-50"
+                        onClick={() => setDeleteTargetStall(stall)}
+                        className="inline-flex items-center gap-1 h-9 px-3 rounded-lg border border-[#DC2626] text-xs font-bold text-[#DC2626] hover:bg-[#DC2626]/10 cursor-pointer"
                       >
-                        <XCircle className="h-4 w-4" />
-                        {req.status === 'rejected' ? 'Rejected' : 'Reject'}
+                        <Trash2 className="h-3.5 w-3.5" />
+                        Delete
                       </button>
                     </div>
                   </div>
                 ))}
               </div>
-            )}
-          </Card>
+            </Card>
+          )}
 
           {/* Admin / Owner Assisted Stall & Vendor Onboarding (Reuses exact 4-step vendor onboarding form) */}
           {(isAdmin || isAppOwner) && (

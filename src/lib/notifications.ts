@@ -153,8 +153,25 @@ export function getChannelKeyForType(
       return 'locationChanges';
     case 'market_reminder':
       return 'marketDayReminders';
+    case 'vendor_application':
+    case 'stall_approved':
+    case 'stall_rejected':
+    case 'plan_payment_submitted':
+    case 'plan_payment_approved':
+    case 'plan_payment_rejected':
+    case 'plan_expiring':
     case 'order_placed':
     case 'order_confirmed':
+    case 'safepay_awaiting_confirmation':
+    case 'safepay_paid_escrow':
+    case 'order_out_for_delivery':
+    case 'order_delivered':
+    case 'delivery_confirmed':
+    case 'payout_requested':
+    case 'money_released':
+    case 'escrow_refunded':
+    case 'dispute_reported':
+    case 'fake_payment_reported':
     case 'admin_broadcast':
     default:
       return null;
@@ -182,6 +199,15 @@ export function isAdminWhatsappAllowedForType(
       return settings.whatsappMarketReminders;
     case 'order_placed':
     case 'order_confirmed':
+    case 'safepay_awaiting_confirmation':
+    case 'safepay_paid_escrow':
+    case 'order_out_for_delivery':
+    case 'order_delivered':
+    case 'delivery_confirmed':
+    case 'money_released':
+    case 'escrow_refunded':
+    case 'stall_approved':
+    case 'stall_rejected':
       return true;
     case 'admin_broadcast':
       return settings.whatsappBroadcasts;
@@ -200,6 +226,20 @@ export function getNotificationTypeLabel(type: AppNotificationType): string {
       return 'New Item';
     case 'new_vendor':
       return 'New Vendor';
+    case 'vendor_application':
+      return 'New Application';
+    case 'stall_approved':
+      return 'Stall Approved';
+    case 'stall_rejected':
+      return 'Application Rejected';
+    case 'plan_payment_submitted':
+      return 'Plan Payment';
+    case 'plan_payment_approved':
+      return 'Plan Activated';
+    case 'plan_payment_rejected':
+      return 'Payment Rejected';
+    case 'plan_expiring':
+      return 'Plan Expiring';
     case 'out_of_stock':
       return 'Out of Stock';
     case 'back_in_stock':
@@ -214,11 +254,139 @@ export function getNotificationTypeLabel(type: AppNotificationType): string {
       return 'New Order';
     case 'order_confirmed':
       return 'Order Confirmed';
+    case 'safepay_awaiting_confirmation':
+      return 'Safe Pay Pending';
+    case 'safepay_paid_escrow':
+      return 'Paid in Escrow';
+    case 'order_out_for_delivery':
+      return 'Out for Delivery';
+    case 'order_delivered':
+      return 'Delivered';
+    case 'delivery_confirmed':
+      return 'Delivery Confirmed';
+    case 'payout_requested':
+      return 'Payout Request';
+    case 'money_released':
+      return 'Money Released';
+    case 'escrow_refunded':
+      return 'Escrow Refunded';
+    case 'dispute_reported':
+      return 'Order Dispute';
+    case 'fake_payment_reported':
+      return 'Fake Payment Alert';
     case 'admin_broadcast':
       return 'EGO OLE Broadcast';
     default:
       return 'Market Update';
   }
+}
+
+export interface NotificationViewerIdentity {
+  isAdmin: boolean;
+  isAppOwner: boolean;
+  vendorId?: string;
+  vendorPhone?: string;
+  vendorStallIds?: string[];
+  actorIds?: string[];
+  buyerPhone?: string;
+  userReadKeys?: string[];
+}
+
+function normalizePhoneDigitsForMatch(raw?: string): string {
+  const digits = (raw || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.startsWith('234') && digits.length >= 13) {
+    return `0${digits.slice(3, 13)}`;
+  }
+  if (digits.length === 10 && /^[789]/.test(digits)) {
+    return `0${digits}`;
+  }
+  if (digits.startsWith('0') && digits.length >= 11) {
+    return digits.slice(0, 11);
+  }
+  return digits;
+}
+
+export function computeViewerReadKeys(viewer: NotificationViewerIdentity): string[] {
+  const keys = new Set<string>(viewer.userReadKeys || []);
+  if (viewer.isAdmin || viewer.isAppOwner) {
+    keys.add('role:admin');
+  }
+  if (viewer.vendorId) {
+    keys.add(`vendor:${viewer.vendorId}`);
+  }
+  const vPhone = normalizePhoneDigitsForMatch(viewer.vendorPhone);
+  if (vPhone) {
+    keys.add(`phone:${vPhone}`);
+  }
+  const bPhone = normalizePhoneDigitsForMatch(viewer.buyerPhone);
+  if (bPhone) {
+    keys.add(`phone:${bPhone}`);
+  }
+  for (const actorId of viewer.actorIds || []) {
+    if (actorId && actorId !== 'system') {
+      keys.add(`actor:${actorId}`);
+    }
+  }
+  return Array.from(keys);
+}
+
+const ADMIN_PRIVATE_TYPES = new Set<AppNotificationType>([
+  'vendor_application',
+  'plan_payment_submitted',
+  'safepay_awaiting_confirmation',
+  'payout_requested',
+  'dispute_reported',
+  'fake_payment_reported',
+]);
+
+const VENDOR_PRIVATE_TYPES = new Set<AppNotificationType>([
+  'stall_approved',
+  'stall_rejected',
+  'plan_payment_approved',
+  'plan_payment_rejected',
+  'plan_expiring',
+  'order_placed',
+  'safepay_paid_escrow',
+  'delivery_confirmed',
+  'money_released',
+]);
+
+const BUYER_PRIVATE_TYPES = new Set<AppNotificationType>([
+  'order_out_for_delivery',
+  'order_delivered',
+  'escrow_refunded',
+]);
+
+export function inferEffectiveTargetRole(
+  notif: AppNotification
+): 'admin' | 'owner' | 'vendor' | 'buyer' | 'all' {
+  if (notif.targetRole) return notif.targetRole;
+  if (ADMIN_PRIVATE_TYPES.has(notif.type)) return 'admin';
+  if (VENDOR_PRIVATE_TYPES.has(notif.type)) return 'vendor';
+  if (BUYER_PRIVATE_TYPES.has(notif.type)) return 'buyer';
+  if (notif.type === 'order_confirmed') {
+    return notif.targetPhone || (!notif.vendorId && notif.ownerId) ? 'buyer' : 'vendor';
+  }
+  // Legacy vendor application notifications saved with type 'new_vendor' and "Pending Review" title
+  if (
+    notif.type === 'new_vendor' &&
+    (notif.id.startsWith('notif_vreq_') || /pending review/i.test(notif.title))
+  ) {
+    return 'admin';
+  }
+  // Legacy stall approval / rejection notifications
+  if (
+    notif.id.startsWith('notif_vapp_ok_') ||
+    notif.id.startsWith('notif_vapp_rej_')
+  ) {
+    return 'vendor';
+  }
+  return 'all';
+}
+
+export function isPrivateNotificationType(notif: AppNotification): boolean {
+  return inferEffectiveTargetRole(notif) !== 'all';
 }
 
 export function matchesSubscriberInterest(
@@ -284,12 +452,213 @@ export function matchesSubscriberInterest(
   return prefs.scope === 'all_markets' && notif.targetAudience !== 'vendor_followers';
 }
 
-export function shouldShowNotificationInApp(
+export function shouldUserSeeNotification(
   notif: AppNotification,
+  viewer: NotificationViewerIdentity,
   prefs: UserNotificationPreferences,
   subscribedMarketDays: MarketDay[],
   favorites: string[]
 ): boolean {
+  if (!notif.sendApp) return false;
+  if (prefs.clearedNotificationIds.includes(notif.id)) return false;
+
+  const role = inferEffectiveTargetRole(notif);
+
+  if (role === 'admin' || role === 'owner') {
+    if (!viewer.isAdmin && !viewer.isAppOwner) return false;
+    if (role === 'owner' && !viewer.isAppOwner && !viewer.isAdmin) return false;
+    return true;
+  }
+
+  if (role === 'vendor') {
+    const viewerVendorSet = new Set<string>(
+      [viewer.vendorId || '', ...(viewer.vendorStallIds || [])].filter(Boolean)
+    );
+    const viewerActorSet = new Set<string>((viewer.actorIds || []).filter(Boolean));
+    const viewerPhone = normalizePhoneDigitsForMatch(viewer.vendorPhone);
+    const notifTargetPhone = normalizePhoneDigitsForMatch(notif.targetPhone || notif.vendorPhone);
+
+    const idMatch =
+      (Boolean(notif.targetUserId) &&
+        (viewerVendorSet.has(notif.targetUserId!) || viewerActorSet.has(notif.targetUserId!))) ||
+      (Boolean(notif.vendorId) && viewerVendorSet.has(notif.vendorId)) ||
+      (Boolean(notif.stallId) && viewerVendorSet.has(notif.stallId));
+
+    const phoneMatch = Boolean(viewerPhone && notifTargetPhone && viewerPhone === notifTargetPhone);
+    return idMatch || phoneMatch;
+  }
+
+  if (role === 'buyer') {
+    const viewerActorSet = new Set<string>(
+      (viewer.actorIds || []).filter((id) => Boolean(id) && id !== 'system')
+    );
+    const viewerPhones = new Set<string>(
+      [
+        normalizePhoneDigitsForMatch(viewer.buyerPhone),
+        normalizePhoneDigitsForMatch(viewer.vendorPhone),
+      ].filter(Boolean)
+    );
+    const notifTargetPhone = normalizePhoneDigitsForMatch(notif.targetPhone);
+
+    const idMatch =
+      (Boolean(notif.targetUserId) && viewerActorSet.has(notif.targetUserId!)) ||
+      (Boolean(notif.ownerId) && notif.ownerId !== 'system' && viewerActorSet.has(notif.ownerId));
+    const phoneMatch = Boolean(notifTargetPhone && viewerPhones.has(notifTargetPhone));
+    return idMatch || phoneMatch;
+  }
+
+  // Public ('all') notification
+  const chKey = getChannelKeyForType(notif.type);
+  if (chKey && !prefs.app[chKey]) return false;
+
+  return matchesSubscriberInterest(notif, prefs, subscribedMarketDays, favorites);
+}
+
+export function isNotificationReadForViewer(
+  notif: AppNotification,
+  viewer: NotificationViewerIdentity,
+  localReadSet: Set<string>,
+  serverReadNotifIds?: Set<string>
+): boolean {
+  if (localReadSet.has(notif.id)) return true;
+  if (serverReadNotifIds?.has(notif.id)) return true;
+
+  const viewerKeys = computeViewerReadKeys(viewer);
+  const readBy = Array.isArray(notif.readByUserIds) ? notif.readByUserIds : [];
+  if (viewerKeys.some((k) => readBy.includes(k))) {
+    return true;
+  }
+
+  // Single-recipient / role-scoped notification can also honour top-level isRead
+  const role = inferEffectiveTargetRole(notif);
+  if (role !== 'all' && notif.isRead === true) {
+    return true;
+  }
+  return false;
+}
+
+export function dedupeNotifications(list: AppNotification[]): AppNotification[] {
+  const byId = new Map<string, AppNotification>();
+  const byDedupe = new Map<string, string>();
+
+  const sorted = [...list].sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+  for (const item of sorted) {
+    if (!item?.id) continue;
+    const dKey = (item.dedupeKey || '').trim();
+    const existingId = byId.has(item.id)
+      ? item.id
+      : dKey && byDedupe.has(dKey)
+        ? byDedupe.get(dKey)!
+        : '';
+
+    if (existingId) {
+      const prev = byId.get(existingId)!;
+      const mergedReadBy = Array.from(
+        new Set([...(prev.readByUserIds || []), ...(item.readByUserIds || [])])
+      );
+      byId.set(existingId, {
+        ...prev,
+        isRead: Boolean(prev.isRead || item.isRead),
+        readByUserIds: mergedReadBy,
+        groupedUpdateCount: Math.max(prev.groupedUpdateCount || 1, item.groupedUpdateCount || 1),
+      });
+      continue;
+    }
+
+    byId.set(item.id, {
+      ...item,
+      readByUserIds: Array.isArray(item.readByUserIds) ? item.readByUserIds : [],
+    });
+    if (dKey) {
+      byDedupe.set(dKey, item.id);
+    }
+  }
+
+  return Array.from(byId.values()).sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+}
+
+export function resolveNotificationRoute(
+  notif: AppNotification,
+  viewer: Pick<NotificationViewerIdentity, 'isAdmin' | 'isAppOwner' | 'vendorId'>
+): string {
+  if (notif.linkUrl && notif.linkUrl.startsWith('/')) {
+    return notif.linkUrl;
+  }
+  const role = inferEffectiveTargetRole(notif);
+  switch (notif.type) {
+    case 'vendor_application':
+      return '/ego-ole-owner-2026?tab=vendors';
+    case 'plan_payment_submitted':
+      return '/ego-ole-owner-2026?tab=payments';
+    case 'safepay_awaiting_confirmation':
+    case 'payout_requested':
+    case 'dispute_reported':
+    case 'fake_payment_reported':
+      return '/ego-ole-owner-2026?tab=orders_disputes';
+    case 'stall_approved':
+    case 'stall_rejected':
+    case 'plan_payment_approved':
+    case 'plan_payment_rejected':
+    case 'plan_expiring':
+      return '/vendor/dashboard';
+    case 'order_placed':
+    case 'safepay_paid_escrow':
+    case 'delivery_confirmed':
+    case 'money_released':
+      return '/vendor/dashboard?tab=orders';
+    case 'order_out_for_delivery':
+    case 'order_delivered':
+    case 'escrow_refunded':
+      return '/orders';
+    case 'order_confirmed':
+      if (role === 'vendor') return '/vendor/dashboard?tab=orders';
+      if (role === 'admin' || role === 'owner') return '/ego-ole-owner-2026?tab=orders_disputes';
+      return '/orders';
+    case 'new_vendor':
+      if (role === 'admin' && (viewer.isAdmin || viewer.isAppOwner)) {
+        return '/ego-ole-owner-2026?tab=vendors';
+      }
+      if (role === 'vendor') return '/vendor/dashboard';
+      return notif.stallSlug || notif.stallId
+        ? `/stall/${notif.stallSlug || notif.stallId}`
+        : '/stalls';
+    case 'market_reminder':
+      return notif.marketId ? `/market/${notif.marketId}` : '/markets';
+    case 'price_drop':
+    case 'price_change':
+    case 'new_item':
+    case 'out_of_stock':
+    case 'back_in_stock':
+    case 'location_change':
+    case 'market_day_change':
+      return notif.stallSlug || notif.stallId
+        ? `/stall/${notif.stallSlug || notif.stallId}`
+        : '/prices';
+    case 'admin_broadcast':
+      if (role === 'vendor' || viewer.vendorId) {
+        return notif.stallSlug || notif.stallId ? `/stall/${notif.stallSlug || notif.stallId}` : '/vendor/dashboard';
+      }
+      return notif.stallSlug || notif.stallId
+        ? `/stall/${notif.stallSlug || notif.stallId}`
+        : '/markets';
+    default:
+      return notif.stallSlug || notif.stallId
+        ? `/stall/${notif.stallSlug || notif.stallId}`
+        : '/prices';
+  }
+}
+
+export function shouldShowNotificationInApp(
+  notif: AppNotification,
+  prefs: UserNotificationPreferences,
+  subscribedMarketDays: MarketDay[],
+  favorites: string[],
+  viewer?: NotificationViewerIdentity
+): boolean {
+  if (viewer) {
+    return shouldUserSeeNotification(notif, viewer, prefs, subscribedMarketDays, favorites);
+  }
+  if (isPrivateNotificationType(notif)) return false;
   if (!notif.sendApp) return false;
   if (prefs.clearedNotificationIds.includes(notif.id)) return false;
 
