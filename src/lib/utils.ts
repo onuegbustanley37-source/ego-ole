@@ -1,4 +1,5 @@
 import { clsx, type ClassValue } from 'clsx';
+import { toWhatsAppPhone } from './phoneAuth';
 import { twMerge } from 'tailwind-merge';
 
 export function cn(...inputs: ClassValue[]) {
@@ -14,12 +15,8 @@ export function formatNaira(amount: number): string {
 }
 
 export function formatWhatsAppUrl(phone: string, message: string): string {
-  let digits = (phone || '').replace(/[^0-9]/g, '');
-  if (!digits || digits.length < 7) {
-    digits = '2349116586105';
-  } else if (digits.startsWith('0') && digits.length === 11) {
-    digits = `234${digits.slice(1)}`;
-  }
+  const waTarget = toWhatsAppPhone(phone);
+  const digits = waTarget.length >= 7 ? waTarget : '2349116586105';
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 

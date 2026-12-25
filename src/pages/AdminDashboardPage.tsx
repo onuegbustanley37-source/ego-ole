@@ -100,7 +100,9 @@ import {
   isValidPin,
   isValidTenPlusPhone,
   maskNigerianPhone,
+  normalizePhone,
   normalizeVendorPhone,
+  PHONE_VALIDATION_ERROR,
 } from '../lib/phoneAuth';
 import {
   addDaysToYmd,
@@ -1778,7 +1780,7 @@ export const AdminDashboardPage: React.FC = () => {
       return;
     }
     if (!isValidNigerianPhone(cleanPhone)) {
-      setPhoneAdminError('Phone number must be 11 digits starting with 0 (e.g. 08012345678).');
+      setPhoneAdminError(PHONE_VALIDATION_ERROR);
       return;
     }
     if (!isValidPhoneAdminSecret(cleanSecret)) {
@@ -1837,7 +1839,7 @@ export const AdminDashboardPage: React.FC = () => {
     setLoginError(null);
     const cleanPhone = normalizeVendorPhone(adminLoginPhone);
     if (!isValidNigerianPhone(cleanPhone)) {
-      setLoginError('Phone number must be 11 digits starting with 0 (e.g. 08012345678).');
+      setLoginError(PHONE_VALIDATION_ERROR);
       return;
     }
     if (!isValidPhoneAdminSecret(adminLoginPin)) {
@@ -1873,7 +1875,7 @@ export const AdminDashboardPage: React.FC = () => {
       return;
     }
     if (!isValidNigerianPhone(cleanPhone)) {
-      setLoginError('Admin phone number must be 11 digits starting with 0.');
+      setLoginError(PHONE_VALIDATION_ERROR);
       return;
     }
     if (!isValidPin(setupPin)) {
@@ -2585,7 +2587,7 @@ export const AdminDashboardPage: React.FC = () => {
       return;
     }
     if (!isValidTenPlusPhone(cleanPhone)) {
-      setStallFormError('Enter a valid 10-15 digit Phone / WhatsApp number.');
+      setStallFormError(PHONE_VALIDATION_ERROR);
       return;
     }
     if (!cleanCategory) {
@@ -4323,11 +4325,10 @@ export const AdminDashboardPage: React.FC = () => {
                         <Input
                           required
                           type="tel"
-                          inputMode="numeric"
-                          maxLength={11}
+                          inputMode="tel"
                           value={setupPhone}
-                          onChange={(e) => setSetupPhone(cleanDigits(e.target.value).slice(0, 11))}
-                          placeholder="09116586105 (11 digits)"
+                          onChange={(e) => setSetupPhone(normalizePhone(e.target.value))}
+                          placeholder="0813 861 1234 or +234 813 861 1234"
                           className="h-12 text-base font-mono tracking-wide bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
                         />
                       </div>
@@ -4400,10 +4401,9 @@ export const AdminDashboardPage: React.FC = () => {
                           required
                           type="tel"
                           inputMode="tel"
-                          maxLength={15}
                           value={adminLoginPhone}
-                          onChange={(e) => setAdminLoginPhone(e.target.value)}
-                          placeholder="08012345678 or +2348012345678"
+                          onChange={(e) => setAdminLoginPhone(normalizePhone(e.target.value))}
+                          placeholder="0813 861 1234 or +234 813 861 1234"
                           className="h-12 text-base font-mono tracking-wide bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
                         />
                       </div>
@@ -6144,14 +6144,11 @@ export const AdminDashboardPage: React.FC = () => {
                         id="admin-create-stall-phone"
                         required
                         type="tel"
-                        inputMode="numeric"
+                        inputMode="tel"
                         autoComplete="off"
-                        maxLength={15}
                         value={stallFormPhone}
-                        onChange={(e) =>
-                          setStallFormPhone(cleanDigits(e.target.value).slice(0, 15))
-                        }
-                        placeholder="08012345678"
+                        onChange={(e) => setStallFormPhone(normalizePhone(e.target.value))}
+                        placeholder="0813 861 1234 or +234 813 861 1234"
                         className="font-mono"
                       />
                     </div>
@@ -8656,10 +8653,12 @@ export const AdminDashboardPage: React.FC = () => {
                                     className="h-8 w-44 text-xs"
                                   />
                                   <Input
+                                    type="tel"
+                                    inputMode="tel"
                                     value={editVendorPhone}
-                                    onChange={(e) => setEditVendorPhone(cleanDigits(e.target.value).slice(0, 15))}
-                                    placeholder="Phone"
-                                    className="h-8 w-32 text-xs font-mono"
+                                    onChange={(e) => setEditVendorPhone(normalizePhone(e.target.value))}
+                                    placeholder="0813 861 1234"
+                                    className="h-8 w-36 text-xs font-mono"
                                   />
                                   <Button
                                     size="sm"
@@ -10042,10 +10041,11 @@ export const AdminDashboardPage: React.FC = () => {
                       </label>
                       <Input
                         type="tel"
+                        inputMode="tel"
                         value={advertPhone}
-                        onChange={(e) => setAdvertPhone(e.target.value)}
-                        placeholder="e.g. 0803 123 4567"
-                        maxLength={40}
+                        onChange={(e) => setAdvertPhone(normalizePhone(e.target.value))}
+                        placeholder="e.g. 0813 861 1234 or +234 813 861 1234"
+                        className="font-mono"
                       />
                     </div>
 
@@ -13467,10 +13467,9 @@ export const AdminDashboardPage: React.FC = () => {
                   required
                   type="tel"
                   inputMode="tel"
-                  maxLength={15}
                   value={phoneAdminPhone}
-                  onChange={(e) => setPhoneAdminPhone(e.target.value)}
-                  placeholder="08012345678 or +2348012345678"
+                  onChange={(e) => setPhoneAdminPhone(normalizePhone(e.target.value))}
+                  placeholder="0813 861 1234 or +234 813 861 1234"
                   className="font-mono min-h-[44px]"
                 />
               </div>

@@ -25,6 +25,11 @@ import {
   VENDOR_MISSING_BANK_MSG,
 } from '../lib/bankUtils';
 import { generateEgoOrderId } from '../lib/orderSnapshot';
+import {
+  isValidNigerianPhone,
+  normalizePhone,
+  PHONE_VALIDATION_ERROR,
+} from '../lib/phoneAuth';
 import { VENDOR_SAFETY_WARNING_TEXT } from '../lib/security';
 import { formatNaira, formatWhatsAppUrl, getStoreDisplayInfo } from '../lib/utils';
 import {
@@ -195,8 +200,9 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
       setError('Please enter your name so the vendor knows who paid.');
       return;
     }
-    if (!buyerPhone.trim() || buyerPhone.replace(/\D/g, '').length < 10) {
-      setError('Please enter a valid phone number.');
+    const normalizedBuyerPhone = normalizePhone(buyerPhone);
+    if (!isValidNigerianPhone(normalizedBuyerPhone)) {
+      setError(PHONE_VALIDATION_ERROR);
       return;
     }
     setSubmitting(true);
@@ -210,7 +216,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
         quantity: qty,
         paymentType: 'direct',
         buyerName: buyerName.trim(),
-        buyerPhone: buyerPhone.trim(),
+        buyerPhone: normalizedBuyerPhone,
         deliveryType,
         deliveryFee,
         deliveryOption: activeDelivery?.shortLabel || 'Pickup FREE',
@@ -521,11 +527,12 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                   </label>
                   <input
                     type="tel"
+                    inputMode="tel"
                     required
                     value={buyerPhone}
-                    onChange={(e) => setBuyerPhone(e.target.value)}
-                    placeholder="e.g. 08012345678"
-                    className="w-full h-10 px-3 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-sm"
+                    onChange={(e) => setBuyerPhone(normalizePhone(e.target.value))}
+                    placeholder="e.g. 0813 861 1234 or +234 813 861 1234"
+                    className="w-full h-10 px-3 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-sm font-mono"
                   />
                 </div>
               </div>

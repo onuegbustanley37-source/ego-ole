@@ -12,7 +12,10 @@ import {
   ADMIN_SUPPORT_PHONE_DISPLAY,
   ADMIN_SUPPORT_TEL,
   cleanDigits,
+  isValidNigerianPhone,
+  normalizePhone,
   normalizeVendorPhone,
+  PHONE_VALIDATION_ERROR,
 } from '../lib/phoneAuth';
 import {
   getMarketsForStateAndLga,
@@ -1422,8 +1425,8 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       setFormError('Real Name is required');
       return;
     }
-    if (phone.trim().length < 7) {
-      setFormError('Please enter a valid WhatsApp phone number.');
+    if (!isValidNigerianPhone(normalizePhone(phone))) {
+      setFormError(PHONE_VALIDATION_ERROR);
       return;
     }
     if (!customState) {
@@ -2041,15 +2044,15 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
   const handleVendorAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthError(null);
-    const digits = cleanDigits(authPhone);
-    if (digits.length < 10) {
-      setAuthError('Phone number must be at least 10 digits.');
+    const normalizedPhone = normalizePhone(authPhone);
+    if (!isValidNigerianPhone(normalizedPhone)) {
+      setAuthError(PHONE_VALIDATION_ERROR);
       return;
     }
 
     setAuthBusy(true);
     try {
-      await enterVendorWithPhone(digits);
+      await enterVendorWithPhone(normalizedPhone);
       setAuthPhone('');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Unable to enter stall. Please try again.');
@@ -2114,13 +2117,12 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     required
                     type="tel"
                     inputMode="tel"
-                    maxLength={15}
                     value={authPhone}
                     onChange={(e) => {
-                      setAuthPhone(cleanDigits(e.target.value).slice(0, 15));
+                      setAuthPhone(normalizePhone(e.target.value));
                       if (authError) setAuthError(null);
                     }}
-                    placeholder="e.g. 0803 123 4567"
+                    placeholder="e.g. 0813 861 1234 or +234 813 861 1234"
                     className="h-12 text-base font-mono tracking-wide bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
                   />
                 </div>
@@ -2702,9 +2704,12 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 <label className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">WhatsApp / Phone *</label>
                 <Input
                   required
+                  type="tel"
+                  inputMode="tel"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+234803..."
+                  onChange={(e) => setPhone(normalizePhone(e.target.value))}
+                  placeholder="0813 861 1234 or +234 813 861 1234"
+                  className="font-mono"
                 />
               </div>
             </div>
@@ -3378,13 +3383,14 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                 <Input
                   id="vendor-kyc-phone"
                   type="tel"
+                  inputMode="tel"
                   value={kycPhone}
                   onChange={(e) => {
-                    setKycPhone(e.target.value);
+                    setKycPhone(normalizePhone(e.target.value));
                     setKycPhoneVerified(false);
                   }}
-                  placeholder="0803 123 4567"
-                  className="flex-1 min-w-[160px]"
+                  placeholder="0813 861 1234 or +234 813 861 1234"
+                  className="flex-1 min-w-[160px] font-mono"
                 />
                 {kycPhoneVerified ? (
                   <span className="inline-flex items-center gap-1 rounded-lg bg-[#DCFCE7] px-3 h-10 text-xs font-bold text-[#15803D]">

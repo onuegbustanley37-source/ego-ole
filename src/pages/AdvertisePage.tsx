@@ -18,6 +18,12 @@ import {
   formatUploadErrorMessage,
 } from '../lib/imageUpload';
 import { uploadStallImageToStorage } from '../lib/supabase';
+import {
+  isValidNigerianPhone,
+  normalizePhone,
+  PHONE_VALIDATION_ERROR,
+  toWhatsAppPhone,
+} from '../lib/phoneAuth';
 
 import {
   DEFAULT_ADVERT_MONTHLY_PRICE,
@@ -116,12 +122,16 @@ export const AdvertisePage: React.FC = () => {
     const cleanFullName = advertiserName.trim();
     const cleanBusinessName = businessName.trim();
     const cleanLocation = businessLocation.trim() || 'Awka, Anambra State';
-    const cleanPhone = phone.trim();
+    const cleanPhone = normalizePhone(phone);
     const cleanBannerUrl = bannerImageUrl.trim();
     const cleanProofUrl = proofImageUrl.trim();
 
     if (!cleanFullName || !cleanBusinessName || !cleanPhone) {
       setError('Please enter your name, business name, and WhatsApp phone number.');
+      return;
+    }
+    if (!isValidNigerianPhone(cleanPhone)) {
+      setError(PHONE_VALIDATION_ERROR);
       return;
     }
     if (!cleanBannerUrl || !/^https?:\/\//i.test(cleanBannerUrl)) {
@@ -139,10 +149,7 @@ export const AdvertisePage: React.FC = () => {
       const today = getLocalYmdDate();
       const endDate = addDaysToYmd(today, selectedPlan.days);
 
-      const cleanDigits = cleanPhone.replace(/\D/g, '');
-      const waTarget = cleanDigits.startsWith('234')
-        ? cleanDigits
-        : `234${cleanDigits.replace(/^0+/, '').slice(-10)}`;
+      const waTarget = toWhatsAppPhone(cleanPhone);
       const waLink = `https://wa.me/${waTarget}?text=Hello%20${encodeURIComponent(cleanBusinessName || cleanFullName)}`;
 
       const advertSubmission = {
@@ -385,9 +392,10 @@ export const AdvertisePage: React.FC = () => {
                     <input
                       required
                       type="tel"
+                      inputMode="tel"
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value)}
-                      placeholder="e.g. 0803 123 4567"
+                      onChange={(e) => setPhone(normalizePhone(e.target.value))}
+                      placeholder="e.g. 0813 861 1234 or +234 813 861 1234"
                       className="h-11 w-full rounded-xl border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#1A1A1A] px-3 text-sm font-mono font-medium focus:outline-none focus:border-[#D4AF37]"
                     />
                   </div>

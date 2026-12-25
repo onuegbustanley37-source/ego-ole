@@ -39,7 +39,13 @@ import {
 } from '../lib/imageUpload';
 import { BUYER_CANNOT_CHANGE_PICTURE_MSG, isPureBuyerSession } from '../lib/picturePermissions';
 import { uploadStallImageToStorage } from '../lib/supabase';
-import { cleanDigits, isValidPin, normalizeVendorPhone } from '../lib/phoneAuth';
+import {
+  cleanDigits,
+  isValidNigerianPhone,
+  isValidPin,
+  normalizePhone,
+  PHONE_VALIDATION_ERROR,
+} from '../lib/phoneAuth';
 import { formatNaira, getLocalYmdDate } from '../lib/utils';
 import { DEFAULT_GRACE_PERIOD_DAYS, getPlanFromCatalog } from '../lib/vendorPlans';
 import {
@@ -240,14 +246,14 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
 
   // Detect existing vendor account & stall by entered phone (prevents duplicate vendor accounts)
   const existingPhoneMatch = useMemo(() => {
-    const normalized = normalizeVendorPhone(phone);
-    if (normalized.length < 10) return null;
+    const normalized = normalizePhone(phone);
+    if (!isValidNigerianPhone(normalized)) return null;
     const matchedVendor = vendors.find(
-      (v) => v.role !== 'admin' && normalizeVendorPhone(v.phone) === normalized
+      (v) => v.role !== 'admin' && normalizePhone(v.phone) === normalized
     );
     const matchedStall = stalls.find(
       (s) =>
-        normalizeVendorPhone(s.phone || '') === normalized ||
+        normalizePhone(s.phone || '') === normalized ||
         (matchedVendor && (s.vendorId === matchedVendor.id || s.ownerId === matchedVendor.id))
     );
     if (!matchedVendor && !matchedStall) return null;
@@ -328,8 +334,9 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         setError('Real Name is required');
         return false;
       }
-      if (cleanDigits(phone).length < 10) {
-        setError('Please enter a valid 10+ digit Phone Number.');
+      const normalizedPhone = normalizePhone(phone);
+      if (!isValidNigerianPhone(normalizedPhone)) {
+        setError(PHONE_VALIDATION_ERROR);
         return false;
       }
       if (pin.trim() && !isValidPin(pin)) {
@@ -562,7 +569,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         mode: isAdminMode ? 'admin' : 'vendor',
         allowExistingVendor: Boolean(existingPhoneMatch && confirmAddToExistingVendor),
         name: name.trim(),
-        phone: cleanDigits(phone),
+        phone: normalizePhone(phone),
         pin: pin.trim() || undefined,
         state: vendorState,
         lga: vendorLga,
@@ -1074,13 +1081,12 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                           required
                           type="tel"
                           inputMode="tel"
-                          maxLength={15}
                           value={phone}
                           onChange={(e) => {
-                            setPhone(cleanDigits(e.target.value).slice(0, 15));
+                            setPhone(normalizePhone(e.target.value));
                             if (error) setError(null);
                           }}
-                          placeholder="e.g. 0803 123 4567"
+                          placeholder="e.g. 0813 861 1234 or +234 813 861 1234"
                           className="h-11 font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/25 focus:border-[#D4AF37]"
                         />
                       </div>

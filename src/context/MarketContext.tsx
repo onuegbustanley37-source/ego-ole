@@ -116,7 +116,9 @@ import {
   makeAdminAccountDocId,
   makeVendorDocId,
   normalizeAdminEmail,
+  normalizePhone,
   normalizeVendorPhone,
+  PHONE_VALIDATION_ERROR,
   verifyPinHash,
   verifySecretHash,
 } from '../lib/phoneAuth';
@@ -4584,7 +4586,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }): Promise<BuyerSession> => {
       const cleanPhone = normalizeVendorPhone(payload.phone);
       if (!isValidTenPlusPhone(cleanPhone)) {
-        throw new Error('Please enter a valid 10-15 digit phone number.');
+        throw new Error(PHONE_VALIDATION_ERROR);
       }
       const cleanName = (payload.name || '').trim().slice(0, 80) || `Buyer ${cleanPhone.slice(-4)}`;
       const buyerId = `buy_${cleanPhone.replace(/\D/g, '')}`;
@@ -5093,7 +5095,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error('Full Name must be at least 2 characters.');
       }
       if (!isValidTenPlusPhone(cleanPhone)) {
-        throw new Error('Please enter a valid 10-15 digit phone number.');
+        throw new Error(PHONE_VALIDATION_ERROR);
       }
       if (!isValidPhoneAdminSecret(rawSecret)) {
         throw new Error('Password / PIN must be at least 4 characters.');
@@ -5270,7 +5272,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const cleanName = rawBrand || cleanFullName;
       const cleanPhone = normalizeVendorPhone(payload.phone);
       const cleanPin = (payload.pin || '').trim();
-      if (!isValidTenPlusPhone(cleanPhone)) throw new Error('Enter a valid 10-15 digit phone number.');
+      if (!isValidTenPlusPhone(cleanPhone)) throw new Error(PHONE_VALIDATION_ERROR);
       if (!isValidPin(cleanPin)) throw new Error('PIN must be 4 digits.');
       if (cleanPin !== (payload.confirmPin || '').trim()) throw new Error('PINs do not match.');
 
@@ -5347,7 +5349,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const cleanPhone = normalizeVendorPhone(payload.phone);
       const rawPin = (payload.pin || '').trim();
       if (!isValidTenPlusPhone(cleanPhone)) {
-        throw new Error('Please enter a valid 10-15 digit phone number.');
+        throw new Error(PHONE_VALIDATION_ERROR);
       }
       if (rawPin.length < 4) {
         throw new Error('Please enter your PIN / password.');
@@ -5446,7 +5448,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     async (phone: string): Promise<{ vendor: VendorAccount; isNew: boolean }> => {
       const cleanPhone = normalizeVendorPhone(phone);
       if (!isValidTenPlusPhone(cleanPhone)) {
-        throw new Error('Please enter a valid 10-15 digit phone number.');
+        throw new Error(PHONE_VALIDATION_ERROR);
       }
       const vendorId = makeVendorDocId(cleanPhone);
       const existing = vendors.find(
@@ -5694,7 +5696,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
       const cleanPin = rawPin || randomSixDigit();
       if (!isValidTenPlusPhone(cleanPhone)) {
-        throw new Error('Enter a valid 10-15 digit phone number.');
+        throw new Error(PHONE_VALIDATION_ERROR);
       }
       if (!isValidPhoneAdminSecret(cleanPin)) {
         throw new Error('Password / PIN must be 4 to 64 characters.');
@@ -8241,7 +8243,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const onboardingHasDistinctBrand =
         Boolean(rawBrandOrStall) &&
         rawBrandOrStall.toLowerCase() !== cleanName.toLowerCase();
-      if (!isValidTenPlusPhone(cleanPhone)) throw new Error('Please enter a valid 10-15 digit phone number.');
+      if (!isValidTenPlusPhone(cleanPhone)) throw new Error(PHONE_VALIDATION_ERROR);
       if (rawPin && !isValidPin(rawPin)) throw new Error('PIN must be 4 digits.');
 
       // Payout Bank Details validation (optional, but if ANY field is filled, ALL 3 are required)
@@ -8944,7 +8946,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ? paymentSettings.bankName || 'EGO OLE Settlement Bank'
             : undefined),
         buyerName: (payload.buyerName || 'Market Buyer').trim(),
-        buyerPhone: (payload.buyerPhone || '').trim(),
+        buyerPhone: normalizePhone(payload.buyerPhone || ''),
         buyerState: payload.buyerState,
         buyerTown: payload.buyerTown,
         buyerAddress: payload.buyerAddress,

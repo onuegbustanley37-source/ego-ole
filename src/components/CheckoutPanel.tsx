@@ -36,6 +36,11 @@ import {
   getUnifiedOrderPaymentState,
 } from '../lib/receipt';
 import {
+  isValidNigerianPhone,
+  normalizePhone,
+  PHONE_VALIDATION_ERROR,
+} from '../lib/phoneAuth';
+import {
   DELIVERY_RESPONSIBILITY_NOTE,
   getAvailableDeliveryOptions,
   getEffectiveVendorTown,
@@ -356,10 +361,20 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         setOrderError('Please enter your full delivery address.');
         return;
       }
-      if (!/^[+0-9\-\s()]{7,24}$/.test(buyerPhone.trim())) {
-        setOrderError('Please enter a valid phone number for rider delivery.');
+      const normalizedBuyerPhone = normalizePhone(buyerPhone);
+      if (buyerPhone.trim() && !isValidNigerianPhone(normalizedBuyerPhone)) {
+        setOrderError(PHONE_VALIDATION_ERROR);
         return;
       }
+      if (isDeliveryOrder && !isValidNigerianPhone(normalizedBuyerPhone)) {
+        setOrderError(PHONE_VALIDATION_ERROR);
+        return;
+      }
+    }
+    const finalBuyerPhone = normalizePhone(buyerPhone);
+    if (buyerPhone.trim() && !isValidNigerianPhone(finalBuyerPhone)) {
+      setOrderError(PHONE_VALIDATION_ERROR);
+      return;
     }
     setOrderError('');
     isSubmittingOrderRef.current = true;
@@ -377,7 +392,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         escrowBankName:
           selectedType === 'safe_pay' ? paymentSettings.bankName || 'Partner Bank' : undefined,
         buyerName,
-        buyerPhone,
+        buyerPhone: finalBuyerPhone,
         deliveryType: activeDeliveryChoice.type,
         deliveryFee,
         deliveryOption: activeDeliveryChoice.shortLabel,
@@ -1572,13 +1587,14 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     <input
                       id="checkout-buyer-phone"
                       type="tel"
+                      inputMode="tel"
                       value={buyerPhone}
                       onChange={(e) => {
-                        setBuyerPhone(e.target.value);
+                        setBuyerPhone(normalizePhone(e.target.value));
                         setOrderError('');
                       }}
-                      placeholder="e.g. 0803 123 4567"
-                      className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
+                      placeholder="e.g. 0813 861 1234 or +234 813 861 1234"
+                      className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm font-mono font-medium text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
                     />
                   </div>
                 </div>

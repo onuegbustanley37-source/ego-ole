@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { formatNaira } from '../lib/utils';
+import { normalizePhone } from '../lib/phoneAuth';
 import { SEState } from '../types/market';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
@@ -432,10 +433,12 @@ export const AdminTrashBin: React.FC = () => {
                     className="h-9 text-xs"
                   />
                   <Input
+                    type="tel"
+                    inputMode="tel"
                     value={recoveryPhone}
-                    onChange={(e) => setRecoveryPhone(e.target.value)}
+                    onChange={(e) => setRecoveryPhone(normalizePhone(e.target.value))}
                     placeholder="Vendor Phone (Optional)"
-                    className="h-9 text-xs"
+                    className="h-9 text-xs font-mono"
                   />
                   <select
                     value={recoveryState}

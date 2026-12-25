@@ -5,7 +5,9 @@ import { useMarket } from '../context/MarketContext';
 import {
   ADMIN_SUPPORT_PHONE_DISPLAY,
   ADMIN_SUPPORT_TEL,
-  cleanDigits,
+  isValidNigerianPhone,
+  normalizePhone,
+  PHONE_VALIDATION_ERROR,
 } from '../lib/phoneAuth';
 import { BrandLogo } from './BrandLogo';
 import { Button } from './ui/button';
@@ -37,9 +39,9 @@ export const AuthDialog: React.FC = () => {
     e.preventDefault();
     setErrorMsg(null);
 
-    const digits = cleanDigits(phone);
-    if (digits.length < 10) {
-      setErrorMsg('Phone number must be at least 10 digits.');
+    const normalized = normalizePhone(phone);
+    if (!isValidNigerianPhone(normalized)) {
+      setErrorMsg(PHONE_VALIDATION_ERROR);
       return;
     }
 
@@ -51,9 +53,9 @@ export const AuthDialog: React.FC = () => {
     setBusy(true);
     try {
       if (isVendorTab) {
-        await enterVendorWithPhone(digits);
+        await enterVendorWithPhone(normalized);
         await updateUserNotificationPrefs({
-          whatsappNumber: digits,
+          whatsappNumber: normalized,
         });
         setPhone('');
         setAuthModalOpen(false);
@@ -61,7 +63,7 @@ export const AuthDialog: React.FC = () => {
       } else {
         await signInBuyer({
           name: buyerName.trim(),
-          phone: digits,
+          phone: normalized,
         });
         setPhone('');
         setAuthModalOpen(false);
@@ -166,13 +168,12 @@ export const AuthDialog: React.FC = () => {
                 required
                 type="tel"
                 inputMode="tel"
-                maxLength={15}
                 value={phone}
                 onChange={(e) => {
-                  setPhone(cleanDigits(e.target.value).slice(0, 15));
+                  setPhone(normalizePhone(e.target.value));
                   if (errorMsg) setErrorMsg(null);
                 }}
-                placeholder="e.g. 0803 123 4567"
+                placeholder="e.g. 0813 861 1234 or +234 813 861 1234"
                 className="h-12 text-base font-mono tracking-wide bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
               />
             </div>

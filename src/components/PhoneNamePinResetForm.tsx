@@ -7,6 +7,8 @@ import {
   cleanDigits,
   isValidNigerianPhone,
   isValidPin,
+  normalizePhone,
+  PHONE_VALIDATION_ERROR,
 } from '../lib/phoneAuth';
 import { Button } from './ui/button';
 import { Input } from './ui/input';
@@ -26,7 +28,7 @@ export const PhoneNamePinResetForm: React.FC<PhoneNamePinResetFormProps> = ({
 }) => {
   const { resetPinWithNameCode } = useMarket();
 
-  const [phone, setPhone] = useState(() => cleanDigits(initialPhone).slice(0, 11));
+  const [phone, setPhone] = useState(() => normalizePhone(initialPhone));
   const [nameCode, setNameCode] = useState('');
   const [newPin, setNewPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
@@ -37,11 +39,11 @@ export const PhoneNamePinResetForm: React.FC<PhoneNamePinResetFormProps> = ({
     e.preventDefault();
     setErrorMsg(null);
 
-    const cleanPhone = cleanDigits(phone);
+    const cleanPhone = normalizePhone(phone);
     const cleanCode = nameCode.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4);
 
     if (!isValidNigerianPhone(cleanPhone)) {
-      setErrorMsg('Phone number must be 11 digits starting with 0 (e.g. 08012345678).');
+      setErrorMsg(PHONE_VALIDATION_ERROR);
       return;
     }
     if (cleanCode.length < 2) {
@@ -109,11 +111,10 @@ export const PhoneNamePinResetForm: React.FC<PhoneNamePinResetFormProps> = ({
           <Input
             required
             type="tel"
-            inputMode="numeric"
-            maxLength={11}
+            inputMode="tel"
             value={phone}
-            onChange={(e) => setPhone(cleanDigits(e.target.value).slice(0, 11))}
-            placeholder="08012345678"
+            onChange={(e) => setPhone(normalizePhone(e.target.value))}
+            placeholder="0813 861 1234 or +234 813 861 1234"
             className="h-11 text-base font-mono bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#333333]/30 focus:border-[#D4AF37]"
           />
         </div>
