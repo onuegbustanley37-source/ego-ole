@@ -1825,13 +1825,26 @@ export function writeLocalStallCoverageMeta(stall: Stall): void {
 
 export function normalizeStallRow(row: Record<string, unknown>): Stall {
   const rawStatus = str(row.status, 'active').toLowerCase();
+  const hasExplicitIsActive = row.isActive != null || row.is_active != null;
+  const explicitIsActive = hasExplicitIsActive
+    ? bool(row.isActive ?? row.is_active, false)
+    : rawStatus === 'active';
   const status: Stall['status'] =
-    rawStatus === 'pending' || rawStatus === 'suspended' || rawStatus === 'archived'
+    rawStatus === 'pending' || rawStatus === 'archived'
       ? rawStatus
-      : 'active';
-  const rawApproval = str(row.approvalStatus ?? row.approval_status, 'approved').toLowerCase();
-  const approvalStatus: Stall['approvalStatus'] =
-    rawApproval === 'pending' || rawApproval === 'rejected' ? rawApproval : 'approved';
+      : rawStatus === 'suspended' || (hasExplicitIsActive && !explicitIsActive)
+        ? 'suspended'
+        : 'active';
+  const isActive = status === 'active' && explicitIsActive;
+
+  const explicitApprovalRaw = str(row.approvalStatus ?? row.approval_status, '').trim().toLowerCase();
+  const approvalStatus: Stall['approvalStatus'] = explicitApprovalRaw
+    ? explicitApprovalRaw === 'approved' || explicitApprovalRaw === 'rejected'
+      ? explicitApprovalRaw
+      : 'pending'
+    : status === 'active' && isActive
+      ? 'approved'
+      : 'pending';
 
   const rawStallPhone = str(row.owner_phone ?? row.phone ?? row.whatsapp) || '';
   const stallPhoneDigits = rawStallPhone.replace(/\D/g, '');
@@ -2075,6 +2088,7 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     deliveryOtherSEFee,
     deliveryNote: str(row.deliveryNote ?? row.delivery_note) || undefined,
     status,
+    isActive,
     ownerId: str(row.ownerId ?? row.owner_id ?? row.vendorId ?? row.vendor_id) || 'seed_vendor',
     updatedAtMs: parseTimestampMs(
       row.updatedAtMs ?? row.updated_at_ms ?? row.updated_at ?? row.updatedAt ?? row.created_at
@@ -2122,6 +2136,21 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
       ? effectiveLocationText || s.marketName
       : s.marketName;
 
+  const effectiveApproval =
+    s.approvalStatus || (s.status === 'active' ? 'approved' : 'pending');
+  const effectiveIsActive =
+    typeof s.isActive === 'boolean'
+      ? s.isActive
+      : s.status === 'active' && effectiveApproval === 'approved';
+  const effectiveStatus: Stall['status'] =
+    s.status === 'archived'
+      ? 'archived'
+      : effectiveApproval !== 'approved' && s.status === 'pending'
+        ? 'pending'
+        : effectiveIsActive
+          ? 'active'
+          : 'suspended';
+
   const base: Record<string, unknown> = {
     id: s.id,
     ...(s.vendorId ? { vendor_id: s.vendorId } : {}),
@@ -2135,7 +2164,9 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     cover_image_url: coverUrl,
     profile_image_url: profileUrl,
     image_url: coverUrl,
-    status: s.status || 'active',
+    status: effectiveStatus,
+    approval_status: effectiveApproval,
+    is_active: effectiveIsActive,
   };
 
   const known = tableColumnsCache.get('stalls');
@@ -2183,8 +2214,10 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     ...(s.customLocation ? { customLocation: s.customLocation, custom_location: s.customLocation } : {}),
     ...(s.openingHours !== undefined ? { openingHours: s.openingHours, opening_hours: s.openingHours } : {}),
     categories: itemsList,
-    approvalStatus: s.approvalStatus || 'approved',
-    approval_status: s.approvalStatus || 'approved',
+    approvalStatus: effectiveApproval,
+    approval_status: effectiveApproval,
+    isActive: effectiveIsActive,
+    is_active: effectiveIsActive,
     pictureHidden: Boolean(s.pictureHidden),
     picture_hidden: Boolean(s.pictureHidden),
     townOrMarket: s.townOrMarket || s.town || s.marketName,
@@ -2708,6 +2741,15 @@ export function normalizeDeliveryRow(rawRow: Record<string, unknown>): Order {
     verificationCode: str(row.verificationCode ?? row.verification_code) || undefined,
     paymentReference: str(row.paymentReference ?? row.payment_reference) || undefined,
     paymentVerifiedBy: str(row.paymentVerifiedBy ?? row.payment_verified_by) || undefined,
+    ...(row.archived === true || row.archived === 'true' ? { archived: true } : {}),
+    ...(row.archivedAtMs != null || row.archived_at_ms != null || row.archived_at != null
+      ? {
+          archivedAtMs:
+            num(row.archivedAtMs ?? row.archived_at_ms, 0) ||
+            parseTimestampMs(row.archived_at) ||
+            undefined,
+        }
+      : {}),
   };
 }
 
@@ -2791,6 +2833,8 @@ export function serializeDeliveryRow(o: Order): Record<string, unknown> {
     ...(o.verificationCode ? { verificationCode: o.verificationCode, verification_code: o.verificationCode } : {}),
     ...(o.paymentReference ? { paymentReference: o.paymentReference, payment_reference: o.paymentReference } : {}),
     ...(o.paymentVerifiedBy ? { paymentVerifiedBy: o.paymentVerifiedBy, payment_verified_by: o.paymentVerifiedBy } : {}),
+    ...(o.archived !== undefined ? { archived: Boolean(o.archived) } : {}),
+    ...(o.archivedAtMs ? { archived_at: new Date(o.archivedAtMs).toISOString() } : {}),
   };
   return filterPayloadToKnownColumns('orders', extended);
 }
@@ -2876,42 +2920,116 @@ function parseJsonObjectSafe(raw: unknown): Record<string, unknown> | null {
   return null;
 }
 
+function parseOptionalBoolean(val: unknown): boolean | undefined {
+  if (val === undefined || val === null) return undefined;
+  if (typeof val === 'boolean') return val;
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return undefined;
+    return val !== 0;
+  }
+  if (typeof val === 'string') {
+    const s = val.trim().toLowerCase();
+    if (!s) return undefined;
+    if (s === 'false' || s === '0' || s === 'off' || s === 'no') return false;
+    if (s === 'true' || s === '1' || s === 'on' || s === 'yes') return true;
+  }
+  return undefined;
+}
+
+function getRowTimestampScore(row: Record<string, unknown>): number {
+  const embedded =
+    parseJsonObjectSafe(row.payment_settings) ||
+    parseJsonObjectSafe(row.paymentSettings) ||
+    parseJsonObjectSafe(row.value) ||
+    parseJsonObjectSafe(row.data) ||
+    parseJsonObjectSafe(row.settings);
+  const ver = Number(embedded?.version ?? row.version ?? 0);
+  if (Number.isFinite(ver) && ver > 0) return ver;
+  const ts = Date.parse(
+    String(
+      embedded?.updatedAt ??
+        embedded?.updated_at ??
+        row.updated_at ??
+        row.updatedAt ??
+        ''
+    )
+  );
+  return Number.isFinite(ts) && ts > 0 ? ts : 0;
+}
+
+function isPaymentSettingsCandidateRow(r: Record<string, unknown>): boolean {
+  const key = String(r.key || '').trim();
+  const idStr = String(r.id || '').trim();
+  if (key === 'payment_settings' || idStr === 'payment_settings') return true;
+  if ((idStr === '1' || Number(r.id) === 1) && (!key || key === 'payment_settings')) {
+    return true;
+  }
+  return (
+    r.payment_settings != null ||
+    r.paymentSettings != null ||
+    r.checkout_payment_mode != null ||
+    r.payment_mode != null ||
+    r.paymentMode != null ||
+    r.show_safe_pay != null ||
+    r.show_direct_pay != null ||
+    r.show_whatsapp_order != null
+  );
+}
+
 export function parsePaymentSettingsFromRows(
   rows: Record<string, unknown>[]
 ): PaymentSettings | null {
   if (!Array.isArray(rows) || rows.length === 0) return null;
-  const targetRow =
-    rows.find((r) => String(r.id || '').trim() === '1') ||
-    rows.find((r) => Number(r.id) === 1) ||
-    rows.find((r) => String(r.key || '').trim() === 'payment_settings') ||
-    rows.find((r) => String(r.id || '').trim() === 'payment_settings') ||
-    rows.find(
-      (r) =>
-        r.payment_settings !== undefined ||
-        r.paymentSettings !== undefined ||
-        r.checkout_payment_mode !== undefined ||
-        r.payment_mode !== undefined ||
-        r.paymentMode !== undefined
-    ) ||
-    rows[0];
+  const candidates = rows.filter(isPaymentSettingsCandidateRow);
+  if (candidates.length === 0) return null;
+
+  candidates.sort((a, b) => {
+    const scoreDiff = getRowTimestampScore(b) - getRowTimestampScore(a);
+    if (scoreDiff !== 0) return scoreDiff;
+    const aExact = String(a.key || '').trim() === 'payment_settings' || String(a.id || '').trim() === 'payment_settings' ? 1 : 0;
+    const bExact = String(b.key || '').trim() === 'payment_settings' || String(b.id || '').trim() === 'payment_settings' ? 1 : 0;
+    return bExact - aExact;
+  });
+
+  const targetRow = candidates[0];
   if (!targetRow) return null;
 
-  const embedded =
-    parseJsonObjectSafe(targetRow.value) ||
-    parseJsonObjectSafe(targetRow.payment_settings) ||
-    parseJsonObjectSafe(targetRow.paymentSettings) ||
-    parseJsonObjectSafe(targetRow.data) ||
-    parseJsonObjectSafe(targetRow.settings) ||
-    {};
+  const jsonSources = [
+    parseJsonObjectSafe(targetRow.data),
+    parseJsonObjectSafe(targetRow.settings),
+    parseJsonObjectSafe(targetRow.paymentSettings),
+    parseJsonObjectSafe(targetRow.payment_settings),
+    parseJsonObjectSafe(targetRow.value),
+  ]
+    .filter((obj): obj is Record<string, unknown> => Boolean(obj && Object.keys(obj).length > 0))
+    .sort((a, b) => Number(a.version || 0) - Number(b.version || 0));
+
+  const embedded: Record<string, unknown> = Object.assign({}, ...jsonSources);
+
+  const embShowSafePay = parseOptionalBoolean(embedded.showSafePay ?? embedded.show_safe_pay);
+  const embShowDirectPay = parseOptionalBoolean(embedded.showDirectPay ?? embedded.show_direct_pay);
+  const embShowWhatsAppOrder = parseOptionalBoolean(embedded.showWhatsAppOrder ?? embedded.show_whatsapp_order);
+  const embShowVendor = parseOptionalBoolean(
+    embedded.showVendorAccountToBuyer ?? embedded.show_vendor_account_to_buyer ?? embedded.show_vendor_account
+  );
+  const embAllowDirect = parseOptionalBoolean(embedded.allowDirectPay ?? embedded.allow_direct_pay);
+  const embPaymentMessages = parseOptionalBoolean(
+    embedded.paymentMessagesEnabled ?? embedded.payment_messages_enabled ?? embedded.payment_messages
+  );
+  const embPlanLock = parseOptionalBoolean(embedded.planLockEnabled ?? embedded.plan_lock_enabled ?? embedded.plan_lock);
 
   const flatMode = targetRow.checkout_payment_mode ?? targetRow.payment_mode ?? targetRow.paymentMode;
-  const flatShowSafePay = targetRow.show_safe_pay ?? targetRow.showSafePay;
-  const flatShowDirectPay = targetRow.show_direct_pay ?? targetRow.showDirectPay;
-  const flatShowWhatsAppOrder = targetRow.show_whatsapp_order ?? targetRow.showWhatsAppOrder;
-  const flatShowVendor = targetRow.show_vendor_account ?? targetRow.show_vendor_account_to_buyer ?? targetRow.showVendorAccountToBuyer;
-  const flatAllowDirect = targetRow.allow_direct_pay ?? targetRow.allowDirectPay;
-  const flatPaymentMessages = targetRow.payment_messages ?? targetRow.payment_messages_enabled ?? targetRow.paymentMessagesEnabled;
-  const flatPlanLock = targetRow.plan_lock_enabled ?? targetRow.plan_lock ?? targetRow.planLockEnabled;
+  const flatShowSafePay = parseOptionalBoolean(targetRow.show_safe_pay ?? targetRow.showSafePay);
+  const flatShowDirectPay = parseOptionalBoolean(targetRow.show_direct_pay ?? targetRow.showDirectPay);
+  const flatShowWhatsAppOrder = parseOptionalBoolean(targetRow.show_whatsapp_order ?? targetRow.showWhatsAppOrder);
+  const flatShowVendor = parseOptionalBoolean(
+    targetRow.show_vendor_account ?? targetRow.show_vendor_account_to_buyer ?? targetRow.showVendorAccountToBuyer
+  );
+  const flatAllowDirect = parseOptionalBoolean(targetRow.allow_direct_pay ?? targetRow.allowDirectPay);
+  const flatPaymentMessages = parseOptionalBoolean(
+    targetRow.payment_messages ?? targetRow.payment_messages_enabled ?? targetRow.paymentMessagesEnabled
+  );
+  const flatPlanLock = parseOptionalBoolean(targetRow.plan_lock_enabled ?? targetRow.plan_lock ?? targetRow.planLockEnabled);
 
   const rawVersion = Number(
     embedded.version ?? targetRow.version ?? Date.parse(String(targetRow.updated_at ?? targetRow.updatedAt ?? ''))
@@ -2922,14 +3040,21 @@ export function parsePaymentSettingsFromRows(
 
   return resolvePaymentSettings({
     ...(embedded as Partial<PaymentSettings>),
+    ...(embShowSafePay !== undefined ? { showSafePay: embShowSafePay } : {}),
+    ...(embShowDirectPay !== undefined ? { showDirectPay: embShowDirectPay } : {}),
+    ...(embShowWhatsAppOrder !== undefined ? { showWhatsAppOrder: embShowWhatsAppOrder } : {}),
+    ...(embShowVendor !== undefined ? { showVendorAccountToBuyer: embShowVendor } : {}),
+    ...(embAllowDirect !== undefined ? { allowDirectPay: embAllowDirect } : {}),
+    ...(embPaymentMessages !== undefined ? { paymentMessagesEnabled: embPaymentMessages } : {}),
+    ...(embPlanLock !== undefined ? { planLockEnabled: embPlanLock } : {}),
     ...(typeof flatMode === 'string' && flatMode ? { paymentMode: flatMode as PaymentSettings['paymentMode'] } : {}),
-    ...(flatShowSafePay !== undefined ? { showSafePay: flatShowSafePay !== false } : {}),
-    ...(flatShowDirectPay !== undefined ? { showDirectPay: flatShowDirectPay !== false } : {}),
-    ...(flatShowWhatsAppOrder !== undefined ? { showWhatsAppOrder: flatShowWhatsAppOrder !== false } : {}),
-    ...(flatShowVendor !== undefined ? { showVendorAccountToBuyer: flatShowVendor !== false } : {}),
-    ...(flatAllowDirect !== undefined ? { allowDirectPay: flatAllowDirect !== false } : {}),
-    ...(flatPaymentMessages !== undefined ? { paymentMessagesEnabled: flatPaymentMessages !== false } : {}),
-    ...(flatPlanLock !== undefined ? { planLockEnabled: Boolean(flatPlanLock) } : {}),
+    ...(flatShowSafePay !== undefined ? { showSafePay: flatShowSafePay } : {}),
+    ...(flatShowDirectPay !== undefined ? { showDirectPay: flatShowDirectPay } : {}),
+    ...(flatShowWhatsAppOrder !== undefined ? { showWhatsAppOrder: flatShowWhatsAppOrder } : {}),
+    ...(flatShowVendor !== undefined ? { showVendorAccountToBuyer: flatShowVendor } : {}),
+    ...(flatAllowDirect !== undefined ? { allowDirectPay: flatAllowDirect } : {}),
+    ...(flatPaymentMessages !== undefined ? { paymentMessagesEnabled: flatPaymentMessages } : {}),
+    ...(flatPlanLock !== undefined ? { planLockEnabled: flatPlanLock } : {}),
     ...(targetRow.bank_name || targetRow.bankName ? { bankName: str(targetRow.bank_name ?? targetRow.bankName) } : {}),
     ...(targetRow.account_name || targetRow.accountName ? { accountName: str(targetRow.account_name ?? targetRow.accountName) } : {}),
     ...(targetRow.account_number || targetRow.accountNumber ? { accountNumber: str(targetRow.account_number ?? targetRow.accountNumber) } : {}),
@@ -2952,6 +3077,21 @@ async function writePaymentSettingsRow(
   }
 
   await ensureTableColumnsLoaded(table);
+  const existingTableRes = await fetchTableRows(table);
+  if (existingTableRes.missingTable) {
+    return { ok: false, missingTable: true, error: existingTableRes.error || `Table ${table} does not exist.` };
+  }
+
+  const existingCandidate =
+    existingTableRes.rows.find((r) => String(r.key || '').trim() === 'payment_settings') ||
+    existingTableRes.rows.find((r) => String(r.id || '').trim() === 'payment_settings') ||
+    existingTableRes.rows.find(
+      (r) =>
+        (String(r.id || '').trim() === '1' || Number(r.id) === 1) &&
+        (!r.key || String(r.key || '').trim() === 'payment_settings')
+    ) ||
+    existingTableRes.rows.find(isPaymentSettingsCandidateRow);
+
   const discoveredCols = tableColumnsCache.get(table);
   const colTypes = tableColumnTypesCache.get(table);
   const knownCols =
@@ -2965,9 +3105,13 @@ async function writePaymentSettingsRow(
     colTypes?.get('value') === 'string' ||
     colTypes?.get('value') === undefined;
 
-  // ALWAYS save payment settings with id = '1' (single settings row), NEVER use user id or auth.uid()
+  const targetRowId: unknown =
+    existingCandidate?.id !== undefined && existingCandidate?.id !== null && String(existingCandidate.id).trim() !== ''
+      ? existingCandidate.id
+      : '1';
+
   const candidate: Record<string, unknown> = {
-    id: '1',
+    id: targetRowId,
     key: 'payment_settings',
     value: valueIsString ? jsonValueAsString : stamped,
     payment_settings:
@@ -3003,74 +3147,125 @@ async function writePaymentSettingsRow(
 
   try {
     let payload = filterPayloadToKnownColumns(table, candidate);
-    // Ensure id='1' is always included as single settings row
-    payload.id = '1';
+    if (payload.id === undefined) {
+      payload.id = targetRowId;
+    }
 
     let upsertErr: { message?: string; code?: string } | null = null;
-    const { error: err1 } = await withTimeout(
-      supabase.from(table).upsert(payload, { onConflict: 'id' }).select(),
-      12000,
-      `Saving ${table} timed out.`
-    );
-    upsertErr = err1;
+    let savedRows: Record<string, unknown>[] = [];
+    let triedIntId = false;
+    let triedUuidId = false;
 
-    // If table id column strictly requires integer 1 rather than string '1'
-    if (upsertErr && (upsertErr.message?.includes('integer') || (upsertErr as { code?: string }).code === '22P02')) {
-      const numPayload = { ...payload, id: 1 };
-      const { error: numErr } = await withTimeout(
-        supabase.from(table).upsert(numPayload, { onConflict: 'id' }).select(),
+    for (let attempt = 0; attempt < 30; attempt++) {
+      const { data, error } = await withTimeout(
+        supabase.from(table).upsert(payload, { onConflict: 'id' }).select(),
         12000,
-        `Saving ${table} with numeric id timed out.`
+        `Saving ${table} timed out.`
       );
-      if (!numErr) {
+      if (!error) {
         upsertErr = null;
-        payload = numPayload;
+        if (Array.isArray(data)) {
+          savedRows = data as Record<string, unknown>[];
+        }
+        break;
       }
-    }
 
-    // Strip unmapped columns if unknown column error occurs
-    if (upsertErr) {
-      const badCol = parseUnknownColumnName(upsertErr.message || '');
+      upsertErr = error;
+      const msg = error.message || '';
+      const code = (error as { code?: string }).code || '';
+      const badCol = parseUnknownColumnName(msg);
       if (badCol) {
         delete payload[badCol];
-        const { error: retryBadColErr } = await withTimeout(
-          supabase.from(table).upsert(payload, { onConflict: 'id' }).select(),
-          12000,
-          `Saving ${table} timed out.`
-        );
-        if (!retryBadColErr) {
-          upsertErr = null;
-        }
+        tableColumnsCache.get(table)?.delete(badCol);
+        continue;
       }
+
+      if ((msg.includes('invalid input syntax for type uuid') || code === '22P02') && !triedUuidId && msg.toLowerCase().includes('uuid')) {
+        triedUuidId = true;
+        payload = { ...payload, id: toDeterministicUuid('payment_settings') };
+        continue;
+      }
+
+      if ((msg.includes('integer') || code === '22P02') && !triedIntId) {
+        triedIntId = true;
+        payload = { ...payload, id: 1 };
+        continue;
+      }
+
+      break;
     }
 
-    // If constraint on id does not exist, retry onConflict: 'key'
-    if (upsertErr && (upsertErr.message?.toLowerCase().includes('unique') || upsertErr.message?.toLowerCase().includes('conflict'))) {
+    // If constraint on id does not exist or key conflicted, retry onConflict: 'key'
+    if (
+      upsertErr &&
+      (upsertErr.message?.toLowerCase().includes('unique') ||
+        upsertErr.message?.toLowerCase().includes('conflict') ||
+        (upsertErr as { code?: string }).code === '23505')
+    ) {
+      const keyPayload = { ...payload };
+      if (!existingCandidate && knownCols.has('key')) {
+        delete keyPayload.id;
+      }
       const conflictCol = knownCols.has('key') ? 'key' : 'id';
-      const { error: keyErr } = await withTimeout(
-        supabase.from(table).upsert(payload, { onConflict: conflictCol }).select(),
+      const { data: keyData, error: keyErr } = await withTimeout(
+        supabase.from(table).upsert(keyPayload, { onConflict: conflictCol }).select(),
         12000,
         `Saving ${table} timed out.`
       );
       if (!keyErr) {
         upsertErr = null;
+        if (Array.isArray(keyData)) {
+          savedRows = keyData as Record<string, unknown>[];
+        }
       }
     }
 
-    // Fallback direct update or insert
+    // Fallback direct update (by existing id / key / '1') or insert
     if (upsertErr) {
-      const { error: updErr1 } = await supabase.from(table).update(payload).eq('id', '1');
-      if (!updErr1) {
-        upsertErr = null;
-      } else {
-        const { error: updErr2 } = await supabase.from(table).update(payload).eq('id', 1);
-        if (!updErr2) {
+      const patchWithoutId = { ...payload };
+      delete patchWithoutId.id;
+
+      let updated = false;
+      if (existingCandidate?.id !== undefined && existingCandidate?.id !== null) {
+        const { data: d0, error: e0 } = await supabase
+          .from(table)
+          .update(patchWithoutId)
+          .eq('id', existingCandidate.id as string | number)
+          .select();
+        if (!e0 && Array.isArray(d0) && d0.length > 0) {
           upsertErr = null;
-        } else {
-          const { error: insErr } = await supabase.from(table).insert([payload]);
-          if (!insErr) {
-            upsertErr = null;
-          }
+          savedRows = d0 as Record<string, unknown>[];
+          updated = true;
+        }
+      }
+
+      if (!updated && knownCols.has('key')) {
+        const { data: dKey, error: eKey } = await supabase
+          .from(table)
+          .update(patchWithoutId)
+          .eq('key', 'payment_settings')
+          .select();
+        if (!eKey && Array.isArray(dKey) && dKey.length > 0) {
+          upsertErr = null;
+          savedRows = dKey as Record<string, unknown>[];
+          updated = true;
+        }
+      }
+
+      if (!updated) {
+        const { data: d1, error: updErr1 } = await supabase.from(table).update(patchWithoutId).eq('id', '1').select();
+        if (!updErr1 && Array.isArray(d1) && d1.length > 0) {
+          upsertErr = null;
+          savedRows = d1 as Record<string, unknown>[];
+          updated = true;
+        }
+      }
+
+      if (!updated) {
+        const { data: dIns, error: insErr } = await supabase.from(table).insert([payload]).select();
+        if (!insErr) {
+          upsertErr = null;
+          if (Array.isArray(dIns)) savedRows = dIns as Record<string, unknown>[];
         }
       }
     }
@@ -3087,9 +3282,10 @@ async function writePaymentSettingsRow(
       return { ok: false, missingTable, error: msg };
     }
 
-    // Verify persistence via fresh Supabase read-back
+    // Verify persistence via direct returned rows first, then fresh table read-back
+    const parsedFromSaved = savedRows.length > 0 ? parsePaymentSettingsFromRows(savedRows) : null;
     const verifyRes = await fetchTableRows(table);
-    const verified = parsePaymentSettingsFromRows(verifyRes.rows);
+    const verified = parsePaymentSettingsFromRows(verifyRes.rows) || parsedFromSaved;
 
     return {
       ok: true,
@@ -3146,8 +3342,8 @@ export async function savePaymentSettingsToSupabase(
 
   const appRes = await writePaymentSettingsRow('app_settings', stamped);
   if (appRes.ok && appRes.settings) {
-    // Best-effort mirror to site_settings for backwards compatibility
-    void writePaymentSettingsRow('site_settings', stamped).catch(() => {});
+    // Await mirror to site_settings so stale site_settings rows never race on refresh/realtime
+    await writePaymentSettingsRow('site_settings', stamped).catch(() => {});
     return { settings: appRes.settings, table: 'app_settings' };
   }
 
@@ -3958,6 +4154,10 @@ export function normalizePlanPaymentRow(row: Record<string, unknown>): PlanPayme
     ...(reviewedBy ? { reviewedBy } : {}),
     ownerId: str(row.owner_id ?? payload.ownerId),
     createdAt: createdRaw ?? Date.now(),
+    ...(bool(row.archived ?? payload.archived, false) ? { archived: true } : {}),
+    ...(num(payload.archivedAtMs, 0) || parseTimestampMs(row.archived_at)
+      ? { archivedAtMs: num(payload.archivedAtMs, 0) || parseTimestampMs(row.archived_at) }
+      : {}),
   };
 }
 
@@ -3989,6 +4189,8 @@ export function serializePlanPaymentRow(
     product_limit: Math.round(Number(payment.productLimit) || 1),
     reviewed_by: payment.reviewedBy || null,
     owner_id: payment.ownerId || '',
+    ...(payment.archived !== undefined ? { archived: Boolean(payment.archived) } : {}),
+    ...(payment.archivedAtMs ? { archived_at: new Date(payment.archivedAtMs).toISOString() } : {}),
     payload: {
       ...payment,
       reference: cleanRef,
@@ -4119,6 +4321,10 @@ export function normalizeVendorKycRow(
     ...(reviewedAtMs > 0 ? { reviewedAtMs } : {}),
     ...(reviewedBy ? { reviewedBy } : {}),
     ...(reviewNote ? { reviewNote } : {}),
+    ...(bool(row.archived ?? payload.archived, false) ? { archived: true } : {}),
+    ...(num(payload.archivedAtMs, 0) || parseTimestampMs(row.archived_at)
+      ? { archivedAtMs: num(payload.archivedAtMs, 0) || parseTimestampMs(row.archived_at) }
+      : {}),
   };
 }
 
@@ -4142,6 +4348,8 @@ export function serializeVendorKycRow(
     reviewed_at_ms: record.reviewedAtMs ? Math.round(record.reviewedAtMs) : null,
     reviewed_by: record.reviewedBy || null,
     review_note: record.reviewNote || null,
+    ...(record.archived !== undefined ? { archived: Boolean(record.archived) } : {}),
+    ...(record.archivedAtMs ? { archived_at: new Date(record.archivedAtMs).toISOString() } : {}),
     payload: record,
     created_at: new Date(submittedMs).toISOString(),
     updated_at: nowIso,
@@ -4385,6 +4593,10 @@ export function normalizeTransactionRow(
     refundStatus,
     createdAt,
     updatedAtMs: parseTimestampMs(row.updated_at ?? payload.updatedAtMs) || undefined,
+    ...(bool(row.archived ?? payload.archived, false) ? { archived: true } : {}),
+    ...(num(payload.archivedAtMs, 0) || parseTimestampMs(row.archived_at)
+      ? { archivedAtMs: num(payload.archivedAtMs, 0) || parseTimestampMs(row.archived_at) }
+      : {}),
   };
 }
 
@@ -4410,6 +4622,8 @@ export function serializeTransactionRow(
     payment_status: tx.paymentStatus,
     payout_status: tx.payoutStatus,
     refund_status: tx.refundStatus,
+    ...(tx.archived !== undefined ? { archived: Boolean(tx.archived) } : {}),
+    ...(tx.archivedAtMs ? { archived_at: new Date(tx.archivedAtMs).toISOString() } : {}),
     created_at: createdIso,
     updated_at: nowIso,
     payload: {

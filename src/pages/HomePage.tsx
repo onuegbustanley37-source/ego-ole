@@ -2,14 +2,17 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
+  BadgeCheck,
   Bell,
   Calendar,
   Check,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
+  FileCheck2,
   MapPin,
   Megaphone,
+  ShieldCheck,
   Store,
   Truck,
 } from 'lucide-react';
@@ -37,6 +40,7 @@ import {
   getStoreDisplayInfo,
   isAdvertCurrentlyActive,
   isOnlineStall,
+  isStallPubliclyVisible,
 } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
 import { isValidAdvertRow, normalizeAdvertRow, supabase } from '../lib/supabase';
@@ -409,7 +413,7 @@ export const HomePage: React.FC = () => {
   const { trendingDrop, secondaryTrendingDrop } = useMemo(() => {
     const activeStallIds = new Set(
       stalls
-        .filter((s) => s.status === 'active' && s.approvalStatus !== 'pending' && s.approvalStatus !== 'rejected')
+        .filter((s) => isStallPubliclyVisible(s))
         .map((s) => s.id)
     );
 
@@ -519,7 +523,7 @@ export const HomePage: React.FC = () => {
   const visibleStalls = useMemo(
     () =>
       stalls.filter((s) => {
-        if (s.status !== 'active' || s.approvalStatus === 'pending' || s.approvalStatus === 'rejected') return false;
+        if (!isStallPubliclyVisible(s)) return false;
         const ownerVendor = vendors.find((v) => v.id === (s.vendorId || s.ownerId));
         if (ownerVendor && computeVendorPlanStatus(ownerVendor, null, Date.now(), vendorPlanDefinitions).isExpired) return false;
         return true;
@@ -1111,84 +1115,6 @@ export const HomePage: React.FC = () => {
             font-family: 'Poppins', system-ui, sans-serif;
             font-style: italic;
           }
-          @keyframes shopSafeShineLoop {
-            0% {
-              opacity: 0.92;
-              transform: translateX(-12px);
-              background-position: 100% 0;
-              filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.5)) drop-shadow(0 0 14px rgba(212, 175, 55, 0.4));
-            }
-            18% {
-              opacity: 0.98;
-              transform: translateX(0);
-              background-position: 100% 0;
-              filter: drop-shadow(0 0 7px rgba(255, 255, 255, 0.55)) drop-shadow(0 0 16px rgba(212, 175, 55, 0.45));
-            }
-            40% {
-              opacity: 1;
-              transform: translateX(0);
-              background-position: 0% 0;
-              filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.95)) drop-shadow(0 0 24px rgba(212, 175, 55, 0.8)) brightness(1.22);
-            }
-            62% {
-              opacity: 0.98;
-              transform: translateX(0);
-              background-position: 100% 0;
-              filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.6)) drop-shadow(0 0 16px rgba(212, 175, 55, 0.45));
-            }
-            84% {
-              opacity: 0.96;
-              transform: translateX(0);
-              background-position: 100% 0;
-              filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.5)) drop-shadow(0 0 14px rgba(212, 175, 55, 0.4));
-            }
-            95% {
-              opacity: 0.92;
-              transform: translateX(-6px);
-              background-position: 100% 0;
-              filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.5)) drop-shadow(0 0 14px rgba(212, 175, 55, 0.4));
-            }
-            100% {
-              opacity: 0.92;
-              transform: translateX(-12px);
-              background-position: 100% 0;
-              filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.5)) drop-shadow(0 0 14px rgba(212, 175, 55, 0.4));
-            }
-          }
-          .shop-safe-tagline {
-            font-family: 'Playfair Display', Georgia, serif;
-            font-style: italic;
-            font-weight: 600;
-            display: inline-block;
-            color: #FFFFFF;
-            background: linear-gradient(
-              90deg,
-              #FFFFFF 0%,
-              #FFFFFF 34%,
-              #FFFDF2 45%,
-              #FFFFFF 50%,
-              #FFEAA0 55%,
-              #FFFFFF 66%,
-              #FFFFFF 100%
-            );
-            background-size: 260% 100%;
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
-            filter: drop-shadow(0 0 6px rgba(255, 255, 255, 0.5)) drop-shadow(0 0 14px rgba(212, 175, 55, 0.4));
-            will-change: transform, opacity, background-position, filter;
-            animation: shopSafeShineLoop 7.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-          }
-          @media (prefers-reduced-motion: reduce) {
-            .shop-safe-tagline {
-              animation: none !important;
-              opacity: 1 !important;
-              transform: none !important;
-              color: #FFFFFF !important;
-              -webkit-text-fill-color: #FFFFFF !important;
-              filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.6)) drop-shadow(0 0 14px rgba(212, 175, 55, 0.4)) !important;
-            }
-          }
         `}</style>
 
         {/* Small daily date bar above hero box (outside hero) */}
@@ -1227,31 +1153,99 @@ export const HomePage: React.FC = () => {
           </Button>
         </div>
 
-        {/* Centered Animated Tagline Directly Under Hero Card */}
+        {/* Big-Brand Architectural Trust Bar Directly Under Hero Card */}
         <div
           aria-label="Shop Safe. Shop Ego Ole."
-          className="w-full flex items-center justify-center pt-3.5 pb-1 text-center pointer-events-none select-none overflow-hidden gap-2.5 sm:gap-3 px-4"
+          className="mt-3.5 sm:mt-4 w-full rounded-xl border border-[#0A0A0A]/12 dark:border-[#D4AF37]/30 bg-[#FFFFFF] dark:bg-[#0E0E0E] shadow-[0_2px_14px_rgba(10,10,10,0.04)] dark:shadow-none overflow-hidden"
         >
-          <span className="h-[1px] w-6 sm:w-10 bg-gradient-to-r from-transparent via-[#D4AF37] to-[#D4AF37] opacity-80 shrink-0" />
-          <div className="inline-flex items-center gap-1.5 shrink-0">
-            <svg
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="#D4AF37"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-4 w-4 sm:h-4.5 sm:w-4.5 shrink-0 text-[#D4AF37] drop-shadow-[0_0_6px_rgba(212,175,55,0.6)]"
-              aria-hidden="true"
-            >
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              <polyline points="9 12 11 14 15 10" />
-            </svg>
-            <span className="shop-safe-tagline font-ego-playfair text-[15px] sm:text-[17px] font-semibold tracking-[0.05em] m-0">
-              Shop Safe. Shop Ego Ole.
-            </span>
+          <div className="flex flex-col lg:flex-row lg:items-stretch">
+            {/* Left Brand Anchor Seal */}
+            <div className="bg-[#0A0A0A] text-[#FFFFFF] px-4 py-3 sm:px-5 sm:py-3.5 lg:w-[295px] xl:w-[325px] shrink-0 flex items-center gap-3 border-b lg:border-b-0 lg:border-r border-[#D4AF37]/30">
+              <div className="h-9 w-9 rounded-lg bg-[#D4AF37]/12 border border-[#D4AF37]/45 flex items-center justify-center shrink-0">
+                <ShieldCheck className="h-4.5 w-4.5 text-[#D4AF37]" aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <p className="font-display text-[15px] sm:text-base font-bold tracking-tight text-[#FFFFFF] leading-tight whitespace-nowrap truncate">
+                  Shop Safe.{' '}
+                  <span className="text-[#D4AF37]">Shop Ego Ole.</span>
+                </p>
+                <p className="text-[11px] font-medium text-[#D4D4D4] leading-snug truncate mt-0.5">
+                  Buyer-protected South-East trading
+                </p>
+              </div>
+            </div>
+
+            {/* Right 4-Pillar Trust Strip (Hairline Architectural Grid) */}
+            <div className="grid grid-cols-2 md:grid-cols-4 flex-1 gap-px bg-[#0A0A0A]/10 dark:bg-[#FFFFFF]/10">
+              <Link
+                to="/refund-policy"
+                className="group bg-[#FFFFFF] dark:bg-[#0E0E0E] hover:bg-[#FAF7EE] dark:hover:bg-[#161616] transition-colors duration-150 px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center gap-3 min-h-[56px] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#D4AF37]"
+              >
+                <span className="h-8 w-8 rounded-lg bg-[#FAF5E4] dark:bg-[#D4AF37]/10 border border-[#D4AF37]/35 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="h-4 w-4 text-[#9A6F09] dark:text-[#D4AF37]" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs sm:text-[13px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF] group-hover:text-[#8A6207] dark:group-hover:text-[#D4AF37] transition-colors duration-150 leading-tight whitespace-nowrap truncate">
+                    Safe Pay Escrow
+                  </span>
+                  <span className="block text-[11px] text-[#525252] dark:text-[#A3A3A3] leading-snug truncate mt-0.5">
+                    Protected until delivery
+                  </span>
+                </span>
+              </Link>
+
+              <Link
+                to="/verify"
+                className="group bg-[#FFFFFF] dark:bg-[#0E0E0E] hover:bg-[#FAF7EE] dark:hover:bg-[#161616] transition-colors duration-150 px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center gap-3 min-h-[56px] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#D4AF37]"
+              >
+                <span className="h-8 w-8 rounded-lg bg-[#FAF5E4] dark:bg-[#D4AF37]/10 border border-[#D4AF37]/35 flex items-center justify-center shrink-0">
+                  <FileCheck2 className="h-4 w-4 text-[#9A6F09] dark:text-[#D4AF37]" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs sm:text-[13px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF] group-hover:text-[#8A6207] dark:group-hover:text-[#D4AF37] transition-colors duration-150 leading-tight whitespace-nowrap truncate">
+                    Verify Receipt
+                  </span>
+                  <span className="block text-[11px] text-[#525252] dark:text-[#A3A3A3] leading-snug truncate mt-0.5">
+                    Instant anti-fake check
+                  </span>
+                </span>
+              </Link>
+
+              <Link
+                to="/stalls"
+                className="group bg-[#FFFFFF] dark:bg-[#0E0E0E] hover:bg-[#FAF7EE] dark:hover:bg-[#161616] transition-colors duration-150 px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center gap-3 min-h-[56px] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#D4AF37]"
+              >
+                <span className="h-8 w-8 rounded-lg bg-[#F0FDF4] dark:bg-[#16A34A]/10 border border-[#16A34A]/30 flex items-center justify-center shrink-0">
+                  <BadgeCheck className="h-4 w-4 text-[#15803D] dark:text-[#4ADE80]" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs sm:text-[13px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF] group-hover:text-[#15803D] dark:group-hover:text-[#4ADE80] transition-colors duration-150 leading-tight whitespace-nowrap truncate">
+                    Verified Traders
+                  </span>
+                  <span className="block text-[11px] text-[#525252] dark:text-[#A3A3A3] leading-snug truncate mt-0.5">
+                    Approved market stalls
+                  </span>
+                </span>
+              </Link>
+
+              <Link
+                to="/prices"
+                className="group bg-[#FFFFFF] dark:bg-[#0E0E0E] hover:bg-[#FAF7EE] dark:hover:bg-[#161616] transition-colors duration-150 px-3.5 py-3 sm:px-4 sm:py-3.5 flex items-center gap-3 min-h-[56px] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[#D4AF37]"
+              >
+                <span className="h-8 w-8 rounded-lg bg-[#FAF5E4] dark:bg-[#D4AF37]/10 border border-[#D4AF37]/35 flex items-center justify-center shrink-0">
+                  <MapPin className="h-4 w-4 text-[#9A6F09] dark:text-[#D4AF37]" aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs sm:text-[13px] font-bold text-[#0A0A0A] dark:text-[#FFFFFF] group-hover:text-[#8A6207] dark:group-hover:text-[#D4AF37] transition-colors duration-150 leading-tight whitespace-nowrap truncate">
+                    5 SE States Live
+                  </span>
+                  <span className="block text-[11px] text-[#525252] dark:text-[#A3A3A3] leading-snug truncate mt-0.5">
+                    Eke · Orie · Afor · Nkwo
+                  </span>
+                </span>
+              </Link>
+            </div>
           </div>
-          <span className="h-[1px] w-6 sm:w-10 bg-gradient-to-l from-transparent via-[#D4AF37] to-[#D4AF37] opacity-80 shrink-0" />
         </div>
       </section>
 

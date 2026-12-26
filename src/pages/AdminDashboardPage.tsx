@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
+  Archive,
+  ArchiveRestore,
   BadgeCheck,
   Banknote,
   Bell,
@@ -153,6 +155,7 @@ import {
   type CheckoutPaymentMode,
   type Market,
   type MarketDay,
+  type PaymentSettings,
   type PlanPayment,
   type ProductPricingMode,
   type SEState,
@@ -295,6 +298,7 @@ export const AdminDashboardPage: React.FC = () => {
     approveCategory,
     renameCategory,
     mergeCategories,
+    rejectSuggestedCategoriesBulk,
     setStallApproval,
     setStallPictureHidden,
     adminSetStallSuspended,
@@ -305,6 +309,7 @@ export const AdminDashboardPage: React.FC = () => {
     saveVendorStall,
     saveStallItem,
     deleteVendorStallItem,
+    bulkDeleteProductsToTrash,
     adverts,
     advertMonthlyPrice,
     updateAdvertMonthlyPrice,
@@ -314,9 +319,11 @@ export const AdminDashboardPage: React.FC = () => {
     renewAdvertOneMonth,
     toggleAdvertStatus,
     deleteAdvert,
+    deleteAdvertsBulk,
     vendorRequests,
     approveVendorOnboardingRequest,
     rejectVendorOnboardingRequest,
+    deleteVendorOnboardingRequests,
     orders,
     adminResolveOrderDispute,
     adminConfirmSafePayPayment,
@@ -329,6 +336,9 @@ export const AdminDashboardPage: React.FC = () => {
     recreateStallFromOrphanedProducts,
     relinkAllOrphanedProducts,
     relinkProductsToStall,
+    bulkClearMarketDayPictures,
+    adminArchivedRegistry,
+    setRecordsArchived,
   } = useMarket();
 
   const [searchParams] = useSearchParams();
@@ -460,6 +470,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [modError, setModError] = useState<string | null>(null);
   const [productSearch, setProductSearch] = useState('');
   const [productAiFilter, setProductAiFilter] = useState<'all' | 'ai'>('all');
+  const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
 
   // Admin Categories state
   const [renamingKey, setRenamingKey] = useState<string | null>(null);
@@ -469,6 +480,22 @@ export const AdminDashboardPage: React.FC = () => {
   const [catBusy, setCatBusy] = useState(false);
   const [catMsg, setCatMsg] = useState<string | null>(null);
   const [catError, setCatError] = useState<string | null>(null);
+
+  // Admin Onboarding Applications Cleanup State
+  const [selectedOnboardingIds, setSelectedOnboardingIds] = useState<string[]>([]);
+  const [showInTrashOnboarding, setShowInTrashOnboarding] = useState(false);
+  const [onboardingSearch, setOnboardingSearch] = useState('');
+
+  // Shared Bulk Cleanup Confirmation Dialog State
+  const [bulkConfirmState, setBulkConfirmState] = useState<{
+    kind: 'onboarding' | 'products' | 'categories' | 'adverts' | 'market_days';
+    title: string;
+    description: string;
+    warningNote?: string;
+    confirmLabel: string;
+    ids: string[];
+  } | null>(null);
+  const [bulkConfirmBusy, setBulkConfirmBusy] = useState(false);
 
   // Vendors & PIN Reset Tab State
   const [vendorSearch, setVendorSearch] = useState('');
@@ -534,8 +561,11 @@ export const AdminDashboardPage: React.FC = () => {
     useState<SouthEastDeliveryFormValue>(EMPTY_SOUTH_EAST_DELIVERY_VALUE);
 
   // Plan Payments & Payment Settings State
-  const [paymentFilter, setPaymentFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [paymentFilter, setPaymentFilter] = useState<
+    'all' | 'pending' | 'completed' | 'approved' | 'rejected' | 'archived'
+  >('all');
   const [paymentBusy, setPaymentBusy] = useState(false);
+  const [paymentArchiveBusyId, setPaymentArchiveBusyId] = useState<string | null>(null);
   const [paymentMsg, setPaymentMsg] = useState<string | null>(null);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [previewProofPayment, setPreviewProofPayment] = useState<PlanPayment | null>(null);
@@ -548,9 +578,35 @@ export const AdminDashboardPage: React.FC = () => {
   const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
   const [paymentControlBusy, setPaymentControlBusy] = useState(false);
+  const [savingControlKeys, setSavingControlKeys] = useState<Record<string, boolean>>({});
   const [paymentControlMsg, setPaymentControlMsg] = useState<string | null>(null);
   const [paymentControlError, setPaymentControlError] = useState<string | null>(null);
   const [lastSavedAtIso, setLastSavedAtIso] = useState<string | null>(null);
+  const paymentControlSaving =
+    paymentControlBusy || Object.values(savingControlKeys).some(Boolean);
+  const lastAutoOffModeRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!isAdmin && !isAppOwner) return;
+    if (!paymentSettings.version || paymentSettings.version <= 0) return;
+    const currentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
+    if (lastAutoOffModeRef.current === currentMode) return;
+    lastAutoOffModeRef.current = currentMode;
+    if (currentMode === 'whatsapp_only' && paymentSettings.showSafePay !== false) {
+      void updatePaymentSettings({ showSafePay: false })
+        .then((saved) => {
+          setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
+        })
+        .catch(() => {});
+    }
+  }, [
+    isAdmin,
+    isAppOwner,
+    paymentSettings.version,
+    paymentSettings.paymentMode,
+    paymentSettings.showSafePay,
+    updatePaymentSettings,
+  ]);
 
   const effectiveLastSavedIso = lastSavedAtIso || paymentSettings.updatedAt || null;
   const formattedLastSaved = useMemo(() => {
@@ -566,10 +622,19 @@ export const AdminDashboardPage: React.FC = () => {
       ? dt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
       : dt.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   }, [effectiveLastSavedIso]);
-  const [orderDisputeFilter, setOrderDisputeFilter] = useState<'all' | 'disputed' | 'held' | 'released'>('all');
+  const [orderDisputeFilter, setOrderDisputeFilter] = useState<
+    'all' | 'disputed' | 'held' | 'released' | 'completed' | 'archived'
+  >('all');
   const [orderDisputeBusyId, setOrderDisputeBusyId] = useState<string | null>(null);
+  const [orderArchiveBusyId, setOrderArchiveBusyId] = useState<string | null>(null);
   const [orderDisputeMsg, setOrderDisputeMsg] = useState<string | null>(null);
   const [orderDisputeError, setOrderDisputeError] = useState<string | null>(null);
+  const [kycFilter, setKycFilter] = useState<'all' | 'pending' | 'completed' | 'rejected' | 'archived'>('all');
+  const [kycArchiveBusyId, setKycArchiveBusyId] = useState<string | null>(null);
+  const [selectedAdvertIds, setSelectedAdvertIds] = useState<string[]>([]);
+  const [selectedMarketDays, setSelectedMarketDays] = useState<MarketDay[]>([]);
+  const [marketDayBulkMsg, setMarketDayBulkMsg] = useState<string | null>(null);
+  const [marketDayBulkErr, setMarketDayBulkErr] = useState<string | null>(null);
 
   // Admin Manage Price Plans State
   const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
@@ -975,6 +1040,46 @@ export const AdminDashboardPage: React.FC = () => {
     });
   }, [activeProducts, productAiFilter, productSearch, stalls]);
 
+  const orphanedActiveProductIds = useMemo(() => {
+    const activeIds = new Set(stalls.map((s) => s.id));
+    const trashedIds = new Set(trashedStalls.map((s) => s.id));
+    return activeProducts
+      .filter((item) => !activeIds.has(item.stallId) && !trashedIds.has(item.stallId))
+      .map((item) => item.id);
+  }, [activeProducts, stalls, trashedStalls]);
+
+  const isAdvertLinkedStallDeleted = useMemo(() => {
+    const activeStallKeys = new Set<string>();
+    for (const s of stalls) {
+      if (s.id) activeStallKeys.add(s.id.toLowerCase());
+      if (s.slug) activeStallKeys.add(s.slug.toLowerCase());
+    }
+    const trashStallKeys = new Set<string>();
+    for (const ts of trashedStalls) {
+      if (ts.id) trashStallKeys.add(ts.id.toLowerCase());
+      if (ts.slug) trashStallKeys.add(ts.slug.toLowerCase());
+    }
+    const vendorIds = new Set([
+      ...vendors.map((v) => v.id),
+      ...trashedVendors.map((v) => v.id),
+    ]);
+
+    return (ad: Advert): boolean => {
+      const link = (ad.linkOrWhatsapp || '').trim();
+      const stallMatch = link.match(/\/stall\/([^/?#]+)/i);
+      if (stallMatch?.[1]) {
+        const key = decodeURIComponent(stallMatch[1]).toLowerCase();
+        if (!activeStallKeys.has(key) && !trashStallKeys.has(key)) {
+          return true;
+        }
+      }
+      if (ad.ownerId && ad.ownerId.startsWith('vnd_') && !vendorIds.has(ad.ownerId)) {
+        return true;
+      }
+      return false;
+    };
+  }, [stalls, trashedStalls, vendors, trashedVendors]);
+
   const platformAnalytics = useMemo(
     () =>
       getAdminPlatformAnalytics({
@@ -995,6 +1100,59 @@ export const AdminDashboardPage: React.FC = () => {
       ),
     [vendorKycRecords]
   );
+
+  const isKycArchived = (recKey: string, recFlag?: boolean) =>
+    Boolean(recFlag || adminArchivedRegistry.kyc?.[recKey]);
+
+  const activeKycSubmissions = useMemo(
+    () => kycSubmissionList.filter((rec) => !isKycArchived(rec.vendorId, rec.archived)),
+    [kycSubmissionList, adminArchivedRegistry]
+  );
+  const archivedKycSubmissions = useMemo(
+    () => kycSubmissionList.filter((rec) => isKycArchived(rec.vendorId, rec.archived)),
+    [kycSubmissionList, adminArchivedRegistry]
+  );
+  const filteredKycSubmissions = useMemo(() => {
+    if (kycFilter === 'archived') return archivedKycSubmissions;
+    if (kycFilter === 'pending') return activeKycSubmissions.filter((r) => r.status === 'pending');
+    if (kycFilter === 'completed') return activeKycSubmissions.filter((r) => r.status === 'verified');
+    if (kycFilter === 'rejected') return activeKycSubmissions.filter((r) => r.status === 'rejected');
+    return activeKycSubmissions;
+  }, [kycFilter, activeKycSubmissions, archivedKycSubmissions]);
+
+  const activeBankInquiries = useMemo(
+    () =>
+      bankPartnerInquiries.filter(
+        (inq) => !isKycArchived(`inq_${inq.id}`, inq.archived)
+      ),
+    [bankPartnerInquiries, adminArchivedRegistry]
+  );
+  const archivedBankInquiries = useMemo(
+    () =>
+      bankPartnerInquiries.filter((inq) =>
+        isKycArchived(`inq_${inq.id}`, inq.archived)
+      ),
+    [bankPartnerInquiries, adminArchivedRegistry]
+  );
+  const displayedBankInquiries =
+    kycFilter === 'archived' ? archivedBankInquiries : activeBankInquiries;
+
+  const activeLoanApps = useMemo(
+    () =>
+      vendorLoanApplications.filter(
+        (app) => !isKycArchived(`loan_${app.id}`, app.archived)
+      ),
+    [vendorLoanApplications, adminArchivedRegistry]
+  );
+  const archivedLoanApps = useMemo(
+    () =>
+      vendorLoanApplications.filter((app) =>
+        isKycArchived(`loan_${app.id}`, app.archived)
+      ),
+    [vendorLoanApplications, adminArchivedRegistry]
+  );
+  const displayedLoanApps =
+    kycFilter === 'archived' ? archivedLoanApps : activeLoanApps;
 
   useEffect(() => {
     const paramTab = searchParams.get('tab');
@@ -1950,7 +2108,7 @@ export const AdminDashboardPage: React.FC = () => {
     setModMsg(null);
     setVendorError(null);
     setVendorMsg(null);
-    const nextSuspended = stall.status !== 'suspended';
+    const nextSuspended = stall.status !== 'suspended' && stall.isActive !== false;
     setModBusy(true);
     setVendorBusy(true);
     try {
@@ -3096,9 +3254,81 @@ export const AdminDashboardPage: React.FC = () => {
   const [rejectReasonText, setRejectReasonText] = useState<string>('');
   const [expandedRequestId, setExpandedRequestId] = useState<string | null>(null);
 
+  const classifiedVendorRequests = useMemo(() => {
+    return vendorRequests.map((req) => {
+      const reqPhone = normalizePhone(req.phone || '');
+      const hasActiveStall =
+        Boolean(req.linkedStallId && stalls.some((s) => s.id === req.linkedStallId)) ||
+        (reqPhone.length > 0 &&
+          stalls.some((s) => normalizePhone(s.phone || '') === reqPhone)) ||
+        Boolean(
+          req.vendorId &&
+            stalls.some((s) => s.vendorId === req.vendorId || s.ownerId === req.vendorId)
+        );
+      const inTrash =
+        !hasActiveStall &&
+        (Boolean(
+          req.linkedStallId && trashedStalls.some((s) => s.id === req.linkedStallId)
+        ) ||
+          (reqPhone.length > 0 &&
+            trashedStalls.some((s) => normalizePhone(s.phone || '') === reqPhone)) ||
+          Boolean(
+            req.vendorId &&
+              trashedStalls.some(
+                (s) => s.vendorId === req.vendorId || s.ownerId === req.vendorId
+              )
+          ) ||
+          Boolean(req.vendorId && trashedVendors.some((v) => v.id === req.vendorId)) ||
+          (reqPhone.length > 0 &&
+            trashedVendors.some((v) => normalizePhone(v.phone || '') === reqPhone)));
+      const isStallDeleted = !hasActiveStall && !inTrash;
+      return { req, hasActiveStall, inTrash, isStallDeleted };
+    });
+  }, [vendorRequests, stalls, trashedStalls, trashedVendors]);
+
+  const inTrashVendorRequestsCount = useMemo(
+    () => classifiedVendorRequests.filter((entry) => entry.inTrash).length,
+    [classifiedVendorRequests]
+  );
+
+  const nonTrashedVendorRequestsCount = useMemo(
+    () => classifiedVendorRequests.filter((entry) => !entry.inTrash).length,
+    [classifiedVendorRequests]
+  );
+
+  const orphanedOnboardingIds = useMemo(
+    () =>
+      classifiedVendorRequests
+        .filter((entry) => entry.isStallDeleted)
+        .map((entry) => entry.req.id),
+    [classifiedVendorRequests]
+  );
+
+  const visibleVendorRequests = useMemo(() => {
+    const q = onboardingSearch.trim().toLowerCase();
+    return classifiedVendorRequests.filter(({ req, inTrash }) => {
+      if (!showInTrashOnboarding && inTrash) return false;
+      if (!q) return true;
+      return [
+        req.name,
+        req.phone,
+        req.marketOrStall,
+        req.marketName || '',
+        req.state || '',
+        req.whatTheySell || '',
+      ]
+        .join(' ')
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [classifiedVendorRequests, showInTrashOnboarding, onboardingSearch]);
+
   const pendingVendorRequests = useMemo(
-    () => vendorRequests.filter((r) => r.status === 'pending'),
-    [vendorRequests]
+    () =>
+      classifiedVendorRequests
+        .filter((entry) => !entry.inTrash && entry.req.status === 'pending')
+        .map((entry) => entry.req),
+    [classifiedVendorRequests]
   );
 
   // List of incomplete / half-created stalls for manual Owner/Admin cleanup (NEVER auto-deleted)
@@ -3164,39 +3394,135 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
-  const pendingPayments = useMemo(
-    () => planPayments.filter((p) => p.status === 'pending'),
-    [planPayments]
+  const executeBulkCleanupConfirm = async () => {
+    if (!bulkConfirmState) return;
+    setBulkConfirmBusy(true);
+    try {
+      if (bulkConfirmState.kind === 'onboarding') {
+        setVendorError(null);
+        setVendorMsg(null);
+        const res = await deleteVendorOnboardingRequests(bulkConfirmState.ids);
+        setSelectedOnboardingIds([]);
+        setVendorMsg(
+          `Deleted ${res.deletedCount} onboarding application${res.deletedCount === 1 ? '' : 's'} from Supabase. No stalls, vendors, or products were removed.`
+        );
+      } else if (bulkConfirmState.kind === 'products') {
+        setModError(null);
+        setModMsg(null);
+        const res = await bulkDeleteProductsToTrash(bulkConfirmState.ids);
+        setSelectedProductIds([]);
+        setModMsg(
+          `Moved ${res.count} product${res.count === 1 ? '' : 's'} to 30-day Trash.`
+        );
+      } else if (bulkConfirmState.kind === 'categories') {
+        setCatError(null);
+        setCatMsg(null);
+        const res = await rejectSuggestedCategoriesBulk(bulkConfirmState.ids);
+        setSelectedForMerge([]);
+        setCatMsg(
+          `Removed ${res.count} suggested categor${res.count === 1 ? 'y' : 'ies'}.`
+        );
+      } else if (bulkConfirmState.kind === 'adverts') {
+        setAdvertError(null);
+        setAdvertMsg(null);
+        const res = await deleteAdvertsBulk(bulkConfirmState.ids);
+        setSelectedAdvertIds([]);
+        setAdvertMsg(
+          `Deleted ${res.deletedCount} advert${res.deletedCount === 1 ? '' : 's'} permanently from Supabase.`
+        );
+      } else if (bulkConfirmState.kind === 'market_days') {
+        setMarketDayBulkErr(null);
+        setMarketDayBulkMsg(null);
+        const res = await bulkClearMarketDayPictures(bulkConfirmState.ids as MarketDay[]);
+        setSelectedMarketDays([]);
+        setMarketDayBulkMsg(
+          `Cleared custom pictures for ${res.count} market day${res.count === 1 ? '' : 's'} (restored defaults).`
+        );
+      }
+      setBulkConfirmState(null);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Bulk cleanup failed in Supabase.';
+      if (bulkConfirmState.kind === 'onboarding') setVendorError(msg);
+      else if (bulkConfirmState.kind === 'products') setModError(msg);
+      else if (bulkConfirmState.kind === 'categories') setCatError(msg);
+      else if (bulkConfirmState.kind === 'adverts') setAdvertError(msg);
+      else if (bulkConfirmState.kind === 'market_days') setMarketDayBulkErr(msg);
+      setBulkConfirmState(null);
+    } finally {
+      setBulkConfirmBusy(false);
+    }
+  };
+
+  const isPaymentArchived = (p: PlanPayment) =>
+    Boolean(p.archived || adminArchivedRegistry.payments?.[p.id]);
+
+  const activePlanPayments = useMemo(
+    () => planPayments.filter((p) => !isPaymentArchived(p)),
+    [planPayments, adminArchivedRegistry]
   );
+
+  const archivedPlanPayments = useMemo(
+    () => planPayments.filter((p) => isPaymentArchived(p)),
+    [planPayments, adminArchivedRegistry]
+  );
+
+  const pendingPayments = useMemo(
+    () => activePlanPayments.filter((p) => p.status === 'pending'),
+    [activePlanPayments]
+  );
+
+  const isSafePayArchived = (o: (typeof orders)[number]) =>
+    Boolean(o.archived || adminArchivedRegistry.safepay?.[o.id]);
 
   const safePayOrders = useMemo(
     () => orders.filter((o) => o.paymentType === 'safe_pay'),
     [orders]
   );
 
+  const activeSafePayOrders = useMemo(
+    () => safePayOrders.filter((o) => !isSafePayArchived(o)),
+    [safePayOrders, adminArchivedRegistry]
+  );
+
+  const archivedSafePayOrders = useMemo(
+    () => safePayOrders.filter((o) => isSafePayArchived(o)),
+    [safePayOrders, adminArchivedRegistry]
+  );
+
   const disputedOrders = useMemo(
     () =>
-      safePayOrders.filter(
+      activeSafePayOrders.filter(
         (o) =>
           (o.deliveryStatus === 'disputed' || o.escrowStatus === 'on_hold_dispute') &&
           o.status !== 'cancelled'
       ),
-    [safePayOrders]
+    [activeSafePayOrders]
   );
 
   const filteredSafePayOrders = useMemo(() => {
+    if (orderDisputeFilter === 'archived') {
+      return archivedSafePayOrders;
+    }
     if (orderDisputeFilter === 'disputed') {
-      return safePayOrders.filter(
+      return activeSafePayOrders.filter(
         (o) => o.deliveryStatus === 'disputed' || o.escrowStatus === 'on_hold_dispute'
       );
     }
     if (orderDisputeFilter === 'released') {
-      return safePayOrders.filter(
+      return activeSafePayOrders.filter(
         (o) => o.deliveryStatus === 'confirmed_by_buyer' || o.escrowStatus === 'released'
       );
     }
+    if (orderDisputeFilter === 'completed') {
+      return activeSafePayOrders.filter(
+        (o) =>
+          o.deliveryStatus === 'confirmed_by_buyer' ||
+          o.escrowStatus === 'released' ||
+          o.status === 'cancelled'
+      );
+    }
     if (orderDisputeFilter === 'held') {
-      return safePayOrders.filter(
+      return activeSafePayOrders.filter(
         (o) =>
           o.deliveryStatus !== 'disputed' &&
           o.escrowStatus !== 'on_hold_dispute' &&
@@ -3205,13 +3531,19 @@ export const AdminDashboardPage: React.FC = () => {
           o.status !== 'cancelled'
       );
     }
-    return safePayOrders;
-  }, [safePayOrders, orderDisputeFilter]);
+    return activeSafePayOrders;
+  }, [activeSafePayOrders, archivedSafePayOrders, orderDisputeFilter]);
 
   const filteredPlanPayments = useMemo(() => {
-    if (paymentFilter === 'all') return planPayments;
-    return planPayments.filter((p) => p.status === paymentFilter);
-  }, [planPayments, paymentFilter]);
+    if (paymentFilter === 'archived') return archivedPlanPayments;
+    if (paymentFilter === 'completed') {
+      return activePlanPayments.filter(
+        (p) => p.status === 'approved' || p.status === 'rejected'
+      );
+    }
+    if (paymentFilter === 'all') return activePlanPayments;
+    return activePlanPayments.filter((p) => p.status === paymentFilter);
+  }, [activePlanPayments, archivedPlanPayments, paymentFilter]);
 
   const handleConfirmPlanPaymentClick = async (payment: PlanPayment) => {
     setPaymentError(null);
@@ -4851,24 +5183,32 @@ export const AdminDashboardPage: React.FC = () => {
                 <button
                   key={opt.id}
                   type="button"
-                  disabled={paymentControlBusy}
+                  disabled={Boolean(savingControlKeys.paymentMode)}
                   onClick={async () => {
                     setPaymentControlError(null);
-                    setPaymentControlMsg(null);
+                    setPaymentControlMsg('Saving...');
+                    setSavingControlKeys((prev) => ({ ...prev, paymentMode: true }));
                     setPaymentControlBusy(true);
                     try {
-                      const saved = await updatePaymentSettings({
-                        ...paymentSettings,
-                        paymentMode: opt.id,
-                      });
+                      const patch: Partial<PaymentSettings> =
+                        opt.id === 'whatsapp_only'
+                          ? { paymentMode: opt.id, showSafePay: false }
+                          : { paymentMode: opt.id };
+                      const saved = await updatePaymentSettings(patch);
                       const savedStamp = saved.updatedAt || new Date().toISOString();
                       setLastSavedAtIso(savedStamp);
-                      setPaymentControlMsg(`Payment Mode switched to ${opt.label} and synced to all devices.`);
+                      setPaymentControlMsg(
+                        `Saved — Payment Mode switched to ${opt.label}${
+                          opt.id === 'whatsapp_only' ? ' (Show Safe Pay turned OFF)' : ''
+                        }.`
+                      );
                     } catch (err) {
+                      setPaymentControlMsg(null);
                       setPaymentControlError(
                         err instanceof Error ? err.message : 'Unable to update Payment Mode.'
                       );
                     } finally {
+                      setSavingControlKeys((prev) => ({ ...prev, paymentMode: false }));
                       setPaymentControlBusy(false);
                     }
                   }}
@@ -4937,6 +5277,7 @@ export const AdminDashboardPage: React.FC = () => {
               }>
             ).map((toggle) => {
               const isOn = paymentSettings[toggle.key] !== false;
+              const isRowSaving = Boolean(savingControlKeys[toggle.key]);
               return (
                 <div
                   key={toggle.key}
@@ -4952,27 +5293,30 @@ export const AdminDashboardPage: React.FC = () => {
                   </div>
                   <button
                     type="button"
-                    disabled={paymentControlBusy}
+                    role="switch"
+                    aria-checked={isOn}
+                    aria-label={toggle.title}
+                    disabled={isRowSaving}
                     onClick={async () => {
+                      const nextVal = !isOn;
                       setPaymentControlError(null);
-                      setPaymentControlMsg(null);
-                      setPaymentControlBusy(true);
+                      setPaymentControlMsg('Saving...');
+                      setSavingControlKeys((prev) => ({ ...prev, [toggle.key]: true }));
                       try {
-                        const nextVal = !isOn;
                         const saved = await updatePaymentSettings({
-                          ...paymentSettings,
                           [toggle.key]: nextVal,
                         });
                         setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
                         setPaymentControlMsg(
-                          `${toggle.title} set to ${nextVal ? 'ON' : 'OFF'} and saved.`
+                          `Saved — ${toggle.title} set to ${nextVal ? 'ON' : 'OFF'}.`
                         );
                       } catch (err) {
+                        setPaymentControlMsg(null);
                         setPaymentControlError(
                           err instanceof Error ? err.message : 'Unable to toggle setting.'
                         );
                       } finally {
-                        setPaymentControlBusy(false);
+                        setSavingControlKeys((prev) => ({ ...prev, [toggle.key]: false }));
                       }
                     }}
                     className={`relative inline-flex h-9 w-16 shrink-0 cursor-pointer rounded-full border-2 border-[#D4AF37] transition-colors disabled:opacity-50 ${
@@ -5005,27 +5349,30 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
           <button
             type="button"
-            disabled={paymentControlBusy}
+            role="switch"
+            aria-checked={paymentSettings.paymentMessagesEnabled !== false}
+            aria-label="Payment Messages (Locked WhatsApp Messages)"
+            disabled={Boolean(savingControlKeys.paymentMessagesEnabled)}
             onClick={async () => {
+              const nextVal = paymentSettings.paymentMessagesEnabled === false;
               setPaymentControlError(null);
-              setPaymentControlMsg(null);
-              setPaymentControlBusy(true);
+              setPaymentControlMsg('Saving...');
+              setSavingControlKeys((prev) => ({ ...prev, paymentMessagesEnabled: true }));
               try {
-                const nextVal = paymentSettings.paymentMessagesEnabled === false;
                 const saved = await updatePaymentSettings({
-                  ...paymentSettings,
                   paymentMessagesEnabled: nextVal,
                 });
                 setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
                 setPaymentControlMsg(
-                  `Payment Messages set to ${nextVal ? 'ON (3 Locked Messages Active)' : 'OFF (I AM INTERESTED Hidden)'}.`
+                  `Saved — Payment Messages set to ${nextVal ? 'ON (3 Locked Messages Active)' : 'OFF (I AM INTERESTED Hidden)'}.`
                 );
               } catch (err) {
+                setPaymentControlMsg(null);
                 setPaymentControlError(
                   err instanceof Error ? err.message : 'Unable to toggle Payment Messages.'
                 );
               } finally {
-                setPaymentControlBusy(false);
+                setSavingControlKeys((prev) => ({ ...prev, paymentMessagesEnabled: false }));
               }
             }}
             className={`relative inline-flex h-9 w-16 shrink-0 cursor-pointer rounded-full border-2 border-[#D4AF37] transition-colors disabled:opacity-50 ${
@@ -5046,7 +5393,11 @@ export const AdminDashboardPage: React.FC = () => {
           <p className="text-xs font-bold text-[#FCA5A5]">{paymentControlError}</p>
         )}
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          {paymentControlMsg ? (
+          {paymentControlSaving ? (
+            <p className="font-bold text-[#D4AF37] flex items-center gap-1.5">
+              Saving...
+            </p>
+          ) : paymentControlMsg ? (
             <p className="font-bold text-[#D4AF37] flex items-center gap-1.5">
               <Check className="h-4 w-4 shrink-0" />
               {paymentControlMsg}
@@ -5999,10 +6350,10 @@ export const AdminDashboardPage: React.FC = () => {
                                 </span>
                               );
                             }
-                            if (stall.status === 'suspended' || stall.approvalStatus === 'rejected') {
+                            if (stall.status === 'suspended' || stall.isActive === false || stall.approvalStatus === 'rejected') {
                               return (
                                 <span className="rounded px-1.5 py-0.5 text-[9px] font-extrabold bg-[#DC2626] text-[#FFFFFF]">
-                                  Hidden
+                                  {stall.approvalStatus === 'rejected' ? 'Rejected' : 'Hidden / Inactive'}
                                 </span>
                               );
                             }
@@ -6973,11 +7324,11 @@ export const AdminDashboardPage: React.FC = () => {
                 {/* Admin Moderation Controls: Approve / Reject / Suspend / Delete Stall */}
                 <div className="space-y-3">
                   <p className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    Stall Moderation (Visibility:{' '}
-                    <span className={selectedStall.status === 'suspended' ? 'text-[#DC2626]' : 'text-[#D4AF37]'}>
-                      {selectedStall.status.toUpperCase()}
+                    Stall Moderation (Active:{' '}
+                    <span className={selectedStall.status === 'suspended' || selectedStall.isActive === false ? 'text-[#DC2626]' : 'text-[#16A34A]'}>
+                      {selectedStall.status === 'suspended' || selectedStall.isActive === false ? 'INACTIVE' : 'TRUE'}
                     </span>{' '}
-                    · Approval: {(selectedStall.approvalStatus || 'approved').toUpperCase()})
+                    · Approval: {(selectedStall.approvalStatus || 'pending').toUpperCase()})
                   </p>
                   <div className="flex flex-wrap gap-2.5">
                     <Button
@@ -7021,12 +7372,12 @@ export const AdminDashboardPage: React.FC = () => {
                       disabled={modBusy || deleteBusy}
                       onClick={() => handleToggleStallSuspended(selectedStall)}
                       className={`inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50 ${
-                        selectedStall.status === 'suspended'
+                        selectedStall.status === 'suspended' || selectedStall.isActive === false
                           ? 'bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90'
                           : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D4AF37] hover:bg-[#0A0A0A]/85'
                       }`}
                     >
-                      {selectedStall.status === 'suspended' ? (
+                      {selectedStall.status === 'suspended' || selectedStall.isActive === false ? (
                         <>
                           <PlayCircle className="h-4 w-4" />
                           Reactivate Stall
@@ -7655,6 +8006,62 @@ export const AdminDashboardPage: React.FC = () => {
               />
             </div>
 
+            {(isAdmin || isAppOwner) && filteredAdminProducts.length > 0 && (
+              <div className="rounded-xl border border-[#D4AF37]/50 bg-[#0A0A0A] text-[#FFFFFF] p-3 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedProductIds(filteredAdminProducts.map((p) => p.id))
+                    }
+                    className="h-8 px-3 rounded-lg border border-[#D4AF37] text-[#D4AF37] font-extrabold cursor-pointer hover:bg-[#D4AF37]/10"
+                  >
+                    Select all ({filteredAdminProducts.length})
+                  </button>
+                  {orphanedActiveProductIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedProductIds(orphanedActiveProductIds)}
+                      className="h-8 px-3 rounded-lg border border-[#F59E0B] text-[#FBBF24] font-extrabold cursor-pointer hover:bg-[#F59E0B]/10"
+                    >
+                      Select deleted stalls ({orphanedActiveProductIds.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={selectedProductIds.length === 0}
+                    onClick={() => setSelectedProductIds([])}
+                    className="h-8 px-3 rounded-lg border border-[#FFFFFF]/25 text-[#F5F5F5] font-bold cursor-pointer disabled:opacity-40"
+                  >
+                    Clear selection
+                  </button>
+                  <span className="font-mono text-[#D4AF37] font-bold">
+                    {selectedProductIds.length} selected
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={selectedProductIds.length === 0 || modBusy}
+                  onClick={() =>
+                    setBulkConfirmState({
+                      kind: 'products',
+                      title: 'Delete Selected Products',
+                      description: `Move ${selectedProductIds.length} selected product${
+                        selectedProductIds.length === 1 ? '' : 's'
+                      } to Trash? You can restore them within 30 days from the Trash tab.`,
+                      confirmLabel: `Move ${selectedProductIds.length} to Trash`,
+                      ids: selectedProductIds,
+                    })
+                  }
+                  className="bg-[#DC2626] hover:bg-[#B91C1C] text-[#FFFFFF] font-extrabold text-xs"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete selected products ({selectedProductIds.length})
+                </Button>
+              </div>
+            )}
+
             {modError && (
               <div
                 role="alert"
@@ -7682,10 +8089,28 @@ export const AdminDashboardPage: React.FC = () => {
                   const isHidden = Boolean(item.hiddenByAdmin);
                   const isEditingRow = editingProductId === item.id;
                   const parentStall = stalls.find((s) => s.id === item.stallId);
+                  const inTrashedStall = trashedStalls.some((s) => s.id === item.stallId);
+                  const isOrphanedStall = !parentStall && !inTrashedStall;
+                  const isChecked = selectedProductIds.includes(item.id);
                   return (
                     <div key={`admin-prod-${item.id}`} className="py-4 space-y-3">
                       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                         <div className="flex items-start gap-3 min-w-0">
+                          {(isAdmin || isAppOwner) && (
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() =>
+                                setSelectedProductIds((prev) =>
+                                  prev.includes(item.id)
+                                    ? prev.filter((id) => id !== item.id)
+                                    : [...prev, item.id]
+                                )
+                              }
+                              aria-label={`Select product ${item.itemName}`}
+                              className="mt-2 h-4 w-4 accent-[#D4AF37] cursor-pointer shrink-0"
+                            />
+                          )}
                           <div className="h-14 w-14 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] border border-[#D4AF37]/30">
                             <MarketImage
                               src={resolveProductImage({
@@ -7705,6 +8130,11 @@ export const AdminDashboardPage: React.FC = () => {
                               <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
                                 {item.itemName}
                               </p>
+                              {isOrphanedStall && (
+                                <span className="rounded bg-[#DC2626] px-2 py-0.5 text-[10px] font-extrabold text-[#FFFFFF]">
+                                  STALL DELETED
+                                </span>
+                              )}
                               {item.aiRedesigned && (
                                 <span className="inline-flex items-center gap-1 rounded bg-[#D4AF37] px-2 py-0.5 text-[10px] font-extrabold text-[#0A0A0A]">
                                   <Sparkles className="h-3 w-3" />
@@ -7989,9 +8419,62 @@ export const AdminDashboardPage: React.FC = () => {
                 Vendor Suggested Categories ({suggestedCategories.length})
               </h2>
               <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
-                Custom categories typed by vendors via "+ Other / My Product Is Not Listed". They are already live for buyers; approve, rename, or merge them below.
+                Custom categories typed by vendors via &ldquo;+ Other / My Product Is Not Listed&rdquo;. Approve, rename, merge, or bulk reject/delete unused categories below.
               </p>
             </div>
+
+            {(isAdmin || isAppOwner) && suggestedCategories.length > 0 && (
+              (() => {
+                const suggestedNames = suggestedCategories.map((c) => c.name);
+                const selectedSuggested = selectedForMerge.filter((name) =>
+                  suggestedNames.includes(name)
+                );
+                return (
+                  <div className="rounded-xl border border-[#D4AF37]/50 bg-[#0A0A0A] text-[#FFFFFF] p-3 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedForMerge(suggestedNames)}
+                        className="h-8 px-3 rounded-lg border border-[#D4AF37] text-[#D4AF37] font-extrabold cursor-pointer hover:bg-[#D4AF37]/10"
+                      >
+                        Select all suggested ({suggestedNames.length})
+                      </button>
+                      <button
+                        type="button"
+                        disabled={selectedForMerge.length === 0}
+                        onClick={() => setSelectedForMerge([])}
+                        className="h-8 px-3 rounded-lg border border-[#FFFFFF]/25 text-[#F5F5F5] font-bold cursor-pointer disabled:opacity-40"
+                      >
+                        Clear selection
+                      </button>
+                      <span className="font-mono text-[#D4AF37] font-bold">
+                        {selectedSuggested.length} suggested selected
+                      </span>
+                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={selectedSuggested.length === 0 || catBusy}
+                      onClick={() =>
+                        setBulkConfirmState({
+                          kind: 'categories',
+                          title: 'Reject / Delete Suggested Categories',
+                          description: `Remove ${selectedSuggested.length} suggested categor${
+                            selectedSuggested.length === 1 ? 'y' : 'ies'
+                          } (${selectedSuggested.join(', ')})? Affected listings will reset cleanly to "Other".`,
+                          confirmLabel: `Delete selected (${selectedSuggested.length})`,
+                          ids: selectedSuggested,
+                        })
+                      }
+                      className="bg-[#DC2626] hover:bg-[#B91C1C] text-[#FFFFFF] font-extrabold text-xs"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete selected ({selectedSuggested.length})
+                    </Button>
+                  </div>
+                );
+              })()
+            )}
 
             {suggestedCategories.length === 0 ? (
               <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-4">
@@ -8333,81 +8816,198 @@ export const AdminDashboardPage: React.FC = () => {
                   Vendor Onboarding Applications
                 </h2>
                 <p className="text-xs text-[#333333] dark:text-[#F5F5F5] mt-0.5">
-                  Review full submitted details before approving or rejecting with a reason. Pending stalls stay hidden from buyers until approved.
+                  Review full submitted details before approving or rejecting. Orphaned applications whose stalls no longer exist are badged STALL DELETED for safe application-only cleanup.
                 </p>
               </div>
-              <span className="rounded-md bg-[#0A0A0A] border border-[#D4AF37] px-2.5 py-1 text-xs font-mono font-extrabold text-[#D4AF37]">
-                {pendingVendorRequests.length} Pending · {vendorRequests.length} Total
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {inTrashVendorRequestsCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowInTrashOnboarding((v) => !v)}
+                    className={`h-8 px-3 rounded-lg text-xs font-extrabold border cursor-pointer ${
+                      showInTrashOnboarding
+                        ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                        : 'bg-[#F5F5F5] dark:bg-[#1E1E1E] text-[#333333] dark:text-[#F5F5F5] border-[#333333]/30'
+                    }`}
+                  >
+                    {showInTrashOnboarding
+                      ? `Hide In-Trash (${inTrashVendorRequestsCount})`
+                      : `Show In-Trash (${inTrashVendorRequestsCount})`}
+                  </button>
+                )}
+                <span className="rounded-md bg-[#0A0A0A] border border-[#D4AF37] px-2.5 py-1 text-xs font-mono font-extrabold text-[#D4AF37]">
+                  {pendingVendorRequests.length} Pending · {nonTrashedVendorRequestsCount} Total
+                </span>
+              </div>
             </div>
 
-            {vendorRequests.length === 0 ? (
+            {nonTrashedVendorRequestsCount > 0 && (
+              <div className="relative">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-[#333333]" />
+                <Input
+                  value={onboardingSearch}
+                  onChange={(e) => setOnboardingSearch(e.target.value)}
+                  placeholder="Search applications by stall, vendor name, phone, or market..."
+                  className="pl-10 h-10"
+                />
+              </div>
+            )}
+
+            {(isAdmin || isAppOwner) && visibleVendorRequests.length > 0 && (
+              <div className="rounded-xl border border-[#D4AF37]/50 bg-[#0A0A0A] text-[#FFFFFF] p-3 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSelectedOnboardingIds(visibleVendorRequests.map((entry) => entry.req.id))
+                    }
+                    className="h-8 px-3 rounded-lg border border-[#D4AF37] text-[#D4AF37] font-extrabold cursor-pointer hover:bg-[#D4AF37]/10"
+                  >
+                    Select all ({visibleVendorRequests.length})
+                  </button>
+                  {orphanedOnboardingIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedOnboardingIds(orphanedOnboardingIds)}
+                      className="h-8 px-3 rounded-lg border border-[#F59E0B] text-[#FBBF24] font-extrabold cursor-pointer hover:bg-[#F59E0B]/10"
+                    >
+                      Select deleted stalls ({orphanedOnboardingIds.length})
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={selectedOnboardingIds.length === 0}
+                    onClick={() => setSelectedOnboardingIds([])}
+                    className="h-8 px-3 rounded-lg border border-[#FFFFFF]/25 text-[#F5F5F5] font-bold cursor-pointer disabled:opacity-40"
+                  >
+                    Clear selection
+                  </button>
+                  <span className="font-mono text-[#D4AF37] font-bold">
+                    {selectedOnboardingIds.length} selected
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={selectedOnboardingIds.length === 0 || vendorBusy}
+                  onClick={() =>
+                    setBulkConfirmState({
+                      kind: 'onboarding',
+                      title: 'Delete Selected Applications',
+                      description: `Permanently delete ${selectedOnboardingIds.length} selected onboarding application${
+                        selectedOnboardingIds.length === 1 ? '' : 's'
+                      } from Supabase?`,
+                      warningNote:
+                        'Only the onboarding application records will be deleted. No stalls, vendors, products, or user accounts are deleted.',
+                      confirmLabel: `Delete selected applications (${selectedOnboardingIds.length})`,
+                      ids: selectedOnboardingIds,
+                    })
+                  }
+                  className="bg-[#DC2626] hover:bg-[#B91C1C] text-[#FFFFFF] font-extrabold text-xs"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete selected applications ({selectedOnboardingIds.length})
+                </Button>
+              </div>
+            )}
+
+            {visibleVendorRequests.length === 0 ? (
               <p className="text-sm text-[#333333] dark:text-[#F5F5F5] py-2">
-                No vendor onboarding requests submitted yet.
+                {inTrashVendorRequestsCount > 0 && !showInTrashOnboarding
+                  ? `No active onboarding applications (${inTrashVendorRequestsCount} hidden while linked stall/vendor is in Trash).`
+                  : 'No vendor onboarding requests submitted yet.'}
               </p>
             ) : (
               <div className="divide-y divide-[#F5F5F5] dark:divide-[#333333]">
-                {vendorRequests.map((req) => {
+                {visibleVendorRequests.map(({ req, inTrash, isStallDeleted }) => {
                   const isExpandedReq = expandedRequestId === req.id;
                   const isRejectingReq = rejectingRequestId === req.id;
+                  const isSelectedReq = selectedOnboardingIds.includes(req.id);
                   return (
                     <div key={req.id} className="py-4 space-y-3">
                       <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
-                        <div className="space-y-1.5 min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                              {req.status === 'pending'
-                                ? `New vendor application: ${req.marketOrStall}, ${
-                                    req.marketName || req.marketOrStall
-                                  }, Plan: ${req.planName || 'Not specified'}, Phone: ${req.phone}`
-                                : req.marketOrStall || req.name}
-                            </p>
-                            <span
-                              className={`rounded px-2 py-0.5 text-[10px] font-extrabold uppercase ${
-                                req.status === 'pending'
-                                  ? 'bg-[#D4AF37] text-[#0A0A0A]'
-                                  : req.status === 'approved'
-                                    ? 'bg-[#16A34A] text-[#FFFFFF]'
-                                    : 'bg-[#DC2626] text-[#FFFFFF]'
-                              }`}
-                            >
-                              {req.status}
-                            </span>
-                            {req.planName && (
-                              <span className="rounded bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37]/50 px-2 py-0.5 text-[10px] font-extrabold">
-                                Plan: {req.planName}
-                                {req.planAmount !== undefined
-                                  ? ` (${req.planAmount === 0 ? 'FREE' : formatNaira(req.planAmount)})`
-                                  : ''}
-                              </span>
-                            )}
-                            {req.paymentStatus && (
-                              <span className="rounded bg-[#F5F5F5] dark:bg-[#222222] text-[#333333] dark:text-[#CCCCCC] px-2 py-0.5 text-[10px] font-bold uppercase">
-                                {req.paymentStatus.replace(/_/g, ' ')}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs font-mono font-bold text-[#0A0A0A] dark:text-[#D4AF37]">
-                            Owner: {req.name} · {req.phone} · {req.marketName || req.marketOrStall}
-                            {req.state ? `, ${req.state}` : ''}
-                          </p>
-                          <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                            What they sell: <span className="font-semibold">{req.whatTheySell}</span>
-                          </p>
-                          {req.status === 'rejected' && req.rejectionReason && (
-                            <p className="text-xs font-bold text-[#DC2626] dark:text-[#F87171]">
-                              Rejection Reason: {req.rejectionReason}
-                            </p>
+                        <div className="flex items-start gap-3 min-w-0">
+                          {(isAdmin || isAppOwner) && (
+                            <input
+                              type="checkbox"
+                              checked={isSelectedReq}
+                              onChange={() =>
+                                setSelectedOnboardingIds((prev) =>
+                                  prev.includes(req.id)
+                                    ? prev.filter((id) => id !== req.id)
+                                    : [...prev, req.id]
+                                )
+                              }
+                              aria-label={`Select application ${req.marketOrStall || req.name}`}
+                              className="mt-1 h-4 w-4 accent-[#D4AF37] cursor-pointer shrink-0"
+                            />
                           )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setExpandedRequestId((prev) => (prev === req.id ? null : req.id))
-                            }
-                            className="text-xs font-bold text-[#0A0A0A] dark:text-[#D4AF37] underline underline-offset-2 cursor-pointer"
-                          >
-                            {isExpandedReq ? 'Hide Details' : 'View All Filled Details'}
-                          </button>
+                          <div className="space-y-1.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                                {req.status === 'pending'
+                                  ? `New vendor application: ${req.marketOrStall}, ${
+                                      req.marketName || req.marketOrStall
+                                    }, Plan: ${req.planName || 'Not specified'}, Phone: ${req.phone}`
+                                  : req.marketOrStall || req.name}
+                              </p>
+                              <span
+                                className={`rounded px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                                  req.status === 'pending'
+                                    ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                                    : req.status === 'approved'
+                                      ? 'bg-[#16A34A] text-[#FFFFFF]'
+                                      : 'bg-[#DC2626] text-[#FFFFFF]'
+                                }`}
+                              >
+                                {req.status}
+                              </span>
+                              {isStallDeleted && (
+                                <span className="rounded bg-[#DC2626] text-[#FFFFFF] px-2 py-0.5 text-[10px] font-extrabold uppercase">
+                                  STALL DELETED
+                                </span>
+                              )}
+                              {inTrash && (
+                                <span className="rounded bg-[#F59E0B] text-[#0A0A0A] px-2 py-0.5 text-[10px] font-extrabold uppercase">
+                                  IN TRASH
+                                </span>
+                              )}
+                              {req.planName && (
+                                <span className="rounded bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37]/50 px-2 py-0.5 text-[10px] font-extrabold">
+                                  Plan: {req.planName}
+                                  {req.planAmount !== undefined
+                                    ? ` (${req.planAmount === 0 ? 'FREE' : formatNaira(req.planAmount)})`
+                                    : ''}
+                                </span>
+                              )}
+                              {req.paymentStatus && (
+                                <span className="rounded bg-[#F5F5F5] dark:bg-[#222222] text-[#333333] dark:text-[#CCCCCC] px-2 py-0.5 text-[10px] font-bold uppercase">
+                                  {req.paymentStatus.replace(/_/g, ' ')}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs font-mono font-bold text-[#0A0A0A] dark:text-[#D4AF37]">
+                              Owner: {req.name} · {req.phone} · {req.marketName || req.marketOrStall}
+                              {req.state ? `, ${req.state}` : ''}
+                            </p>
+                            <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
+                              What they sell: <span className="font-semibold">{req.whatTheySell}</span>
+                            </p>
+                            {req.status === 'rejected' && req.rejectionReason && (
+                              <p className="text-xs font-bold text-[#DC2626] dark:text-[#F87171]">
+                                Rejection Reason: {req.rejectionReason}
+                              </p>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedRequestId((prev) => (prev === req.id ? null : req.id))
+                              }
+                              className="text-xs font-bold text-[#0A0A0A] dark:text-[#D4AF37] underline underline-offset-2 cursor-pointer"
+                            >
+                              {isExpandedReq ? 'Hide Details' : 'View All Filled Details'}
+                            </button>
+                          </div>
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -8783,6 +9383,22 @@ export const AdminDashboardPage: React.FC = () => {
                             >
                               {v.role.toUpperCase()}
                             </span>
+                            {v.role !== 'admin' && vendorStalls.length === 0 && (() => {
+                              const hasTrashedStall = trashedStalls.some(
+                                (ts) => ts.ownerId === v.id || ts.vendorId === v.id
+                              );
+                              return (
+                                <span
+                                  className={`rounded px-2 py-0.5 text-[10px] font-extrabold uppercase ${
+                                    hasTrashedStall
+                                      ? 'bg-[#F59E0B] text-[#0A0A0A]'
+                                      : 'bg-[#DC2626]/15 text-[#DC2626] dark:text-[#F87171] border border-[#DC2626]/40'
+                                  }`}
+                                >
+                                  {hasTrashedStall ? 'STALL IN TRASH' : 'NO STALL'}
+                                </span>
+                              );
+                            })()}
                             {activePlanLabel && (
                               <span className="rounded px-2 py-0.5 text-[10px] font-extrabold bg-[#0A0A0A] text-[#D4AF37] border border-[#D4AF37]">
                                 PLAN: {activePlanLabel.toUpperCase()}
@@ -9050,15 +9666,31 @@ export const AdminDashboardPage: React.FC = () => {
                                     <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
                                       {vs.stallName}
                                     </p>
-                                    <span
-                                      className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
-                                        vs.status === 'suspended'
-                                          ? 'bg-[#DC2626] text-[#FFFFFF]'
-                                          : 'bg-[#D4AF37] text-[#0A0A0A]'
-                                      }`}
-                                    >
-                                      {vs.status === 'suspended' ? 'SUSPENDED' : 'ACTIVE'}
-                                    </span>
+                                    {(() => {
+                                      const isInactive = vs.status === 'suspended' || vs.isActive === false;
+                                      const isNotApproved = vs.approvalStatus && vs.approvalStatus !== 'approved';
+                                      return (
+                                        <>
+                                          <span
+                                            className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                                              isInactive
+                                                ? 'bg-[#DC2626] text-[#FFFFFF]'
+                                                : isNotApproved
+                                                ? 'bg-[#F59E0B] text-[#0A0A0A]'
+                                                : 'bg-[#D4AF37] text-[#0A0A0A]'
+                                            }`}
+                                          >
+                                            {isInactive
+                                              ? 'SUSPENDED'
+                                              : vs.approvalStatus === 'rejected'
+                                              ? 'REJECTED'
+                                              : vs.approvalStatus === 'pending'
+                                              ? 'PENDING'
+                                              : 'ACTIVE'}
+                                          </span>
+                                        </>
+                                      );
+                                    })()}
                                   </div>
                                   <p className="text-[11px] text-[#333333] dark:text-[#F5F5F5] truncate">
                                     {vs.marketName} ({vs.state})
@@ -9072,12 +9704,12 @@ export const AdminDashboardPage: React.FC = () => {
                                   disabled={vendorBusy || deleteBusy}
                                   onClick={() => handleToggleStallSuspended(vs)}
                                   className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50 ${
-                                    vs.status === 'suspended'
+                                    vs.status === 'suspended' || vs.isActive === false
                                       ? 'bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90'
                                       : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D4AF37] hover:bg-[#0A0A0A]/85'
                                   }`}
                                 >
-                                  {vs.status === 'suspended' ? (
+                                  {vs.status === 'suspended' || vs.isActive === false ? (
                                     <>
                                       <PlayCircle className="h-3.5 w-3.5" />
                                       Reactivate Stall
@@ -9166,15 +9798,29 @@ export const AdminDashboardPage: React.FC = () => {
                                   <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
                                     {stDisp.mainName}
                                   </p>
-                                  <span
-                                    className={`rounded px-2 py-0.5 text-[10px] font-extrabold ${
-                                      stall.status === 'suspended'
-                                        ? 'bg-[#DC2626] text-[#FFFFFF]'
-                                        : 'bg-[#D4AF37] text-[#0A0A0A]'
-                                    }`}
-                                  >
-                                    {stall.status === 'suspended' ? 'SUSPENDED' : 'ACTIVE'}
-                                  </span>
+                                  {(() => {
+                                    const isInactive = stall.status === 'suspended' || stall.isActive === false;
+                                    const isNotApproved = stall.approvalStatus && stall.approvalStatus !== 'approved';
+                                    return (
+                                      <span
+                                        className={`rounded px-2 py-0.5 text-[10px] font-extrabold ${
+                                          isInactive
+                                            ? 'bg-[#DC2626] text-[#FFFFFF]'
+                                            : isNotApproved
+                                            ? 'bg-[#F59E0B] text-[#0A0A0A]'
+                                            : 'bg-[#D4AF37] text-[#0A0A0A]'
+                                        }`}
+                                      >
+                                        {isInactive
+                                          ? 'SUSPENDED'
+                                          : stall.approvalStatus === 'rejected'
+                                          ? 'REJECTED'
+                                          : stall.approvalStatus === 'pending'
+                                          ? 'PENDING'
+                                          : 'ACTIVE'}
+                                      </span>
+                                    );
+                                  })()}
                                 </div>
                                 <p className="text-xs text-[#333333] dark:text-[#F5F5F5] truncate">
                                   {stDisp.byline ? `${stDisp.byline} · ` : ''}
@@ -9192,12 +9838,12 @@ export const AdminDashboardPage: React.FC = () => {
                           disabled={vendorBusy || deleteBusy}
                           onClick={() => handleToggleStallSuspended(stall)}
                           className={`inline-flex items-center gap-1.5 h-10 px-3.5 rounded-lg text-xs font-extrabold cursor-pointer disabled:opacity-50 ${
-                            stall.status === 'suspended'
+                            stall.status === 'suspended' || stall.isActive === false
                               ? 'bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90'
                               : 'bg-[#0A0A0A] text-[#FFFFFF] border border-[#D4AF37] hover:bg-[#0A0A0A]/85'
                           }`}
                         >
-                          {stall.status === 'suspended' ? (
+                          {stall.status === 'suspended' || stall.isActive === false ? (
                             <>
                               <PlayCircle className="h-4 w-4" />
                               Reactivate Stall
@@ -9293,35 +9939,75 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           </Card>
 
-          {/* Filter Pills */}
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                { id: 'all', label: `All (${planPayments.length})` },
-                { id: 'pending', label: `Pending Approval (${pendingPayments.length})` },
-                {
-                  id: 'approved',
-                  label: `Approved (${planPayments.filter((p) => p.status === 'approved').length})`,
-                },
-                {
-                  id: 'rejected',
-                  label: `Rejected (${planPayments.filter((p) => p.status === 'rejected').length})`,
-                },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setPaymentFilter(opt.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
-                  paymentFilter === opt.id
-                    ? 'bg-[#D4AF37] text-[#0A0A0A]'
-                    : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+          {/* Filter Pills (Non-destructive Archive View) */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { id: 'all', label: `Active View (${activePlanPayments.length})` },
+                  { id: 'pending', label: `Pending Approval (${pendingPayments.length})` },
+                  {
+                    id: 'completed',
+                    label: `Completed (${activePlanPayments.filter((p) => p.status === 'approved' || p.status === 'rejected').length})`,
+                  },
+                  {
+                    id: 'approved',
+                    label: `Approved (${activePlanPayments.filter((p) => p.status === 'approved').length})`,
+                  },
+                  {
+                    id: 'rejected',
+                    label: `Rejected (${activePlanPayments.filter((p) => p.status === 'rejected').length})`,
+                  },
+                  {
+                    id: 'archived',
+                    label: `Archived (${archivedPlanPayments.length})`,
+                  },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPaymentFilter(opt.id)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
+                    paymentFilter === opt.id
+                      ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                      : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {paymentFilter !== 'archived' &&
+              activePlanPayments.some((p) => p.status === 'approved' || p.status === 'rejected') && (
+                <button
+                  type="button"
+                  disabled={paymentArchiveBusyId !== null}
+                  onClick={async () => {
+                    const completedIds = activePlanPayments
+                      .filter((p) => p.status === 'approved' || p.status === 'rejected')
+                      .map((p) => p.id);
+                    if (completedIds.length === 0) return;
+                    setPaymentArchiveBusyId('bulk');
+                    setPaymentError(null);
+                    try {
+                      await setRecordsArchived('payments', completedIds, true);
+                      setPaymentMsg(
+                        `Archived ${completedIds.length} completed payment record${completedIds.length === 1 ? '' : 's'} (non-destructive).`
+                      );
+                    } catch (err) {
+                      setPaymentError(err instanceof Error ? err.message : 'Unable to archive payments.');
+                    } finally {
+                      setPaymentArchiveBusyId(null);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#D4AF37]/60 text-xs font-extrabold text-[#0A0A0A] dark:text-[#D4AF37] hover:bg-[#D4AF37]/10 cursor-pointer disabled:opacity-50"
+                >
+                  <Archive className="h-3.5 w-3.5" />
+                  Archive completed (
+                  {activePlanPayments.filter((p) => p.status === 'approved' || p.status === 'rejected').length})
+                </button>
+              )}
           </div>
 
           {/* Payments List */}
@@ -9451,6 +10137,39 @@ export const AdminDashboardPage: React.FC = () => {
                           </button>
                         </>
                       )}
+                      {(isAdmin || isAppOwner) && (
+                        <button
+                          type="button"
+                          disabled={paymentArchiveBusyId === p.id}
+                          onClick={async () => {
+                            const archived = isPaymentArchived(p);
+                            setPaymentArchiveBusyId(p.id);
+                            setPaymentError(null);
+                            try {
+                              await setRecordsArchived('payments', [p.id], !archived);
+                            } catch (err) {
+                              setPaymentError(
+                                err instanceof Error ? err.message : 'Unable to update archive state.'
+                              );
+                            } finally {
+                              setPaymentArchiveBusyId(null);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[#333333]/30 text-xs font-bold text-[#0A0A0A] dark:text-[#F5F5F5] hover:border-[#D4AF37] cursor-pointer disabled:opacity-50"
+                        >
+                          {isPaymentArchived(p) ? (
+                            <>
+                              <ArchiveRestore className="h-3.5 w-3.5 text-[#D4AF37]" />
+                              Unarchive
+                            </>
+                          ) : (
+                            <>
+                              <Archive className="h-3.5 w-3.5" />
+                              Archive
+                            </>
+                          )}
+                        </button>
+                      )}
                     </div>
                   </div>
                   );
@@ -9503,49 +10222,109 @@ export const AdminDashboardPage: React.FC = () => {
 
           <VerifyReceiptBox title="Admin Verify Receipt (Anti-Fake Check)" />
 
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                { id: 'all', label: `All Safe Pay (${safePayOrders.length})` },
-                { id: 'disputed', label: `Disputed (${disputedOrders.length})` },
-                {
-                  id: 'held',
-                  label: `In Escrow (${
-                    safePayOrders.filter(
-                      (o) =>
-                        o.deliveryStatus !== 'disputed' &&
-                        o.escrowStatus !== 'on_hold_dispute' &&
-                        o.deliveryStatus !== 'confirmed_by_buyer' &&
-                        o.escrowStatus !== 'released' &&
-                        o.status !== 'cancelled'
-                    ).length
-                  })`,
-                },
-                {
-                  id: 'released',
-                  label: `Released (${
-                    safePayOrders.filter(
-                      (o) =>
-                        o.deliveryStatus === 'confirmed_by_buyer' ||
-                        o.escrowStatus === 'released'
-                    ).length
-                  })`,
-                },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setOrderDisputeFilter(opt.id)}
-                className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
-                  orderDisputeFilter === opt.id
-                    ? 'bg-[#D4AF37] text-[#0A0A0A]'
-                    : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { id: 'all', label: `Active View (${activeSafePayOrders.length})` },
+                  { id: 'disputed', label: `Disputed (${disputedOrders.length})` },
+                  {
+                    id: 'held',
+                    label: `In Escrow (${
+                      activeSafePayOrders.filter(
+                        (o) =>
+                          o.deliveryStatus !== 'disputed' &&
+                          o.escrowStatus !== 'on_hold_dispute' &&
+                          o.deliveryStatus !== 'confirmed_by_buyer' &&
+                          o.escrowStatus !== 'released' &&
+                          o.status !== 'cancelled'
+                      ).length
+                    })`,
+                  },
+                  {
+                    id: 'released',
+                    label: `Released (${
+                      activeSafePayOrders.filter(
+                        (o) =>
+                          o.deliveryStatus === 'confirmed_by_buyer' ||
+                          o.escrowStatus === 'released'
+                      ).length
+                    })`,
+                  },
+                  {
+                    id: 'completed',
+                    label: `Completed (${
+                      activeSafePayOrders.filter(
+                        (o) =>
+                          o.deliveryStatus === 'confirmed_by_buyer' ||
+                          o.escrowStatus === 'released' ||
+                          o.status === 'cancelled'
+                      ).length
+                    })`,
+                  },
+                  {
+                    id: 'archived',
+                    label: `Archived (${archivedSafePayOrders.length})`,
+                  },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setOrderDisputeFilter(opt.id)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
+                    orderDisputeFilter === opt.id
+                      ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                      : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {orderDisputeFilter !== 'archived' &&
+              activeSafePayOrders.some(
+                (o) =>
+                  o.deliveryStatus === 'confirmed_by_buyer' ||
+                  o.escrowStatus === 'released' ||
+                  o.status === 'cancelled'
+              ) && (
+                <button
+                  type="button"
+                  disabled={orderArchiveBusyId !== null}
+                  onClick={async () => {
+                    const completedIds = activeSafePayOrders
+                      .filter(
+                        (o) =>
+                          o.deliveryStatus === 'confirmed_by_buyer' ||
+                          o.escrowStatus === 'released' ||
+                          o.status === 'cancelled'
+                      )
+                      .map((o) => o.id);
+                    if (completedIds.length === 0) return;
+                    setOrderArchiveBusyId('bulk');
+                    setOrderDisputeError(null);
+                    try {
+                      await setRecordsArchived('safepay', completedIds, true);
+                      setOrderDisputeMsg(
+                        `Archived ${completedIds.length} completed/cancelled Safe Pay record${
+                          completedIds.length === 1 ? '' : 's'
+                        } (non-destructive).`
+                      );
+                    } catch (err) {
+                      setOrderDisputeError(
+                        err instanceof Error ? err.message : 'Unable to archive Safe Pay orders.'
+                      );
+                    } finally {
+                      setOrderArchiveBusyId(null);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#D4AF37]/60 text-xs font-extrabold text-[#0A0A0A] dark:text-[#D4AF37] hover:bg-[#D4AF37]/10 cursor-pointer disabled:opacity-50"
+                >
+                  <Archive className="h-3.5 w-3.5" />
+                  Archive completed
+                </button>
+              )}
           </div>
 
           <Card className="p-4 sm:p-6 space-y-4">
@@ -9770,6 +10549,41 @@ export const AdminDashboardPage: React.FC = () => {
                             <XCircle className="h-3.5 w-3.5" />
                             Cancel / Refund Buyer
                           </Button>
+                        </div>
+                      )}
+                      {(isAdmin || isAppOwner) && (
+                        <div className="flex justify-end pt-1">
+                          <button
+                            type="button"
+                            disabled={orderArchiveBusyId === ord.id}
+                            onClick={async () => {
+                              const archived = isSafePayArchived(ord);
+                              setOrderArchiveBusyId(ord.id);
+                              setOrderDisputeError(null);
+                              try {
+                                await setRecordsArchived('safepay', [ord.id], !archived);
+                              } catch (err) {
+                                setOrderDisputeError(
+                                  err instanceof Error ? err.message : 'Unable to update archive state.'
+                                );
+                              } finally {
+                                setOrderArchiveBusyId(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#333333]/30 text-xs font-bold text-[#0A0A0A] dark:text-[#F5F5F5] hover:border-[#D4AF37] cursor-pointer disabled:opacity-50"
+                          >
+                            {isSafePayArchived(ord) ? (
+                              <>
+                                <ArchiveRestore className="h-3.5 w-3.5 text-[#D4AF37]" />
+                                Unarchive Record
+                              </>
+                            ) : (
+                              <>
+                                <Archive className="h-3.5 w-3.5" />
+                                Archive Record
+                              </>
+                            )}
+                          </button>
                         </div>
                       )}
                     </div>
@@ -10631,6 +11445,78 @@ export const AdminDashboardPage: React.FC = () => {
                 </span>
               </div>
 
+              {(isAdmin || isAppOwner) && adverts.length > 0 && (
+                <div className="rounded-xl border border-[#D4AF37]/50 bg-[#0A0A0A] text-[#FFFFFF] p-3 flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedAdvertIds(adverts.map((a) => a.id))}
+                      className="h-8 px-3 rounded-lg border border-[#D4AF37] text-[#D4AF37] font-extrabold cursor-pointer hover:bg-[#D4AF37]/10"
+                    >
+                      Select all ({adverts.length})
+                    </button>
+                    {expiredAdvertList.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedAdvertIds(expiredAdvertList.map((a) => a.id))
+                        }
+                        className="h-8 px-3 rounded-lg border border-[#DC2626] text-[#FCA5A5] font-extrabold cursor-pointer hover:bg-[#DC2626]/10"
+                      >
+                        Select expired ({expiredAdvertList.length})
+                      </button>
+                    )}
+                    {adverts.some((a) => isAdvertLinkedStallDeleted(a)) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedAdvertIds(
+                            adverts
+                              .filter((a) => isAdvertLinkedStallDeleted(a))
+                              .map((a) => a.id)
+                          )
+                        }
+                        className="h-8 px-3 rounded-lg border border-[#F59E0B] text-[#FBBF24] font-extrabold cursor-pointer hover:bg-[#F59E0B]/10"
+                      >
+                        Select deleted stalls (
+                        {adverts.filter((a) => isAdvertLinkedStallDeleted(a)).length})
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={selectedAdvertIds.length === 0}
+                      onClick={() => setSelectedAdvertIds([])}
+                      className="h-8 px-3 rounded-lg border border-[#FFFFFF]/25 text-[#F5F5F5] font-bold cursor-pointer disabled:opacity-40"
+                    >
+                      Clear selection
+                    </button>
+                    <span className="font-mono text-[#D4AF37] font-bold">
+                      {selectedAdvertIds.length} selected
+                    </span>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={selectedAdvertIds.length === 0 || advertBusy}
+                    onClick={() =>
+                      setBulkConfirmState({
+                        kind: 'adverts',
+                        title: 'Delete Selected Adverts',
+                        description: `Permanently delete ${selectedAdvertIds.length} selected advert${
+                          selectedAdvertIds.length === 1 ? '' : 's'
+                        } from Supabase?`,
+                        confirmLabel: `Delete selected adverts (${selectedAdvertIds.length})`,
+                        ids: selectedAdvertIds,
+                      })
+                    }
+                    className="bg-[#DC2626] hover:bg-[#B91C1C] text-[#FFFFFF] font-extrabold text-xs"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete selected adverts ({selectedAdvertIds.length})
+                  </Button>
+                </div>
+              )}
+
               {/* Pending Payment, Active, Paused & Rejected Adverts List */}
               {(advertFilter === 'all' ||
                 advertFilter === 'pending' ||
@@ -10693,12 +11579,29 @@ export const AdminDashboardPage: React.FC = () => {
                                 ? 0
                                 : dueAmount;
                           const resolvedHref = formatAdvertHref(ad.linkOrWhatsapp);
+                          const stallDeletedForAd = isAdvertLinkedStallDeleted(ad);
+                          const isSelectedAd = selectedAdvertIds.includes(ad.id);
                           return (
                             <div
                               key={ad.id}
                               className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
                             >
                               <div className="flex items-start gap-3.5 min-w-0">
+                                {(isAdmin || isAppOwner) && (
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelectedAd}
+                                    onChange={() =>
+                                      setSelectedAdvertIds((prev) =>
+                                        prev.includes(ad.id)
+                                          ? prev.filter((id) => id !== ad.id)
+                                          : [...prev, ad.id]
+                                      )
+                                    }
+                                    aria-label={`Select advert ${ad.businessName || ad.advertiserName}`}
+                                    className="mt-2 h-4 w-4 accent-[#D4AF37] cursor-pointer shrink-0"
+                                  />
+                                )}
                                 <div className="h-20 w-28 sm:w-32 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] border border-[#333333]/25">
                                   <MarketImage
                                     src={ad.imageUrl}
@@ -10747,6 +11650,11 @@ export const AdminDashboardPage: React.FC = () => {
                                     >
                                       {computed === 'Pending' ? 'Pending Review' : computed}
                                     </span>
+                                    {stallDeletedForAd && (
+                                      <span className="rounded px-2 py-0.5 text-[10px] font-extrabold uppercase bg-[#DC2626] text-[#FFFFFF]">
+                                        STALL DELETED
+                                      </span>
+                                    )}
                                     {ad.proofOfPaymentUrl && (
                                       <span className="rounded px-2 py-0.5 text-[10px] font-extrabold uppercase bg-[#16A34A]/15 text-[#16A34A] border border-[#16A34A]/40">
                                         Proof Attached
@@ -10919,12 +11827,29 @@ export const AdminDashboardPage: React.FC = () => {
                     const amountPaid =
                       typeof ad.amountPaid === 'number' ? ad.amountPaid : monthlyFee;
                     const resolvedHref = formatAdvertHref(ad.linkOrWhatsapp);
+                    const stallDeletedForAd = isAdvertLinkedStallDeleted(ad);
+                    const isSelectedAd = selectedAdvertIds.includes(ad.id);
                     return (
                       <div
                         key={ad.id}
                         className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-4"
                       >
                         <div className="flex items-start gap-3.5 min-w-0">
+                          {(isAdmin || isAppOwner) && (
+                            <input
+                              type="checkbox"
+                              checked={isSelectedAd}
+                              onChange={() =>
+                                setSelectedAdvertIds((prev) =>
+                                  prev.includes(ad.id)
+                                    ? prev.filter((id) => id !== ad.id)
+                                    : [...prev, ad.id]
+                                )
+                              }
+                              aria-label={`Select expired advert ${ad.advertiserName}`}
+                              className="mt-2 h-4 w-4 accent-[#D4AF37] cursor-pointer shrink-0"
+                            />
+                          )}
                           <div className="h-20 w-28 sm:w-32 rounded-lg overflow-hidden shrink-0 bg-[#0A0A0A] opacity-75 border border-[#DC2626]/40">
                             <MarketImage
                               src={ad.imageUrl}
@@ -10941,6 +11866,11 @@ export const AdminDashboardPage: React.FC = () => {
                               <span className="rounded px-2 py-0.5 text-[10px] font-extrabold uppercase bg-[#DC2626] text-[#FFFFFF]">
                                 Expired
                               </span>
+                              {stallDeletedForAd && (
+                                <span className="rounded px-2 py-0.5 text-[10px] font-extrabold uppercase bg-[#DC2626] text-[#FFFFFF]">
+                                  STALL DELETED
+                                </span>
+                              )}
                               <span className="rounded px-2 py-0.5 text-[10px] font-mono font-bold bg-[#F5F5F5] dark:bg-[#333333] text-[#0A0A0A] dark:text-[#FFFFFF]">
                                 Amount Paid: {formatNaira(amountPaid)}
                               </span>
@@ -11813,6 +12743,79 @@ export const AdminDashboardPage: React.FC = () => {
             </p>
           </div>
 
+          {marketDayBulkErr && (
+            <div
+              role="alert"
+              className="rounded-lg border border-[#DC2626] bg-[#DC2626]/10 px-3 py-2 text-xs font-bold text-[#DC2626] dark:text-[#F87171]"
+            >
+              {marketDayBulkErr}
+            </div>
+          )}
+          {marketDayBulkMsg && (
+            <div className="rounded-lg border border-[#25D366] bg-[#25D366]/10 px-3 py-2 text-xs font-bold text-[#15803D] dark:text-[#4ADE80] flex items-center gap-2">
+              <Check className="h-4 w-4 shrink-0" />
+              <span>{marketDayBulkMsg}</span>
+            </div>
+          )}
+
+          {(isAdmin || isAppOwner) && (() => {
+            const customDays = MARKET_DAYS.filter((d) =>
+              Boolean((marketDayPictures[d] || '').trim())
+            );
+            return (
+              <div className="rounded-xl border border-[#D4AF37]/50 bg-[#0A0A0A] text-[#FFFFFF] p-3 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    disabled={customDays.length === 0}
+                    onClick={() => setSelectedMarketDays(customDays)}
+                    className="h-8 px-3 rounded-lg border border-[#D4AF37] text-[#D4AF37] font-extrabold cursor-pointer hover:bg-[#D4AF37]/10 disabled:opacity-40"
+                  >
+                    Select custom ({customDays.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedMarketDays([...MARKET_DAYS])}
+                    className="h-8 px-3 rounded-lg border border-[#FFFFFF]/30 text-[#FFFFFF] font-bold cursor-pointer hover:border-[#D4AF37]"
+                  >
+                    Select all (4)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={selectedMarketDays.length === 0}
+                    onClick={() => setSelectedMarketDays([])}
+                    className="h-8 px-3 rounded-lg border border-[#FFFFFF]/25 text-[#F5F5F5] font-bold cursor-pointer disabled:opacity-40"
+                  >
+                    Clear selection
+                  </button>
+                  <span className="font-mono text-[#D4AF37] font-bold">
+                    {selectedMarketDays.length} selected
+                  </span>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={selectedMarketDays.length === 0}
+                  onClick={() =>
+                    setBulkConfirmState({
+                      kind: 'market_days',
+                      title: 'Delete Selected Market Day Pictures',
+                      description: `Clear custom pictures for ${selectedMarketDays.length} selected market day${
+                        selectedMarketDays.length === 1 ? '' : 's'
+                      } (${selectedMarketDays.join(', ')}) and restore default photos?`,
+                      confirmLabel: `Delete selected pictures (${selectedMarketDays.length})`,
+                      ids: selectedMarketDays,
+                    })
+                  }
+                  className="bg-[#DC2626] hover:bg-[#B91C1C] text-[#FFFFFF] font-extrabold text-xs"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete selected pictures ({selectedMarketDays.length})
+                </Button>
+              </div>
+            );
+          })()}
+
           <div className="divide-y divide-[#E5E5E5] dark:divide-[#333333]">
             {MARKET_DAYS.map((day) => {
               const savedCustom = (marketDayPictures[day] || '').trim();
@@ -11824,6 +12827,7 @@ export const AdminDashboardPage: React.FC = () => {
               const rowMsg = marketDayMsg[day];
               const rowErr = marketDayErr[day];
               const rowNote = marketDayUploadNote[day];
+              const isSelectedDay = selectedMarketDays.includes(day);
 
               return (
                 <div
@@ -11832,6 +12836,21 @@ export const AdminDashboardPage: React.FC = () => {
                 >
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div className="flex items-center gap-3.5 min-w-0">
+                      {(isAdmin || isAppOwner) && (
+                        <input
+                          type="checkbox"
+                          checked={isSelectedDay}
+                          onChange={() =>
+                            setSelectedMarketDays((prev) =>
+                              prev.includes(day)
+                                ? prev.filter((d) => d !== day)
+                                : [...prev, day]
+                            )
+                          }
+                          aria-label={`Select ${day} market day picture`}
+                          className="h-4 w-4 accent-[#D4AF37] cursor-pointer shrink-0"
+                        />
+                      )}
                       <div className="relative h-20 w-28 sm:h-24 sm:w-32 shrink-0 overflow-hidden rounded-xl border-2 border-[#D4AF37] bg-[#0A0A0A]">
                         <img
                           src={thumbnailSrc}
@@ -11953,16 +12972,87 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           )}
 
+          {/* Non-destructive Archive / Status Filter Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-2">
+              {(
+                [
+                  { id: 'all', label: `Active View (${activeKycSubmissions.length})` },
+                  {
+                    id: 'pending',
+                    label: `Pending (${activeKycSubmissions.filter((r) => r.status === 'pending').length})`,
+                  },
+                  {
+                    id: 'completed',
+                    label: `Verified (${activeKycSubmissions.filter((r) => r.status === 'verified').length})`,
+                  },
+                  {
+                    id: 'rejected',
+                    label: `Rejected (${activeKycSubmissions.filter((r) => r.status === 'rejected').length})`,
+                  },
+                  {
+                    id: 'archived',
+                    label: `Archived (${archivedKycSubmissions.length + archivedBankInquiries.length + archivedLoanApps.length})`,
+                  },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setKycFilter(opt.id)}
+                  className={`px-3.5 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
+                    kycFilter === opt.id
+                      ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                      : 'bg-[#F5F5F5] dark:bg-[#333333] text-[#333333] dark:text-[#F5F5F5]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            {kycFilter !== 'archived' &&
+              activeKycSubmissions.some((r) => r.status === 'verified' || r.status === 'rejected') && (
+                <button
+                  type="button"
+                  disabled={kycArchiveBusyId !== null}
+                  onClick={async () => {
+                    const doneIds = activeKycSubmissions
+                      .filter((r) => r.status === 'verified' || r.status === 'rejected')
+                      .map((r) => r.vendorId);
+                    if (doneIds.length === 0) return;
+                    setKycArchiveBusyId('bulk');
+                    setKycModerationError(null);
+                    try {
+                      await setRecordsArchived('kyc', doneIds, true);
+                      setKycModerationMsg(
+                        `Archived ${doneIds.length} reviewed KYC record${doneIds.length === 1 ? '' : 's'} (non-destructive).`
+                      );
+                    } catch (err) {
+                      setKycModerationError(
+                        err instanceof Error ? err.message : 'Unable to archive KYC records.'
+                      );
+                    } finally {
+                      setKycArchiveBusyId(null);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#D4AF37]/60 text-xs font-extrabold text-[#0A0A0A] dark:text-[#D4AF37] hover:bg-[#D4AF37]/10 cursor-pointer disabled:opacity-50"
+                >
+                  <Archive className="h-3.5 w-3.5" />
+                  Archive reviewed KYC
+                </button>
+              )}
+          </div>
+
           {/* Vendor KYC Submissions */}
           <Card className="p-5 sm:p-6 border border-[#E5E7EB] dark:border-[#262626] bg-[#FFFFFF] dark:bg-[#111111] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
                   <BadgeCheck className="h-5 w-5 text-[#16A34A]" />
-                  Vendor KYC Verification Records ({kycSubmissionList.length})
+                  Vendor KYC Verification Records ({filteredKycSubmissions.length})
                 </h2>
                 <p className="text-xs text-[#4B5563] dark:text-[#9CA3AF]">
-                  Review masked NIN (last 4 digits), stall photo uploads, and phone verification status.
+                  Review masked NIN (last 4 digits), stall photo uploads, and phone verification status. KYC records are never hard-deleted — use Archive to clean up active view.
                 </p>
               </div>
               <span className="text-xs font-bold text-[#16A34A]">
@@ -11970,106 +13060,141 @@ export const AdminDashboardPage: React.FC = () => {
               </span>
             </div>
 
-            {kycSubmissionList.length === 0 ? (
+            {filteredKycSubmissions.length === 0 ? (
               <div className="rounded-lg border border-dashed border-[#D1D5DB] dark:border-[#333333] p-6 text-center text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-                No custom vendor KYC submissions yet. Vendors can submit NIN + Shop Photo + Phone verification from their Vendor Dashboard.
+                No vendor KYC records in this filter.
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {kycSubmissionList.map((rec) => (
-                  <div
-                    key={rec.vendorId}
-                    className="rounded-xl border border-[#E5E7EB] dark:border-[#262626] bg-[#F9FAFB] dark:bg-[#0A0A0A] p-4 space-y-3"
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-center gap-3 min-w-0">
-                        {rec.shopPhotoUrl ? (
-                          <img
-                            src={rec.shopPhotoUrl}
-                            alt={rec.stallName || rec.vendorName}
-                            className="h-12 w-12 rounded-lg object-cover border border-[#E5E7EB] dark:border-[#333333] shrink-0"
-                          />
-                        ) : (
-                          <div className="h-12 w-12 rounded-lg bg-[#E5E7EB] dark:bg-[#262626] flex items-center justify-center shrink-0">
-                            <Store className="h-5 w-5 text-[#6B7280]" />
+                {filteredKycSubmissions.map((rec) => {
+                  const isRecArchived = isKycArchived(rec.vendorId, rec.archived);
+                  return (
+                    <div
+                      key={rec.vendorId}
+                      className="rounded-xl border border-[#E5E7EB] dark:border-[#262626] bg-[#F9FAFB] dark:bg-[#0A0A0A] p-4 space-y-3"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          {rec.shopPhotoUrl ? (
+                            <img
+                              src={rec.shopPhotoUrl}
+                              alt={rec.stallName || rec.vendorName}
+                              className="h-12 w-12 rounded-lg object-cover border border-[#E5E7EB] dark:border-[#333333] shrink-0"
+                            />
+                          ) : (
+                            <div className="h-12 w-12 rounded-lg bg-[#E5E7EB] dark:bg-[#262626] flex items-center justify-center shrink-0">
+                              <Store className="h-5 w-5 text-[#6B7280]" />
+                            </div>
+                          )}
+                          <div className="min-w-0">
+                            <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                              {rec.stallName || rec.vendorName}
+                            </p>
+                            <p className="text-[11px] text-[#4B5563] dark:text-[#9CA3AF] truncate">
+                              {rec.vendorName} · {rec.phone}
+                            </p>
+                            <p className="text-[11px] font-mono font-bold text-[#15803D] dark:text-[#4ADE80] mt-0.5">
+                              NIN ****{rec.ninLast4} · Phone {rec.phoneVerified ? 'Verified' : 'Unverified'}
+                            </p>
                           </div>
-                        )}
-                        <div className="min-w-0">
-                          <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
-                            {rec.stallName || rec.vendorName}
-                          </p>
-                          <p className="text-[11px] text-[#4B5563] dark:text-[#9CA3AF] truncate">
-                            {rec.vendorName} · {rec.phone}
-                          </p>
-                          <p className="text-[11px] font-mono font-bold text-[#15803D] dark:text-[#4ADE80] mt-0.5">
-                            NIN ****{rec.ninLast4} · Phone {rec.phoneVerified ? 'Verified' : 'Unverified'}
-                          </p>
                         </div>
+                        {rec.status === 'verified' ? (
+                          <VerifiedVendorBadge compact />
+                        ) : (
+                          <span className="text-[11px] font-extrabold uppercase text-[#D97706]">
+                            {rec.status}
+                          </span>
+                        )}
                       </div>
-                      {rec.status === 'verified' ? (
-                        <VerifiedVendorBadge compact />
-                      ) : (
-                        <span className="text-[11px] font-extrabold uppercase text-[#D97706]">
-                          {rec.status}
-                        </span>
-                      )}
-                    </div>
 
-                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB] dark:border-[#262626]">
-                      {rec.status !== 'verified' && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          disabled={kycBusyVendorId === rec.vendorId}
-                          onClick={async () => {
-                            setKycModerationError(null);
-                            setKycModerationMsg(null);
-                            setKycBusyVendorId(rec.vendorId);
-                            try {
-                              await adminReviewVendorKyc(rec.vendorId, 'verified');
-                              setKycModerationMsg(`Verified KYC badge approved for ${rec.stallName || rec.vendorName}.`);
-                            } catch (err) {
-                              setKycModerationError(err instanceof Error ? err.message : 'Unable to verify KYC.');
-                            } finally {
-                              setKycBusyVendorId(null);
-                            }
-                          }}
-                          className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold text-xs"
-                        >
-                          Approve Verified Badge
-                        </Button>
-                      )}
-                      {rec.status !== 'rejected' && (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          disabled={kycBusyVendorId === rec.vendorId}
-                          onClick={async () => {
-                            setKycModerationError(null);
-                            setKycModerationMsg(null);
-                            setKycBusyVendorId(rec.vendorId);
-                            try {
-                              await adminReviewVendorKyc(
-                                rec.vendorId,
-                                'rejected',
-                                'Please re-upload clearer shop photo or valid NIN'
-                              );
-                              setKycModerationMsg(`KYC revoked/rejected for ${rec.stallName || rec.vendorName}.`);
-                            } catch (err) {
-                              setKycModerationError(err instanceof Error ? err.message : 'Unable to reject KYC.');
-                            } finally {
-                              setKycBusyVendorId(null);
-                            }
-                          }}
-                          className="border-[#DC2626]/40 text-[#DC2626] hover:bg-[#DC2626]/10 font-bold text-xs"
-                        >
-                          Revoke / Reject
-                        </Button>
-                      )}
+                      <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-[#E5E7EB] dark:border-[#262626]">
+                        {rec.status !== 'verified' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            disabled={kycBusyVendorId === rec.vendorId}
+                            onClick={async () => {
+                              setKycModerationError(null);
+                              setKycModerationMsg(null);
+                              setKycBusyVendorId(rec.vendorId);
+                              try {
+                                await adminReviewVendorKyc(rec.vendorId, 'verified');
+                                setKycModerationMsg(`Verified KYC badge approved for ${rec.stallName || rec.vendorName}.`);
+                              } catch (err) {
+                                setKycModerationError(err instanceof Error ? err.message : 'Unable to verify KYC.');
+                              } finally {
+                                setKycBusyVendorId(null);
+                              }
+                            }}
+                            className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold text-xs"
+                          >
+                            Approve Verified Badge
+                          </Button>
+                        )}
+                        {rec.status !== 'rejected' && (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={kycBusyVendorId === rec.vendorId}
+                            onClick={async () => {
+                              setKycModerationError(null);
+                              setKycModerationMsg(null);
+                              setKycBusyVendorId(rec.vendorId);
+                              try {
+                                await adminReviewVendorKyc(
+                                  rec.vendorId,
+                                  'rejected',
+                                  'Please re-upload clearer shop photo or valid NIN'
+                                );
+                                setKycModerationMsg(`KYC revoked/rejected for ${rec.stallName || rec.vendorName}.`);
+                              } catch (err) {
+                                setKycModerationError(err instanceof Error ? err.message : 'Unable to reject KYC.');
+                              } finally {
+                                setKycBusyVendorId(null);
+                              }
+                            }}
+                            className="border-[#DC2626]/40 text-[#DC2626] hover:bg-[#DC2626]/10 font-bold text-xs"
+                          >
+                            Revoke / Reject
+                          </Button>
+                        )}
+                        {(isAdmin || isAppOwner) && (
+                          <button
+                            type="button"
+                            disabled={kycArchiveBusyId === rec.vendorId}
+                            onClick={async () => {
+                              setKycArchiveBusyId(rec.vendorId);
+                              setKycModerationError(null);
+                              try {
+                                await setRecordsArchived('kyc', [rec.vendorId], !isRecArchived);
+                              } catch (err) {
+                                setKycModerationError(
+                                  err instanceof Error ? err.message : 'Unable to update archive status.'
+                                );
+                              } finally {
+                                setKycArchiveBusyId(null);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border border-[#333333]/30 text-xs font-bold text-[#0A0A0A] dark:text-[#F5F5F5] hover:border-[#D4AF37] cursor-pointer disabled:opacity-50"
+                          >
+                            {isRecArchived ? (
+                              <>
+                                <ArchiveRestore className="h-3.5 w-3.5 text-[#D4AF37]" />
+                                Unarchive
+                              </>
+                            ) : (
+                              <>
+                                <Archive className="h-3.5 w-3.5" />
+                                Archive
+                              </>
+                            )}
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
           </Card>
@@ -12079,35 +13204,68 @@ export const AdminDashboardPage: React.FC = () => {
             <Card className="p-5 sm:p-6 border border-[#E5E7EB] dark:border-[#262626] bg-[#FFFFFF] dark:bg-[#111111] space-y-4">
               <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
                 <Landmark className="h-4 w-4 text-[#16A34A]" />
-                Partner Bank Inquiries ({bankPartnerInquiries.length})
+                Partner Bank Inquiries ({displayedBankInquiries.length})
               </h3>
-              {bankPartnerInquiries.length === 0 ? (
+              {displayedBankInquiries.length === 0 ? (
                 <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-                  No bank inquiries submitted yet via /partners.
+                  No bank inquiries in this filter.
                 </p>
               ) : (
                 <div className="space-y-2.5">
-                  {bankPartnerInquiries.map((inq) => (
-                    <div
-                      key={inq.id}
-                      className="rounded-lg border border-[#E5E7EB] dark:border-[#262626] bg-[#F9FAFB] dark:bg-[#0A0A0A] p-3 text-xs space-y-1"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                          {inq.bankName}
-                        </span>
-                        <span className="font-bold text-[#16A34A]">{inq.interest}</span>
-                      </div>
-                      <p className="text-[#4B5563] dark:text-[#9CA3AF]">
-                        {inq.contactPerson} · {inq.email}
-                      </p>
-                      {inq.notes && (
-                        <p className="text-[#374151] dark:text-[#D1D5DB] pt-1 border-t border-[#E5E7EB] dark:border-[#262626]">
-                          {inq.notes}
+                  {displayedBankInquiries.map((inq) => {
+                    const key = `inq_${inq.id}`;
+                    const archived = isKycArchived(key, inq.archived);
+                    return (
+                      <div
+                        key={inq.id}
+                        className="rounded-lg border border-[#E5E7EB] dark:border-[#262626] bg-[#F9FAFB] dark:bg-[#0A0A0A] p-3 text-xs space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            {inq.bankName}
+                          </span>
+                          <span className="font-bold text-[#16A34A]">{inq.interest}</span>
+                        </div>
+                        <p className="text-[#4B5563] dark:text-[#9CA3AF]">
+                          {inq.contactPerson} · {inq.email}
                         </p>
-                      )}
-                    </div>
-                  ))}
+                        {inq.notes && (
+                          <p className="text-[#374151] dark:text-[#D1D5DB] pt-1 border-t border-[#E5E7EB] dark:border-[#262626]">
+                            {inq.notes}
+                          </p>
+                        )}
+                        {(isAdmin || isAppOwner) && (
+                          <div className="flex justify-end pt-1">
+                            <button
+                              type="button"
+                              disabled={kycArchiveBusyId === key}
+                              onClick={async () => {
+                                setKycArchiveBusyId(key);
+                                try {
+                                  await setRecordsArchived('kyc', [key], !archived);
+                                } finally {
+                                  setKycArchiveBusyId(null);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0A0A0A] dark:text-[#D4AF37] hover:underline cursor-pointer"
+                            >
+                              {archived ? (
+                                <>
+                                  <ArchiveRestore className="h-3 w-3" />
+                                  Unarchive
+                                </>
+                              ) : (
+                                <>
+                                  <Archive className="h-3 w-3" />
+                                  Archive
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </Card>
@@ -12115,36 +13273,69 @@ export const AdminDashboardPage: React.FC = () => {
             <Card className="p-5 sm:p-6 border border-[#E5E7EB] dark:border-[#262626] bg-[#FFFFFF] dark:bg-[#111111] space-y-4">
               <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
                 <TrendingUp className="h-4 w-4 text-[#16A34A]" />
-                Verified Vendor Loan Applications ({vendorLoanApplications.length})
+                Verified Vendor Loan Applications ({displayedLoanApps.length})
               </h3>
-              {vendorLoanApplications.length === 0 ? (
+              {displayedLoanApps.length === 0 ? (
                 <p className="text-xs text-[#6B7280] dark:text-[#9CA3AF]">
-                  No vendor working-capital loan applications submitted yet via /partners#vendor-loans.
+                  No vendor working-capital loan applications in this filter.
                 </p>
               ) : (
                 <div className="space-y-2.5">
-                  {vendorLoanApplications.map((app) => (
-                    <div
-                      key={app.id}
-                      className="rounded-lg border border-[#E5E7EB] dark:border-[#262626] bg-[#F9FAFB] dark:bg-[#0A0A0A] p-3 text-xs space-y-1"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                          {app.stallName || app.vendorName}
-                        </span>
-                        <span className="font-mono font-extrabold text-[#16A34A] tabular-nums">
-                          {formatNaira(app.requestedAmountNaira)}
-                        </span>
+                  {displayedLoanApps.map((app) => {
+                    const key = `loan_${app.id}`;
+                    const archived = isKycArchived(key, app.archived);
+                    return (
+                      <div
+                        key={app.id}
+                        className="rounded-lg border border-[#E5E7EB] dark:border-[#262626] bg-[#F9FAFB] dark:bg-[#0A0A0A] p-3 text-xs space-y-1.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                            {app.stallName || app.vendorName}
+                          </span>
+                          <span className="font-mono font-extrabold text-[#16A34A] tabular-nums">
+                            {formatNaira(app.requestedAmountNaira)}
+                          </span>
+                        </div>
+                        <p className="text-[#4B5563] dark:text-[#9CA3AF]">
+                          {app.phone} · Term: {app.repaymentMonths} months · Monthly Sales:{' '}
+                          {formatNaira(app.monthlySalesNaira)}
+                        </p>
+                        <p className="text-[#374151] dark:text-[#D1D5DB]">
+                          Purpose: {app.purpose}
+                        </p>
+                        {(isAdmin || isAppOwner) && (
+                          <div className="flex justify-end pt-1">
+                            <button
+                              type="button"
+                              disabled={kycArchiveBusyId === key}
+                              onClick={async () => {
+                                setKycArchiveBusyId(key);
+                                try {
+                                  await setRecordsArchived('kyc', [key], !archived);
+                                } finally {
+                                  setKycArchiveBusyId(null);
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0A0A0A] dark:text-[#D4AF37] hover:underline cursor-pointer"
+                            >
+                              {archived ? (
+                                <>
+                                  <ArchiveRestore className="h-3 w-3" />
+                                  Unarchive
+                                </>
+                              ) : (
+                                <>
+                                  <Archive className="h-3 w-3" />
+                                  Archive
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        )}
                       </div>
-                      <p className="text-[#4B5563] dark:text-[#9CA3AF]">
-                        {app.phone} · Term: {app.repaymentMonths} months · Monthly Sales:{' '}
-                        {formatNaira(app.monthlySalesNaira)}
-                      </p>
-                      <p className="text-[#374151] dark:text-[#D1D5DB]">
-                        Purpose: {app.purpose}
-                      </p>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </Card>
@@ -13361,6 +14552,61 @@ export const AdminDashboardPage: React.FC = () => {
               >
                 <Trash2 className="h-4 w-4" />
                 {deleteVendorBusy ? 'Deleting from Supabase...' : 'Yes, Delete Vendor'}
+              </button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Shared Admin Bulk Cleanup Confirmation Modal */}
+      <Dialog
+        open={Boolean(bulkConfirmState)}
+        onOpenChange={(open) => {
+          if (!open && !bulkConfirmBusy) setBulkConfirmState(null);
+        }}
+      >
+        <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#DC2626]">
+          <div className="bg-[#0A0A0A] text-[#FFFFFF] px-6 py-4 border-b border-[#D4AF37]">
+            <DialogHeader>
+              <DialogTitle className="flex items-center gap-2 text-[#FFFFFF] text-lg font-extrabold">
+                <AlertTriangle className="h-5 w-5 text-[#DC2626]" />
+                {bulkConfirmState?.title || 'Confirm Bulk Cleanup'}
+              </DialogTitle>
+              <DialogDescription className="text-xs text-[#FFFFFF]/80">
+                Admin Bulk Action Confirmation ({bulkConfirmState?.ids.length || 0} selected)
+              </DialogDescription>
+            </DialogHeader>
+          </div>
+
+          <div className="p-6 space-y-4 bg-[#FFFFFF] dark:bg-[#0A0A0A]">
+            <p className="text-sm sm:text-base font-bold text-[#0A0A0A] dark:text-[#FFFFFF] leading-relaxed">
+              {bulkConfirmState?.description}
+            </p>
+            {bulkConfirmState?.warningNote && (
+              <div className="rounded-lg border border-[#D4AF37]/60 bg-[#D4AF37]/10 px-3.5 py-2.5 text-xs font-semibold text-[#0A0A0A] dark:text-[#F5F5F5]">
+                {bulkConfirmState.warningNote}
+              </div>
+            )}
+
+            <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-1">
+              <button
+                type="button"
+                disabled={bulkConfirmBusy}
+                onClick={() => setBulkConfirmState(null)}
+                className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#E5E5E5] hover:bg-[#D4D4D4] text-[#0A0A0A] text-sm font-bold cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={bulkConfirmBusy}
+                onClick={executeBulkCleanupConfirm}
+                className="inline-flex items-center justify-center gap-2 h-11 px-5 rounded-lg bg-[#DC2626] hover:bg-[#DC2626]/90 text-[#FFFFFF] text-sm font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" />
+                {bulkConfirmBusy
+                  ? 'Processing...'
+                  : bulkConfirmState?.confirmLabel || 'Confirm Delete'}
               </button>
             </div>
           </div>

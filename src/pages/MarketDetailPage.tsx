@@ -27,7 +27,7 @@ import {
 } from '../lib/igboCalendar';
 import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, isVendorUploadedPhoto, resolveProductImage } from '../lib/trendingMedia';
-import { formatNaira } from '../lib/utils';
+import { formatNaira, isStallPubliclyVisible } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
 import { MarketCoverVisual, MarketImage } from '../components/MarketImage';
 import { LivePriceCarousel } from '../components/LivePriceCarousel';
@@ -103,7 +103,7 @@ export const MarketDetailPage: React.FC = () => {
     if (!market) return [];
     return stalls.filter((s) => {
       if (s.marketId !== market.id) return false;
-      if (s.status !== 'active' || s.approvalStatus === 'pending' || s.approvalStatus === 'rejected') return false;
+      if (!isStallPubliclyVisible(s)) return false;
       const ownerVendor = vendors.find((v) => v.id === (s.vendorId || s.ownerId));
       if (
         ownerVendor &&
@@ -124,7 +124,7 @@ export const MarketDetailPage: React.FC = () => {
         if (si.marketId !== market.id) return false;
         if (si.status !== 'active' || si.hiddenByAdmin) return false;
         const stall = activeStallMap.get(si.stallId) || stalls.find((s) => s.id === si.stallId);
-        if (!stall || stall.status !== 'active' || stall.approvalStatus === 'pending' || stall.approvalStatus === 'rejected') return false;
+        if (!isStallPubliclyVisible(stall)) return false;
         const ownerVendor = vendors.find((v) => v.id === (stall.vendorId || stall.ownerId));
         if (
           ownerVendor &&
@@ -184,6 +184,8 @@ export const MarketDetailPage: React.FC = () => {
       .filter((p) => {
         if (p.marketId !== market.id || p.status !== 'active') return false;
         if (!(Number(p.price) > 0)) return false;
+        const parentStall = stalls.find((s) => s.id === p.stallId);
+        if (!isStallPubliclyVisible(parentStall)) return false;
         return !coveredNames.has(p.itemName.trim().toLowerCase());
       })
       .map((p) => {
@@ -696,9 +698,10 @@ export const MarketDetailPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {sameTownMarkets.map((other) => {
               const otherTown = other.town || resolveMarketTown(other);
-              const otherCount = stallItems.filter(
-                (si) => si.marketId === other.id && si.status === 'active' && !si.hiddenByAdmin
-              ).length;
+              const otherCount = stallItems.filter((si) => {
+                if (si.marketId !== other.id || si.status !== 'active' || si.hiddenByAdmin) return false;
+                return isStallPubliclyVisible(stalls.find((s) => s.id === si.stallId));
+              }).length;
               const otherSched = getMarketScheduleSummary(other);
               return (
                 <Link
@@ -761,9 +764,10 @@ export const MarketDetailPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {sameLgaMarkets.map((other) => {
               const otherTown = other.town || resolveMarketTown(other);
-              const otherCount = stallItems.filter(
-                (si) => si.marketId === other.id && si.status === 'active' && !si.hiddenByAdmin
-              ).length;
+              const otherCount = stallItems.filter((si) => {
+                if (si.marketId !== other.id || si.status !== 'active' || si.hiddenByAdmin) return false;
+                return isStallPubliclyVisible(stalls.find((s) => s.id === si.stallId));
+              }).length;
               const otherSched = getMarketScheduleSummary(other);
               return (
                 <Link
@@ -826,9 +830,10 @@ export const MarketDetailPage: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             {nearbyStateMarkets.map((other) => {
               const otherTown = other.town || resolveMarketTown(other);
-              const otherCount = stallItems.filter(
-                (si) => si.marketId === other.id && si.status === 'active' && !si.hiddenByAdmin
-              ).length;
+              const otherCount = stallItems.filter((si) => {
+                if (si.marketId !== other.id || si.status !== 'active' || si.hiddenByAdmin) return false;
+                return isStallPubliclyVisible(stalls.find((s) => s.id === si.stallId));
+              }).length;
               const otherSched = getMarketScheduleSummary(other);
               return (
                 <Link

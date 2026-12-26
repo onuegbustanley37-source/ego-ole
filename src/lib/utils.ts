@@ -43,6 +43,18 @@ export function makeEmailAdminDocId(email: string): string {
 
 import type { Advert, AdvertComputedStatus, Stall, StallLocationType } from '../types/market';
 
+export function isStallPubliclyVisible<
+  T extends Pick<Stall, 'approvalStatus' | 'isActive' | 'status' | 'isDeleted'>
+>(stall?: T | null): stall is T {
+  if (!stall || stall.isDeleted) return false;
+  const approval = String(stall.approvalStatus || '').toLowerCase();
+  const active =
+    typeof stall.isActive === 'boolean'
+      ? stall.isActive && stall.status === 'active'
+      : stall.status === 'active';
+  return approval === 'approved' && active;
+}
+
 export function makeStallSlug(name: string, fallbackId?: string): string {
   const base = name
     .trim()

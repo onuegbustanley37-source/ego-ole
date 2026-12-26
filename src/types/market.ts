@@ -20,7 +20,7 @@ export interface CategoryRecord {
   id: string;
   name: string;
   normalizedKey: string;
-  status: 'official' | 'suggested' | 'merged';
+  status: 'official' | 'suggested' | 'merged' | 'rejected';
   mergedInto?: string;
   suggestedBy?: string;
   ownerId: string;
@@ -137,6 +137,7 @@ export interface Stall {
   deliveryOtherSEFee?: number;
   deliveryNote?: string;
   status: 'active' | 'pending' | 'suspended' | 'archived';
+  isActive?: boolean;
   ownerId: string;
   updatedAtMs?: number;
   kycStatus?: VendorKycStatus;
@@ -370,6 +371,8 @@ export interface VendorKycSubmission {
   reviewedAtMs?: number;
   reviewedBy?: string;
   reviewNote?: string;
+  archived?: boolean;
+  archivedAtMs?: number;
 }
 
 export type BankPartnerInterestType = 'Loans' | 'Payments' | 'Escrow';
@@ -383,6 +386,8 @@ export interface BankPartnerInquiry {
   notes?: string;
   status: 'new' | 'contacted';
   createdAtMs: number;
+  archived?: boolean;
+  archivedAtMs?: number;
 }
 
 export interface VendorLoanApplication {
@@ -398,6 +403,8 @@ export interface VendorLoanApplication {
   verifiedVendor: boolean;
   status: 'submitted' | 'under_review' | 'approved' | 'declined';
   createdAtMs: number;
+  archived?: boolean;
+  archivedAtMs?: number;
 }
 
 export interface VendorPayoutBankDetails {
@@ -480,6 +487,8 @@ export interface Order {
   verificationCode?: string;
   paymentReference?: string;
   paymentVerifiedBy?: string;
+  archived?: boolean;
+  archivedAtMs?: number;
 }
 
 export type BuiltInVendorPlanId = 'starter' | 'daily' | 'weekly' | 'pro' | 'premium';
@@ -582,7 +591,17 @@ export interface PlanPayment {
   reviewedBy?: string;
   ownerId: string;
   createdAt?: unknown;
+  archived?: boolean;
+  archivedAtMs?: number;
 }
+
+export type AdminArchiveScope =
+  | 'payments'
+  | 'safepay'
+  | 'kyc'
+  | 'security';
+
+export type AdminArchivedRegistry = Record<AdminArchiveScope, Record<string, string | number>>;
 
 export type TransactionPaymentStatus =
   | 'pending'
@@ -616,6 +635,8 @@ export interface TransactionLedgerRecord {
   refundStatus: TransactionRefundStatus;
   createdAt: string;
   updatedAtMs?: number;
+  archived?: boolean;
+  archivedAtMs?: number;
 }
 
 export interface CartItem {

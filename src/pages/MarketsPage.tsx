@@ -13,6 +13,7 @@ import {
   MARKET_DAYS,
 } from '../lib/igboCalendar';
 import { MarketDay, SECityFilter } from '../types/market';
+import { isStallPubliclyVisible } from '../lib/utils';
 import { MarketCoverVisual } from '../components/MarketImage';
 import { OfflinePricesBadge } from '../components/OfflineIndicator';
 import { Button } from '../components/ui/button';
@@ -337,10 +338,14 @@ export const MarketsPage: React.FC = () => {
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
               {(showAllMarkets ? filteredMarkets : filteredMarkets.slice(0, visibleLimit)).map((mkt) => {
                 const mTown = mkt.town || resolveMarketTown(mkt);
-                const stallCount = stalls.filter((s) => s.marketId === mkt.id && s.status === 'active' && s.approvalStatus !== 'pending' && s.approvalStatus !== 'rejected').length;
-                const livePriceCount = stallItems.filter(
-                  (si) => si.marketId === mkt.id && si.status === 'active' && !si.hiddenByAdmin
+                const stallCount = stalls.filter(
+                  (s) => s.marketId === mkt.id && isStallPubliclyVisible(s)
                 ).length;
+                const livePriceCount = stallItems.filter((si) => {
+                  if (si.marketId !== mkt.id || si.status !== 'active' || si.hiddenByAdmin) return false;
+                  const parent = stalls.find((s) => s.id === si.stallId);
+                  return isStallPubliclyVisible(parent);
+                }).length;
                 const sched = getMarketScheduleSummary(mkt, now);
                 const isNotifying = userNotificationPrefs.notifyMarketIds.includes(mkt.id);
 

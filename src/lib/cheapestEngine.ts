@@ -14,6 +14,7 @@ import {
 import { resolveMarketCity } from '../data/igboMarkets';
 import { normalizeCategoryKey } from './categoryUtils';
 import { getEffectivePriceBounds } from './pricingUtils';
+import { isStallPubliclyVisible } from './utils';
 
 export interface RankedItemOffer {
   itemId: string;
@@ -181,7 +182,7 @@ export function rankCheapestItems(
       continue;
     }
     const stall = stallById.get(si.stallId);
-    if (!stall || stall.status !== 'active' || stall.approvalStatus === 'rejected') continue;
+    if (!isStallPubliclyVisible(stall)) continue;
     const mkt = si.marketId ? marketById.get(si.marketId) : undefined;
     const resolvedItemId = si.itemId || `item_${si.id}`;
     const resolvedState = (si.state || stall.state || mkt?.state || '') as SEState | '';
@@ -229,7 +230,7 @@ export function rankCheapestItems(
     const numericPrice = Number(pr.price);
     if (!Number.isFinite(numericPrice) || numericPrice <= 0) continue;
     const stall = stallById.get(pr.stallId);
-    if (!stall || stall.status !== 'active' || stall.approvalStatus === 'rejected') continue;
+    if (!isStallPubliclyVisible(stall)) continue;
     const mkt = pr.marketId ? marketById.get(pr.marketId) : undefined;
     const resolvedItemId = pr.itemId || `item_${pr.id}`;
     pushOffer(resolvedItemId, pr.itemName, pr.category, pr.unit, {

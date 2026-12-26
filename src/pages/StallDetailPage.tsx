@@ -83,6 +83,7 @@ import {
   getStallLocationBadgeText,
   getStoreDisplayInfo,
   isOnlineStall,
+  isStallPubliclyVisible,
   makeStallSlug,
 } from '../lib/utils';
 import { getVendorTrustSummary } from '../lib/trustAndWallet';
@@ -250,7 +251,7 @@ export const StallDetailPage: React.FC = () => {
   const isHiddenStall =
     !stall ||
     isExpiredForPublic ||
-    ((stall.status !== 'active' || stall.approvalStatus === 'pending' || stall.approvalStatus === 'rejected') && !canViewRejected);
+    (!isStallPubliclyVisible(stall) && !canViewRejected);
 
   const items = useMemo(() => {
     if (!stall) return [];

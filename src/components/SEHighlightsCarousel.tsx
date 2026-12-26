@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, MapPin, Sparkles, Store } from 'lucide-react
 import { Stall, StallItem } from '../types/market';
 import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, isVendorUploadedPhoto } from '../lib/trendingMedia';
-import { getStoreDisplayInfo } from '../lib/utils';
+import { getStoreDisplayInfo, isStallPubliclyVisible } from '../lib/utils';
 import { MarketImage } from './MarketImage';
 
 interface SEHighlightsCarouselProps {
@@ -72,7 +72,7 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
   const slides = useMemo<HighlightSlide[]>(() => {
     const stallMap = new Map<string, Stall>();
     for (const s of stalls) {
-      if (s && s.id) stallMap.set(s.id, s);
+      if (s && s.id && isStallPubliclyVisible(s)) stallMap.set(s.id, s);
     }
 
     // Group active, non-sponsored products by state -> vendor so every state/vendor gets a fair turn

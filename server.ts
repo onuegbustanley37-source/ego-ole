@@ -4519,117 +4519,154 @@ async function startServer() {
   });
 
   app.get('/api/security/overview', (_req: Request, res: Response) => {
-    const store = loadSecurityStore();
-    res.json({
-      ok: true,
-      auditLogs: store.auditLogs,
-      bankChangeLogs: store.bankChangeLogs,
-      fakePaymentReports: store.fakePaymentReports,
-      backups: store.backups,
-    });
+    res.setHeader('Content-Type', 'application/json');
+    try {
+      const store = loadSecurityStore();
+      res.json({
+        ok: true,
+        auditLogs: store.auditLogs,
+        bankChangeLogs: store.bankChangeLogs,
+        fakePaymentReports: store.fakePaymentReports,
+        backups: store.backups,
+      });
+    } catch (err) {
+      console.error('[GET /api/security/overview Error]', err);
+      res.status(500).json({ ok: false, error: 'Could not load logs. Tap Refresh to retry.' });
+    }
   });
 
   app.post('/api/security/audit-log', (req: Request, res: Response) => {
-    const body = req.body || {};
-    const entry: ServerAuditLog = {
-      id: `aud_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
-      actorId: sanitizeSecurityText(body.actorId, 100) || 'system',
-      actorName: sanitizeSecurityText(body.actorName, 120) || 'Admin',
-      actorRole: body.actorRole === 'vendor' ? 'vendor' : body.actorRole === 'owner' ? 'owner' : 'admin',
-      action: sanitizeSecurityText(body.action, 80) || 'update',
-      targetType: sanitizeSecurityText(body.targetType, 60) || 'record',
-      targetId: sanitizeSecurityText(body.targetId, 120) || '',
-      summary: sanitizeSecurityText(body.summary, 400) || 'Admin action recorded',
-      createdAtMs: Date.now(),
-    };
-    const store = loadSecurityStore();
-    store.auditLogs = [entry, ...store.auditLogs].slice(0, 500);
-    saveSecurityStore(store);
-    res.status(201).json({ ok: true, entry });
+    res.setHeader('Content-Type', 'application/json');
+    try {
+      const body = req.body || {};
+      const entry: ServerAuditLog = {
+        id: `aud_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        actorId: sanitizeSecurityText(body.actorId, 100) || 'system',
+        actorName: sanitizeSecurityText(body.actorName, 120) || 'Admin',
+        actorRole: body.actorRole === 'vendor' ? 'vendor' : body.actorRole === 'owner' ? 'owner' : 'admin',
+        action: sanitizeSecurityText(body.action, 80) || 'update',
+        targetType: sanitizeSecurityText(body.targetType, 60) || 'record',
+        targetId: sanitizeSecurityText(body.targetId, 120) || '',
+        summary: sanitizeSecurityText(body.summary, 400) || 'Admin action recorded',
+        createdAtMs: Date.now(),
+      };
+      const store = loadSecurityStore();
+      store.auditLogs = [entry, ...store.auditLogs].slice(0, 500);
+      saveSecurityStore(store);
+      res.status(201).json({ ok: true, entry });
+    } catch (err) {
+      console.error('[POST /api/security/audit-log Error]', err);
+      res.status(500).json({ ok: false, error: 'Unable to record audit log.' });
+    }
   });
 
   app.post('/api/security/bank-change', (req: Request, res: Response) => {
-    const body = req.body || {};
-    const newAcctRaw = sanitizeSecurityText(body.newBank?.accountNumber, 30);
-    const oldAcctRaw = sanitizeSecurityText(body.oldBank?.accountNumber, 30);
-    const entry: ServerBankChangeLog = {
-      id: `bnk_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
-      vendorId: sanitizeSecurityText(body.vendorId, 120),
-      vendorName: sanitizeSecurityText(body.vendorName, 140) || 'Vendor',
-      stallId: sanitizeSecurityText(body.stallId, 120) || undefined,
-      changedById: sanitizeSecurityText(body.changedById, 120) || 'unknown',
-      changedByName: sanitizeSecurityText(body.changedByName, 120) || 'Unknown',
-      changedByRole: body.changedByRole === 'admin' ? 'admin' : body.changedByRole === 'owner' ? 'owner' : 'vendor',
-      oldBank: body.oldBank
-        ? {
-            bankName: sanitizeSecurityText(body.oldBank.bankName, 100),
-            accountNumber: maskBankAcctServer(oldAcctRaw),
-            accountName: sanitizeSecurityText(body.oldBank.accountName, 120),
-          }
-        : null,
-      newBank: {
-        bankName: sanitizeSecurityText(body.newBank?.bankName, 100),
-        accountNumber: maskBankAcctServer(newAcctRaw),
-        accountName: sanitizeSecurityText(body.newBank?.accountName, 120),
-      },
-      createdAtMs: Date.now(),
-    };
-    const store = loadSecurityStore();
-    store.bankChangeLogs = [entry, ...store.bankChangeLogs].slice(0, 300);
-    saveSecurityStore(store);
-    res.status(201).json({ ok: true, entry });
+    res.setHeader('Content-Type', 'application/json');
+    try {
+      const body = req.body || {};
+      const newAcctRaw = sanitizeSecurityText(body.newBank?.accountNumber, 30);
+      const oldAcctRaw = sanitizeSecurityText(body.oldBank?.accountNumber, 30);
+      const entry: ServerBankChangeLog = {
+        id: `bnk_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        vendorId: sanitizeSecurityText(body.vendorId, 120),
+        vendorName: sanitizeSecurityText(body.vendorName, 140) || 'Vendor',
+        stallId: sanitizeSecurityText(body.stallId, 120) || undefined,
+        changedById: sanitizeSecurityText(body.changedById, 120) || 'unknown',
+        changedByName: sanitizeSecurityText(body.changedByName, 120) || 'Unknown',
+        changedByRole: body.changedByRole === 'admin' ? 'admin' : body.changedByRole === 'owner' ? 'owner' : 'vendor',
+        oldBank: body.oldBank
+          ? {
+              bankName: sanitizeSecurityText(body.oldBank.bankName, 100),
+              accountNumber: maskBankAcctServer(oldAcctRaw),
+              accountName: sanitizeSecurityText(body.oldBank.accountName, 120),
+            }
+          : null,
+        newBank: {
+          bankName: sanitizeSecurityText(body.newBank?.bankName, 100),
+          accountNumber: maskBankAcctServer(newAcctRaw),
+          accountName: sanitizeSecurityText(body.newBank?.accountName, 120),
+        },
+        createdAtMs: Date.now(),
+      };
+      const store = loadSecurityStore();
+      store.bankChangeLogs = [entry, ...store.bankChangeLogs].slice(0, 300);
+      saveSecurityStore(store);
+      res.status(201).json({ ok: true, entry });
+    } catch (err) {
+      console.error('[POST /api/security/bank-change Error]', err);
+      res.status(500).json({ ok: false, error: 'Unable to record bank change log.' });
+    }
   });
 
   app.post('/api/security/fake-payment-report', (req: Request, res: Response) => {
-    const body = req.body || {};
-    const orderId = sanitizeSecurityText(body.orderId, 120);
-    if (!orderId) {
-      res.status(400).json({ ok: false, error: 'Order ID is required.' });
-      return;
+    res.setHeader('Content-Type', 'application/json');
+    try {
+      const body = req.body || {};
+      const orderId = sanitizeSecurityText(body.orderId, 120);
+      if (!orderId) {
+        res.status(400).json({ ok: false, error: 'Order ID is required.' });
+        return;
+      }
+      const entry: ServerFakePaymentReport = {
+        id: `fpr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
+        orderId,
+        orderCode: sanitizeSecurityText(body.orderCode, 60) || orderId,
+        stallId: sanitizeSecurityText(body.stallId, 120),
+        stallName: sanitizeSecurityText(body.stallName, 140) || 'Stall',
+        vendorId: sanitizeSecurityText(body.vendorId, 120),
+        vendorName: sanitizeSecurityText(body.vendorName, 140) || 'Vendor',
+        buyerName: sanitizeSecurityText(body.buyerName, 120) || 'Buyer',
+        buyerPhone: sanitizeSecurityText(body.buyerPhone, 40),
+        amount: Number.isFinite(Number(body.amount)) ? Math.max(0, Number(body.amount)) : 0,
+        reason: sanitizeSecurityText(body.reason, 400) || 'No credit alert received for claimed transfer.',
+        status: 'open',
+        createdAtMs: Date.now(),
+      };
+      const store = loadSecurityStore();
+      store.fakePaymentReports = [entry, ...store.fakePaymentReports].slice(0, 300);
+      saveSecurityStore(store);
+      res.status(201).json({ ok: true, entry });
+    } catch (err) {
+      console.error('[POST /api/security/fake-payment-report Error]', err);
+      res.status(500).json({ ok: false, error: 'Unable to submit fake payment report.' });
     }
-    const entry: ServerFakePaymentReport = {
-      id: `fpr_${Date.now()}_${crypto.randomBytes(3).toString('hex')}`,
-      orderId,
-      orderCode: sanitizeSecurityText(body.orderCode, 60) || orderId,
-      stallId: sanitizeSecurityText(body.stallId, 120),
-      stallName: sanitizeSecurityText(body.stallName, 140) || 'Stall',
-      vendorId: sanitizeSecurityText(body.vendorId, 120),
-      vendorName: sanitizeSecurityText(body.vendorName, 140) || 'Vendor',
-      buyerName: sanitizeSecurityText(body.buyerName, 120) || 'Buyer',
-      buyerPhone: sanitizeSecurityText(body.buyerPhone, 40),
-      amount: Number.isFinite(Number(body.amount)) ? Math.max(0, Number(body.amount)) : 0,
-      reason: sanitizeSecurityText(body.reason, 400) || 'No credit alert received for claimed transfer.',
-      status: 'open',
-      createdAtMs: Date.now(),
-    };
-    const store = loadSecurityStore();
-    store.fakePaymentReports = [entry, ...store.fakePaymentReports].slice(0, 300);
-    saveSecurityStore(store);
-    res.status(201).json({ ok: true, entry });
   });
 
   app.post('/api/security/fake-payment-report/:id/resolve', (req: Request, res: Response) => {
-    const reportId = sanitizeSecurityText(req.params.id, 120);
-    const resolvedBy = sanitizeSecurityText(req.body?.resolvedBy, 120) || 'Admin';
-    const store = loadSecurityStore();
-    const target = store.fakePaymentReports.find((r) => r.id === reportId);
-    if (!target) {
-      res.status(404).json({ ok: false, error: 'Fake payment report not found.' });
-      return;
+    res.setHeader('Content-Type', 'application/json');
+    try {
+      const reportId = sanitizeSecurityText(req.params.id, 120);
+      const resolvedBy = sanitizeSecurityText(req.body?.resolvedBy, 120) || 'Admin';
+      const store = loadSecurityStore();
+      const target = store.fakePaymentReports.find((r) => r.id === reportId);
+      if (!target) {
+        res.status(404).json({ ok: false, error: 'Fake payment report not found.' });
+        return;
+      }
+      target.status = 'resolved';
+      target.resolvedBy = resolvedBy;
+      target.resolvedAtMs = Date.now();
+      saveSecurityStore(store);
+      res.json({ ok: true, entry: target });
+    } catch (err) {
+      console.error('[POST /api/security/fake-payment-report/:id/resolve Error]', err);
+      res.status(500).json({ ok: false, error: 'Could not resolve report.' });
     }
-    target.status = 'resolved';
-    target.resolvedBy = resolvedBy;
-    target.resolvedAtMs = Date.now();
-    saveSecurityStore(store);
-    res.json({ ok: true, entry: target });
   });
 
   app.get('/api/security/backups', (_req: Request, res: Response) => {
-    const store = loadSecurityStore();
-    res.json({ ok: true, backups: store.backups });
+    res.setHeader('Content-Type', 'application/json');
+    try {
+      const store = loadSecurityStore();
+      res.json({ ok: true, backups: store.backups });
+    } catch (err) {
+      console.error('[GET /api/security/backups Error]', err);
+      res.status(500).json({ ok: false, error: 'Unable to load backups list.' });
+    }
   });
 
   app.post('/api/security/backup', (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
     try {
       const trigger =
         typeof req.body?.trigger === 'string' && req.body.trigger.trim()

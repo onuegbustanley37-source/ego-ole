@@ -56,6 +56,7 @@ export function buildCategoryDirectory(params: {
 
   const mergeMap = new Map<string, string>();
   const officialMap = new Map<string, string>();
+  const rejectedSet = new Set<string>();
   const recordByKey = new Map<string, CategoryRecord>();
 
   for (const def of officialDefaults) {
@@ -70,12 +71,17 @@ export function buildCategoryDirectory(params: {
       officialMap.set(key, formatCategoryDisplay(rec.name));
     } else if (rec.status === 'merged' && rec.mergedInto) {
       mergeMap.set(key, formatCategoryDisplay(rec.mergedInto));
+    } else if (rec.status === 'rejected' && !officialMap.has(key)) {
+      rejectedSet.add(key);
     }
   }
 
   const resolveEffectiveCategory = (raw: string): string => {
     const key = normalizeCategoryKey(raw);
     if (!key) return '';
+    if (rejectedSet.has(key)) {
+      return officialMap.get('other') || 'Other';
+    }
     const mergedTarget = mergeMap.get(key);
     if (mergedTarget) {
       const targetKey = normalizeCategoryKey(mergedTarget);
@@ -100,9 +106,12 @@ export function buildCategoryDirectory(params: {
   >();
 
   const trackUsage = (rawCategory: string, stallId?: string, itemName?: string) => {
+    const rawKey = normalizeCategoryKey(rawCategory);
+    if (!rawKey || rejectedSet.has(rawKey)) return;
     const effective = resolveEffectiveCategory(rawCategory);
     if (!effective) return;
     const key = normalizeCategoryKey(effective);
+    if (rejectedSet.has(key)) return;
     const existing = usageMap.get(key) || {
       display: effective,
       itemCount: 0,
@@ -142,7 +151,7 @@ export function buildCategoryDirectory(params: {
   const pushCategory = (catName: string) => {
     const effective = resolveEffectiveCategory(catName);
     const key = normalizeCategoryKey(effective);
-    if (!key || addedKeys.has(key)) return;
+    if (!key || rejectedSet.has(key) || addedKeys.has(key)) return;
     addedKeys.add(key);
     allCategories.push(effective);
   };
@@ -169,7 +178,7 @@ export function buildCategoryDirectory(params: {
   for (const rec of categoryRecords) {
     if (rec.status === 'suggested') {
       const key = normalizeCategoryKey(rec.name);
-      if (seenSuggestedKeys.has(key) || officialMap.has(key)) continue;
+      if (seenSuggestedKeys.has(key) || officialMap.has(key) || rejectedSet.has(key)) continue;
       seenSuggestedKeys.add(key);
       const usage = usageMap.get(key);
       suggestedCategories.push({
@@ -185,7 +194,7 @@ export function buildCategoryDirectory(params: {
   }
 
   for (const [key, usage] of usageMap.entries()) {
-    if (seenSuggestedKeys.has(key) || officialMap.has(key) || mergeMap.has(key)) continue;
+    if (seenSuggestedKeys.has(key) || officialMap.has(key) || mergeMap.has(key) || rejectedSet.has(key)) continue;
     seenSuggestedKeys.add(key);
     const rec = recordByKey.get(key);
     suggestedCategories.push({
