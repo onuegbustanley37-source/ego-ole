@@ -5,6 +5,7 @@ import {
   Copy,
   ExternalLink,
   ImagePlus,
+  Landmark,
   MessageCircle,
   Minus,
   Plus,
@@ -74,6 +75,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   const [buyerTown, setBuyerTown] = useState('');
   const [buyerAddress, setBuyerAddress] = useState('');
   const [orderCode, setOrderCode] = useState(() => generateEgoOrderId());
+  const [revealed, setRevealed] = useState(false);
   const [receiptDataUrl, setReceiptDataUrl] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -91,6 +93,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   const totalAmount = subtotal + deliveryFee;
 
   const showWhatsAppOrder = paymentSettings.showWhatsAppOrder !== false;
+  const showVendorAccountToBuyer = paymentSettings.showVendorAccountToBuyer !== false;
 
   const ownerVendor = useMemo(
     () => vendors.find((v) => v.id === stall.vendorId || v.id === stall.ownerId) || null,
@@ -143,7 +146,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
         window.setTimeout(() => setCopiedAll(false), 2200);
       }
     } catch {
-      // ignore clipboard errors
+      // ignore
     }
   };
 
@@ -189,9 +192,12 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handleSubmitDirectPay = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleRevealAccount = async () => {
     setError(null);
+    if (!showVendorAccountToBuyer) {
+      setError('Direct bank transfer account details are currently disabled by Admin. Please use WhatsApp order.');
+      return;
+    }
     if (!vendorBank) {
       setError(VENDOR_MISSING_BANK_MSG);
       return;
@@ -205,6 +211,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
       setError(PHONE_VALIDATION_ERROR);
       return;
     }
+
     setSubmitting(true);
     try {
       const effectiveItem: StallItem = selectedVariant
@@ -226,12 +233,44 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
         orderCode,
         variantLabel: selectedVariant?.label,
         priceStatus: 'confirmed',
-        receiptImageUrl: receiptDataUrl || undefined,
-        directPayStatus: receiptDataUrl ? 'receipt_uploaded' : 'awaiting_transfer',
+        directPayStatus: 'awaiting_transfer',
       });
       setCreatedOrder(saved);
+      setRevealed(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save Direct Pay order.');
+      setError(err instanceof Error ? err.message : 'Unable to generate Order ID and save order.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleSubmitReceipt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createdOrder) return;
+    setSubmitting(true);
+    setError(null);
+    try {
+      if (receiptDataUrl) {
+        // Update order status if receipt attached
+        await createOrder({
+          stall,
+          item,
+          quantity: qty,
+          paymentType: 'direct',
+          buyerName: buyerName.trim(),
+          buyerPhone: normalizePhone(buyerPhone),
+          deliveryType,
+          deliveryFee,
+          deliveryOption: activeDelivery?.shortLabel || 'Pickup FREE',
+          buyerState: deliveryType === 'pickup' ? stall.state : buyerState,
+          orderCode,
+          receiptImageUrl: receiptDataUrl,
+          directPayStatus: 'receipt_uploaded',
+        });
+      }
+      setCreatedOrder((prev) => (prev ? { ...prev, receiptImageUrl: receiptDataUrl || prev.receiptImageUrl } : prev));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to attach receipt.');
     } finally {
       setSubmitting(false);
     }
@@ -240,6 +279,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   const resetAndClose = (nextOpen: boolean) => {
     if (!nextOpen) {
       setCreatedOrder(null);
+      setRevealed(false);
       setOrderCode(generateEgoOrderId());
       setReceiptDataUrl('');
       setError(null);
@@ -252,11 +292,12 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
       <DialogContent className="p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#D4AF37] max-w-lg max-h-[92vh] overflow-y-auto">
         <div className="bg-[#0A0A0A] text-[#FFFFFF] px-5 py-4 border-b-2 border-[#D4AF37]">
           <DialogHeader>
-            <DialogTitle className="text-[#D4AF37] text-lg font-extrabold">
+            <DialogTitle className="text-[#D4AF37] text-lg font-extrabold flex items-center gap-2">
+              <Landmark className="h-5 w-5" />
               PAY DIRECT TO VENDOR
             </DialogTitle>
             <DialogDescription className="text-xs text-[#F5F5F5]/85">
-              Pay vendor directly / Chat vendor on WhatsApp · Order ID:{' '}
+              Pay vendor directly · Order ID:{' '}
               <span className="font-mono font-extrabold text-[#FFFFFF]">{orderCode}</span>
             </DialogDescription>
           </DialogHeader>
@@ -270,17 +311,38 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
             <ShieldCheck className="h-4 w-4 text-[#B45309] dark:text-[#D4AF37] shrink-0 mt-0.5" />
             <span>{VENDOR_SAFETY_WARNING_TEXT}</span>
           </div>
-          {createdOrder ? (
+
+          {!showVendorAccountToBuyer ? (
+            <div className="rounded-xl border-2 border-[#DC2626]/60 bg-[#FEF2F2] dark:bg-[#2A0E0E] p-4 space-y-2 text-center">
+              <p className="text-sm font-extrabold text-[#DC2626] dark:text-[#FCA5A5]">
+                Direct Bank Transfers Temporarily Disabled by Admin
+              </p>
+              <p className="text-xs text-[#7F1D1D] dark:text-[#FECACA]">
+                Vendor account details cannot be revealed at this time. Please use WhatsApp Order or Safe Pay instead.
+              </p>
+              {showWhatsAppOrder && (
+                <a
+                  href={formatWhatsAppUrl(stall.phone, lockedWaText)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-3 inline-flex items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-extrabold"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  ORDER VIA WHATSAPP
+                </a>
+              )}
+            </div>
+          ) : createdOrder && revealed ? (
             <div className="space-y-4 text-center py-2">
               <div className="mx-auto h-12 w-12 rounded-full bg-[#16A34A]/15 flex items-center justify-center">
                 <CheckCircle2 className="h-7 w-7 text-[#16A34A]" />
               </div>
               <div>
                 <h3 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  Order Submitted!
+                  Order Generated &amp; Saved!
                 </h3>
                 <p className="text-xs text-[#555555] dark:text-[#CCCCCC] mt-1">
-                  Share this Order ID with {vendorDisplayName} so they can confirm your transfer:
+                  Transfer exact amount to {vendorDisplayName} using Order ID as narration:
                 </p>
                 <div className="mt-2 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0A0A0A] border border-[#D4AF37] font-mono text-base font-extrabold text-[#D4AF37]">
                   <span>{createdOrder.orderCode}</span>
@@ -294,136 +356,9 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                 </div>
               </div>
 
-              {createdOrder.receiptImageUrl && (
-                <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] p-2 bg-[#FFFFFF]">
-                  <p className="text-[11px] font-bold text-[#16A34A] mb-1.5">
-                    Transfer Receipt Uploaded
-                  </p>
-                  <img
-                    src={createdOrder.receiptImageUrl}
-                    alt="Uploaded transfer receipt"
-                    className="max-h-44 mx-auto object-contain rounded"
-                  />
-                </div>
-              )}
-
-              <div className="flex flex-col gap-2 pt-2">
-                {showWhatsAppOrder && (
-                  <a
-                    href={formatWhatsAppUrl(
-                      stall.phone,
-                      `Hello ${vendorDisplayName}, I have placed Direct Pay order ${createdOrder.orderCode} for ${item.itemName} (${formatNaira(
-                        createdOrder.totalAmount
-                      )}) on EGO OLE?. Please confirm payment received.`
-                    )}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center justify-center gap-2 h-11 px-4 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-sm font-extrabold"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    Send Order ID on WhatsApp
-                  </a>
-                )}
-                <button
-                  type="button"
-                  onClick={() => resetAndClose(false)}
-                  className="h-10 rounded-lg border border-[#333333] text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] cursor-pointer"
-                >
-                  Done
-                </button>
-              </div>
-            </div>
-          ) : (
-            <form onSubmit={handleSubmitDirectPay} className="space-y-4">
-              {/* Product + Qty + Delivery Summary */}
-              <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] p-3.5 space-y-3 bg-[#F9F9F9] dark:bg-[#141414]">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                      {item.itemName}
-                      {selectedVariant ? ` (${selectedVariant.label})` : ''}
-                    </p>
-                    <p className="text-xs text-[#666666] dark:text-[#AAAAAA]">
-                      {formatNaira(unitPrice)} each · {payStoreDisp.mainName}
-                      {payStoreDisp.byline ? ` (${payStoreDisp.byline})` : ''}
-                    </p>
-                  </div>
-                  <div className="inline-flex items-center gap-2 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-1.5 py-1">
-                    <button
-                      type="button"
-                      onClick={() => setQty((q) => Math.max(1, q - 1))}
-                      className="h-6 w-6 rounded flex items-center justify-center hover:bg-[#E5E5E5] dark:hover:bg-[#222222] cursor-pointer"
-                    >
-                      <Minus className="h-3.5 w-3.5" />
-                    </button>
-                    <span className="font-mono text-sm font-extrabold min-w-[1.5rem] text-center">
-                      {qty}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setQty((q) => q + 1)}
-                      className="h-6 w-6 rounded flex items-center justify-center hover:bg-[#E5E5E5] dark:hover:bg-[#222222] cursor-pointer"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#555555] dark:text-[#BBBBBB] block">
-                    Delivery / Pickup Option
-                  </label>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-                    {deliveryOptions.map((opt) => {
-                      const active = opt.type === deliveryType;
-                      return (
-                        <button
-                          key={opt.type}
-                          type="button"
-                          onClick={() => setDeliveryType(opt.type)}
-                          className={`px-3 py-2 rounded-lg border text-left text-xs font-bold transition-colors cursor-pointer ${
-                            active
-                              ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#0A0A0A] dark:text-[#FFFFFF]'
-                              : 'border-[#DDDDDD] dark:border-[#333333] text-[#444444] dark:text-[#CCCCCC]'
-                          }`}
-                        >
-                          <span className="block">{opt.shortLabel}</span>
-                          <span className="font-mono text-[11px] text-[#8A6213] dark:text-[#D4AF37]">
-                            {opt.fee > 0 ? formatNaira(opt.fee) : 'FREE'}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-[#E5E5E5] dark:border-[#333333] flex items-center justify-between">
-                  <span className="text-xs font-bold text-[#333333] dark:text-[#CCCCCC]">
-                    Total to Transfer
-                  </span>
-                  <span className="font-mono text-xl font-extrabold text-[#0A0A0A] dark:text-[#D4AF37]">
-                    {formatNaira(totalAmount)}
-                  </span>
-                </div>
-              </div>
-
-              {/* Vendor Direct Bank Details (NEVER falls back to EGO OLE SafePay account) */}
-              {vendorBank ? (
-                <div className="rounded-xl border-2 border-[#D4AF37] bg-[#FFFBEB] dark:bg-[#191506] p-3.5 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-black uppercase tracking-wider text-[#8A6213] dark:text-[#D4AF37]">
-                      EGOLE ID: {orderCode}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleCopyText(orderCode, 'id')}
-                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold cursor-pointer"
-                    >
-                      {copiedId ? <Check className="h-3 w-3 text-[#25D366]" /> : <Copy className="h-3 w-3" />}
-                      {copiedId ? 'Copied ID' : 'Copy ID'}
-                    </button>
-                  </div>
-
+              {/* Vendor Bank Details Printout Slip */}
+              {vendorBank && (
+                <div className="rounded-xl border-2 border-[#D4AF37] bg-[#FFFBEB] dark:bg-[#191506] p-3.5 space-y-2.5 text-left">
                   <div className="grid grid-cols-2 gap-2 text-xs">
                     <div>
                       <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block">Bank</span>
@@ -490,132 +425,229 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                       {bankAppNotice}
                     </p>
                   )}
-
-                  <p className="text-[11px] font-bold leading-relaxed text-[#7C2D12] dark:text-[#FDE68A] bg-[#FEF3C7] dark:bg-[#291E05] border border-[#D4AF37]/40 rounded-lg p-2">
-                    Money goes directly to vendor&apos;s account — NOT EGO OLE SafePay. Put <span className="font-mono font-black">{orderCode}</span> in Narration.
-                  </p>
-                </div>
-              ) : (
-                <div className="rounded-xl border-2 border-[#DC2626]/60 bg-[#FEF2F2] dark:bg-[#2A0E0E] p-4 space-y-2 text-center">
-                  <p className="text-sm font-extrabold text-[#DC2626] dark:text-[#FCA5A5]">
-                    {VENDOR_MISSING_BANK_MSG}
-                  </p>
-                  <p className="text-xs text-[#7F1D1D] dark:text-[#FECACA]">
-                    Direct Pay is unavailable until {vendorDisplayName} adds their own bank account. Please use EGO OLE SafePay or chat vendor on WhatsApp.
-                  </p>
                 </div>
               )}
 
-              {/* Buyer Info */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div>
-                  <label className="text-[11px] font-bold text-[#333333] dark:text-[#CCCCCC] block mb-1">
-                    Your Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={buyerName}
-                    onChange={(e) => setBuyerName(e.target.value)}
-                    placeholder="e.g. Chinedu Okafor"
-                    className="w-full h-10 px-3 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-sm"
-                  />
+              {/* Upload Receipt Section (Appears only after reveal) */}
+              <form onSubmit={handleSubmitReceipt} className="space-y-3 pt-2">
+                <div className="rounded-xl border border-dashed border-[#D4AF37] p-3 space-y-2 text-left">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      <ImagePlus className="h-4 w-4 text-[#D4AF37]" />
+                      Upload Transfer Receipt / Screenshot
+                    </span>
+                    {receiptDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setReceiptDataUrl('')}
+                        className="text-xs font-bold text-[#DC2626] inline-flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" /> Remove
+                      </button>
+                    )}
+                  </div>
+                  {receiptDataUrl ? (
+                    <img
+                      src={receiptDataUrl}
+                      alt="Receipt preview"
+                      className="max-h-36 mx-auto object-contain rounded border border-[#E5E5E5]"
+                    />
+                  ) : (
+                    <label className="flex items-center justify-center gap-2 h-10 rounded-lg bg-[#F5F5F5] dark:bg-[#1A1A1A] hover:bg-[#EAEAEA] dark:hover:bg-[#252525] text-xs font-bold cursor-pointer">
+                      <Upload className="h-3.5 w-3.5 text-[#D4AF37]" />
+                      <span>Tap to attach transfer receipt</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        onChange={handleReceiptUpload}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
                 </div>
-                <div>
-                  <label className="text-[11px] font-bold text-[#333333] dark:text-[#CCCCCC] block mb-1">
-                    Your Phone *
+
+                {error && (
+                  <p className="rounded-lg border border-[#DC2626]/40 bg-[#DC2626]/10 px-3 py-2 text-xs font-bold text-[#DC2626]">
+                    {error}
+                  </p>
+                )}
+
+                <div className="flex flex-col gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full h-11 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-sm font-extrabold cursor-pointer disabled:opacity-50"
+                  >
+                    {submitting ? 'Saving Receipt...' : 'I Don Pay, Upload Receipt'}
+                  </button>
+                  {showWhatsAppOrder && (
+                    <a
+                      href={formatWhatsAppUrl(
+                        stall.phone,
+                        `Hello ${vendorDisplayName}, I have placed Direct Pay order ${createdOrder.orderCode} for ${item.itemName} (${formatNaira(
+                          createdOrder.totalAmount
+                        )}) on EGO OLE?. Please confirm payment received.`
+                      )}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-extrabold"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      Send Order ID on WhatsApp
+                    </a>
+                  )}
+                </div>
+              </form>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {/* Product + Qty + Delivery Summary */}
+              <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] p-3.5 space-y-3 bg-[#F9F9F9] dark:bg-[#141414]">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      {item.itemName}
+                      {selectedVariant ? ` (${selectedVariant.label})` : ''}
+                    </p>
+                    <p className="text-xs text-[#666666] dark:text-[#AAAAAA]">
+                      {formatNaira(unitPrice)} each · {payStoreDisp.mainName}
+                      {payStoreDisp.byline ? ` (${payStoreDisp.byline})` : ''}
+                    </p>
+                  </div>
+                  <div className="inline-flex items-center gap-2 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-1.5 py-1">
+                    <button
+                      type="button"
+                      onClick={() => setQty((q) => Math.max(1, q - 1))}
+                      className="h-6 w-6 rounded flex items-center justify-center hover:bg-[#E5E5E5] dark:hover:bg-[#222222] cursor-pointer"
+                    >
+                      <Minus className="h-3.5 w-3.5" />
+                    </button>
+                    <span className="font-mono text-sm font-extrabold min-w-[1.5rem] text-center">
+                      {qty}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setQty((q) => q + 1)}
+                      className="h-6 w-6 rounded flex items-center justify-center hover:bg-[#E5E5E5] dark:hover:bg-[#222222] cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-extrabold uppercase tracking-wider text-[#555555] dark:text-[#BBBBBB] block">
+                    Delivery / Pickup Option
                   </label>
-                  <input
-                    type="tel"
-                    inputMode="tel"
-                    required
-                    value={buyerPhone}
-                    onChange={(e) => setBuyerPhone(normalizePhone(e.target.value))}
-                    placeholder="e.g. 0813 861 1234 or +234 813 861 1234"
-                    className="w-full h-10 px-3 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-sm font-mono"
-                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {deliveryOptions.map((opt) => {
+                      const active = opt.type === deliveryType;
+                      return (
+                        <button
+                          key={opt.type}
+                          type="button"
+                          onClick={() => setDeliveryType(opt.type)}
+                          className={`px-3 py-2 rounded-lg border text-left text-xs font-bold transition-colors cursor-pointer ${
+                            active
+                              ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#0A0A0A] dark:text-[#FFFFFF]'
+                              : 'border-[#DDDDDD] dark:border-[#333333] text-[#444444] dark:text-[#CCCCCC]'
+                          }`}
+                        >
+                          <span className="block">{opt.shortLabel}</span>
+                          <span className="font-mono text-[11px] text-[#8A6213] dark:text-[#D4AF37]">
+                            {opt.fee > 0 ? formatNaira(opt.fee) : 'FREE'}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-[#E5E5E5] dark:border-[#333333] flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#333333] dark:text-[#CCCCCC]">
+                    Total Amount
+                  </span>
+                  <span className="font-mono text-xl font-extrabold text-[#0A0A0A] dark:text-[#D4AF37]">
+                    {formatNaira(totalAmount)}
+                  </span>
                 </div>
               </div>
 
-              {deliveryType !== 'pickup' && (
+              {/* Buyer Info Form */}
+              <div className="space-y-3">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
                     <label className="text-[11px] font-bold text-[#333333] dark:text-[#CCCCCC] block mb-1">
-                      State
+                      Your Name *
                     </label>
-                    <select
-                      value={buyerState}
-                      onChange={(e) => setBuyerState(e.target.value as SEState)}
+                    <input
+                      type="text"
+                      required
+                      value={buyerName}
+                      onChange={(e) => setBuyerName(e.target.value)}
+                      placeholder="e.g. Chinedu Okafor"
                       className="w-full h-10 px-3 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-sm"
-                    >
-                      {SOUTH_EAST_STATES.map((st) => (
-                        <option key={st} value={st}>
-                          {st}
-                        </option>
-                      ))}
-                    </select>
+                    />
                   </div>
                   <div>
                     <label className="text-[11px] font-bold text-[#333333] dark:text-[#CCCCCC] block mb-1">
-                      Town / Area
+                      Your Phone *
                     </label>
                     <input
-                      type="text"
-                      value={buyerTown}
-                      onChange={(e) => setBuyerTown(e.target.value)}
-                      placeholder="e.g. Ifite Awka"
-                      className="w-full h-10 px-3 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-sm"
-                    />
-                  </div>
-                  <div className="sm:col-span-2">
-                    <label className="text-[11px] font-bold text-[#333333] dark:text-[#CCCCCC] block mb-1">
-                      Delivery Address
-                    </label>
-                    <input
-                      type="text"
-                      value={buyerAddress}
-                      onChange={(e) => setBuyerAddress(e.target.value)}
-                      placeholder="Street, bus stop, or landmark"
-                      className="w-full h-10 px-3 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-sm"
+                      type="tel"
+                      inputMode="tel"
+                      required
+                      value={buyerPhone}
+                      onChange={(e) => setBuyerPhone(normalizePhone(e.target.value))}
+                      placeholder="e.g. 0813 861 1234"
+                      className="w-full h-10 px-3 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-sm font-mono"
                     />
                   </div>
                 </div>
-              )}
 
-              {/* Receipt Upload */}
-              <div className="rounded-xl border border-dashed border-[#D4AF37] p-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    <ImagePlus className="h-4 w-4 text-[#D4AF37]" />
-                    Upload Payment Receipt / Screenshot
-                  </span>
-                  {receiptDataUrl && (
-                    <button
-                      type="button"
-                      onClick={() => setReceiptDataUrl('')}
-                      className="text-xs font-bold text-[#DC2626] inline-flex items-center gap-0.5 cursor-pointer"
-                    >
-                      <X className="h-3.5 w-3.5" /> Remove
-                    </button>
-                  )}
-                </div>
-                {receiptDataUrl ? (
-                  <img
-                    src={receiptDataUrl}
-                    alt="Receipt preview"
-                    className="max-h-36 mx-auto object-contain rounded border border-[#E5E5E5]"
-                  />
-                ) : (
-                  <label className="flex items-center justify-center gap-2 h-10 rounded-lg bg-[#F5F5F5] dark:bg-[#1A1A1A] hover:bg-[#EAEAEA] dark:hover:bg-[#252525] text-xs font-bold cursor-pointer">
-                    <Upload className="h-3.5 w-3.5 text-[#D4AF37]" />
-                    <span>Tap to attach transfer receipt (Optional)</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleReceiptUpload}
-                      className="hidden"
-                    />
-                  </label>
+                {deliveryType !== 'pickup' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="text-[11px] font-bold text-[#333333] dark:text-[#CCCCCC] block mb-1">
+                        State
+                      </label>
+                      <select
+                        value={buyerState}
+                        onChange={(e) => setBuyerState(e.target.value as SEState)}
+                        className="w-full h-10 px-3 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-sm"
+                      >
+                        {SOUTH_EAST_STATES.map((st) => (
+                          <option key={st} value={st}>
+                            {st}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-[#333333] dark:text-[#CCCCCC] block mb-1">
+                        Town / Area
+                      </label>
+                      <input
+                        type="text"
+                        value={buyerTown}
+                        onChange={(e) => setBuyerTown(e.target.value)}
+                        placeholder="e.g. Ifite Awka"
+                        className="w-full h-10 px-3 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-sm"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="text-[11px] font-bold text-[#333333] dark:text-[#CCCCCC] block mb-1">
+                        Delivery Address
+                      </label>
+                      <input
+                        type="text"
+                        value={buyerAddress}
+                        onChange={(e) => setBuyerAddress(e.target.value)}
+                        placeholder="Street, bus stop, or landmark"
+                        className="w-full h-10 px-3 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-sm"
+                      />
+                    </div>
+                  </div>
                 )}
               </div>
 
@@ -627,25 +659,26 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
 
               <div className="flex flex-col gap-2 pt-1">
                 <button
-                  type="submit"
-                  disabled={submitting || !vendorBank}
+                  type="button"
+                  onClick={() => void handleRevealAccount()}
+                  disabled={submitting}
                   className="w-full h-11 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-sm font-extrabold cursor-pointer disabled:opacity-50"
                 >
-                  {submitting ? 'Submitting Payment...' : 'I Don Pay, Upload Receipt'}
+                  {submitting ? 'Generating Order & Revealing...' : 'Generate Order ID & Reveal Vendor Account'}
                 </button>
                 {showWhatsAppOrder && (
                   <a
                     href={formatWhatsAppUrl(stall.phone, lockedWaText)}
                     target="_blank"
                     rel="noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-lg border border-[#25D366] text-[#15803D] dark:text-[#25D366] hover:bg-[#25D366]/10 text-xs font-extrabold"
+                    className="w-full inline-flex items-center justify-center gap-1.5 h-10 rounded-lg border border-[#25D366] text-[#15803D] dark:text-[#25D366] hover:bg-[#25D366]/10 text-xs font-extrabold"
                   >
-                    <MessageCircle className="h-3.5 w-3.5" />
+                    <MessageCircle className="h-4 w-4" />
                     ORDER VIA WHATSAPP
                   </a>
                 )}
               </div>
-            </form>
+            </div>
           )}
         </div>
       </DialogContent>
