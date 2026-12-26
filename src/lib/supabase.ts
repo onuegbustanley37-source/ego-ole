@@ -321,11 +321,37 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
     'status',
   ],
   products: ['id', 'stall_id', 'name', 'price', 'category', 'unit', 'image_url', 'description'],
-  vendors: ['id', 'phone', 'brand_name', 'stall_id', 'plan_id'],
   profiles: ['id', 'role', 'full_name', 'phone', 'whatsapp_number', 'stall_id'],
-  orders: ['id', 'stall_id', 'buyer_id', 'buyer_phone', 'vendor_phone', 'total_amount', 'status', 'payload'],
+  vendors: ['id', 'phone', 'brand_name', 'stall_id', 'plan_id'],
+  orders: [
+    'id',
+    'stall_id',
+    'buyer_id',
+    'buyer_phone',
+    'vendor_phone',
+    'total_amount',
+    'status',
+    'receipt_url',
+    'receipt_image_url',
+    'direct_pay_status',
+    'price_status',
+    'payload',
+  ],
   riders: ['id', 'name', 'phone', 'market_id', 'state', 'status'],
-  deliveries: ['id', 'stall_id', 'buyer_id', 'buyer_phone', 'vendor_phone', 'total_amount', 'status', 'payload'],
+  deliveries: [
+    'id',
+    'stall_id',
+    'buyer_id',
+    'buyer_phone',
+    'vendor_phone',
+    'total_amount',
+    'status',
+    'receipt_url',
+    'receipt_image_url',
+    'direct_pay_status',
+    'price_status',
+    'payload',
+  ],
   adverts: [
     'id',
     'full_name',
@@ -619,12 +645,14 @@ export async function ensureTableColumnsLoaded(table: SupabaseTableName): Promis
   return tableColumnsCache.get(table) || null;
 }
 
+export const RECEIPTS_BUCKET = 'receipts';
 export const STALL_IMAGES_BUCKET = 'stall-images';
 export const MARKET_IMAGES_BUCKET = 'market-images';
 export const PRODUCT_IMAGES_BUCKET = 'product-images';
 export const PROFILE_IMAGES_BUCKET = 'profile-images';
 
 export type SupabaseStorageBucketName =
+  | typeof RECEIPTS_BUCKET
   | typeof STALL_IMAGES_BUCKET
   | typeof MARKET_IMAGES_BUCKET
   | typeof PRODUCT_IMAGES_BUCKET
@@ -746,6 +774,79 @@ export async function uploadProfileImageToStorage(
   slot: string = 'profile'
 ): Promise<string> {
   return uploadImageToSupabaseBucket(blob, PROFILE_IMAGES_BUCKET, entityId, slot);
+}
+
+export function dataUrlToBlob(dataUrl: string): Blob {
+  const arr = dataUrl.split(',');
+  const mimeMatch = arr[0].match(/:(.*?);/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const bstr = atob(arr[1] || '');
+  let n = bstr.length;
+  const u8arr = new Uint8Array(n);
+  while (n--) {
+    u8arr[n] = bstr.charCodeAt(n);
+  }
+  return new Blob([u8arr], { type: mime });
+}
+
+export async function uploadReceiptImageToStorage(
+  fileOrBlob: Blob,
+  orderCode: string
+): Promise<string> {
+  if (!supabaseConfigured) {
+    throw new Error('[Storage Upload Error: (code: NOT_CONFIGURED) Supabase is not configured.]');
+  }
+
+  const safeOrderCode = (orderCode || 'ord').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const fileName = `${safeOrderCode}-${Date.now()}.jpg`;
+  const storagePath = `receipts/${fileName}`;
+
+  const candidateBuckets: SupabaseStorageBucketName[] = [
+    RECEIPTS_BUCKET,
+    STALL_IMAGES_BUCKET,
+    PRODUCT_IMAGES_BUCKET,
+  ];
+
+  let lastCode: string | number = 'STORAGE_UNKNOWN';
+  let lastMessage = 'Unknown error during Supabase storage upload.';
+
+  for (const bucket of candidateBuckets) {
+    try {
+      console.log(`[Receipt Storage] Attempting upload to bucket "${bucket}"...`);
+      const uploadRes = await withTimeout(
+        supabase.storage.from(bucket).upload(storagePath, fileOrBlob, {
+          contentType: fileOrBlob.type || 'image/jpeg',
+          cacheControl: '60',
+          upsert: true,
+        }),
+        25000,
+        `Upload to Supabase Storage bucket "${bucket}" timed out after 25s.`
+      );
+
+      if (!uploadRes.error) {
+        const uploadedPath = uploadRes.data?.path || storagePath;
+        const { data: pubData } = supabase.storage.from(bucket).getPublicUrl(uploadedPath);
+        const publicUrl = (pubData?.publicUrl || '').trim();
+        if (publicUrl && /^https?:\/\//i.test(publicUrl)) {
+          console.log(`[Receipt Storage] Upload succeeded in bucket "${bucket}":`, publicUrl);
+          return publicUrl;
+        }
+      } else {
+        const errObj = uploadRes.error as { statusCode?: number | string; code?: string; message?: string };
+        lastCode = errObj.statusCode || errObj.code || 'STORAGE_ERROR';
+        lastMessage = errObj.message || 'Storage error';
+        console.warn(`[Receipt Storage] Bucket "${bucket}" returned error:`, { code: lastCode, message: lastMessage });
+      }
+    } catch (err: unknown) {
+      const e = err as { code?: string; message?: string };
+      lastCode = e?.code || 'STORAGE_EXCEPTION';
+      lastMessage = e?.message || String(err);
+      console.warn(`[Receipt Storage] Bucket "${bucket}" threw:`, { code: lastCode, message: lastMessage });
+    }
+  }
+
+  console.error('[Receipt Storage Upload Failed on all buckets]', { lastCode, lastMessage });
+  throw new Error(`[Storage Upload Error: (code: ${lastCode}) ${lastMessage}]`);
 }
 
 export async function fetchTableRows(
@@ -2726,7 +2827,7 @@ export function normalizeDeliveryRow(rawRow: Record<string, unknown>): Order {
     disputeReason: str(row.disputeReason ?? row.dispute_reason) || undefined,
     paidAtMs: row.paidAtMs != null || row.paid_at_ms != null ? num(row.paidAtMs ?? row.paid_at_ms) : undefined,
     snapshotTimestamp: row.snapshotTimestamp != null || row.snapshot_timestamp != null ? num(row.snapshotTimestamp ?? row.snapshot_timestamp) : Date.now(),
-    receiptImageUrl: str(row.receiptImageUrl ?? row.receipt_image_url) || undefined,
+    receiptImageUrl: str(row.receiptImageUrl ?? row.receipt_image_url ?? row.receipt_url) || undefined,
     paymentConfirmedByVendor: Boolean(row.paymentConfirmedByVendor ?? row.payment_confirmed_by_vendor),
     paymentConfirmedAtMs:
       row.paymentConfirmedAtMs != null || row.payment_confirmed_at_ms != null
@@ -2830,6 +2931,8 @@ export function serializeDeliveryRow(o: Order): Record<string, unknown> {
     escrow_status: o.escrowStatus || 'not_applicable',
     snapshotTimestamp: o.snapshotTimestamp || Date.now(),
     snapshot_timestamp: o.snapshotTimestamp || Date.now(),
+    ...(o.receiptImageUrl ? { receiptImageUrl: o.receiptImageUrl, receipt_image_url: o.receiptImageUrl, receipt_url: o.receiptImageUrl } : {}),
+    ...(o.directPayStatus ? { directPayStatus: o.directPayStatus, direct_pay_status: o.directPayStatus } : {}),
     ...(o.verificationCode ? { verificationCode: o.verificationCode, verification_code: o.verificationCode } : {}),
     ...(o.paymentReference ? { paymentReference: o.paymentReference, payment_reference: o.paymentReference } : {}),
     ...(o.paymentVerifiedBy ? { paymentVerifiedBy: o.paymentVerifiedBy, payment_verified_by: o.paymentVerifiedBy } : {}),

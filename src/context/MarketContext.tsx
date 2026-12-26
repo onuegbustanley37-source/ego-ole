@@ -9952,9 +9952,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       upsertResilient('orders', serializeDeliveryRow(order)),
     ]);
     if (delivRes.status === 'rejected' && ordersSaveRes.status === 'rejected') {
-      const msg = 'Failed to save order to Supabase. Please check your connection and try again.';
-      setFinancialSyncError(msg);
-      throw new Error(msg);
+      const storageErr = delivRes.status === 'rejected' ? (delivRes.reason instanceof Error ? delivRes.reason.message : String(delivRes.reason)) : '';
+      const tableErr = ordersSaveRes.status === 'rejected' ? (ordersSaveRes.reason instanceof Error ? ordersSaveRes.reason.message : String(ordersSaveRes.reason)) : '';
+      const detailedMsg = `Failed to save order to Supabase. [Storage Error: ${storageErr || 'None'}] [Table Orders Error: ${tableErr || 'None'}]`;
+      setFinancialSyncError(detailedMsg);
+      throw new Error(detailedMsg);
     }
 
     setTransactions((prev) =>
