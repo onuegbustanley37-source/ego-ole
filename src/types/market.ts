@@ -865,6 +865,7 @@ export type AppNotificationType =
   | 'plan_payment_rejected'
   | 'plan_expiring'
   | 'order_placed'
+  | 'receipt_uploaded'
   | 'order_confirmed'
   | 'safepay_awaiting_confirmation'
   | 'safepay_paid_escrow'

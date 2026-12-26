@@ -542,15 +542,29 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         continue;
       }
       const alertId = `ord_alert_${ord.orderCode}`;
+      const isConfirmed = ord.directPayStatus === 'paid' || Boolean(ord.paymentConfirmedByVendor);
+      const hasReceipt = ord.directPayStatus === 'receipt_uploaded' || Boolean(ord.receiptImageUrl);
+
+      let alertTitle = `EGO OLE? - New Order (${ord.orderCode})`;
+      let alertMsg = `New order ${ord.orderCode} created for ${ord.itemName}. Awaiting payment. Do not release goods.`;
+
+      if (isConfirmed) {
+        alertTitle = `EGO OLE? - Payment Confirmed (${ord.orderCode})`;
+        alertMsg = `Payment confirmed for ${ord.orderCode}, ${ord.itemName} (₦${Math.round(ord.totalAmount).toLocaleString('en-NG')}). Order is ready for fulfillment.`;
+      } else if (hasReceipt) {
+        alertTitle = `EGO OLE? - Receipt Uploaded (${ord.orderCode})`;
+        alertMsg = `Receipt uploaded for ${ord.orderCode}, ${ord.itemName}, ₦${Math.round(ord.totalAmount).toLocaleString('en-NG')}. Verify bank alert before releasing goods.`;
+      }
+
       byOrder.set(ord.orderCode, {
         id: alertId,
-        title: `EGO OLE? - Payment Alert (${ord.orderCode})`,
-        message: `Buyer ${ord.buyerName} don pay ₦${Math.round(ord.totalAmount).toLocaleString('en-NG')} for ${ord.itemName} - EGOLE ID: ${ord.orderCode} - Check your bank alert and confirm`,
+        title: alertTitle,
+        message: alertMsg,
         orderCode: ord.orderCode,
         read: readSet.has(alertId) || Boolean(ord.paymentConfirmedByVendor),
         createdAtMs: ord.paidAtMs || ord.snapshotTimestamp || Date.now(),
         fromServer: false,
-        isConfirmed: ord.directPayStatus === 'paid' || ord.paymentConfirmedByVendor,
+        isConfirmed,
       });
     }
     return Array.from(byOrder.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);

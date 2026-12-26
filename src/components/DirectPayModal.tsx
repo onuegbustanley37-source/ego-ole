@@ -60,7 +60,14 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   initialQty = 1,
   selectedVariant,
 }) => {
-  const { paymentSettings, createOrder, currentVendor, user, vendors } = useMarket();
+  const {
+    paymentSettings,
+    createOrder,
+    uploadDirectPayReceipt,
+    currentVendor,
+    user,
+    vendors,
+  } = useMarket();
   const deliveryOptions = useMemo(() => getAvailableDeliveryOptions(stall), [stall]);
 
   const [qty, setQty] = useState(Math.max(1, initialQty));
@@ -247,30 +254,20 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   const handleSubmitReceipt = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createdOrder) return;
+    if (!receiptDataUrl) {
+      setError('Please attach a screenshot or image of your payment receipt before submitting.');
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
-      if (receiptDataUrl) {
-        // Update order status if receipt attached
-        await createOrder({
-          stall,
-          item,
-          quantity: qty,
-          paymentType: 'direct',
-          buyerName: buyerName.trim(),
-          buyerPhone: normalizePhone(buyerPhone),
-          deliveryType,
-          deliveryFee,
-          deliveryOption: activeDelivery?.shortLabel || 'Pickup FREE',
-          buyerState: deliveryType === 'pickup' ? stall.state : buyerState,
-          orderCode,
-          receiptImageUrl: receiptDataUrl,
-          directPayStatus: 'receipt_uploaded',
-        });
-      }
-      setCreatedOrder((prev) => (prev ? { ...prev, receiptImageUrl: receiptDataUrl || prev.receiptImageUrl } : prev));
+      const updated = await uploadDirectPayReceipt({
+        orderCode: createdOrder.orderCode,
+        receiptImageUrl: receiptDataUrl,
+      });
+      setCreatedOrder(updated);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to attach receipt.');
+      setError(err instanceof Error ? err.message : 'Unable to upload receipt.');
     } finally {
       setSubmitting(false);
     }
@@ -472,13 +469,23 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                   </p>
                 )}
 
+                {createdOrder.receiptImageUrl && (
+                  <div className="rounded-lg border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 p-2.5 text-center text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                    Receipt uploaded! Vendor has been notified to verify bank alert before releasing goods.
+                  </div>
+                )}
+
                 <div className="flex flex-col gap-2 pt-1">
                   <button
                     type="submit"
                     disabled={submitting}
                     className="w-full h-11 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-sm font-extrabold cursor-pointer disabled:opacity-50"
                   >
-                    {submitting ? 'Saving Receipt...' : 'I Don Pay, Upload Receipt'}
+                    {submitting
+                      ? 'Saving Receipt...'
+                      : createdOrder.receiptImageUrl
+                        ? 'Update Uploaded Receipt'
+                        : 'I Don Pay, Upload Receipt'}
                   </button>
                   {showWhatsAppOrder && (
                     <a
@@ -486,7 +493,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                         stall.phone,
                         `Hello ${vendorDisplayName}, I have placed Direct Pay order ${createdOrder.orderCode} for ${item.itemName} (${formatNaira(
                           createdOrder.totalAmount
-                        )}) on EGO OLE?. Please confirm payment received.`
+                        )}) on EGO OLE?. Vendor: please verify bank alert before releasing goods.`
                       )}
                       target="_blank"
                       rel="noreferrer"

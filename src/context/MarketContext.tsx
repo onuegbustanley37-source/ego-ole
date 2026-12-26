@@ -847,6 +847,10 @@ interface MarketContextValue {
     directPayStatus?: Order['directPayStatus'];
     awaitingPaystack?: boolean;
   }) => Promise<Order>;
+  uploadDirectPayReceipt: (payload: {
+    orderCode: string;
+    receiptImageUrl: string;
+  }) => Promise<Order>;
   markOrderPaidAfterVerification: (
     orderId: string,
     reference: string,
@@ -9970,6 +9974,92 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     });
   }, [fsOrders, localOrders]);
 
+  const uploadDirectPayReceipt = useCallback(
+    async (payload: { orderCode: string; receiptImageUrl: string }): Promise<Order> => {
+      const cleanCode = (payload.orderCode || '').trim();
+      const cleanImage = (payload.receiptImageUrl || '').trim();
+      if (!cleanCode) throw new Error('Missing Order ID.');
+      if (!cleanImage) throw new Error('Please attach a receipt image.');
+
+      const target = [...orders, ...localOrders].find(
+        (o) => o.orderCode === cleanCode || o.id === `ord_${cleanCode}`
+      );
+      if (!target) {
+        throw new Error(`Order ${cleanCode} not found.`);
+      }
+
+      const updatedOrder: Order = {
+        ...target,
+        receiptImageUrl: cleanImage,
+        directPayStatus: 'receipt_uploaded',
+      };
+
+      await persistOrderRecord(updatedOrder);
+
+      const targetVendor = vendors.find(
+        (v) => v.id === target.vendorOwnerId
+      );
+      const targetVendorId = target.vendorOwnerId || targetVendor?.id;
+      const targetVendorPhone = target.vendorPhone || targetVendor?.phone;
+
+      const receiptMsg = `Receipt uploaded for ${target.orderCode}, ${target.itemName}, ₦${Math.round(target.totalAmount).toLocaleString('en-NG')}. Verify bank alert before releasing goods.`;
+
+      // 1) Notify Vendor who owns stall
+      emitAppNotification({
+        id: `notif_rcpt_vnd_${target.orderCode}`,
+        type: 'receipt_uploaded',
+        title: `Receipt Uploaded (${target.orderCode})`,
+        message: receiptMsg,
+        vendorId: targetVendorId,
+        vendorName: target.stallName,
+        vendorPhone: targetVendorPhone,
+        stallId: target.stallId,
+        targetRole: 'vendor',
+        targetUserId: targetVendorId,
+        targetPhone: targetVendorPhone,
+        relatedId: target.orderCode,
+        linkUrl: '/vendor/dashboard?tab=orders',
+        dedupeKey: `vendor_receipt_${target.orderCode}`,
+        sendPush: true,
+      });
+
+      // 2) Notify Admin
+      emitAppNotification({
+        id: `notif_rcpt_adm_${target.orderCode}`,
+        type: 'receipt_uploaded',
+        title: `Receipt Uploaded (${target.orderCode})`,
+        message: `Receipt uploaded for ${target.orderCode}, ${target.itemName}, ₦${Math.round(target.totalAmount).toLocaleString('en-NG')} at ${target.stallName}. Verify bank alert before releasing goods.`,
+        vendorId: targetVendorId,
+        vendorName: target.stallName,
+        stallId: target.stallId,
+        targetRole: 'admin',
+        relatedId: target.orderCode,
+        linkUrl: '/ego-ole-owner-2026?tab=orders_disputes',
+        dedupeKey: `admin_receipt_${target.orderCode}`,
+        sendPush: false,
+      });
+
+      // 3) Broadcast push to vendor device
+      void fetch('/api/push/custom-send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: `EGO OLE? - Receipt Uploaded (${target.orderCode})`,
+          message: receiptMsg,
+          audience: 'vendors',
+          targetVendorId,
+          targetStallId: target.stallId,
+          orderCode: target.orderCode,
+          eventType: 'receipt_uploaded',
+          url: `/vendor?tab=orders&order=${encodeURIComponent(target.orderCode)}`,
+        }),
+      }).catch(() => {});
+
+      return updatedOrder;
+    },
+    [orders, localOrders, vendors, persistOrderRecord, emitAppNotification]
+  );
+
   const createOrder = useCallback(
     async (payload: {
       stall: Stall;
@@ -10024,6 +10114,12 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (o) => o.orderCode === orderCode || o.id === `ord_${orderCode}`
       );
       if (existing) {
+        if (payload.receiptImageUrl && existing.receiptImageUrl !== payload.receiptImageUrl) {
+          return await uploadDirectPayReceipt({
+            orderCode,
+            receiptImageUrl: payload.receiptImageUrl,
+          });
+        }
         return existing;
       }
       const ts = payload.snapshotTimestamp || Date.now();
@@ -10121,32 +10217,47 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         // Non-blocking: modal can request code again when opened
       }
 
-      const targetVendorId = payload.stall.vendorId || payload.stall.ownerId;
+      const ownerVendor = vendors.find(
+        (v) => v.id === payload.stall.vendorId || v.id === payload.stall.ownerId
+      );
+      const targetVendorId = payload.stall.vendorId || payload.stall.ownerId || ownerVendor?.id;
+      const targetVendorPhone = payload.stall.phone || ownerVendor?.phone;
+
       // 1) Vendor notification for ANY new order (Direct Pay, Safe Pay, or POD)
       const isDirect = payload.paymentType === 'direct';
       const isSafePay = payload.paymentType === 'safe_pay';
+      const hasReceipt = Boolean(payload.receiptImageUrl);
+
       const vendorOrderMsg = isDirect
-        ? `Buyer ${finalOrder.buyerName} don pay ₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')} for ${finalOrder.itemName} - EGOLE ID: ${finalOrder.orderCode} - Check your bank alert and confirm`
+        ? hasReceipt
+          ? `Receipt uploaded for ${finalOrder.orderCode}, ${finalOrder.itemName}, ₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}. Verify bank alert before releasing goods.`
+          : `New order ${finalOrder.orderCode} created for ${finalOrder.itemName}. Awaiting payment. Do not release goods.`
         : isSafePay
           ? `New Safe Pay order ${finalOrder.orderCode} from ${finalOrder.buyerName} for ${finalOrder.itemName} (₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}). AWAITING VERIFICATION — wait for green PAID badge before releasing goods.`
           : `New order ${finalOrder.orderCode} from ${finalOrder.buyerName} for ${finalOrder.itemName} (₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}).`;
 
+      const vendorTitle = isDirect
+        ? hasReceipt
+          ? `Receipt Uploaded (${finalOrder.orderCode})`
+          : `New Order Created (${finalOrder.orderCode})`
+        : isSafePay
+          ? `New Safe Pay Order (${finalOrder.orderCode})`
+          : `New Order Received (${finalOrder.orderCode})`;
+
       emitAppNotification({
         id: `notif_ord_vnd_${finalOrder.orderCode}`,
-        type: 'order_placed',
-        title: isDirect
-          ? `Direct Payment Alert (${finalOrder.orderCode})`
-          : `New Order Received (${finalOrder.orderCode})`,
+        type: isDirect && hasReceipt ? 'receipt_uploaded' : 'order_placed',
+        title: vendorTitle,
         message: vendorOrderMsg,
         vendorId: targetVendorId,
         vendorName: payload.stall.stallName,
         vendorPhoto: payload.stall.profileImage || payload.stall.image,
-        vendorPhone: payload.stall.phone,
+        vendorPhone: targetVendorPhone,
         stallId: payload.stall.id,
         stallSlug: payload.stall.slug,
         targetRole: 'vendor',
         targetUserId: targetVendorId,
-        targetPhone: payload.stall.phone,
+        targetPhone: targetVendorPhone,
         relatedId: finalOrder.orderCode,
         linkUrl: '/vendor/dashboard?tab=orders',
         dedupeKey: `vendor_new_order_${finalOrder.orderCode}`,
@@ -10154,15 +10265,23 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       });
 
       // 2) Admin notification for new orders & Safe Pay awaiting confirmation
+      const adminOrderMsg = isDirect
+        ? hasReceipt
+          ? `Receipt uploaded for ${finalOrder.orderCode}, ${finalOrder.itemName}, ₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')} at ${payload.stall.stallName}. Verify bank alert before releasing goods.`
+          : `New order ${finalOrder.orderCode} created for ${finalOrder.itemName} at ${payload.stall.stallName}. Awaiting payment.`
+        : isSafePay
+          ? `${finalOrder.buyerName} placed Safe Pay order ${finalOrder.orderCode} (₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}) for ${payload.stall.stallName}. Confirm bank alert to move to escrow.`
+          : `${finalOrder.buyerName} placed order ${finalOrder.orderCode} (₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}) at ${payload.stall.stallName}.`;
+
       emitAppNotification({
         id: `notif_ord_adm_${finalOrder.orderCode}`,
         type: isSafePay ? 'safepay_awaiting_confirmation' : 'order_placed',
         title: isSafePay
           ? `Safe Pay Awaiting Confirmation (${finalOrder.orderCode})`
-          : `New Order (${finalOrder.orderCode})`,
-        message: isSafePay
-          ? `${finalOrder.buyerName} placed Safe Pay order ${finalOrder.orderCode} (₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}) for ${payload.stall.stallName}. Confirm bank alert to move to escrow.`
-          : `${finalOrder.buyerName} placed order ${finalOrder.orderCode} (₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}) at ${payload.stall.stallName}.`,
+          : isDirect && hasReceipt
+            ? `Receipt Uploaded (${finalOrder.orderCode})`
+            : `New Order (${finalOrder.orderCode})`,
+        message: adminOrderMsg,
         vendorId: targetVendorId,
         vendorName: payload.stall.stallName,
         stallId: payload.stall.id,
@@ -10179,13 +10298,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            title: `EGO OLE? - Payment Alert (${finalOrder.orderCode})`,
+            title: `EGO OLE? - ${vendorTitle}`,
             message: vendorOrderMsg,
             audience: 'vendors',
             targetVendorId,
             targetStallId: payload.stall.id,
             orderCode: finalOrder.orderCode,
-            eventType: 'payment_received',
+            eventType: hasReceipt ? 'receipt_uploaded' : 'order_created',
             url: vendorOrderUrl,
           }),
         }).catch(() => {});
@@ -13224,6 +13343,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setRecordsArchived,
       orders,
       createOrder,
+      uploadDirectPayReceipt,
       markOrderPaidAfterVerification,
       adminConfirmSafePayPayment,
       attachOrderVerificationCode,
@@ -13469,6 +13589,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setRecordsArchived,
       orders,
       createOrder,
+      uploadDirectPayReceipt,
       markOrderPaidAfterVerification,
       adminConfirmSafePayPayment,
       attachOrderVerificationCode,
