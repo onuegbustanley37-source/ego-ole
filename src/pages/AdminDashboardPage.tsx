@@ -584,29 +584,6 @@ export const AdminDashboardPage: React.FC = () => {
   const [lastSavedAtIso, setLastSavedAtIso] = useState<string | null>(null);
   const paymentControlSaving =
     paymentControlBusy || Object.values(savingControlKeys).some(Boolean);
-  const lastAutoOffModeRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!isAdmin && !isAppOwner) return;
-    if (!paymentSettings.version || paymentSettings.version <= 0) return;
-    const currentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
-    if (lastAutoOffModeRef.current === currentMode) return;
-    lastAutoOffModeRef.current = currentMode;
-    if (currentMode === 'whatsapp_only' && paymentSettings.showSafePay !== false) {
-      void updatePaymentSettings({ showSafePay: false })
-        .then((saved) => {
-          setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
-        })
-        .catch(() => {});
-    }
-  }, [
-    isAdmin,
-    isAppOwner,
-    paymentSettings.version,
-    paymentSettings.paymentMode,
-    paymentSettings.showSafePay,
-    updatePaymentSettings,
-  ]);
 
   const effectiveLastSavedIso = lastSavedAtIso || paymentSettings.updatedAt || null;
   const formattedLastSaved = useMemo(() => {
@@ -5190,17 +5167,12 @@ export const AdminDashboardPage: React.FC = () => {
                     setSavingControlKeys((prev) => ({ ...prev, paymentMode: true }));
                     setPaymentControlBusy(true);
                     try {
-                      const patch: Partial<PaymentSettings> =
-                        opt.id === 'whatsapp_only'
-                          ? { paymentMode: opt.id, showSafePay: false }
-                          : { paymentMode: opt.id };
+                      const patch: Partial<PaymentSettings> = { paymentMode: opt.id };
                       const saved = await updatePaymentSettings(patch);
                       const savedStamp = saved.updatedAt || new Date().toISOString();
                       setLastSavedAtIso(savedStamp);
                       setPaymentControlMsg(
-                        `Saved — Payment Mode switched to ${opt.label}${
-                          opt.id === 'whatsapp_only' ? ' (Show Safe Pay turned OFF)' : ''
-                        }.`
+                        `Saved — Payment Mode switched to ${opt.label}.`
                       );
                     } catch (err) {
                       setPaymentControlMsg(null);

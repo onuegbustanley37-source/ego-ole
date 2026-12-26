@@ -833,7 +833,7 @@ export function resolvePaymentSettings(raw?: Partial<PaymentSettings> | null): P
     planLockEnabled: Boolean(raw?.planLockEnabled),
     paymentMode,
     paymentMessagesEnabled: raw?.paymentMessagesEnabled !== false,
-    showSafePay: raw?.showSafePay !== false,
+    showSafePay: raw?.showSafePay === true,
     showDirectPay: raw?.showDirectPay !== false,
     showWhatsAppOrder: raw?.showWhatsAppOrder !== false,
     showVendorAccountToBuyer: raw?.showVendorAccountToBuyer !== false,

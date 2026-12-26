@@ -541,7 +541,7 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   planLockEnabled: false,
   paymentMode: 'safe_pay_whatsapp',
   paymentMessagesEnabled: true,
-  showSafePay: true,
+  showSafePay: false,
   showDirectPay: true,
   showWhatsAppOrder: true,
   showVendorAccountToBuyer: true,
