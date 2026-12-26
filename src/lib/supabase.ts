@@ -3289,13 +3289,10 @@ async function writePaymentSettingsRow(
 
     return {
       ok: true,
-      settings: {
-        ...stamped,
+      settings: resolvePaymentSettings({
         ...(verified || {}),
-        paymentMode: stamped.paymentMode,
-        version: stamped.version,
-        updatedAt: stamped.updatedAt,
-      },
+        ...stamped,
+      }),
     };
   } catch (err) {
     return {
