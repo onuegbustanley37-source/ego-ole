@@ -371,8 +371,8 @@ const CORE_TABLE_COLUMNS: Record<SupabaseTableName, readonly string[]> = {
     'payload',
   ],
   admins: ['id', 'full_name', 'phone', 'role', 'market'],
-  app_settings: ['id', 'key', 'value', 'updated_at', 'payment_settings', 'payment_mode', 'checkout_payment_mode', 'show_safe_pay', 'show_direct_pay', 'show_whatsapp_order', 'show_vendor_account', 'show_vendor_account_to_buyer', 'allow_direct_pay', 'payment_messages', 'payment_messages_enabled', 'plan_lock_enabled', 'plan_lock'],
-  site_settings: ['id', 'key', 'value', 'updated_at', 'payment_settings', 'payment_mode', 'checkout_payment_mode', 'show_safe_pay', 'show_direct_pay', 'show_whatsapp_order', 'show_vendor_account', 'show_vendor_account_to_buyer', 'allow_direct_pay', 'payment_messages', 'payment_messages_enabled', 'plan_lock_enabled', 'plan_lock'],
+  app_settings: ['id', 'key', 'value', 'updated_at', 'payment_settings', 'payment_mode', 'checkout_payment_mode', 'show_vendor_account', 'show_vendor_account_to_buyer', 'payment_messages', 'payment_messages_enabled', 'show_digital_receipt', 'send_receipt_to_whatsapp', 'safe_pay_commission_percent', 'plan_lock_enabled', 'plan_lock'],
+  site_settings: ['id', 'key', 'value', 'updated_at', 'payment_settings', 'payment_mode', 'checkout_payment_mode', 'show_vendor_account', 'show_vendor_account_to_buyer', 'payment_messages', 'payment_messages_enabled', 'show_digital_receipt', 'send_receipt_to_whatsapp', 'safe_pay_commission_percent', 'plan_lock_enabled', 'plan_lock'],
   push_subscriptions: [
     'id',
     'subscriber_id',
@@ -3072,10 +3072,7 @@ function isPaymentSettingsCandidateRow(r: Record<string, unknown>): boolean {
     r.paymentSettings != null ||
     r.checkout_payment_mode != null ||
     r.payment_mode != null ||
-    r.paymentMode != null ||
-    r.show_safe_pay != null ||
-    r.show_direct_pay != null ||
-    r.show_whatsapp_order != null
+    r.paymentMode != null
   );
 }
 
@@ -3109,28 +3106,38 @@ export function parsePaymentSettingsFromRows(
 
   const embedded: Record<string, unknown> = Object.assign({}, ...jsonSources);
 
-  const embShowSafePay = parseOptionalBoolean(embedded.showSafePay ?? embedded.show_safe_pay);
-  const embShowDirectPay = parseOptionalBoolean(embedded.showDirectPay ?? embedded.show_direct_pay);
-  const embShowWhatsAppOrder = parseOptionalBoolean(embedded.showWhatsAppOrder ?? embedded.show_whatsapp_order);
   const embShowVendor = parseOptionalBoolean(
     embedded.showVendorAccountToBuyer ?? embedded.show_vendor_account_to_buyer ?? embedded.show_vendor_account
   );
-  const embAllowDirect = parseOptionalBoolean(embedded.allowDirectPay ?? embedded.allow_direct_pay);
   const embPaymentMessages = parseOptionalBoolean(
     embedded.paymentMessagesEnabled ?? embedded.payment_messages_enabled ?? embedded.payment_messages
+  );
+  const embShowDigitalReceipt = parseOptionalBoolean(
+    embedded.showDigitalReceipt ?? embedded.show_digital_receipt
+  );
+  const embSendReceiptWa = parseOptionalBoolean(
+    embedded.sendReceiptToWhatsApp ?? embedded.send_receipt_to_whatsapp
+  );
+  const embCommission = Number(
+    embedded.safePayCommissionPercent ?? embedded.safe_pay_commission_percent
   );
   const embPlanLock = parseOptionalBoolean(embedded.planLockEnabled ?? embedded.plan_lock_enabled ?? embedded.plan_lock);
 
   const flatMode = targetRow.checkout_payment_mode ?? targetRow.payment_mode ?? targetRow.paymentMode;
-  const flatShowSafePay = parseOptionalBoolean(targetRow.show_safe_pay ?? targetRow.showSafePay);
-  const flatShowDirectPay = parseOptionalBoolean(targetRow.show_direct_pay ?? targetRow.showDirectPay);
-  const flatShowWhatsAppOrder = parseOptionalBoolean(targetRow.show_whatsapp_order ?? targetRow.showWhatsAppOrder);
   const flatShowVendor = parseOptionalBoolean(
     targetRow.show_vendor_account ?? targetRow.show_vendor_account_to_buyer ?? targetRow.showVendorAccountToBuyer
   );
-  const flatAllowDirect = parseOptionalBoolean(targetRow.allow_direct_pay ?? targetRow.allowDirectPay);
   const flatPaymentMessages = parseOptionalBoolean(
     targetRow.payment_messages ?? targetRow.payment_messages_enabled ?? targetRow.paymentMessagesEnabled
+  );
+  const flatShowDigitalReceipt = parseOptionalBoolean(
+    targetRow.show_digital_receipt ?? targetRow.showDigitalReceipt
+  );
+  const flatSendReceiptWa = parseOptionalBoolean(
+    targetRow.send_receipt_to_whatsapp ?? targetRow.sendReceiptToWhatsApp
+  );
+  const flatCommission = Number(
+    targetRow.safe_pay_commission_percent ?? targetRow.safePayCommissionPercent
   );
   const flatPlanLock = parseOptionalBoolean(targetRow.plan_lock_enabled ?? targetRow.plan_lock ?? targetRow.planLockEnabled);
 
@@ -3143,20 +3150,18 @@ export function parsePaymentSettingsFromRows(
 
   return resolvePaymentSettings({
     ...(embedded as Partial<PaymentSettings>),
-    ...(embShowSafePay !== undefined ? { showSafePay: embShowSafePay } : {}),
-    ...(embShowDirectPay !== undefined ? { showDirectPay: embShowDirectPay } : {}),
-    ...(embShowWhatsAppOrder !== undefined ? { showWhatsAppOrder: embShowWhatsAppOrder } : {}),
     ...(embShowVendor !== undefined ? { showVendorAccountToBuyer: embShowVendor } : {}),
-    ...(embAllowDirect !== undefined ? { allowDirectPay: embAllowDirect } : {}),
     ...(embPaymentMessages !== undefined ? { paymentMessagesEnabled: embPaymentMessages } : {}),
+    ...(embShowDigitalReceipt !== undefined ? { showDigitalReceipt: embShowDigitalReceipt } : {}),
+    ...(embSendReceiptWa !== undefined ? { sendReceiptToWhatsApp: embSendReceiptWa } : {}),
+    ...(Number.isFinite(embCommission) ? { safePayCommissionPercent: embCommission } : {}),
     ...(embPlanLock !== undefined ? { planLockEnabled: embPlanLock } : {}),
     ...(typeof flatMode === 'string' && flatMode ? { paymentMode: flatMode as PaymentSettings['paymentMode'] } : {}),
-    ...(flatShowSafePay !== undefined ? { showSafePay: flatShowSafePay } : {}),
-    ...(flatShowDirectPay !== undefined ? { showDirectPay: flatShowDirectPay } : {}),
-    ...(flatShowWhatsAppOrder !== undefined ? { showWhatsAppOrder: flatShowWhatsAppOrder } : {}),
     ...(flatShowVendor !== undefined ? { showVendorAccountToBuyer: flatShowVendor } : {}),
-    ...(flatAllowDirect !== undefined ? { allowDirectPay: flatAllowDirect } : {}),
     ...(flatPaymentMessages !== undefined ? { paymentMessagesEnabled: flatPaymentMessages } : {}),
+    ...(flatShowDigitalReceipt !== undefined ? { showDigitalReceipt: flatShowDigitalReceipt } : {}),
+    ...(flatSendReceiptWa !== undefined ? { sendReceiptToWhatsApp: flatSendReceiptWa } : {}),
+    ...(Number.isFinite(flatCommission) ? { safePayCommissionPercent: flatCommission } : {}),
     ...(flatPlanLock !== undefined ? { planLockEnabled: flatPlanLock } : {}),
     ...(targetRow.bank_name || targetRow.bankName ? { bankName: str(targetRow.bank_name ?? targetRow.bankName) } : {}),
     ...(targetRow.account_name || targetRow.accountName ? { accountName: str(targetRow.account_name ?? targetRow.accountName) } : {}),
@@ -3223,20 +3228,18 @@ async function writePaymentSettingsRow(
     checkout_payment_mode: stamped.paymentMode,
     payment_mode: stamped.paymentMode,
     paymentMode: stamped.paymentMode,
-    show_safe_pay: stamped.showSafePay,
-    showSafePay: stamped.showSafePay,
-    show_direct_pay: stamped.showDirectPay,
-    showDirectPay: stamped.showDirectPay,
-    show_whatsapp_order: stamped.showWhatsAppOrder,
-    showWhatsAppOrder: stamped.showWhatsAppOrder,
     show_vendor_account: stamped.showVendorAccountToBuyer,
     show_vendor_account_to_buyer: stamped.showVendorAccountToBuyer,
     showVendorAccountToBuyer: stamped.showVendorAccountToBuyer,
-    allow_direct_pay: stamped.allowDirectPay,
-    allowDirectPay: stamped.allowDirectPay,
     payment_messages: stamped.paymentMessagesEnabled,
     payment_messages_enabled: stamped.paymentMessagesEnabled,
     paymentMessagesEnabled: stamped.paymentMessagesEnabled,
+    show_digital_receipt: stamped.showDigitalReceipt,
+    showDigitalReceipt: stamped.showDigitalReceipt,
+    send_receipt_to_whatsapp: stamped.sendReceiptToWhatsApp,
+    sendReceiptToWhatsApp: stamped.sendReceiptToWhatsApp,
+    safe_pay_commission_percent: stamped.safePayCommissionPercent,
+    safePayCommissionPercent: stamped.safePayCommissionPercent,
     plan_lock_enabled: stamped.planLockEnabled,
     plan_lock: stamped.planLockEnabled,
     planLockEnabled: stamped.planLockEnabled,

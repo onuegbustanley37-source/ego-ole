@@ -8,6 +8,7 @@ import { buildLockedWhatsAppMessage, createAndSavePriceSnapshot, generateEgoOrde
 import { formatProductPriceDisplay } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
 import { formatNaira, formatWhatsAppUrl, getStoreDisplayInfo } from '../lib/utils';
+import { getDerivedPaymentControls } from '../lib/vendorPlans';
 import { BuyerProtectionNotice } from './TrustSignals';
 import { MarketImage } from './MarketImage';
 import { Button } from './ui/button';
@@ -30,12 +31,11 @@ export const CartDialog: React.FC = () => {
   } = useMarket();
   const isOnline = useOnlineStatus();
 
-  const paymentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
-  const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
-  const isWhatsAppOnly = paymentMode === 'whatsapp_only';
-  const isSafePayOnly = paymentMode === 'safe_pay_only';
-  const showSafePay = !isWhatsAppOnly;
-  const showWhatsApp = isWhatsAppOnly || (paymentMessagesEnabled && !isSafePayOnly);
+  const paymentControls = getDerivedPaymentControls(paymentSettings);
+  const showSafePay = paymentControls.showSafePay;
+  const showDirectPay = paymentControls.showDirectPay;
+  const showWhatsApp = paymentControls.showWhatsApp;
+  const canCheckoutInApp = showSafePay || showDirectPay;
 
   useEffect(() => {
     if (cartDrawerOpen) {
@@ -87,7 +87,7 @@ export const CartDialog: React.FC = () => {
                 Your cart is empty
               </p>
               <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                {isWhatsAppOnly
+                {!canCheckoutInApp
                   ? "Tap any product card in a stall to message the vendor with I'm Interested."
                   : 'Tap any product card in a stall to pick size & tap Add to Cart.'}
               </p>
@@ -262,14 +262,14 @@ export const CartDialog: React.FC = () => {
                               </span>
                             )
                           )}
-                          {showSafePay && ci.price > 0 && (
+                          {canCheckoutInApp && ci.price > 0 && (
                             isOnline ? (
                               <Link
                                 to={`/checkout?stallId=${ci.stallId}&itemId=${ci.stallItemId}&qty=${ci.quantity}${variantQuery}`}
                                 onClick={() => setCartDrawerOpen(false)}
                                 className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors"
                               >
-                                Pay Safely via EGO OLE
+                                {showSafePay ? 'Pay Safely via EGO OLE' : 'Pay Direct / Checkout'}
                               </Link>
                             ) : (
                               <button
@@ -306,7 +306,7 @@ export const CartDialog: React.FC = () => {
                   >
                     Clear Cart
                   </button>
-                  {showSafePay && (() => {
+                  {canCheckoutInApp && (() => {
                     const firstPriced = cart.find((ci) => ci.price > 0);
                     if (!firstPriced) return null;
                     if (!isOnline) {
@@ -329,7 +329,7 @@ export const CartDialog: React.FC = () => {
                         <Link
                           to={`/checkout?stallId=${firstPriced.stallId}&itemId=${firstPriced.stallItemId}&qty=${firstPriced.quantity}${variantQuery}`}
                         >
-                          Pay Safely via EGO OLE
+                          {showSafePay ? 'Pay Safely via EGO OLE' : 'Proceed to Direct Pay'}
                         </Link>
                       </Button>
                     );

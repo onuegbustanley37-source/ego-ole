@@ -87,7 +87,7 @@ import {
   makeStallSlug,
 } from '../lib/utils';
 import { getVendorTrustSummary } from '../lib/trustAndWallet';
-import { computeVendorPlanStatus } from '../lib/vendorPlans';
+import { computeVendorPlanStatus, getDerivedPaymentControls } from '../lib/vendorPlans';
 import type { ProductPriceVariant, ProductPricingMode, StallItem } from '../types/market';
 import {
   BuyerProtectionNotice,
@@ -143,18 +143,12 @@ export const StallDetailPage: React.FC = () => {
     vendorKycRecords,
   } = useMarket();
 
-  const paymentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
-  const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
-  const isWhatsAppOnly = paymentMode === 'whatsapp_only';
-  const isSafePayOnly = paymentMode === 'safe_pay_only';
-  const showSafePay = paymentSettings.showSafePay !== false && !isWhatsAppOnly;
-  const showDirectPay =
-    paymentSettings.showDirectPay !== false &&
-    paymentSettings.allowDirectPay !== false &&
-    !isSafePayOnly;
-  const showWhatsApp =
-    paymentSettings.showWhatsAppOrder !== false &&
-    (isWhatsAppOnly || (paymentMessagesEnabled && !isSafePayOnly));
+  const paymentControls = getDerivedPaymentControls(paymentSettings);
+  const paymentMessagesEnabled = paymentControls.paymentMessagesEnabled;
+  const showSafePay = paymentControls.showSafePay;
+  const showDirectPay = paymentControls.showDirectPay;
+  const showWhatsApp = paymentControls.showWhatsApp;
+  const showCartAndQty = showSafePay || showDirectPay;
   const [directPayTarget, setDirectPayTarget] = useState<{
     item: StallItem;
     qty: number;
@@ -1104,7 +1098,7 @@ export const StallDetailPage: React.FC = () => {
                   </Link>
                 )
               )}
-              {showSafePay && cartCount > 0 && (
+              {showCartAndQty && cartCount > 0 && (
                 <button
                   type="button"
                   onClick={() => setCartDrawerOpen(true)}
@@ -2086,7 +2080,7 @@ export const StallDetailPage: React.FC = () => {
                         </>
                       )}
 
-                      {showSafePay && isDetailInStock && (
+                      {showCartAndQty && isDetailInStock && (
                         <div className="flex items-center justify-between gap-3 pt-1">
                           <span className="text-xs font-extrabold uppercase tracking-wider text-[#0A0A0A]">
                             Quantity
@@ -2117,7 +2111,7 @@ export const StallDetailPage: React.FC = () => {
                     </div>
                   </div>
 
-                  {showSafePay && addedToCartMsg && (
+                  {showCartAndQty && addedToCartMsg && (
                     <div className="rounded-xl border-2 border-[#D4AF37] bg-[#D4AF37]/15 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                       <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#0A0A0A]">
                         <Check className="h-4 w-4 text-[#D4AF37] shrink-0" />
@@ -2138,7 +2132,7 @@ export const StallDetailPage: React.FC = () => {
                   )}
 
                   <div className="flex flex-col sm:flex-row gap-2.5 pt-2 border-t border-[#0A0A0A]/10">
-                    {showSafePay && (
+                    {showCartAndQty && (
                       <button
                         type="button"
                         disabled={!isDetailInStock || !detailIsPriceLocked}

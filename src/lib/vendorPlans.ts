@@ -1,4 +1,5 @@
 import {
+  CheckoutPaymentMode,
   DEFAULT_PAYMENT_SETTINGS,
   PaymentSettings,
   PlanPricingOverrides,
@@ -817,14 +818,64 @@ export function getVendorExpiryBannerState(
   };
 }
 
+export function getPaymentModeLabel(mode?: CheckoutPaymentMode | null): string {
+  if (mode === 'safe_pay_only') return 'Safe Pay Only';
+  if (mode === 'safe_pay_whatsapp') return 'Safe Pay + WhatsApp + Direct Pay';
+  return 'WhatsApp + Direct Pay';
+}
+
+export function getDerivedPaymentControls(settings?: Partial<PaymentSettings> | null) {
+  const mode: CheckoutPaymentMode =
+    settings?.paymentMode === 'safe_pay_only' ||
+    settings?.paymentMode === 'safe_pay_whatsapp' ||
+    settings?.paymentMode === 'whatsapp_only'
+      ? settings.paymentMode
+      : DEFAULT_PAYMENT_SETTINGS.paymentMode || 'whatsapp_only';
+  const showVendorAccountToBuyer = settings?.showVendorAccountToBuyer !== false;
+  const paymentMessagesEnabled = settings?.paymentMessagesEnabled !== false;
+  const showDigitalReceipt = settings?.showDigitalReceipt !== false;
+  const sendReceiptToWhatsApp = settings?.sendReceiptToWhatsApp !== false;
+  const rawCommission = Number(settings?.safePayCommissionPercent);
+  const safePayCommissionPercent =
+    Number.isFinite(rawCommission) && rawCommission >= 0 && rawCommission <= 50
+      ? Math.round(rawCommission * 100) / 100
+      : 5;
+
+  const isSafePayOnly = mode === 'safe_pay_only';
+  const isSafePayPlusAll = mode === 'safe_pay_whatsapp';
+  const isWhatsAppDirect = mode === 'whatsapp_only';
+
+  return {
+    paymentMode: mode,
+    modeLabel: getPaymentModeLabel(mode),
+    isSafePayOnly,
+    isSafePayPlusAll,
+    isWhatsAppDirect,
+    showSafePay: isSafePayOnly || isSafePayPlusAll,
+    showDirectPay: !isSafePayOnly,
+    showWhatsApp: !isSafePayOnly && paymentMessagesEnabled,
+    showWhatsAppFallback: !isSafePayOnly,
+    showVendorAccountToBuyer,
+    paymentMessagesEnabled,
+    showDigitalReceipt,
+    sendReceiptToWhatsApp,
+    safePayCommissionPercent,
+  };
+}
+
 export function resolvePaymentSettings(raw?: Partial<PaymentSettings> | null): PaymentSettings {
   const mode = raw?.paymentMode;
-  const paymentMode =
+  const paymentMode: CheckoutPaymentMode =
     mode === 'safe_pay_only' || mode === 'whatsapp_only' || mode === 'safe_pay_whatsapp'
       ? mode
-      : DEFAULT_PAYMENT_SETTINGS.paymentMode;
+      : DEFAULT_PAYMENT_SETTINGS.paymentMode || 'whatsapp_only';
   const parsedVersion = Number(raw?.version);
   const updatedAt = typeof raw?.updatedAt === 'string' ? raw.updatedAt.trim() : '';
+  const parsedCommission = Number(raw?.safePayCommissionPercent);
+  const safePayCommissionPercent =
+    Number.isFinite(parsedCommission) && parsedCommission >= 0 && parsedCommission <= 50
+      ? Math.round(parsedCommission * 100) / 100
+      : DEFAULT_PAYMENT_SETTINGS.safePayCommissionPercent ?? 5;
   return {
     bankName: (raw?.bankName || '').trim() || DEFAULT_PAYMENT_SETTINGS.bankName,
     accountName: (raw?.accountName || '').trim() || DEFAULT_PAYMENT_SETTINGS.accountName,
@@ -833,11 +884,10 @@ export function resolvePaymentSettings(raw?: Partial<PaymentSettings> | null): P
     planLockEnabled: Boolean(raw?.planLockEnabled),
     paymentMode,
     paymentMessagesEnabled: raw?.paymentMessagesEnabled !== false,
-    showSafePay: raw?.showSafePay === true,
-    showDirectPay: raw?.showDirectPay !== false,
-    showWhatsAppOrder: raw?.showWhatsAppOrder !== false,
     showVendorAccountToBuyer: raw?.showVendorAccountToBuyer !== false,
-    allowDirectPay: raw?.allowDirectPay !== false,
+    showDigitalReceipt: raw?.showDigitalReceipt !== false,
+    sendReceiptToWhatsApp: raw?.sendReceiptToWhatsApp !== false,
+    safePayCommissionPercent,
     version: Number.isFinite(parsedVersion) && parsedVersion > 0 ? parsedVersion : 0,
     updatedAt,
   };

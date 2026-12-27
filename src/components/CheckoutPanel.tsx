@@ -69,6 +69,7 @@ import {
 import { VENDOR_SAFETY_WARNING_TEXT } from '../lib/security';
 import { getDefaultCategoryImage, resolveProductImage } from '../lib/trendingMedia';
 import { formatNaira, formatWhatsAppUrl, getStoreDisplayInfo } from '../lib/utils';
+import { getDerivedPaymentControls } from '../lib/vendorPlans';
 import {
   Order,
   OrderBankPaymentMethod,
@@ -122,19 +123,20 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     void refreshPaymentSettings();
   }, [item.id, stall.id, refreshPaymentSettings]);
 
-  const paymentMode = paymentSettings.paymentMode || 'safe_pay_whatsapp';
-  const allowDirectPay =
-    paymentSettings.allowDirectPay !== false && paymentSettings.showDirectPay !== false;
-  const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
+  const paymentControls = getDerivedPaymentControls(paymentSettings);
+  const paymentMode = paymentControls.paymentMode;
+  const allowDirectPay = paymentControls.showDirectPay;
+  const paymentMessagesEnabled = paymentControls.paymentMessagesEnabled;
+  const showVendorAccountToBuyer = paymentControls.showVendorAccountToBuyer;
+  const showDigitalReceipt = paymentControls.showDigitalReceipt;
+  const sendReceiptToWhatsApp = paymentControls.sendReceiptToWhatsApp;
 
-  const isWhatsAppOnly = paymentMode === 'whatsapp_only';
-  const isSafePayOnly = paymentMode === 'safe_pay_only';
-  const showSafePayOption = paymentSettings.showSafePay !== false && !isWhatsAppOnly;
-  const showWhatsAppOption =
-    paymentSettings.showWhatsAppOrder !== false &&
-    (isWhatsAppOnly || (paymentMessagesEnabled && !isSafePayOnly));
-  const showDirectPayCard = paymentMessagesEnabled && !isSafePayOnly && allowDirectPay;
-  const showPayOnDeliveryCard = !isSafePayOnly && allowDirectPay;
+  const isWhatsAppDirect = paymentControls.isWhatsAppDirect;
+  const isSafePayOnly = paymentControls.isSafePayOnly;
+  const showSafePayOption = paymentControls.showSafePay;
+  const showWhatsAppOption = paymentControls.showWhatsAppFallback && paymentMessagesEnabled;
+  const showDirectPayCard = paymentControls.showDirectPay;
+  const showPayOnDeliveryCard = paymentControls.showDirectPay;
 
   const [quantity, setQuantity] = useState(() => Math.max(1, Math.round(initialQuantity || 1)));
   const [selectedType, setSelectedType] = useState<TransactionType | null>(() => {
@@ -229,12 +231,10 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   useEffect(() => {
     if (paymentMode === 'safe_pay_only') {
       setSelectedType('safe_pay');
-    } else if (paymentMode === 'whatsapp_only') {
+    } else if (paymentMode === 'whatsapp_only' && selectedType === 'safe_pay') {
       setSelectedType('direct');
-    } else if (!allowDirectPay && (selectedType === 'direct' || selectedType === 'pay_on_delivery')) {
-      setSelectedType('safe_pay');
     }
-  }, [paymentMode, allowDirectPay, selectedType]);
+  }, [paymentMode, selectedType]);
 
   useEffect(() => {
     setQuantity(Math.max(1, Math.round(initialQuantity || 1)));
@@ -705,17 +705,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 {item.itemName}
               </h2>
 
-              {isWhatsAppOnly ? (
-                isPriceLocked ? (
-                  <p className="inline-flex items-center gap-1.5 rounded-md bg-[#0A0A0A] px-2.5 py-1 text-xs font-extrabold text-[#D4AF37]">
-                    {formatNaira(effectiveUnitPrice)} / {effectiveUnitLabel}
-                  </p>
-                ) : (
-                  <p className="inline-flex items-center gap-1.5 rounded-md bg-[#DC2626]/10 border border-[#DC2626]/40 px-2.5 py-1 text-xs font-extrabold text-[#DC2626] dark:text-[#F87171]">
-                    Select a size below
-                  </p>
-                )
-              ) : isPriceLocked ? (
+              {isPriceLocked ? (
                 <p className="inline-flex items-center gap-1.5 rounded-md bg-[#0A0A0A] px-2.5 py-1 text-xs font-extrabold text-[#D4AF37]">
                   <Lock className="h-3.5 w-3.5 shrink-0" />
                   Price Locked: {formatNaira(effectiveUnitPrice)} / {effectiveUnitLabel}
@@ -729,13 +719,9 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               {variants.length > 0 && (
                 <div className="space-y-1.5 pt-1">
                   <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    {isWhatsAppOnly
-                      ? requiresVariantPick
-                        ? 'Pick Size / Variant'
-                        : 'Size / Variant'
-                      : requiresVariantPick
-                        ? '1. Pick Size / Variant (Required to Lock Price)'
-                        : 'Size / Variant'}
+                    {requiresVariantPick
+                      ? '1. Pick Size / Variant (Required to Lock Price)'
+                      : 'Size / Variant'}
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {variants.map((v) => {
@@ -792,7 +778,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
 
             <div className="text-right">
               <p className="text-[11px] uppercase tracking-wider text-[#333333] dark:text-[#F5F5F5]">
-                {isWhatsAppOnly ? 'Total Price' : 'Locked Price'}
+                Locked Price
               </p>
               <p className="font-mono text-xl font-extrabold text-[#D4AF37]">
                 {isPriceLocked ? formatNaira(productPrice) : 'Pick Size'}
@@ -802,8 +788,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         </div>
       </Card>
 
-      {/* Immutable Price Snapshot Summary (hidden in WhatsApp Only mode) */}
-      {!isWhatsAppOnly && isPriceLocked && (
+      {/* Immutable Price Snapshot Summary */}
+      {isPriceLocked && (
         <Card className="p-4 sm:p-5 bg-[#0A0A0A] text-[#FFFFFF] border-2 border-[#D4AF37] space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#FFFFFF]/15 pb-2.5">
             <div className="flex items-center gap-2">
@@ -853,8 +839,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         </Card>
       )}
 
-      {/* Delivery & Pickup Method Selector (hidden in WhatsApp Only mode) */}
-      {!isWhatsAppOnly && (
+      {/* Delivery & Pickup Method Selector */}
+      {(showSafePayOption || allowDirectPay) && (
         <Card className="p-5 sm:p-6 border-2 border-[#0A0A0A]/15 dark:border-[#333333] space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -924,8 +910,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
           {isSafePayOnly
             ? 'Safe Pay Checkout (Escrow Protected)'
-            : isWhatsAppOnly
-              ? "I'm Interested"
+            : isWhatsAppDirect
+              ? 'WhatsApp & Direct Pay Checkout (Locked Price)'
               : 'Choose Checkout Option (Same Locked Price)'}
         </h2>
 
@@ -983,31 +969,25 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
           )}
 
           {/* 2. I'M INTERESTED (WHATSAPP) */}
-          {showWhatsAppOption && (isWhatsAppOnly || !allowDirectPay) && (
+          {showWhatsAppOption && (
             <Card className="p-5 flex flex-col justify-between gap-5 border-2 border-[#25D366]/60 bg-[#FFFFFF] dark:bg-[#111111]">
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    {isWhatsAppOnly ? "I'm Interested" : "I'm Interested (WhatsApp)"}
+                    I&apos;m Interested (WhatsApp)
                   </h3>
-                  {!isWhatsAppOnly && (
-                    <span className="px-2 py-0.5 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold">
-                      LOCKED PRICE
-                    </span>
-                  )}
+                  <span className="px-2 py-0.5 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold">
+                    LOCKED PRICE
+                  </span>
                 </div>
 
                 <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
-                  {isWhatsAppOnly
-                    ? `Message ${stall.stallName} directly on WhatsApp about ${item.itemName}.`
-                    : `Opens vendor WhatsApp with your exact locked price, size, and Order ID (${displayOrderCode}) pre-filled.`}
+                  Opens vendor WhatsApp with your exact locked price, size, and Order ID ({displayOrderCode}) pre-filled.
                 </p>
 
-                {!isWhatsAppOnly && (
-                  <p className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]">
-                    Price locked at {isPriceLocked ? formatNaira(productPrice) : 'selected size'} — no account number bypass.
-                  </p>
-                )}
+                <p className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]">
+                  Price locked at {isPriceLocked ? formatNaira(productPrice) : 'selected size'} — no account number bypass.
+                </p>
               </div>
 
               {isPriceLocked ? (
@@ -1129,8 +1109,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         </div>
       </section>
 
-      {/* Order Summary, Buyer Details & Confirm Button (hidden in WhatsApp Only mode) */}
-      {!isWhatsAppOnly && (showSafePayOption || allowDirectPay) && (
+      {/* Order Summary, Buyer Details & Confirm Button */}
+      {(showSafePayOption || allowDirectPay) && (
         <Card className="p-5 sm:p-6 space-y-5 border-2 border-[#F5F5F5] dark:border-[#333333]">
           {!isPriceLocked ? (
             <p className="text-sm font-bold text-[#DC2626] dark:text-[#F87171]">
@@ -1348,7 +1328,16 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               {/* Direct Pay to Vendor Bank Info + Copy All + Pay with Bank App + Receipt Upload */}
               {selectedType === 'direct' && (
                 <div className="space-y-3">
-                  {vendorDirectBank ? (
+                  {!showVendorAccountToBuyer ? (
+                    <div className="rounded-xl border-2 border-[#DC2626]/60 bg-[#FEF2F2] dark:bg-[#2A0E0E] p-4 space-y-2 text-center">
+                      <p className="text-sm font-extrabold text-[#DC2626] dark:text-[#FCA5A5]">
+                        Vendor Bank Details Temporarily Hidden by Admin
+                      </p>
+                      <p className="text-xs text-[#7F1D1D] dark:text-[#FECACA]">
+                        Admin has disabled showing vendor bank account details to buyers. Please use WhatsApp Order instead.
+                      </p>
+                    </div>
+                  ) : vendorDirectBank ? (
                     <div className="rounded-xl border-2 border-[#D4AF37] bg-[#FFFBEB] dark:bg-[#191506] p-4 space-y-2.5">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="text-[11px] font-black uppercase tracking-wider text-[#8A6213] dark:text-[#D4AF37]">
@@ -1789,14 +1778,16 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
 
               {/* View / Download Receipt & Retry Paystack */}
               <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  onClick={() => setReceiptModalOpen(true)}
-                  className="bg-[#0A0A0A] hover:bg-[#1F1F1F] text-[#D4AF37] border border-[#D4AF37] font-extrabold text-xs"
-                >
-                  <FileCheck2 className="h-4 w-4" />
-                  View / Download Receipt
-                </Button>
+                {showDigitalReceipt && (
+                  <Button
+                    type="button"
+                    onClick={() => setReceiptModalOpen(true)}
+                    className="bg-[#0A0A0A] hover:bg-[#1F1F1F] text-[#D4AF37] border border-[#D4AF37] font-extrabold text-xs"
+                  >
+                    <FileCheck2 className="h-4 w-4" />
+                    View / Download Receipt
+                  </Button>
+                )}
 
                 {paystackConfigured && unifiedPayState.showRetryPaystack && (
                   <Button
@@ -1858,15 +1849,17 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     </div>
                   )}
 
-                  <a
-                    href={receiptWhatsAppHref}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#25D366] px-5 py-3 text-sm font-extrabold text-[#FFFFFF] hover:bg-[#20BD5A] transition-colors"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    Send Safe Pay Receipt to EGO OLE ({EGO_OLE_SUPPORT_PHONE_DISPLAY})
-                  </a>
+                  {sendReceiptToWhatsApp && (
+                    <a
+                      href={receiptWhatsAppHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#25D366] px-5 py-3 text-sm font-extrabold text-[#FFFFFF] hover:bg-[#20BD5A] transition-colors"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      Send Safe Pay Receipt to EGO OLE ({EGO_OLE_SUPPORT_PHONE_DISPLAY})
+                    </a>
+                  )}
 
                   {/* Message 4 Delivery Confirmation & Dispute Release Controls — only when PAID */}
                   {unifiedPayState.isPaid && liveSavedOrder.deliveryStatus === 'delivered' && (
@@ -2054,23 +2047,27 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    onClick={() => setReceiptModalOpen(true)}
-                    className="bg-[#0A0A0A] hover:bg-[#1F1F1F] text-[#D4AF37] border border-[#D4AF37] font-extrabold text-xs"
-                  >
-                    <FileCheck2 className="h-4 w-4" />
-                    View / Download Receipt
-                  </Button>
-                  <a
-                    href={receiptWhatsAppHref}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#25D366] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#FFFFFF] hover:bg-[#20BD5A] transition-colors"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    Send Direct Pay Receipt to EGO OLE ({EGO_OLE_SUPPORT_PHONE_DISPLAY})
-                  </a>
+                  {showDigitalReceipt && (
+                    <Button
+                      type="button"
+                      onClick={() => setReceiptModalOpen(true)}
+                      className="bg-[#0A0A0A] hover:bg-[#1F1F1F] text-[#D4AF37] border border-[#D4AF37] font-extrabold text-xs"
+                    >
+                      <FileCheck2 className="h-4 w-4" />
+                      View / Download Receipt
+                    </Button>
+                  )}
+                  {sendReceiptToWhatsApp && (
+                    <a
+                      href={receiptWhatsAppHref}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#25D366] px-4 py-2.5 text-xs sm:text-sm font-extrabold text-[#FFFFFF] hover:bg-[#20BD5A] transition-colors"
+                    >
+                      <MessageCircle className="h-4 w-4" />
+                      Send Direct Pay Receipt to EGO OLE ({EGO_OLE_SUPPORT_PHONE_DISPLAY})
+                    </a>
+                  )}
                   {paymentMessagesEnabled && (
                     <a
                       href={whatsappVendorInterestedUrl}

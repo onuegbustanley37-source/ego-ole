@@ -78,10 +78,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
     openVendorLogin,
     signOutUser,
     refreshLiveData,
-    paymentSettings,
   } = useMarket();
-
-  const isWhatsAppOnlyMode = paymentSettings.paymentMode === 'whatsapp_only';
 
   const pendingAdvertCount = isAdmin
     ? adverts.filter((ad) => ad.status === 'pending').length
@@ -280,21 +277,19 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
 
             <PWAInstallButton />
 
-            {!isWhatsAppOnlyMode && (
-              <button
-                type="button"
-                onClick={() => setCartDrawerOpen(true)}
-                aria-label="Open market cart"
-                className="relative flex h-7 w-7 md:h-9 md:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer shrink-0"
-              >
-                <ShoppingCart className="h-3.5 w-3.5 md:h-4 md:w-4" />
-                {cartCount > 0 && (
-                  <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#0A0A0A] border border-[#D4AF37] px-1 text-[10px] font-mono font-bold text-[#D4AF37]">
-                    {cartCount}
-                  </span>
-                )}
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setCartDrawerOpen(true)}
+              aria-label="Open market cart"
+              className="relative flex h-7 w-7 md:h-9 md:w-9 items-center justify-center rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 transition-colors cursor-pointer shrink-0"
+            >
+              <ShoppingCart className="h-3.5 w-3.5 md:h-4 md:w-4" />
+              {cartCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#0A0A0A] border border-[#D4AF37] px-1 text-[10px] font-mono font-bold text-[#D4AF37]">
+                  {cartCount}
+                </span>
+              )}
+            </button>
 
             <Link
               to="/notifications"

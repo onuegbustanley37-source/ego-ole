@@ -524,11 +524,10 @@ export interface PaymentSettings {
   planLockEnabled?: boolean;
   paymentMode?: CheckoutPaymentMode;
   paymentMessagesEnabled?: boolean;
-  showSafePay?: boolean;
-  showDirectPay?: boolean;
-  showWhatsAppOrder?: boolean;
   showVendorAccountToBuyer?: boolean;
-  allowDirectPay?: boolean;
+  showDigitalReceipt?: boolean;
+  sendReceiptToWhatsApp?: boolean;
+  safePayCommissionPercent?: number;
   version?: number;
   updatedAt?: string;
 }
@@ -539,13 +538,12 @@ export const DEFAULT_PAYMENT_SETTINGS: PaymentSettings = {
   accountNumber: '2087484005',
   paystackPublicKey: '',
   planLockEnabled: false,
-  paymentMode: 'safe_pay_whatsapp',
+  paymentMode: 'whatsapp_only',
   paymentMessagesEnabled: true,
-  showSafePay: false,
-  showDirectPay: true,
-  showWhatsAppOrder: true,
   showVendorAccountToBuyer: true,
-  allowDirectPay: true,
+  showDigitalReceipt: true,
+  sendReceiptToWhatsApp: true,
+  safePayCommissionPercent: 5,
   version: 0,
   updatedAt: '',
 };

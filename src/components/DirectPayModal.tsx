@@ -33,6 +33,7 @@ import {
   PHONE_VALIDATION_ERROR,
 } from '../lib/phoneAuth';
 import { formatNaira, formatWhatsAppUrl, getStoreDisplayInfo } from '../lib/utils';
+import { getDerivedPaymentControls } from '../lib/vendorPlans';
 import {
   Order,
   OrderDeliveryType,
@@ -104,8 +105,11 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   const subtotal = unitPrice * qty;
   const totalAmount = subtotal + deliveryFee;
 
-  const showWhatsAppOrder = paymentSettings.showWhatsAppOrder !== false;
-  const showVendorAccountToBuyer = paymentSettings.showVendorAccountToBuyer !== false;
+  const paymentControls = getDerivedPaymentControls(paymentSettings);
+  const showWhatsAppOrder = paymentControls.showWhatsApp;
+  const showVendorAccountToBuyer = paymentControls.showVendorAccountToBuyer;
+  const showDigitalReceipt = paymentControls.showDigitalReceipt;
+  const sendReceiptToWhatsApp = paymentControls.sendReceiptToWhatsApp;
 
   const ownerVendor = useMemo(
     () => vendors.find((v) => v.id === stall.vendorId || v.id === stall.ownerId) || null,
@@ -283,7 +287,9 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
       });
       setCreatedOrder(updated);
       setPaidSubmitted(true);
-      setReceiptModalOpen(true);
+      if (showDigitalReceipt) {
+        setReceiptModalOpen(true);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to save payment confirmation.');
     } finally {
@@ -535,14 +541,16 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                       <span className="leading-tight">
                         Status: BUYER PAID - AWAITING VENDOR CONFIRMATION
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => setReceiptModalOpen(true)}
-                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold cursor-pointer"
-                      >
-                        <FileCheck2 className="h-3 w-3" />
-                        View Receipt
-                      </button>
+                      {showDigitalReceipt && (
+                        <button
+                          type="button"
+                          onClick={() => setReceiptModalOpen(true)}
+                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold cursor-pointer"
+                        >
+                          <FileCheck2 className="h-3 w-3" />
+                          View Receipt
+                        </button>
+                      )}
                     </div>
                   )}
                 </form>
@@ -742,7 +750,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                         : 'I Have Paid'
                       : 'I Have Paid'}
                 </button>
-                {showWhatsAppOrder && (
+                {(showWhatsAppOrder || sendReceiptToWhatsApp) && (
                   <a
                     href={whatsAppHref}
                     target="_blank"

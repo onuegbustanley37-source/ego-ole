@@ -12,6 +12,8 @@ import {
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useMarket } from '../context/MarketContext';
+import { getDerivedPaymentControls } from '../lib/vendorPlans';
 import type { Order } from '../types/market';
 import {
   EGO_OLE_SUPPORT_PHONE_DISPLAY,
@@ -38,6 +40,8 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
   onClose,
   onVerificationCodeIssued,
 }) => {
+  const { paymentSettings } = useMarket();
+  const { sendReceiptToWhatsApp } = getDerivedPaymentControls(paymentSettings);
   const [resolvedCode, setResolvedCode] = useState<string>('');
   const [pngDataUrl, setPngDataUrl] = useState<string | null>(null);
   const [generating, setGenerating] = useState(false);
@@ -313,17 +317,19 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             </Button>
           </div>
 
-          <a
-            href={waUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="w-full inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl bg-[#25D366] hover:bg-[#20BD5A] text-[#FFFFFF] text-xs sm:text-sm font-extrabold"
-          >
-            <MessageCircle className="h-4 w-4 shrink-0" />
-            {paymentState.isDirectPay
-              ? `Send Direct Pay Receipt to EGO OLE (${EGO_OLE_SUPPORT_PHONE_DISPLAY})`
-              : `Send Safe Pay Receipt to EGO OLE (${EGO_OLE_SUPPORT_PHONE_DISPLAY})`}
-          </a>
+          {sendReceiptToWhatsApp && (
+            <a
+              href={waUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="w-full inline-flex items-center justify-center gap-2 h-11 px-4 rounded-xl bg-[#25D366] hover:bg-[#20BD5A] text-[#FFFFFF] text-xs sm:text-sm font-extrabold"
+            >
+              <MessageCircle className="h-4 w-4 shrink-0" />
+              {paymentState.isDirectPay
+                ? `Send Direct Pay Receipt to EGO OLE (${EGO_OLE_SUPPORT_PHONE_DISPLAY})`
+                : `Send Safe Pay Receipt to EGO OLE (${EGO_OLE_SUPPORT_PHONE_DISPLAY})`}
+            </a>
+          )}
 
           <p className="text-[11px] text-center text-[#64748B] dark:text-[#94A3B8] break-all">
             Public verify link: {verifyUrl}

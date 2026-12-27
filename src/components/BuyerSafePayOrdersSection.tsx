@@ -24,6 +24,7 @@ import {
 } from '../lib/receipt';
 import { formatNaira, formatWhatsAppUrl } from '../lib/utils';
 import { getShortPaymentMethodLabel } from '../lib/trustAndWallet';
+import { getDerivedPaymentControls } from '../lib/vendorPlans';
 import { Order } from '../types/market';
 import { OrderReceiptModal } from './OrderReceiptModal';
 import { EscrowProgressStepper } from './TrustSignals';
@@ -57,7 +58,10 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
   const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
   const [receiptOrderId, setReceiptOrderId] = useState<string | null>(null);
 
-  const paymentMessagesEnabled = paymentSettings.paymentMessagesEnabled !== false;
+  const paymentControls = getDerivedPaymentControls(paymentSettings);
+  const paymentMessagesEnabled = paymentControls.paymentMessagesEnabled;
+  const showDigitalReceipt = paymentControls.showDigitalReceipt;
+  const sendReceiptToWhatsApp = paymentControls.sendReceiptToWhatsApp;
 
   const myStallIds = useMemo(() => {
     if (!activeActorId) return new Set<string>();
@@ -275,26 +279,32 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
                 <EscrowProgressStepper order={ord} compact />
 
                 {/* Receipt & WhatsApp Actions */}
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => setReceiptOrderId(ord.id)}
-                    className="bg-[#0A0A0A] hover:bg-[#1F1F1F] text-[#D4AF37] border border-[#D4AF37] font-extrabold text-xs"
-                  >
-                    <FileCheck2 className="h-3.5 w-3.5" />
-                    Receipt &amp; QR
-                  </Button>
-                  <a
-                    href={buildWhatsAppReceiptSupportUrl(ord)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-[#25D366] hover:bg-[#20BD5A] text-[#FFFFFF] text-xs font-extrabold"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    Send Safe Pay Receipt to EGO OLE ({EGO_OLE_SUPPORT_PHONE_DISPLAY})
-                  </a>
-                </div>
+                {(showDigitalReceipt || sendReceiptToWhatsApp) && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    {showDigitalReceipt && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        onClick={() => setReceiptOrderId(ord.id)}
+                        className="bg-[#0A0A0A] hover:bg-[#1F1F1F] text-[#D4AF37] border border-[#D4AF37] font-extrabold text-xs"
+                      >
+                        <FileCheck2 className="h-3.5 w-3.5" />
+                        Receipt &amp; QR
+                      </Button>
+                    )}
+                    {sendReceiptToWhatsApp && (
+                      <a
+                        href={buildWhatsAppReceiptSupportUrl(ord)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 h-8 px-3 rounded-md bg-[#25D366] hover:bg-[#20BD5A] text-[#FFFFFF] text-xs font-extrabold"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        Send Safe Pay Receipt to EGO OLE ({EGO_OLE_SUPPORT_PHONE_DISPLAY})
+                      </a>
+                    )}
+                  </div>
+                )}
 
                 {/* Message 4a when vendor marked delivered */}
                 {isDelivered && paymentState.isPaid && (

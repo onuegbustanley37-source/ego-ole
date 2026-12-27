@@ -137,6 +137,8 @@ import {
   formatNairaPriceDisplay,
   getBillingTypeDefaults,
   getBillingTypeLabel,
+  getDerivedPaymentControls,
+  getPaymentModeLabel,
   getPlanFromCatalog,
   inferBillingTypeFromPlan,
   sanitizePlanId,
@@ -574,6 +576,9 @@ export const AdminDashboardPage: React.FC = () => {
   const [accountNameDraft, setAccountNameDraft] = useState(paymentSettings.accountName);
   const [accountNumberDraft, setAccountNumberDraft] = useState(paymentSettings.accountNumber);
   const [paystackKeyDraft, setPaystackKeyDraft] = useState(paymentSettings.paystackPublicKey || '');
+  const [commissionDraft, setCommissionDraft] = useState(
+    String(paymentSettings.safePayCommissionPercent ?? 5)
+  );
   const [settingsBusy, setSettingsBusy] = useState(false);
   const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
   const [settingsError, setSettingsError] = useState<string | null>(null);
@@ -827,6 +832,7 @@ export const AdminDashboardPage: React.FC = () => {
     setAccountNameDraft(paymentSettings.accountName);
     setAccountNumberDraft(paymentSettings.accountNumber);
     setPaystackKeyDraft(paymentSettings.paystackPublicKey || '');
+    setCommissionDraft(String(paymentSettings.safePayCommissionPercent ?? 5));
   }, [paymentSettings]);
 
   const [trendingTitleDraft, setTrendingTitleDraft] = useState(trendingHero.title);
@@ -5101,291 +5107,352 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       )}
 
-      {/* ADMIN ONE-BUTTON PAYMENT MODE & PRIVACY CONTROL */}
-      <Card className="p-5 sm:p-6 border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] shadow-xl space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-6 w-6 text-[#D4AF37]" />
-              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#FFFFFF]">
-                PAYMENT MODE CONTROL
-              </h2>
-            </div>
-            <p className="text-xs sm:text-sm text-[#F5F5F5]">
-              One-button control for buyer checkout, WhatsApp price lock, and vendor bank privacy.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
-            <span className="inline-flex items-center rounded-lg bg-[#161616] border border-[#D4AF37]/60 px-3 py-1.5 text-xs font-bold text-[#F5F5F5]">
-              Last Saved: {formattedLastSaved || 'Not saved yet'}
-            </span>
-            <span className="inline-flex items-center rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-extrabold text-[#0A0A0A]">
-              {(paymentSettings.paymentMode || 'safe_pay_whatsapp') === 'safe_pay_only'
-                ? 'Safe Pay Only'
-                : (paymentSettings.paymentMode || 'safe_pay_whatsapp') === 'whatsapp_only'
-                  ? 'WhatsApp Only'
-                  : 'Safe Pay + WhatsApp'}
-            </span>
-          </div>
-        </div>
+      {/* ADMIN SIMPLIFIED PAYMENT MODE CONTROL */}
+      {(() => {
+        const derivedControls = getDerivedPaymentControls(paymentSettings);
+        const activeModeId = derivedControls.paymentMode;
+        const activeModeLabel = getPaymentModeLabel(activeModeId);
 
-        {/* 1-Click Payment Mode Master Switch */}
-        <div className="space-y-2">
-          <label className="text-xs font-extrabold uppercase tracking-wider text-[#D4AF37] block">
-            Checkout Payment Mode
-          </label>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {(
-              [
-                {
-                  id: 'safe_pay_only',
-                  label: 'Safe Pay Only',
-                  sub: 'Escrow checkout only — hides WhatsApp buy buttons',
-                },
-                {
-                  id: 'safe_pay_whatsapp',
-                  label: 'Safe Pay + WhatsApp',
-                  sub: 'Both Safe Pay & locked-price WhatsApp checkout',
-                },
-                {
-                  id: 'whatsapp_only',
-                  label: 'WhatsApp Only',
-                  sub: 'Locked-price WhatsApp order messages only',
-                },
-              ] as Array<{ id: CheckoutPaymentMode; label: string; sub: string }>
-            ).map((opt) => {
-              const active =
-                (paymentSettings.paymentMode || 'safe_pay_whatsapp') === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  disabled={Boolean(savingControlKeys.paymentMode)}
-                  onClick={async () => {
-                    setPaymentControlError(null);
-                    setPaymentControlMsg('Saving...');
-                    setSavingControlKeys((prev) => ({ ...prev, paymentMode: true }));
-                    setPaymentControlBusy(true);
-                    try {
-                      const patch: Partial<PaymentSettings> = { paymentMode: opt.id };
-                      const saved = await updatePaymentSettings(patch);
-                      const savedStamp = saved.updatedAt || new Date().toISOString();
-                      setLastSavedAtIso(savedStamp);
-                      setPaymentControlMsg(
-                        `Saved — Payment Mode switched to ${opt.label}.`
-                      );
-                    } catch (err) {
-                      setPaymentControlMsg(null);
-                      setPaymentControlError(
-                        err instanceof Error ? err.message : 'Unable to update Payment Mode.'
-                      );
-                    } finally {
-                      setSavingControlKeys((prev) => ({ ...prev, paymentMode: false }));
-                      setPaymentControlBusy(false);
-                    }
-                  }}
-                  className={`p-3.5 rounded-xl border-2 text-left transition-colors cursor-pointer disabled:opacity-50 ${
-                    active
-                      ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#FFFFFF]'
-                      : 'bg-[#161616] text-[#FFFFFF] border-[#333333] hover:border-[#D4AF37]'
+        const handleToggleField = async (
+          key:
+            | 'showVendorAccountToBuyer'
+            | 'paymentMessagesEnabled'
+            | 'showDigitalReceipt'
+            | 'sendReceiptToWhatsApp',
+          title: string,
+          currentVal: boolean
+        ) => {
+          const nextVal = !currentVal;
+          setPaymentControlError(null);
+          setPaymentControlMsg('Saving...');
+          setSavingControlKeys((prev) => ({ ...prev, [key]: true }));
+          try {
+            const saved = await updatePaymentSettings({ [key]: nextVal });
+            setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
+            setPaymentControlMsg(`Saved — ${title} set to ${nextVal ? 'ON' : 'OFF'}.`);
+          } catch (err) {
+            setPaymentControlMsg(null);
+            setPaymentControlError(
+              err instanceof Error ? err.message : 'Unable to save payment setting.'
+            );
+          } finally {
+            setSavingControlKeys((prev) => ({ ...prev, [key]: false }));
+          }
+        };
+
+        const handleSaveCommission = async (e?: React.FormEvent) => {
+          if (e) e.preventDefault();
+          const parsed = Number(commissionDraft);
+          if (!Number.isFinite(parsed) || parsed < 0 || parsed > 50) {
+            setPaymentControlError('Safe Pay Commission % must be between 0 and 50.');
+            return;
+          }
+          const cleanPct = Math.round(parsed * 100) / 100;
+          setPaymentControlError(null);
+          setPaymentControlMsg('Saving...');
+          setSavingControlKeys((prev) => ({ ...prev, safePayCommissionPercent: true }));
+          try {
+            const saved = await updatePaymentSettings({
+              safePayCommissionPercent: cleanPct,
+            });
+            setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
+            setCommissionDraft(String(saved.safePayCommissionPercent ?? cleanPct));
+            setPaymentControlMsg(`Saved — Safe Pay Commission % set to ${cleanPct}%.`);
+          } catch (err) {
+            setPaymentControlMsg(null);
+            setPaymentControlError(
+              err instanceof Error ? err.message : 'Unable to save Safe Pay Commission %.'
+            );
+          } finally {
+            setSavingControlKeys((prev) => ({ ...prev, safePayCommissionPercent: false }));
+          }
+        };
+
+        const renderBooleanRow = (
+          key:
+            | 'showVendorAccountToBuyer'
+            | 'paymentMessagesEnabled'
+            | 'showDigitalReceipt'
+            | 'sendReceiptToWhatsApp',
+          title: string,
+          sub: string,
+          isOn: boolean,
+          blockedReason?: string
+        ) => {
+          const isRowSaving = Boolean(savingControlKeys[key]);
+          return (
+            <div
+              key={key}
+              className="flex items-center justify-between gap-3 rounded-xl bg-[#161616] p-3.5 border border-[#333333]"
+            >
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-extrabold text-[#FFFFFF]">{title}</p>
+                <p className="text-[11px] text-[#F5F5F5]/80 mt-0.5">{sub}</p>
+                {blockedReason && (
+                  <p className="text-[11px] font-bold text-[#FBBF24] mt-1">{blockedReason}</p>
+                )}
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isOn}
+                aria-label={title}
+                disabled={isRowSaving}
+                onClick={() => void handleToggleField(key, title, isOn)}
+                className={`relative inline-flex h-9 w-16 shrink-0 cursor-pointer rounded-full border-2 border-[#D4AF37] transition-colors disabled:opacity-50 ${
+                  isOn ? 'bg-[#16A34A]' : 'bg-[#333333]'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#FFFFFF] text-[10px] font-extrabold text-[#0A0A0A] shadow transition-transform ${
+                    isOn ? 'translate-x-7' : 'translate-x-0'
                   }`}
                 >
-                  <span className="block text-sm font-extrabold">{opt.label}</span>
-                  <span
-                    className={`block text-[11px] mt-0.5 ${
-                      active ? 'text-[#0A0A0A]/85 font-semibold' : 'text-[#F5F5F5]/75'
-                    }`}
-                  >
-                    {opt.sub}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                  {isOn ? 'ON' : 'OFF'}
+                </span>
+              </button>
+            </div>
+          );
+        };
 
-        {/* 5 Separate Payment Mode Control Toggles (Default ON) */}
-        <div className="space-y-2.5">
-          <label className="text-xs font-extrabold uppercase tracking-wider text-[#D4AF37] block">
-            Payment Mode Control (5 Live Toggles)
-          </label>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {(
-              [
-                {
-                  key: 'showSafePay',
-                  title: 'Show Safe Pay (Pay Via EGO OLE?)',
-                  sub: 'Shows Safe Pay escrow button inside every vendor stall.',
-                },
-                {
-                  key: 'showDirectPay',
-                  title: 'Show Direct Pay (Pay Direct To Vendor)',
-                  sub: 'Shows the Direct Pay button with EGO-OLE-XXXXX Order ID flow.',
-                },
-                {
-                  key: 'showWhatsAppOrder',
-                  title: 'Show WhatsApp Order',
-                  sub: 'Shows small locked-price "ORDER VIA WHATSAPP" button inside stalls.',
-                },
-                {
-                  key: 'showVendorAccountToBuyer',
-                  title: 'Show Vendor Account Details to Buyer',
-                  sub: 'Displays vendor bank account & transfer narration instructions inside Direct Pay.',
-                },
-                {
-                  key: 'allowDirectPay',
-                  title: 'Allow Direct Pay',
-                  sub: 'Master switch for Direct Pay — when OFF, Direct Pay button hides completely.',
-                },
-              ] as Array<{
-                key:
-                  | 'showSafePay'
-                  | 'showDirectPay'
-                  | 'showWhatsAppOrder'
-                  | 'showVendorAccountToBuyer'
-                  | 'allowDirectPay';
-                title: string;
-                sub: string;
-              }>
-            ).map((toggle) => {
-              const isOn = paymentSettings[toggle.key] !== false;
-              const isRowSaving = Boolean(savingControlKeys[toggle.key]);
-              return (
-                <div
-                  key={toggle.key}
-                  className="flex items-center justify-between gap-3 rounded-xl bg-[#161616] p-3.5 border border-[#333333]"
-                >
-                  <div>
-                    <p className="text-xs sm:text-sm font-extrabold text-[#FFFFFF]">
-                      {toggle.title}
-                    </p>
-                    <p className="text-[11px] text-[#F5F5F5]/80 mt-0.5">
-                      {toggle.sub}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={isOn}
-                    aria-label={toggle.title}
-                    disabled={isRowSaving}
-                    onClick={async () => {
-                      const nextVal = !isOn;
-                      setPaymentControlError(null);
-                      setPaymentControlMsg('Saving...');
-                      setSavingControlKeys((prev) => ({ ...prev, [toggle.key]: true }));
-                      try {
-                        const saved = await updatePaymentSettings({
-                          [toggle.key]: nextVal,
-                        });
-                        setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
-                        setPaymentControlMsg(
-                          `Saved — ${toggle.title} set to ${nextVal ? 'ON' : 'OFF'}.`
-                        );
-                      } catch (err) {
-                        setPaymentControlMsg(null);
-                        setPaymentControlError(
-                          err instanceof Error ? err.message : 'Unable to toggle setting.'
-                        );
-                      } finally {
-                        setSavingControlKeys((prev) => ({ ...prev, [toggle.key]: false }));
-                      }
-                    }}
-                    className={`relative inline-flex h-9 w-16 shrink-0 cursor-pointer rounded-full border-2 border-[#D4AF37] transition-colors disabled:opacity-50 ${
-                      isOn ? 'bg-[#16A34A]' : 'bg-[#333333]'
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#FFFFFF] text-[10px] font-extrabold text-[#0A0A0A] shadow transition-transform ${
-                        isOn ? 'translate-x-7' : 'translate-x-0'
+        return (
+          <Card className="p-5 sm:p-6 border-2 border-[#D4AF37] bg-[#0A0A0A] text-[#FFFFFF] shadow-xl space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-6 w-6 text-[#D4AF37]" />
+                  <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#FFFFFF]">
+                    Payment Mode Control
+                  </h2>
+                </div>
+                <p className="text-xs sm:text-sm text-[#F5F5F5]">
+                  Master payment mode selector, buyer display, digital receipt, and commission settings.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                <span className="inline-flex items-center rounded-lg bg-[#161616] border border-[#D4AF37]/60 px-3 py-1.5 text-xs font-bold text-[#F5F5F5]">
+                  Last Saved: {formattedLastSaved || 'Not saved yet'}
+                </span>
+                <div className="inline-flex items-center gap-2 rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-extrabold text-[#0A0A0A]">
+                  <span>Current Mode: {activeModeLabel}</span>
+                  <span className="rounded bg-[#16A34A] px-1.5 py-0.5 text-[10px] font-black text-[#FFFFFF] tracking-wider">
+                    LIVE
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* 3 Master Mode Cards Only */}
+            <div className="space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {(
+                  [
+                    {
+                      id: 'safe_pay_only',
+                      label: 'Safe Pay Only',
+                      sub: 'Escrow checkout only — blocks WhatsApp & Direct Pay',
+                    },
+                    {
+                      id: 'safe_pay_whatsapp',
+                      label: 'Safe Pay + WhatsApp + Direct Pay',
+                      sub: 'All checkout options visible to buyers',
+                    },
+                    {
+                      id: 'whatsapp_only',
+                      label: 'WhatsApp + Direct Pay',
+                      sub: 'Direct bank transfer & locked WhatsApp orders',
+                    },
+                  ] as Array<{ id: CheckoutPaymentMode; label: string; sub: string }>
+                ).map((opt) => {
+                  const active = activeModeId === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={Boolean(savingControlKeys.paymentMode)}
+                      onClick={async () => {
+                        setPaymentControlError(null);
+                        setPaymentControlMsg('Saving...');
+                        setSavingControlKeys((prev) => ({ ...prev, paymentMode: true }));
+                        setPaymentControlBusy(true);
+                        try {
+                          const saved = await updatePaymentSettings({ paymentMode: opt.id });
+                          const savedStamp = saved.updatedAt || new Date().toISOString();
+                          setLastSavedAtIso(savedStamp);
+                          setPaymentControlMsg(
+                            `Saved — Current Mode set to ${opt.label}.`
+                          );
+                        } catch (err) {
+                          setPaymentControlMsg(null);
+                          setPaymentControlError(
+                            err instanceof Error ? err.message : 'Unable to update Payment Mode.'
+                          );
+                        } finally {
+                          setSavingControlKeys((prev) => ({ ...prev, paymentMode: false }));
+                          setPaymentControlBusy(false);
+                        }
+                      }}
+                      className={`p-3.5 rounded-xl border-2 text-left transition-colors cursor-pointer disabled:opacity-50 ${
+                        active
+                          ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#FFFFFF]'
+                          : 'bg-[#161616] text-[#FFFFFF] border-[#333333] hover:border-[#D4AF37]'
                       }`}
                     >
-                      {isOn ? 'ON' : 'OFF'}
-                    </span>
-                  </button>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-sm font-extrabold">{opt.label}</span>
+                        {active && (
+                          <span className="rounded bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-black text-[#D4AF37] shrink-0">
+                            ACTIVE
+                          </span>
+                        )}
+                      </div>
+                      <span
+                        className={`block text-[11px] mt-1 ${
+                          active ? 'text-[#0A0A0A]/85 font-semibold' : 'text-[#F5F5F5]/75'
+                        }`}
+                      >
+                        {opt.sub}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="rounded-lg border border-[#D4AF37]/40 bg-[#161616] px-3.5 py-2 text-xs text-[#F5F5F5] flex flex-wrap items-center justify-between gap-2">
+                <span className="font-semibold text-[#D4AF37]">
+                  Note: Safe Pay / Paystack not active yet.
+                </span>
+                {activeModeId === 'safe_pay_only' && (
+                  <span className="font-bold text-[#FBBF24]">
+                    Current mode blocks Direct Pay and WhatsApp Order buttons for buyers.
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* BUYER DISPLAY */}
+            <div className="space-y-2">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-[#D4AF37]">
+                BUYER DISPLAY
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {renderBooleanRow(
+                  'showVendorAccountToBuyer',
+                  'Show Vendor Account Details to Buyer',
+                  'Shows vendor bank account number & transfer narration inside Direct Pay.',
+                  derivedControls.showVendorAccountToBuyer,
+                  derivedControls.isSafePayOnly
+                    ? 'Blocked by Safe Pay Only mode — switch mode to WhatsApp + Direct Pay to show vendor bank details.'
+                    : undefined
+                )}
+                {renderBooleanRow(
+                  'paymentMessagesEnabled',
+                  'Payment Messages (Locked)',
+                  'Shows locked Order ID WhatsApp messages in checkout and orders.',
+                  derivedControls.paymentMessagesEnabled,
+                  derivedControls.isSafePayOnly
+                    ? 'Blocked by Safe Pay Only mode — WhatsApp buttons are hidden while Safe Pay Only is active.'
+                    : undefined
+                )}
+              </div>
+            </div>
+
+            {/* DIGITAL RECEIPT */}
+            <div className="space-y-2">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-[#D4AF37]">
+                DIGITAL RECEIPT
+              </p>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                {renderBooleanRow(
+                  'showDigitalReceipt',
+                  'Show Digital Receipt',
+                  'Allows buyers to generate, view, and download the EGO OLE digital receipt/teller.',
+                  derivedControls.showDigitalReceipt
+                )}
+                {renderBooleanRow(
+                  'sendReceiptToWhatsApp',
+                  'Send Receipt to WhatsApp',
+                  'Shows the WhatsApp button to send receipt confirmation after payment.',
+                  derivedControls.sendReceiptToWhatsApp
+                )}
+              </div>
+            </div>
+
+            {/* FUTURE SAFE PAY */}
+            <div className="space-y-2">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-[#D4AF37]">
+                FUTURE SAFE PAY
+              </p>
+              <form
+                onSubmit={(e) => void handleSaveCommission(e)}
+                className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-[#161616] p-3.5 border border-[#333333]"
+              >
+                <div>
+                  <label
+                    htmlFor="safe-pay-commission-input"
+                    className="text-xs sm:text-sm font-extrabold text-[#FFFFFF] block"
+                  >
+                    Safe Pay Commission %
+                  </label>
+                  <p className="text-[11px] text-[#F5F5F5]/80 mt-0.5">
+                    Default 5%. Applies only when Safe Pay / Paystack is activated later.
+                  </p>
                 </div>
-              );
-            })}
-          </div>
-        </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="relative w-24">
+                    <input
+                      id="safe-pay-commission-input"
+                      type="number"
+                      min={0}
+                      max={50}
+                      step="0.5"
+                      value={commissionDraft}
+                      onChange={(e) => setCommissionDraft(e.target.value)}
+                      className="w-full h-9 rounded-lg border border-[#D4AF37] bg-[#0A0A0A] pl-3 pr-7 font-mono text-sm font-extrabold text-[#FFFFFF] focus:outline-none"
+                    />
+                    <span className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-extrabold text-[#D4AF37]">
+                      %
+                    </span>
+                  </div>
+                  <Button
+                    type="submit"
+                    size="sm"
+                    disabled={Boolean(savingControlKeys.safePayCommissionPercent)}
+                    className="h-9 px-3.5 bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] font-extrabold text-xs"
+                  >
+                    {savingControlKeys.safePayCommissionPercent ? 'Saving...' : 'Save'}
+                  </Button>
+                </div>
+              </form>
+            </div>
 
-        {/* Master Switch: Payment Messages ON / OFF */}
-        <div className="flex items-center justify-between gap-3 rounded-xl bg-[#161616] p-4 border-2 border-[#D4AF37]/60">
-          <div>
-            <p className="text-xs sm:text-sm font-extrabold text-[#D4AF37]">
-              Payment Messages (Locked WhatsApp Messages)
-            </p>
-            <p className="text-[11px] text-[#F5F5F5]/85 mt-0.5">
-              When OFF, all I&apos;M INTERESTED buttons are hidden. When ON, ONLY locked Order ID messages work (no free chat, no vendor account numbers).
-            </p>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={paymentSettings.paymentMessagesEnabled !== false}
-            aria-label="Payment Messages (Locked WhatsApp Messages)"
-            disabled={Boolean(savingControlKeys.paymentMessagesEnabled)}
-            onClick={async () => {
-              const nextVal = paymentSettings.paymentMessagesEnabled === false;
-              setPaymentControlError(null);
-              setPaymentControlMsg('Saving...');
-              setSavingControlKeys((prev) => ({ ...prev, paymentMessagesEnabled: true }));
-              try {
-                const saved = await updatePaymentSettings({
-                  paymentMessagesEnabled: nextVal,
-                });
-                setLastSavedAtIso(saved.updatedAt || new Date().toISOString());
-                setPaymentControlMsg(
-                  `Saved — Payment Messages set to ${nextVal ? 'ON (3 Locked Messages Active)' : 'OFF (I AM INTERESTED Hidden)'}.`
-                );
-              } catch (err) {
-                setPaymentControlMsg(null);
-                setPaymentControlError(
-                  err instanceof Error ? err.message : 'Unable to toggle Payment Messages.'
-                );
-              } finally {
-                setSavingControlKeys((prev) => ({ ...prev, paymentMessagesEnabled: false }));
-              }
-            }}
-            className={`relative inline-flex h-9 w-16 shrink-0 cursor-pointer rounded-full border-2 border-[#D4AF37] transition-colors disabled:opacity-50 ${
-              paymentSettings.paymentMessagesEnabled !== false ? 'bg-[#16A34A]' : 'bg-[#333333]'
-            }`}
-          >
-            <span
-              className={`pointer-events-none inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#FFFFFF] text-[10px] font-extrabold text-[#0A0A0A] shadow transition-transform ${
-                paymentSettings.paymentMessagesEnabled !== false ? 'translate-x-7' : 'translate-x-0'
-              }`}
-            >
-              {paymentSettings.paymentMessagesEnabled !== false ? 'ON' : 'OFF'}
-            </span>
-          </button>
-        </div>
-
-        {paymentControlError && (
-          <p className="text-xs font-bold text-[#FCA5A5]">{paymentControlError}</p>
-        )}
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          {paymentControlSaving ? (
-            <p className="font-bold text-[#D4AF37] flex items-center gap-1.5">
-              Saving...
-            </p>
-          ) : paymentControlMsg ? (
-            <p className="font-bold text-[#D4AF37] flex items-center gap-1.5">
-              <Check className="h-4 w-4 shrink-0" />
-              {paymentControlMsg}
-            </p>
-          ) : (
-            <span className="text-[#F5F5F5]/70">
-              Changes save directly to Supabase and sync to buyer &amp; vendor phones automatically.
-            </span>
-          )}
-          {formattedLastSaved && (
-            <span className="font-mono font-bold text-[#D4AF37]">
-              Last Saved: {formattedLastSaved}
-            </span>
-          )}
-        </div>
-      </Card>
+            {paymentControlError && (
+              <p className="text-xs font-bold text-[#FCA5A5]">{paymentControlError}</p>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              {paymentControlSaving ? (
+                <p className="font-bold text-[#D4AF37] flex items-center gap-1.5">
+                  Saving...
+                </p>
+              ) : paymentControlMsg ? (
+                <p className="font-bold text-[#D4AF37] flex items-center gap-1.5">
+                  <Check className="h-4 w-4 shrink-0" />
+                  {paymentControlMsg}
+                </p>
+              ) : (
+                <span className="text-[#F5F5F5]/70">
+                  Changes save directly to Supabase and persist after refresh.
+                </span>
+              )}
+              {formattedLastSaved && (
+                <span className="font-mono font-bold text-[#D4AF37]">
+                  Last Saved: {formattedLastSaved}
+                </span>
+              )}
+            </div>
+          </Card>
+        );
+      })()}
 
       {/* Summary Stats: Total Stalls, Total Products, Pending Vendors */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
