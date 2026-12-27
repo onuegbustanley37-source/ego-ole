@@ -74,7 +74,7 @@ export const BuyerProtectionNotice: React.FC<{
 };
 
 export interface EscrowStepState {
-  currentStepIndex: number; // -1: Awaiting Verification, 0: Paid, 1: In Escrow, 2: Delivered, 3: Released
+  currentStepIndex: number; // -1: Buyer paid - awaiting vendor confirmation, 0: Paid, 1: In Escrow, 2: Delivered, 3: Released
   isDisputed: boolean;
   isCancelled: boolean;
   isAwaitingVerification: boolean;
@@ -137,7 +137,7 @@ export const EscrowProgressStepper: React.FC<{
           <span className="text-[11px] font-bold text-[#DC2626]">Disputed · Held Safely</span>
         ) : isAwaitingVerification ? (
           <span className="text-[11px] font-extrabold text-[#A16207] dark:text-[#FACC15]">
-            Awaiting Verification
+            BUYER PAID - AWAITING VENDOR CONFIRMATION
           </span>
         ) : previewMode ? (
           <span className="text-[11px] font-semibold text-[#475569] dark:text-[#94A3B8]">

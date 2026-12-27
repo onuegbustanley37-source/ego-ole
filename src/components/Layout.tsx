@@ -221,7 +221,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Compact Sticky Header: Search + Location + Cart + Bell always visible on top while scrolling */}
       <header className="sticky top-0 z-40 border-b border-[#333333] bg-[#0A0A0A]/95 backdrop-blur-md text-[#FFFFFF]">
         {/* Primary Row */}
-        <div className="mx-auto flex h-12 sm:h-14 max-w-7xl items-center justify-between gap-1 sm:gap-2 md:gap-3 px-2 sm:px-6">
+        <div className="mx-auto flex h-12 sm:h-14 max-w-7xl items-center justify-between gap-1 sm:gap-2 md:gap-3 px-1.5 sm:px-6">
           {/* Brand Logo: circular icon linking Home (no duplicate text beside logo) */}
           <Link
             to="/"
@@ -271,7 +271,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               onClick={() => setLocationPickerOpen((prev) => !prev)}
               aria-expanded={locationPickerOpen}
               aria-label="Change market location"
-              className="inline-flex items-center gap-0.5 sm:gap-1 h-7 md:h-9 px-1 sm:px-2 rounded-lg border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D4AF37] text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer max-w-[60px] sm:max-w-[112px] shrink-0"
+              className="inline-flex items-center gap-0.5 sm:gap-1 h-7 md:h-9 px-1 sm:px-2 rounded-lg border border-[#333333] bg-[#161616] text-[#FFFFFF] hover:border-[#D4AF37] text-[10px] sm:text-[11px] font-bold transition-colors cursor-pointer max-w-[48px] sm:max-w-[112px] shrink-0"
             >
               <MapPin className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-[#D4AF37] shrink-0" />
               <span className="truncate">{locationShortLabel}</span>
@@ -430,7 +430,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <button
                   type="button"
                   onClick={openBuyerSignIn}
-                  className="inline-flex items-center gap-1 h-7 md:h-9 px-1.5 sm:px-2.5 rounded-lg border border-[#D4AF37]/60 bg-[#161616] text-[#FFFFFF] hover:border-[#D4AF37] hover:text-[#D4AF37] text-[10px] sm:text-xs font-bold whitespace-nowrap cursor-pointer transition-colors shrink-0"
+                  className="inline-flex items-center gap-1 h-7 md:h-9 px-1 sm:px-2.5 rounded-lg border border-[#D4AF37]/60 bg-[#161616] text-[#FFFFFF] hover:border-[#D4AF37] hover:text-[#D4AF37] text-[10px] sm:text-xs font-bold whitespace-nowrap cursor-pointer transition-colors shrink-0"
                 >
                   <LogIn className="hidden sm:inline h-3.5 w-3.5 shrink-0" />
                   <span className="hidden sm:inline">Buyer Sign In</span>
@@ -443,7 +443,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 >
                   <Store className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" />
                   <span className="hidden md:inline">Vendor Login - For Sellers</span>
-                  <span className="md:hidden">Vendor Login</span>
+                  <span className="md:hidden">Vendor</span>
                 </button>
               </div>
             )}

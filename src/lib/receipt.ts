@@ -43,7 +43,7 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
   if (!order) {
     return {
       statusKey: 'awaiting_verification',
-      badgeLabel: 'AWAITING VERIFICATION',
+      badgeLabel: 'BUYER PAID - AWAITING VENDOR CONFIRMATION',
       badgeBg: '#EAB308',
       badgeText: '#0A0A0A',
       isPaid: false,
@@ -123,11 +123,26 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
   }
 
   if (isDirectPay) {
+    const isDirectDelivered =
+      isDelivered ||
+      order.deliveryStatus === 'confirmed_by_buyer' ||
+      order.status === 'completed';
+    const directBadgeLabel = isDirectDelivered
+      ? 'DELIVERED'
+      : isDirectConfirmed
+        ? 'PAID TO VENDOR'
+        : 'BUYER PAID - AWAITING VENDOR CONFIRMATION';
+    const directBadgeBg = isDirectDelivered || isDirectConfirmed ? '#16A34A' : '#EAB308';
+    const directBadgeText = isDirectDelivered || isDirectConfirmed ? '#FFFFFF' : '#0A0A0A';
     return {
-      statusKey: isDirectConfirmed ? 'direct_pay_paid' : 'direct_pay_sent',
-      badgeLabel: 'DIRECT PAY - SENT TO VENDOR',
-      badgeBg: isDirectConfirmed ? '#16A34A' : '#2563EB',
-      badgeText: '#FFFFFF',
+      statusKey: isDirectDelivered
+        ? 'delivered'
+        : isDirectConfirmed
+          ? 'direct_pay_paid'
+          : 'direct_pay_sent',
+      badgeLabel: directBadgeLabel,
+      badgeBg: directBadgeBg,
+      badgeText: directBadgeText,
       isPaid: isDirectConfirmed,
       isSafePay: false,
       isDirectPay: true,
@@ -165,7 +180,7 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
   if (isReleased) {
     return {
       statusKey: 'released',
-      badgeLabel: 'PAID - RELEASED TO VENDOR',
+      badgeLabel: 'PAID TO VENDOR',
       badgeBg: '#16A34A',
       badgeText: '#FFFFFF',
       isPaid: true,
@@ -185,7 +200,7 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
   if (!isSafePayVerified) {
     return {
       statusKey: 'awaiting_verification',
-      badgeLabel: 'AWAITING VERIFICATION',
+      badgeLabel: 'BUYER PAID - AWAITING VENDOR CONFIRMATION',
       badgeBg: '#EAB308',
       badgeText: '#0A0A0A',
       isPaid: false,
@@ -202,6 +217,26 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
     };
   }
 
+  if (isDelivered) {
+    return {
+      statusKey: 'delivered',
+      badgeLabel: 'DELIVERED',
+      badgeBg: '#16A34A',
+      badgeText: '#FFFFFF',
+      isPaid: true,
+      isSafePay: true,
+      isDirectPay: false,
+      isCancelled: false,
+      isDisputed: false,
+      isReleased: false,
+      isDelivered: true,
+      escrowStepIndex: 2,
+      showRetryPaystack: false,
+      methodLabel,
+      referenceText,
+    };
+  }
+
   return {
     statusKey: 'paid_in_escrow',
     badgeLabel: 'PAID - IN ESCROW',
@@ -213,8 +248,8 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
     isCancelled: false,
     isDisputed: false,
     isReleased: false,
-    isDelivered,
-    escrowStepIndex: isDelivered ? 2 : 1,
+    isDelivered: false,
+    escrowStepIndex: 1,
     showRetryPaystack: false,
     methodLabel,
     referenceText,
@@ -285,7 +320,7 @@ export function buildWhatsAppReceiptText(order: Order): string {
     return [
       '🛡️ *EGO OLE DIRECT PAY RECEIPT*',
       '━━━━━━━━━━━━━━━━━━',
-      `*Status:* DIRECT PAY - SENT TO VENDOR`,
+      `*Status:* ${state.badgeLabel}`,
       `*Order ID:* ${order.orderCode}`,
       `*Verification Code:* ${code}`,
       `*Date:* ${dateText}`,
@@ -303,16 +338,20 @@ export function buildWhatsAppReceiptText(order: Order): string {
       `*Payment Method:* ${state.methodLabel}`,
       `*Reference:* ${state.referenceText}`,
       '━━━━━━━━━━━━━━━━━━',
-      'Vendor confirm receipt before delivery.',
+      'Vendor must confirm bank alert before releasing goods.',
       '*EGO OLE - Buy Safe, Sell Safe.*',
     ].join('\n');
   }
 
-  const statusText = state.isPaid
-    ? 'PAID - IN ESCROW ✅'
-    : state.isCancelled
-      ? 'CANCELLED / REFUNDED'
-      : 'AWAITING VERIFICATION';
+  const statusText = state.isReleased
+    ? 'PAID TO VENDOR ✅'
+    : state.isDelivered
+      ? 'DELIVERED ✅'
+      : state.isPaid
+        ? 'PAID - IN ESCROW ✅'
+        : state.isCancelled
+          ? 'CANCELLED / REFUNDED'
+          : 'BUYER PAID - AWAITING VENDOR CONFIRMATION';
 
   return [
     '🛡️ *EGO OLE SAFE PAY RECEIPT*',
@@ -336,8 +375,8 @@ export function buildWhatsAppReceiptText(order: Order): string {
     `*Payment Method:* ${state.methodLabel}`,
     `*Reference:* ${state.referenceText}`,
     '━━━━━━━━━━━━━━━━━━',
-    '🔒 Money dey Safe Pay escrow.',
-    'Vendor go receive am after buyer confirm delivery.',
+    '🔒 Funds are safely held in EGO OLE Safe Pay escrow.',
+    'Vendor receives payout after buyer confirms delivery.',
     '*EGO OLE - Buy Safe, Sell Safe.*',
   ].join('\n');
 }
@@ -406,7 +445,7 @@ export interface VerifyReceiptApiResult {
 }
 
 export const INVALID_RECEIPT_MESSAGE =
-  'INVALID RECEIPT - This code no dey EGO OLE system. No release goods.';
+  'INVALID RECEIPT - This code was not found in the EGO OLE system. Do not release goods.';
 
 export async function verifyReceiptOnServer(
   orderId: string,
@@ -430,7 +469,7 @@ export async function verifyReceiptOnServer(
     if (!raw || (!contentType.includes('application/json') && /^\s*</.test(raw))) {
       return {
         valid: false,
-        message: 'We dey confirm your payment, refresh in few seconds.',
+        message: 'Confirming your payment, please refresh in a few seconds.',
       };
     }
     const data = JSON.parse(raw) as Partial<VerifyReceiptApiResult>;
@@ -448,7 +487,7 @@ export async function verifyReceiptOnServer(
   } catch {
     return {
       valid: false,
-      message: 'We dey confirm your payment, refresh in few seconds.',
+      message: 'Confirming your payment, please refresh in a few seconds.',
     };
   }
 }
@@ -615,15 +654,17 @@ export async function generateReceiptPngDataUrl(order: Order): Promise<string> {
   // STATUS BADGE
   let cursorY = 186;
   ctx.textAlign = 'center';
-  const badgeW = 420;
+  ctx.font = '900 16px sans-serif';
+  const measuredBadgeTextW = ctx.measureText(state.badgeLabel).width;
+  const badgeW = Math.min(W - 96, Math.max(420, Math.ceil(measuredBadgeTextW) + 56));
   const badgeH = 44;
   const badgeX = (W - badgeW) / 2;
   ctx.fillStyle = state.badgeBg;
   roundRectPath(ctx, badgeX, cursorY, badgeW, badgeH, 8);
   ctx.fill();
   ctx.fillStyle = state.badgeText;
-  ctx.font = '900 17px sans-serif';
-  ctx.fillText(state.badgeLabel, W / 2, cursorY + 28);
+  ctx.font = '900 16px sans-serif';
+  ctx.fillText(state.badgeLabel, W / 2, cursorY + 28, badgeW - 24);
   cursorY += 72;
 
   // Section divider helper
@@ -757,7 +798,7 @@ export async function generateReceiptPngDataUrl(order: Order): Promise<string> {
 
   ctx.fillStyle = '#444444';
   ctx.font = '600 14px sans-serif';
-  ctx.fillText('Scan QR or enter code for EGO OLE app', textX, cursorY + 72);
+  ctx.fillText('Scan QR or enter code on the EGO OLE app', textX, cursorY + 72);
 
   // Highlighted Verification Code pill
   ctx.fillStyle = '#0A0A0A';
@@ -772,7 +813,7 @@ export async function generateReceiptPngDataUrl(order: Order): Promise<string> {
   ctx.textAlign = 'left';
   ctx.fillStyle = '#DC2626';
   ctx.font = '800 14px sans-serif';
-  ctx.fillText('⚠ No trust picture alone. Verify code first.', textX, cursorY + 178);
+  ctx.fillText('⚠ Do not trust screenshots alone. Verify code first.', textX, cursorY + 178);
   ctx.fillStyle = '#666666';
   ctx.font = '600 12px monospace';
   ctx.fillText(`/verify/${order.orderCode}`, textX, cursorY + 198);

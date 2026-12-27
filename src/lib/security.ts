@@ -1,10 +1,10 @@
 import { supabase, supabaseConfigured } from './supabase';
 
 export const VENDOR_SAFETY_WARNING_TEXT =
-  'EGO OLE will NEVER ask you for your bank PIN, OTP, or password. If anybody ask you, na scam. Report am.';
+  'EGO OLE will never ask for your bank PIN, OTP, or password. If anyone asks, it is a scam—please report it immediately.';
 
 export const BANK_CHANGED_ALERT_MESSAGE =
-  'Your bank details were changed. If na no be you, contact Admin now.';
+  'Your bank details were changed. If this was not you, contact Admin immediately.';
 
 export const MAX_LOGIN_ATTEMPTS = 5;
 export const LOGIN_LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes

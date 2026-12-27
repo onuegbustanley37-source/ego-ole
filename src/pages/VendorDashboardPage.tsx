@@ -2581,7 +2581,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
               Add your Payout Bank Details to enable Direct Pay &amp; Safe Pay payouts
             </p>
             <p className="text-[11px] sm:text-xs text-amber-900 dark:text-amber-100/90">
-              Buyers currently see &ldquo;Vendor never add bank details yet, use Safe Pay&rdquo; at checkout until you save your own bank account below.
+              Buyers currently see &ldquo;Vendor has not added bank details yet. Please use Safe Pay or WhatsApp Order.&rdquo; at checkout until you save your own bank account below.
             </p>
           </div>
           <a
@@ -4531,7 +4531,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
 
               {vendorNotifications.length === 0 ? (
                 <p className="text-xs text-[#555555] dark:text-[#CCCCCC]">
-                  No payment notifications yet. When a buyer clicks &ldquo;I Don Pay&rdquo;, their alert shows up here immediately.
+                  No payment notifications yet. When a buyer clicks &ldquo;I Have Paid&rdquo;, their alert shows up here immediately.
                 </p>
               ) : (
                 <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
@@ -4902,7 +4902,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                               <EscrowProgressStepper order={ord} compact />
                               {!paymentState.isPaid ? (
                                 <div className="rounded-lg bg-[#FEFCE8] dark:bg-[#422006]/40 text-[#92400E] dark:text-[#FDE047] p-3 border border-[#EAB308] text-xs font-extrabold">
-                                  AWAITING VERIFICATION — Do NOT release goods yet. Wait until Admin confirms payment and this badge turns green (PAID - IN ESCROW).
+                                  BUYER PAID - AWAITING VENDOR CONFIRMATION — Do NOT release goods yet. Wait until Admin confirms payment and this badge turns green (PAID - IN ESCROW).
                                 </div>
                               ) : (
                                 <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3 border border-[#16A34A]/60 text-xs space-y-1">
@@ -5030,10 +5030,10 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                                 {ord.directPayStatus === 'fake_payment_reported'
                                   ? 'Fake Payment Reported'
                                   : ord.paymentConfirmedByVendor || ord.directPayStatus === 'paid'
-                                    ? 'PAID (Confirmed)'
-                                    : ord.receiptImageUrl
-                                      ? 'Receipt Uploaded'
-                                      : 'Awaiting Transfer'}
+                                    ? 'PAID TO VENDOR'
+                                    : ord.directPayStatus === 'receipt_uploaded' || ord.receiptImageUrl
+                                      ? 'BUYER PAID - AWAITING VENDOR CONFIRMATION'
+                                      : 'Awaiting Payment'}
                               </span>
                             </div>
 

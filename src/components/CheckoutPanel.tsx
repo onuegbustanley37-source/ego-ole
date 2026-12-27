@@ -424,7 +424,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
           await launchPaystackForOrder(created);
         } else {
           setPaystackNotice(
-            `Order ${created.orderCode} saved as AWAITING VERIFICATION. Transfer to EGO OLE bank account, send your receipt on WhatsApp (${EGO_OLE_SUPPORT_PHONE_DISPLAY}), and Admin will confirm to turn your receipt green (PAID - IN ESCROW).`
+            `Order ${created.orderCode} saved as BUYER PAID - AWAITING VENDOR CONFIRMATION. Transfer to EGO OLE bank account, send your receipt on WhatsApp (${EGO_OLE_SUPPORT_PHONE_DISPLAY}), and Admin will confirm to update your receipt.`
           );
         }
       }
@@ -519,7 +519,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
           setPaystackBusy(false);
           setPaystackStatus((prev) => (prev === 'paid' || prev === 'verifying' ? prev : 'unpaid'));
           setPaystackNotice(
-            `Payment window closed. Order ${orderToPay.orderCode} stays AWAITING VERIFICATION — you can pay by Bank Transfer or retry anytime.`
+            `Payment window closed. Order ${orderToPay.orderCode} stays BUYER PAID - AWAITING VENDOR CONFIRMATION — you can pay by Bank Transfer or retry anytime.`
           );
         },
       });
@@ -1467,7 +1467,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                         <div className="flex items-center justify-between gap-2">
                           <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                             <ImagePlus className="h-4 w-4 text-[#D4AF37]" />
-                            Transfer Receipt (Optional)
+                            Upload transfer receipt (optional)
                           </span>
                           {receiptDataUrl && (
                             <button
@@ -1732,9 +1732,14 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                         : selectedType === 'direct'
                           ? !vendorDirectBank
                             ? VENDOR_MISSING_BANK_MSG
-                            : 'I Don Pay, Upload Receipt'
+                            : 'I Have Paid'
                           : `Lock Price & Save Order (${formatNaira(finalTotal)})`}
           </Button>
+          {selectedType === 'direct' && vendorDirectBank && !orderSubmitted && (
+            <p className="text-[11px] text-center text-[#666666] dark:text-[#AAAAAA]">
+              Upload transfer receipt (optional)
+            </p>
+          )}
 
           {orderSubmitted && liveSavedOrder && selectedType && (() => {
             const unifiedPayState = getUnifiedOrderPaymentState(liveSavedOrder);

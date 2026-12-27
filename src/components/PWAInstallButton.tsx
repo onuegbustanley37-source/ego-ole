@@ -6,22 +6,17 @@ import { InstallInstructionsModal } from './InstallAppSection';
 import { Button } from './ui/button';
 
 export const PWAInstallButton: React.FC = () => {
-  const { isInstallable, isInstalled, isIOS, triggerInstallPrompt } = usePWAInstall();
+  const { isInstalled, isIOS, triggerInstallPrompt } = usePWAInstall();
   const { recordDownloadClick } = useMarket();
   const [showGuide, setShowGuide] = useState(false);
 
-  // Never show install prompt when already running in standalone PWA mode
+  // Never show install button when already installed or running in standalone mode
   if (isInstalled) {
     return null;
   }
 
-  // Keep header compact: only show in top bar when native prompt is ready or on iOS Safari
-  if (!isInstallable && !isIOS) {
-    return null;
-  }
-
   const handleClick = async () => {
-    void recordDownloadClick({ source: 'install_button' });
+    void recordDownloadClick({ source: isIOS ? 'ios_guide' : 'install_button' });
     const result = await triggerInstallPrompt();
     if (result === 'unavailable') {
       setShowGuide(true);
@@ -35,11 +30,11 @@ export const PWAInstallButton: React.FC = () => {
         onClick={() => void handleClick()}
         size="sm"
         aria-label="Install EGO OLE App"
-        className="h-7 w-7 sm:h-9 sm:w-auto px-0 sm:px-2.5 text-xs font-bold shrink-0"
-        title="Install EGO OLE App - Free"
+        className="h-7 md:h-9 px-1.5 sm:px-2.5 gap-1 text-[10px] sm:text-xs font-extrabold shrink-0 bg-[#D4AF37] hover:bg-[#E8C15A] text-[#0A0A0A]"
+        title="Install EGO OLE App - Add to Home Screen"
       >
         <Smartphone className="h-3.5 w-3.5 shrink-0" />
-        <span className="hidden sm:inline">Install App</span>
+        <span>Install</span>
       </Button>
 
       <InstallInstructionsModal

@@ -849,7 +849,7 @@ interface MarketContextValue {
   }) => Promise<Order>;
   uploadDirectPayReceipt: (payload: {
     orderCode: string;
-    receiptImageUrl: string;
+    receiptImageUrl?: string;
   }) => Promise<Order>;
   markOrderPaidAfterVerification: (
     orderId: string,
@@ -9977,11 +9977,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, [fsOrders, localOrders]);
 
   const uploadDirectPayReceipt = useCallback(
-    async (payload: { orderCode: string; receiptImageUrl: string }): Promise<Order> => {
+    async (payload: { orderCode: string; receiptImageUrl?: string }): Promise<Order> => {
       const cleanCode = (payload.orderCode || '').trim();
       const cleanImage = (payload.receiptImageUrl || '').trim();
       if (!cleanCode) throw new Error('Missing Order ID.');
-      if (!cleanImage) throw new Error('Please attach a receipt image.');
 
       const target = [...orders, ...localOrders].find(
         (o) => o.orderCode === cleanCode || o.id === `ord_${cleanCode}`
@@ -9990,9 +9989,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         throw new Error(`Order ${cleanCode} not found.`);
       }
 
+      const hasNewReceipt = Boolean(cleanImage);
       const updatedOrder: Order = {
         ...target,
-        receiptImageUrl: cleanImage,
+        ...(hasNewReceipt ? { receiptImageUrl: cleanImage } : {}),
         directPayStatus: 'receipt_uploaded',
       };
 
@@ -10004,13 +10004,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const targetVendorId = target.vendorOwnerId || targetVendor?.id;
       const targetVendorPhone = target.vendorPhone || targetVendor?.phone;
 
-      const receiptMsg = `Receipt uploaded for ${target.orderCode}, ${target.itemName}, ₦${Math.round(target.totalAmount).toLocaleString('en-NG')}. Verify bank alert before releasing goods.`;
+      const receiptMsg = hasNewReceipt
+        ? `Receipt uploaded for ${target.orderCode}, ${target.itemName}, ₦${Math.round(target.totalAmount).toLocaleString('en-NG')}. Verify bank alert before releasing goods.`
+        : `Buyer marked order ${target.orderCode} as paid for ${target.itemName}, ₦${Math.round(target.totalAmount).toLocaleString('en-NG')}. Verify bank alert before releasing goods.`;
+
+      const notifTitle = hasNewReceipt
+        ? `Receipt Uploaded (${target.orderCode})`
+        : `Buyer Paid (${target.orderCode})`;
 
       // 1) Notify Vendor who owns stall
       emitAppNotification({
         id: `notif_rcpt_vnd_${target.orderCode}`,
         type: 'receipt_uploaded',
-        title: `Receipt Uploaded (${target.orderCode})`,
+        title: notifTitle,
         message: receiptMsg,
         vendorId: targetVendorId,
         vendorName: target.stallName,
@@ -10021,7 +10027,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         targetPhone: targetVendorPhone,
         relatedId: target.orderCode,
         linkUrl: '/vendor/dashboard?tab=orders',
-        dedupeKey: `vendor_receipt_${target.orderCode}`,
+        dedupeKey: `vendor_receipt_${target.orderCode}_${hasNewReceipt ? 'img' : 'paid'}`,
         sendPush: true,
       });
 
@@ -10029,15 +10035,17 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       emitAppNotification({
         id: `notif_rcpt_adm_${target.orderCode}`,
         type: 'receipt_uploaded',
-        title: `Receipt Uploaded (${target.orderCode})`,
-        message: `Receipt uploaded for ${target.orderCode}, ${target.itemName}, ₦${Math.round(target.totalAmount).toLocaleString('en-NG')} at ${target.stallName}. Verify bank alert before releasing goods.`,
+        title: notifTitle,
+        message: hasNewReceipt
+          ? `Receipt uploaded for ${target.orderCode}, ${target.itemName}, ₦${Math.round(target.totalAmount).toLocaleString('en-NG')} at ${target.stallName}. Verify bank alert before releasing goods.`
+          : `Buyer marked order ${target.orderCode} as paid for ${target.itemName}, ₦${Math.round(target.totalAmount).toLocaleString('en-NG')} at ${target.stallName}. Verify bank alert before releasing goods.`,
         vendorId: targetVendorId,
         vendorName: target.stallName,
         stallId: target.stallId,
         targetRole: 'admin',
         relatedId: target.orderCode,
         linkUrl: '/ego-ole-owner-2026?tab=orders_disputes',
-        dedupeKey: `admin_receipt_${target.orderCode}`,
+        dedupeKey: `admin_receipt_${target.orderCode}_${hasNewReceipt ? 'img' : 'paid'}`,
         sendPush: false,
       });
 
@@ -10046,7 +10054,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: `EGO OLE? - Receipt Uploaded (${target.orderCode})`,
+          title: `EGO OLE? - ${notifTitle}`,
           message: receiptMsg,
           audience: 'vendors',
           targetVendorId,
@@ -10235,7 +10243,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ? `Receipt uploaded for ${finalOrder.orderCode}, ${finalOrder.itemName}, ₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}. Verify bank alert before releasing goods.`
           : `New order ${finalOrder.orderCode} created for ${finalOrder.itemName}. Awaiting payment. Do not release goods.`
         : isSafePay
-          ? `New Safe Pay order ${finalOrder.orderCode} from ${finalOrder.buyerName} for ${finalOrder.itemName} (₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}). AWAITING VERIFICATION — wait for green PAID badge before releasing goods.`
+          ? `New Safe Pay order ${finalOrder.orderCode} from ${finalOrder.buyerName} for ${finalOrder.itemName} (₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}). BUYER PAID - AWAITING VENDOR CONFIRMATION — wait for green PAID badge before releasing goods.`
           : `New order ${finalOrder.orderCode} from ${finalOrder.buyerName} for ${finalOrder.itemName} (₦${Math.round(finalOrder.totalAmount).toLocaleString('en-NG')}).`;
 
       const vendorTitle = isDirect
@@ -10782,7 +10790,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         paidAtMs: target.paidAtMs || now,
       };
       await persistOrderRecord(next);
-      const buyerConfirmMsg = 'Vendor don confirm your payment, e dey package your order';
+      const buyerConfirmMsg = 'Vendor has confirmed your payment and is preparing your order.';
       emitAppNotification({
         id: `notif_direct_ok_${target.orderCode}`,
         type: 'order_confirmed',

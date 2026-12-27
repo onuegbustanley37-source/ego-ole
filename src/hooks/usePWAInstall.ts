@@ -14,19 +14,34 @@ declare global {
 
 export type InstallPromptResult = 'installed' | 'dismissed' | 'unavailable';
 
+function getIsStandalone(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia?.('(display-mode: standalone)').matches === true ||
+    (window.navigator as unknown as { standalone?: boolean }).standalone === true ||
+    (typeof document !== 'undefined' && document.referrer.startsWith('android-app://'))
+  );
+}
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(() =>
     typeof window !== 'undefined' ? window.__egoOleDeferredPrompt ?? null : null
   );
-  const [isInstalled, setIsInstalled] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
-  const [isAndroid, setIsAndroid] = useState(false);
+  const [isInstalled, setIsInstalled] = useState<boolean>(() => getIsStandalone());
+  const [isIOS, setIsIOS] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase())
+      : false
+  );
+  const [isAndroid, setIsAndroid] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? /android/.test(window.navigator.userAgent.toLowerCase())
+      : false
+  );
 
   useEffect(() => {
     const mediaQuery = window.matchMedia('(display-mode: standalone)');
-    const checkStandalone = () =>
-      mediaQuery.matches ||
-      (window.navigator as unknown as { standalone?: boolean }).standalone === true;
+    const checkStandalone = () => getIsStandalone();
 
     setIsInstalled(checkStandalone());
 

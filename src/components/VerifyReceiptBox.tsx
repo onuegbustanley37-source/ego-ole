@@ -91,7 +91,7 @@ export const VerifyReceiptBox: React.FC<VerifyReceiptBoxProps> = ({
             {title}
           </h3>
           <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
-            No trust picture alone. Verify code first before releasing goods.
+            Do not trust screenshots alone. Verify code first before releasing goods.
           </p>
         </div>
       </div>

@@ -16,7 +16,7 @@ import { Button } from './ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
 
 export const INSTALL_FALLBACK_INSTRUCTION =
-  'For iPhone: Tap Share > Add to Home Screen. For Android Chrome: Tap Menu (3 dots) > Add to Home Screen / Install App.';
+  'Tap Chrome menu ⋮ then tap Install app / Add to Home screen.';
 
 interface InstallInstructionsModalProps {
   open: boolean;
@@ -31,48 +31,31 @@ export const InstallInstructionsModal: React.FC<InstallInstructionsModalProps> =
 }) => {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="border-2 border-[#D4AF37] bg-[#0B1D3A] text-[#FFFFFF] max-w-md">
+      <DialogContent className="border-2 border-[#D4AF37] bg-[#0B1D3A] text-[#FFFFFF] max-w-md p-4 sm:p-6">
         <DialogHeader>
           <div className="flex items-center gap-3">
             <img
               src="/pwa-192x192.png"
               alt="EGO OLE App Icon"
-              className="h-12 w-12 rounded-xl border border-[#D4AF37]/60 bg-[#0A0A0A] object-contain shrink-0"
+              className="h-11 w-11 rounded-xl border border-[#D4AF37]/60 bg-[#0A0A0A] object-contain shrink-0"
             />
             <div>
-              <DialogTitle className="text-lg font-extrabold text-[#FFFFFF]">
-                Install EGO OLE App — Free
+              <DialogTitle className="text-base sm:text-lg font-extrabold text-[#FFFFFF]">
+                Install EGO OLE App
               </DialogTitle>
               <DialogDescription className="text-xs text-[#E8C15A] font-semibold">
-                Safe browser install • No APK • No Unknown source warning • No Play Store needed
+                Add to your phone home screen • Safe &amp; Free
               </DialogDescription>
             </div>
           </div>
         </DialogHeader>
 
         <div className="space-y-3 mt-1">
-          <div className="rounded-xl border border-[#D4AF37] bg-[#0A0A0A]/80 p-3.5 text-xs sm:text-sm leading-relaxed text-[#FFFFFF] font-semibold">
+          <div className="rounded-xl border border-[#D4AF37] bg-[#0A0A0A]/85 p-3.5 text-xs sm:text-sm leading-relaxed text-[#FFFFFF] font-bold">
             {INSTALL_FALLBACK_INSTRUCTION}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-            <div
-              className={`rounded-xl border p-3 space-y-1.5 ${
-                isIOS
-                  ? 'border-[#D4AF37] bg-[#D4AF37]/15'
-                  : 'border-[#FFFFFF]/20 bg-[#0A0A0A]/55'
-              }`}
-            >
-              <p className="font-extrabold text-[#D4AF37] flex items-center gap-1.5">
-                <Share className="h-3.5 w-3.5 shrink-0" />
-                iPhone (Safari)
-              </p>
-              <p className="text-[#F5F5F5]/90 leading-snug">
-                Tap <strong>Share</strong> at the bottom of Safari, then select{' '}
-                <strong>Add to Home Screen</strong>.
-              </p>
-            </div>
-
             <div
               className={`rounded-xl border p-3 space-y-1.5 ${
                 !isIOS
@@ -84,10 +67,41 @@ export const InstallInstructionsModal: React.FC<InstallInstructionsModalProps> =
                 <MoreVertical className="h-3.5 w-3.5 shrink-0" />
                 Android (Chrome)
               </p>
-              <p className="text-[#F5F5F5]/90 leading-snug">
-                Tap <strong>Menu (3 dots)</strong> at the top-right, then tap{' '}
-                <strong>Add to Home Screen / Install App</strong>.
+              <ol className="list-decimal list-inside space-y-1 text-[#F5F5F5]/95 leading-snug">
+                <li>
+                  Tap Chrome menu <strong>⋮</strong> at top-right.
+                </li>
+                <li>
+                  Tap <strong>Install app / Add to Home screen</strong>.
+                </li>
+                <li>
+                  Tap <strong>Install</strong> to confirm.
+                </li>
+              </ol>
+            </div>
+
+            <div
+              className={`rounded-xl border p-3 space-y-1.5 ${
+                isIOS
+                  ? 'border-[#D4AF37] bg-[#D4AF37]/15'
+                  : 'border-[#FFFFFF]/20 bg-[#0A0A0A]/55'
+              }`}
+            >
+              <p className="font-extrabold text-[#D4AF37] flex items-center gap-1.5">
+                <Share className="h-3.5 w-3.5 shrink-0" />
+                iPhone (Safari)
               </p>
+              <ol className="list-decimal list-inside space-y-1 text-[#F5F5F5]/95 leading-snug">
+                <li>
+                  Tap <strong>Share</strong> at the bottom of Safari.
+                </li>
+                <li>
+                  Tap <strong>Add to Home Screen</strong>.
+                </li>
+                <li>
+                  Tap <strong>Add</strong> at top-right.
+                </li>
+              </ol>
             </div>
           </div>
         </div>
@@ -96,7 +110,7 @@ export const InstallInstructionsModal: React.FC<InstallInstructionsModalProps> =
           <Button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="w-full min-h-[44px] bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#E8C15A] font-extrabold"
+            className="w-full min-h-[42px] bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#E8C15A] font-extrabold"
           >
             Got It
           </Button>

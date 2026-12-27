@@ -20,6 +20,7 @@ import { useMarket } from '../context/MarketContext';
 import { stallOffersDelivery } from '../lib/deliveryUtils';
 import { SEHighlightsCarousel } from '../components/SEHighlightsCarousel';
 import { EgoOleSplashLockup } from '../components/EgoOleSplashLockup';
+import { HomePWAInstallBanner } from '../components/HomePWAInstallBanner';
 import { resolveMarketCity, resolveMarketTown, SE_CITY_FILTERS, SE_STATES } from '../data/igboMarkets';
 import {
   formatInDaysLabel,
@@ -1122,17 +1123,17 @@ export const HomePage: React.FC = () => {
           <span className="whitespace-nowrap">{lagosToday.formattedDate}</span>
         </div>
 
-        <div className="rounded-2xl overflow-hidden py-5 px-4 sm:py-6 sm:px-6 bg-[#0F0F0F] border-2 border-[#D4AF37] text-[#FFFFFF] shadow-xl flex flex-col items-center text-center">
+        <div className="rounded-2xl overflow-hidden py-3.5 px-4 sm:py-5 sm:px-6 bg-[#0F0F0F] border-2 border-[#D4AF37] text-[#FFFFFF] shadow-xl flex flex-col items-center text-center">
           {/* 1. Sharp Original EGO OLE Logo + Readable Tagline */}
           <EgoOleSplashLockup variant="hero" />
 
           {/* 2. Main white headline */}
-          <p className="text-xs sm:text-sm font-semibold text-[#FFFFFF] mt-3 animate-ego-desc">
+          <p className="text-xs sm:text-sm font-semibold text-[#FFFFFF] mt-2 sm:mt-2.5 animate-ego-desc">
             Live Market Prices Across All Markets in South East
           </p>
 
           {/* 3. Small compact equal yellow pills (#FFD84D + black bold text) */}
-          <div className="flex items-center justify-center gap-1.5 mt-2.5 flex-nowrap">
+          <div className="flex items-center justify-center gap-1.5 mt-2 flex-nowrap">
             {['EKE', 'ORIE', 'AFOR', 'NKWO'].map((day) => (
               <span
                 key={day}
@@ -1147,16 +1148,19 @@ export const HomePage: React.FC = () => {
           <Button
             asChild
             size="sm"
-            className="mt-3.5 h-9 px-5 rounded-full bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#FFD84D] font-extrabold text-xs sm:text-sm tracking-wide shadow-md animate-ego-browse-pulse"
+            className="mt-2.5 sm:mt-3 h-9 px-5 rounded-full bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#FFD84D] font-extrabold text-xs sm:text-sm tracking-wide shadow-md animate-ego-browse-pulse"
           >
             <Link to="/markets">Browse Markets →</Link>
           </Button>
         </div>
 
+        {/* Compact Prominent Gold App Install Banner (visible without scrolling, auto-hides when installed) */}
+        <HomePWAInstallBanner />
+
         {/* Big-Brand Architectural Trust Bar Directly Under Hero Card */}
         <div
           aria-label="Shop Safe. Shop Ego Ole."
-          className="mt-3.5 sm:mt-4 w-full rounded-xl border border-[#0A0A0A]/12 dark:border-[#D4AF37]/30 bg-[#FFFFFF] dark:bg-[#0E0E0E] shadow-[0_2px_14px_rgba(10,10,10,0.04)] dark:shadow-none overflow-hidden"
+          className="mt-2.5 sm:mt-3.5 w-full rounded-xl border border-[#0A0A0A]/12 dark:border-[#D4AF37]/30 bg-[#FFFFFF] dark:bg-[#0E0E0E] shadow-[0_2px_14px_rgba(10,10,10,0.04)] dark:shadow-none overflow-hidden"
         >
           <div className="flex flex-col lg:flex-row lg:items-stretch">
             {/* Left Brand Anchor Seal */}

@@ -100,7 +100,7 @@ export interface PaystackVerifyResponse {
 }
 
 export const FRIENDLY_PAYMENT_CONFIRM_MSG =
-  'We dey confirm your payment, refresh in few seconds.';
+  'Confirming your payment, please refresh in a few seconds.';
 
 async function safeParseJsonResponse<T>(
   res: Response

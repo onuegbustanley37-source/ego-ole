@@ -216,10 +216,10 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
             <ShieldAlert className="h-4 w-4 text-[#DC2626] shrink-0 mt-0.5" />
             <div className="text-xs leading-snug">
               <p className="font-extrabold text-[#991B1B] dark:text-[#FCA5A5]">
-                No trust picture alone. Verify code first.
+                Do not trust screenshots alone. Verify code first.
               </p>
               <p className="text-[#7F1D1D] dark:text-[#FECACA] mt-0.5">
-                VERIFY THIS RECEIPT - Scan QR or enter code for EGO OLE app.
+                VERIFY THIS RECEIPT - Scan QR or enter code on the EGO OLE app.
               </p>
             </div>
           </div>
