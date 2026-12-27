@@ -9930,33 +9930,87 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         existingOrder.vendorOwnerId !== order.vendorOwnerId ||
         (existingOrder.escrowBankName || '') !== (order.escrowBankName || '')
       ) {
-        throw new Error('Order amount, EGOLE ID, and bank details are locked and cannot be edited after creation.');
+        throw new Error('Order amount, Order ID, and bank details are locked and cannot be edited after creation.');
       }
     }
 
-    // Write order ledger record strictly to Supabase transactions table FIRST
     const ledgerRow = buildTransactionLedgerFromOrder(order);
+    let savedToSupabase = false;
+    const technicalErrors: string[] = [];
+
+    // 1. Try validated server API first (handles guest & phone-auth buyers cleanly while keeping RLS enabled)
     try {
-      await upsertFinancialRecordStrict('transactions', serializeTransactionRow(ledgerRow));
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Failed to record order transaction in Supabase.';
-      setFinancialSyncError(msg);
-      throw new Error(msg);
+      const apiRes = await fetch('/api/receipts/save-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order }),
+      });
+      if (apiRes.ok) {
+        const apiJson = (await apiRes.json().catch(() => ({}))) as { persisted?: boolean };
+        if (apiJson?.persisted) {
+          savedToSupabase = true;
+        }
+      } else {
+        const errJson = (await apiRes.json().catch(() => ({}))) as { error?: string };
+        technicalErrors.push(`api(${apiRes.status}): ${errJson?.error || 'unavailable'}`);
+      }
+    } catch (apiErr) {
+      technicalErrors.push(`api: ${apiErr instanceof Error ? apiErr.message : String(apiErr)}`);
     }
 
-    const [delivRes, ordersSaveRes] = await Promise.allSettled([
-      upsertResilient('deliveries', serializeDeliveryRow(order)),
-      upsertResilient('orders', serializeDeliveryRow(order)),
-    ]);
-    if (delivRes.status === 'rejected' && ordersSaveRes.status === 'rejected') {
-      const storageErr = delivRes.status === 'rejected' ? (delivRes.reason instanceof Error ? delivRes.reason.message : String(delivRes.reason)) : '';
-      const tableErr = ordersSaveRes.status === 'rejected' ? (ordersSaveRes.reason instanceof Error ? ordersSaveRes.reason.message : String(ordersSaveRes.reason)) : '';
-      const detailedMsg = `Failed to save order to Supabase. [Storage Error: ${storageErr || 'None'}] [Table Orders Error: ${tableErr || 'None'}]`;
-      setFinancialSyncError(detailedMsg);
-      throw new Error(detailedMsg);
+    // 2. Fallback to direct client Supabase RPC + resilient table upserts if server route couldn't persist
+    if (!savedToSupabase) {
+      try {
+        await upsertFinancialRecordStrict('transactions', serializeTransactionRow(ledgerRow));
+      } catch (txErr) {
+        technicalErrors.push(txErr instanceof Error ? txErr.message : String(txErr));
+      }
+
+      if (supabase) {
+        try {
+          const { error: rpcErr } = await supabase.rpc('ego_create_guest_order', {
+            p_order: order,
+          });
+          if (!rpcErr) {
+            savedToSupabase = true;
+          } else {
+            technicalErrors.push(`rpc: ${rpcErr.message}`);
+          }
+        } catch (rpcEx) {
+          technicalErrors.push(`rpc: ${rpcEx instanceof Error ? rpcEx.message : String(rpcEx)}`);
+        }
+      }
+
+      if (!savedToSupabase) {
+        const [delivRes, ordersSaveRes] = await Promise.allSettled([
+          upsertResilient('deliveries', serializeDeliveryRow(order)),
+          upsertResilient('orders', serializeDeliveryRow(order)),
+        ]);
+        if (delivRes.status === 'fulfilled' || ordersSaveRes.status === 'fulfilled') {
+          savedToSupabase = true;
+        } else {
+          const dErr =
+            delivRes.status === 'rejected'
+              ? delivRes.reason instanceof Error
+                ? delivRes.reason.message
+                : String(delivRes.reason)
+              : '';
+          const oErr =
+            ordersSaveRes.status === 'rejected'
+              ? ordersSaveRes.reason instanceof Error
+                ? ordersSaveRes.reason.message
+                : String(ordersSaveRes.reason)
+              : '';
+          if (dErr) technicalErrors.push(`deliveries: ${dErr}`);
+          if (oErr) technicalErrors.push(`orders: ${oErr}`);
+        }
+      }
+    }
+
+    if (!savedToSupabase) {
+      console.error('[persistOrderRecord] Failed to save order to Supabase:', technicalErrors.join(' | '));
+      setFinancialSyncError('Order could not be saved.');
+      throw new Error('Order could not be saved. Please tap Retry.');
     }
 
     setTransactions((prev) =>
@@ -9986,7 +10040,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         (o) => o.orderCode === cleanCode || o.id === `ord_${cleanCode}`
       );
       if (!target) {
-        throw new Error(`Order ${cleanCode} not found.`);
+        throw new Error(`Order ${cleanCode} could not be found.`);
       }
 
       const hasNewReceipt = Boolean(cleanImage);
@@ -9996,7 +10050,56 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         directPayStatus: 'receipt_uploaded',
       };
 
-      await persistOrderRecord(updatedOrder);
+      let updatedRemote = false;
+      try {
+        const apiRes = await fetch('/api/receipts/attach-receipt', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            orderId: target.id,
+            orderCode: target.orderCode,
+            receiptImageUrl: cleanImage || undefined,
+          }),
+        });
+        if (apiRes.ok) {
+          const json = (await apiRes.json().catch(() => ({}))) as { persisted?: boolean };
+          if (json?.persisted) {
+            updatedRemote = true;
+          }
+        }
+      } catch (err) {
+        console.warn('[uploadDirectPayReceipt api fallback]', err);
+      }
+
+      if (!updatedRemote && supabase) {
+        try {
+          const { data: rpcData, error: rpcErr } = await supabase.rpc('ego_attach_direct_pay_receipt', {
+            p_order_id: target.id,
+            p_order_code: target.orderCode,
+            p_receipt_url: cleanImage || null,
+          });
+          if (!rpcErr && rpcData && (rpcData as { ok?: boolean }).ok) {
+            updatedRemote = true;
+          }
+        } catch (err) {
+          console.warn('[uploadDirectPayReceipt rpc fallback]', err);
+        }
+      }
+
+      if (!updatedRemote) {
+        await persistOrderRecord(updatedOrder);
+      } else {
+        setFsOrders((prev) =>
+          prev.some((o) => o.id === updatedOrder.id)
+            ? prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o))
+            : [updatedOrder, ...prev]
+        );
+        setLocalOrders((prev) => {
+          const next = [updatedOrder, ...prev.filter((o) => o.id !== updatedOrder.id)].slice(0, 100);
+          writeLocalJson(LOCAL_ORDERS_KEY, next);
+          return next;
+        });
+      }
 
       const targetVendor = vendors.find(
         (v) => v.id === target.vendorOwnerId

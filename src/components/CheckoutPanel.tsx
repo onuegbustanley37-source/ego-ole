@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Clock,
   Copy,
-  ExternalLink,
   FileCheck2,
   ImagePlus,
   Loader2,
@@ -14,6 +13,7 @@ import {
   MessageCircle,
   Minus,
   Plus,
+  RefreshCw,
   ShieldCheck,
   Upload,
   WifiOff,
@@ -60,8 +60,6 @@ import {
 import { formatProductPriceDisplay } from '../lib/pricingUtils';
 import {
   buildCopyAllPaymentText,
-  getBankAppLaunchInfo,
-  launchBankAppDeepLink,
   maskAccountNumber,
   resolveVendorDirectPayBank,
   VENDOR_MISSING_BANK_MSG,
@@ -174,7 +172,6 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   const [copiedPayId, setCopiedPayId] = useState(false);
   const [copiedPayAcct, setCopiedPayAcct] = useState(false);
   const [copiedPayAll, setCopiedPayAll] = useState(false);
-  const [bankAppNotice, setBankAppNotice] = useState<string | null>(null);
   const [paystackBusy, setPaystackBusy] = useState(false);
   const [paystackStatus, setPaystackStatus] = useState<'idle' | 'verifying' | 'paid' | 'unpaid' | 'failed'>('idle');
   const [paystackRef, setPaystackRef] = useState('');
@@ -193,9 +190,14 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   }, []);
 
   const friendlyPaymentError = (err: unknown): string => {
-    const raw = err instanceof Error ? err.message : '';
-    if (!raw || /unexpected token|json|html|page could not be found|failed to fetch/i.test(raw)) {
-      return FRIENDLY_PAYMENT_CONFIRM_MSG;
+    const raw = err instanceof Error ? err.message.trim() : '';
+    if (
+      !raw ||
+      /unexpected token|json|html|page could not be found|failed to fetch|supabase|row-level security|rls|42501|pgrst|postgres|sql|deliveries|table orders|storage error|timeout|timed out|unavailable|500|502|503/i.test(
+        raw
+      )
+    ) {
+      return 'Order could not be saved. Please tap Retry.';
     }
     return raw;
   };
@@ -1281,7 +1283,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                         <span className="font-mono font-extrabold">{displayOrderCode}</span>
                       </div>
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    <div className="pt-1">
                       <button
                         type="button"
                         onClick={() => {
@@ -1296,30 +1298,14 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                           setCopiedPayAll(true);
                           window.setTimeout(() => setCopiedPayAll(false), 2000);
                         }}
-                        className="h-10 rounded-lg bg-[#0A0A0A] text-[#D4AF37] text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="w-full h-10 rounded-lg border border-[#16A34A] bg-[#FFFFFF] text-[#14532D] hover:bg-[#F0FDF4] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                       >
-                        {copiedPayAll ? <Check className="h-3.5 w-3.5 text-[#25D366]" /> : <Copy className="h-3.5 w-3.5" />}
-                        {copiedPayAll ? 'COPIED ALL!' : 'COPY ALL FOR PAYMENT'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const info = getBankAppLaunchInfo(paymentSettings.bankName);
-                          void navigator.clipboard?.writeText(`${paymentSettings.accountNumber} | ${displayOrderCode}`).catch(() => {});
-                          setBankAppNotice(`Copied account & ${displayOrderCode}. Opening ${info.bankShortName}...`);
-                          launchBankAppDeepLink(paymentSettings.bankName);
-                        }}
-                        className="h-10 rounded-lg border border-[#16A34A] text-[#15803D] dark:text-[#4ADE80] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        {getBankAppLaunchInfo(paymentSettings.bankName).label}
+                        {copiedPayAll ? <Check className="h-3.5 w-3.5 text-[#16A34A]" /> : <Copy className="h-3.5 w-3.5" />}
+                        {copiedPayAll ? 'Copied All Payment Details!' : 'Copy All Payment Details'}
                       </button>
                     </div>
-                    {bankAppNotice && (
-                      <p className="text-[11px] font-bold text-[#15803D] dark:text-[#4ADE80]">{bankAppNotice}</p>
-                    )}
                     <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1]">
-                      Paid into EGO OLE Escrow ({getShortPaymentMethodLabel(selectedPaymentMethod)}) — never directly to vendor. Funds release only after you confirm delivery.
+                      Open your bank app and transfer to the account above. Use Order ID as narration. Funds release only after you confirm delivery.
                     </p>
                   </div>
                 </div>
@@ -1410,7 +1396,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                           </span>
                         </div>
                       </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                      <div className="pt-1">
                         <button
                           type="button"
                           onClick={() => {
@@ -1425,30 +1411,14 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                             setCopiedPayAll(true);
                             window.setTimeout(() => setCopiedPayAll(false), 2200);
                           }}
-                          className="h-10 rounded-lg bg-[#0A0A0A] text-[#D4AF37] text-xs font-black inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="w-full h-10 rounded-lg border border-[#16A34A] bg-[#FFFFFF] text-[#14532D] hover:bg-[#F0FDF4] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                         >
-                          {copiedPayAll ? <Check className="h-3.5 w-3.5 text-[#25D366]" /> : <Copy className="h-3.5 w-3.5" />}
-                          {copiedPayAll ? 'COPIED ALL!' : 'COPY ALL FOR PAYMENT'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const info = getBankAppLaunchInfo(vendorDirectBank.bankName);
-                            void navigator.clipboard?.writeText(`${vendorDirectBank.accountNumber} | ${displayOrderCode}`).catch(() => {});
-                            setBankAppNotice(`Account ${vendorDirectBank.accountNumber} & ${displayOrderCode} copied. Opening ${info.bankShortName}...`);
-                            launchBankAppDeepLink(vendorDirectBank.bankName);
-                          }}
-                          className="h-10 rounded-lg border-2 border-[#0A0A0A] dark:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0A0A0A] dark:text-[#FFFFFF] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                          {getBankAppLaunchInfo(vendorDirectBank.bankName).label}
+                          {copiedPayAll ? <Check className="h-3.5 w-3.5 text-[#16A34A]" /> : <Copy className="h-3.5 w-3.5" />}
+                          {copiedPayAll ? 'Copied All Payment Details!' : 'Copy All Payment Details'}
                         </button>
                       </div>
-                      {bankAppNotice && (
-                        <p className="text-[11px] font-bold text-[#15803D] dark:text-[#4ADE80]">{bankAppNotice}</p>
-                      )}
-                      <p className="text-[11px] font-bold text-[#7C2D12] dark:text-[#FDE68A] bg-[#FEF3C7] dark:bg-[#291E05] border border-[#D4AF37]/40 rounded-lg p-2">
-                        Money goes directly to vendor&apos;s account — NOT EGO OLE SafePay. Put <span className="font-mono font-black">{displayOrderCode}</span> in Narration.
+                      <p className="text-[11px] font-semibold text-[#1F2937] bg-[#FEF9C3] border border-[#EAB308] rounded-lg p-2">
+                        Open your bank app and transfer to the account above. Use Order ID (<span className="font-mono font-extrabold">{displayOrderCode}</span>) as narration.
                       </p>
 
                       {/* Optional Receipt Upload */}
@@ -1678,9 +1648,20 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
           )}
 
           {orderError && (
-            <div className="rounded-lg border border-red-600/40 bg-red-600/10 px-4 py-3 flex items-start gap-2.5 text-sm font-semibold text-red-700 dark:text-red-400">
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-              <span>{orderError}</span>
+            <div className="rounded-lg border border-red-600/40 bg-red-600/10 px-4 py-3 flex items-center justify-between gap-2.5 text-sm font-semibold text-red-700 dark:text-red-400">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+                <span>{orderError}</span>
+              </div>
+              <button
+                type="button"
+                disabled={savingOrder || paystackBusy}
+                onClick={handlePay}
+                className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#16A34A] text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Retry
+              </button>
             </div>
           )}
 

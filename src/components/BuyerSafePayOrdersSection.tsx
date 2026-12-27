@@ -63,6 +63,27 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
   const showDigitalReceipt = paymentControls.showDigitalReceipt;
   const sendReceiptToWhatsApp = paymentControls.sendReceiptToWhatsApp;
 
+  const { guestSubscriberId, localOrderIds } = useMemo(() => {
+    let subId = '';
+    const recentIds = new Set<string>();
+    try {
+      subId = localStorage.getItem('ego_ole_guest_subscriber_id_v1') || '';
+      const rawRecent = localStorage.getItem('ego_ole_recent_orders_v1');
+      if (rawRecent) {
+        const parsed = JSON.parse(rawRecent) as Array<{ id?: string; orderCode?: string }>;
+        if (Array.isArray(parsed)) {
+          for (const entry of parsed) {
+            if (entry?.id) recentIds.add(entry.id);
+            if (entry?.orderCode) recentIds.add(entry.orderCode);
+          }
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return { guestSubscriberId: subId, localOrderIds: recentIds };
+  }, [orders.length]);
+
   const myStallIds = useMemo(() => {
     if (!activeActorId) return new Set<string>();
     return new Set(
@@ -75,12 +96,17 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
   const safePayOrders = useMemo(() => {
     const map = new Map<string, Order>();
     for (const ord of orders) {
-      if (ord.paymentType !== 'safe_pay') continue;
       if (excludeOrderId && (ord.id === excludeOrderId || ord.orderCode === excludeOrderId)) continue;
       const isOwnVendorStall = myStallIds.has(ord.stallId);
       const placedByMe =
-        (user?.uid && ord.buyerOwnerId === user.uid) || ord.buyerOwnerId === 'guest';
-      if (isOwnVendorStall && !placedByMe) continue;
+        (user?.uid && ord.buyerOwnerId === user.uid) ||
+        (activeActorId && ord.buyerOwnerId === activeActorId) ||
+        (guestSubscriberId && ord.buyerOwnerId === guestSubscriberId) ||
+        ord.buyerOwnerId === 'guest' ||
+        localOrderIds.has(ord.id) ||
+        localOrderIds.has(ord.orderCode);
+      if (!placedByMe) continue;
+      if (isOwnVendorStall && !localOrderIds.has(ord.id) && ord.buyerOwnerId !== guestSubscriberId) continue;
 
       const dedupeKey = ord.orderCode || ord.id;
       const existing = map.get(dedupeKey);
@@ -89,6 +115,8 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
       } else {
         const isBetter =
           Boolean(ord.paidAtMs && !existing.paidAtMs) ||
+          Boolean(ord.receiptImageUrl && !existing.receiptImageUrl) ||
+          (ord.directPayStatus === 'paid' && existing.directPayStatus !== 'paid') ||
           (ord.deliveryStatus === 'confirmed_by_buyer' && existing.deliveryStatus !== 'confirmed_by_buyer') ||
           (ord.status === 'confirmed' && existing.status === 'pending');
         if (isBetter) {
@@ -101,7 +129,7 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
       const timeB = b.snapshotTimestamp || b.paidAtMs || 0;
       return timeB - timeA;
     });
-  }, [orders, excludeOrderId, myStallIds, user?.uid]);
+  }, [orders, excludeOrderId, myStallIds, user?.uid, activeActorId, guestSubscriberId, localOrderIds]);
 
   const activeReceiptOrder = useMemo(
     () => (receiptOrderId ? safePayOrders.find((o) => o.id === receiptOrderId) || null : null),
@@ -158,14 +186,14 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
           <div>
             <h2 className="text-lg sm:text-xl font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-[#D4AF37]" />
-              My Safe Pay Orders &amp; Delivery Confirmation ({safePayOrders.length})
+              My Orders &amp; Delivery Confirmation ({safePayOrders.length})
             </h2>
             <p className="text-xs sm:text-sm text-[#333333] dark:text-[#F5F5F5]/85 mt-0.5">
-              Funds stay safely held by EGO OLE until you click CONFIRM DELIVERY. If anything is wrong, click NOT DELIVERED / ISSUE to keep funds on hold.
+              Track your Direct Pay &amp; Safe Pay orders, download receipts, and confirm delivery once your items arrive.
             </p>
           </div>
           <span className="rounded bg-[#0A0A0A] px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#D4AF37]">
-            ESCROW PROTECTION
+            MY ORDERS
           </span>
         </div>
 
@@ -270,13 +298,16 @@ export const BuyerSafePayOrdersSection: React.FC<BuyerSafePayOrdersSectionProps>
                     </p>
                     <p className="text-[10px] font-bold uppercase text-[#15803D] dark:text-[#4ADE80] inline-flex items-center gap-1">
                       <Lock className="h-3 w-3" />
-                      {getShortPaymentMethodLabel(ord.paymentMethod)} · Secured by{' '}
-                      {ord.escrowBankName || paymentSettings.bankName || 'Partner Bank'}
+                      {ord.paymentType === 'direct'
+                        ? 'Direct Bank Transfer to Vendor'
+                        : `${getShortPaymentMethodLabel(ord.paymentMethod)} · Secured by ${
+                            ord.escrowBankName || paymentSettings.bankName || 'Partner Bank'
+                          }`}
                     </p>
                   </div>
                 </div>
 
-                <EscrowProgressStepper order={ord} compact />
+                {ord.paymentType === 'safe_pay' && <EscrowProgressStepper order={ord} compact />}
 
                 {/* Receipt & WhatsApp Actions */}
                 {(showDigitalReceipt || sendReceiptToWhatsApp) && (

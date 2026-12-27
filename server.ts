@@ -1597,13 +1597,41 @@ async function startServer() {
     const enabledSubs = Array.from(pushSubscribers.values()).filter((s) => s.enabled);
     const activeCount = enabledSubs.length;
     const webPushSubscriberCount = enabledSubs.filter((s) => Boolean(s.subscription?.endpoint)).length;
+    const cleanRestKey = (
+      process.env.ONESIGNAL_REST_API_KEY ||
+      serverPushConfig.onesignalRestApiKey ||
+      ''
+    ).trim();
+    const hasRestKey = Boolean(cleanRestKey && !cleanRestKey.startsWith('not-set'));
     res.json({
       pushEnabled: serverPushConfig.pushEnabled,
       pushProvider: serverPushConfig.pushProvider,
       vapidPublicKey: runtimeVapidKeys.publicKey,
       onesignalAppId: serverPushConfig.onesignalAppId,
       fcmVapidKey: serverPushConfig.fcmVapidKey === 'not-set' ? '' : serverPushConfig.fcmVapidKey,
-      hasOneSignalRestApiKey: Boolean(serverPushConfig.onesignalRestApiKey),
+      hasOneSignalRestApiKey: hasRestKey,
+      registeredCount: activeCount,
+      webPushSubscriberCount,
+      vapidReady: Boolean(webPushClient && runtimeVapidKeys.publicKey),
+    });
+  });
+
+  app.get('/api/push/admin-config', (_req: Request, res: Response) => {
+    const enabledSubs = Array.from(pushSubscribers.values()).filter((s) => s.enabled);
+    const activeCount = enabledSubs.length;
+    const webPushSubscriberCount = enabledSubs.filter((s) => Boolean(s.subscription?.endpoint)).length;
+    const cleanRestKey = (
+      process.env.ONESIGNAL_REST_API_KEY ||
+      serverPushConfig.onesignalRestApiKey ||
+      ''
+    ).trim();
+    const hasRestKey = Boolean(cleanRestKey && !cleanRestKey.startsWith('not-set'));
+    res.json({
+      ok: true,
+      pushEnabled: serverPushConfig.pushEnabled,
+      pushProvider: serverPushConfig.pushProvider,
+      onesignalAppId: serverPushConfig.onesignalAppId,
+      hasOneSignalRestApiKey: hasRestKey,
       registeredCount: activeCount,
       webPushSubscriberCount,
       vapidReady: Boolean(webPushClient && runtimeVapidKeys.publicKey),
@@ -2097,6 +2125,12 @@ async function startServer() {
     try {
       const enabledSubs = Array.from(pushSubscribers.values()).filter((s) => s.enabled);
       const webPushSubscriberCount = enabledSubs.filter((s) => Boolean(s.subscription?.endpoint)).length;
+      const cleanRestKey = (
+        process.env.ONESIGNAL_REST_API_KEY ||
+        serverPushConfig.onesignalRestApiKey ||
+        ''
+      ).trim();
+      const hasRestKey = Boolean(cleanRestKey && !cleanRestKey.startsWith('not-set'));
       res.json({
         ok: true,
         templates: pushStore.templates,
@@ -2106,7 +2140,7 @@ async function startServer() {
           pushEnabled: serverPushConfig.pushEnabled,
           pushProvider: serverPushConfig.pushProvider,
           onesignalAppId: serverPushConfig.onesignalAppId,
-          hasOneSignalRestApiKey: Boolean(serverPushConfig.onesignalRestApiKey),
+          hasOneSignalRestApiKey: hasRestKey,
           fcmVapidKey: serverPushConfig.fcmVapidKey === 'not-set' ? '' : serverPushConfig.fcmVapidKey,
           registeredCount: enabledSubs.length,
           webPushSubscriberCount,
@@ -2766,147 +2800,6 @@ async function startServer() {
     } catch (err) {
       console.error('Failed to perform history action:', err);
       res.status(500).json({ error: 'Unable to process action.' });
-    }
-  });
-
-  app.get('/api/push/queue', (_req: Request, res: Response) => {
-    try {
-      if (!pushStore.pushQueueState) {
-        pushStore.pushQueueState = { ...DEFAULT_PUSH_QUEUE_STATE };
-      }
-      res.json({ ok: true, queueState: pushStore.pushQueueState });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: 'Failed to fetch push queue.' });
-    }
-  });
-
-  app.post('/api/push/queue/control', (req: Request, res: Response) => {
-    try {
-      const body = (req.body || {}) as Record<string, unknown>;
-      const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : '';
-      const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 300) : '';
-      const adminName = typeof body.adminName === 'string' ? body.adminName.trim().slice(0, 100) : 'Admin';
-      const vendorId = typeof body.vendorId === 'string' ? body.vendorId.trim() : '';
-      const location = typeof body.location === 'string' ? body.location.trim() : '';
-
-      if (!pushStore.pushQueueState) {
-        pushStore.pushQueueState = { ...DEFAULT_PUSH_QUEUE_STATE };
-      }
-      const st = pushStore.pushQueueState;
-      let scope = 'general';
-
-      if (action === 'pause_all_product') {
-        st.allProductPushPaused = true;
-        scope = 'All Product Push';
-      } else if (action === 'resume_all_product') {
-        st.allProductPushPaused = false;
-        scope = 'All Product Push';
-      } else if (action === 'pause_new_product') {
-        st.newProductPushPaused = true;
-        scope = 'New Product Push';
-      } else if (action === 'resume_new_product') {
-        st.newProductPushPaused = false;
-        scope = 'New Product Push';
-      } else if (action === 'pause_update_product') {
-        st.productUpdatePushPaused = true;
-        scope = 'Product Update Push';
-      } else if (action === 'resume_update_product') {
-        st.productUpdatePushPaused = false;
-        scope = 'Product Update Push';
-      } else if (action === 'pause_scheduled') {
-        st.scheduledPushPaused = true;
-        scope = 'Scheduled Push';
-      } else if (action === 'resume_scheduled') {
-        st.scheduledPushPaused = false;
-        scope = 'Scheduled Push';
-      } else if (action === 'emergency_stop') {
-        st.emergencyStopped = true;
-        scope = 'Emergency Stop All Push';
-      } else if (action === 'resume_emergency') {
-        st.emergencyStopped = false;
-        st.allProductPushPaused = false;
-        st.newProductPushPaused = false;
-        st.productUpdatePushPaused = false;
-        st.scheduledPushPaused = false;
-        scope = 'Resume All Push';
-      } else if (action === 'pause_vendor' && vendorId) {
-        if (!st.pausedVendorIds.includes(vendorId)) st.pausedVendorIds.push(vendorId);
-        scope = `Vendor: ${vendorId}`;
-      } else if (action === 'resume_vendor' && vendorId) {
-        st.pausedVendorIds = st.pausedVendorIds.filter((v) => v !== vendorId);
-        scope = `Vendor: ${vendorId}`;
-      } else if (action === 'pause_location' && location) {
-        if (!st.pausedLocations.includes(location)) st.pausedLocations.push(location);
-        scope = `Location: ${location}`;
-      } else if (action === 'resume_location' && location) {
-        st.pausedLocations = st.pausedLocations.filter((l) => l.toLowerCase() !== location.toLowerCase());
-        scope = `Location: ${location}`;
-      }
-
-      // Re-evaluate item statuses in queue
-      st.items = st.items.map((item) => {
-        const isProduct = item.type === 'new_product' || item.type === 'product_update';
-        const isNew = item.type === 'new_product';
-        const isUpd = item.type === 'product_update';
-        const isSched = item.type === 'scheduled';
-        const vendorPaused = item.vendorId && st.pausedVendorIds.includes(item.vendorId);
-        const locPaused = item.location && st.pausedLocations.some((l) => l.toLowerCase() === item.location?.toLowerCase());
-
-        const shouldPause =
-          st.emergencyStopped ||
-          vendorPaused ||
-          locPaused ||
-          (isProduct && st.allProductPushPaused) ||
-          (isNew && st.newProductPushPaused) ||
-          (isUpd && st.productUpdatePushPaused) ||
-          (isSched && st.scheduledPushPaused);
-
-        if (item.status === 'waiting' || item.status === 'paused') {
-          return { ...item, status: shouldPause ? 'paused' : 'waiting' };
-        }
-        return item;
-      });
-
-      st.queueLogs.unshift({
-        id: `qlog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        action,
-        scope,
-        reason: reason || undefined,
-        adminName,
-        createdAtMs: Date.now(),
-      });
-      st.queueLogs = st.queueLogs.slice(0, 100);
-
-      savePushStore();
-      res.json({ ok: true, queueState: st });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Control action failed.' });
-    }
-  });
-
-  app.post('/api/push/queue/clear', (req: Request, res: Response) => {
-    try {
-      const body = (req.body || {}) as Record<string, unknown>;
-      const adminName = typeof body.adminName === 'string' ? body.adminName.trim() : 'Admin';
-      const reason = typeof body.reason === 'string' ? body.reason.trim() : 'Queue cleared';
-
-      if (!pushStore.pushQueueState) {
-        pushStore.pushQueueState = { ...DEFAULT_PUSH_QUEUE_STATE };
-      }
-      const st = pushStore.pushQueueState;
-      st.items = [];
-      st.queueLogs.unshift({
-        id: `qlog_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-        action: 'clear_queue',
-        scope: 'Queue',
-        reason,
-        adminName,
-        createdAtMs: Date.now(),
-      });
-      savePushStore();
-      res.json({ ok: true, queueState: st });
-    } catch (err) {
-      res.status(500).json({ ok: false, error: err instanceof Error ? err.message : 'Clear queue failed.' });
     }
   });
 
@@ -5454,6 +5347,319 @@ async function startServer() {
     if (digits.length < 7) return `${digits.slice(0, 2)}***`;
     return `${digits.slice(0, 4)} *** ${digits.slice(-4)}`;
   }
+
+  function isValidReceiptMediaUrlServer(val: string): boolean {
+    const trimmed = val.trim();
+    if (!trimmed) return true;
+    if (trimmed.length > 6_000_000) return false;
+    if (/^https:\/\/[^\s]+$/i.test(trimmed)) return true;
+    if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
+      return true;
+    }
+    return false;
+  }
+
+  async function upsertOrderTableResilientServer(
+    sb: SupabaseClient,
+    table: 'orders' | 'deliveries' | 'transactions',
+    rawRow: Record<string, unknown>
+  ): Promise<{ ok: boolean; error?: string }> {
+    const current: Record<string, unknown> = { ...rawRow };
+    for (let i = 0; i < 20; i++) {
+      const { error } = await sb.from(table).upsert(current, { onConflict: 'id' });
+      if (!error) return { ok: true };
+      const msg = error.message || '';
+      const badCol = extractUnknownColFromPgErr(msg);
+      if (badCol && Object.prototype.hasOwnProperty.call(current, badCol)) {
+        delete current[badCol];
+        continue;
+      }
+      return { ok: false, error: msg };
+    }
+    return { ok: false, error: `Column mismatch on ${table}` };
+  }
+
+  async function updateOrderReceiptResilientServer(
+    sb: SupabaseClient,
+    table: 'orders' | 'deliveries',
+    orderId: string,
+    orderCode: string,
+    receiptImageUrl: string | undefined
+  ): Promise<{ ok: boolean; error?: string }> {
+    let existingRow: Record<string, unknown> | null = null;
+    if (orderId) {
+      const { data } = await sb.from(table).select('*').eq('id', orderId).limit(1);
+      if (Array.isArray(data) && data[0]) existingRow = data[0] as Record<string, unknown>;
+    }
+    if (!existingRow && orderCode) {
+      const { data } = await sb
+        .from(table)
+        .select('*')
+        .filter('payload->>orderCode', 'eq', orderCode)
+        .limit(1);
+      if (Array.isArray(data) && data[0]) existingRow = data[0] as Record<string, unknown>;
+    }
+    if (!existingRow) return { ok: false, error: 'Order not found' };
+
+    const rowId = String(existingRow.id || orderId);
+    const prevPayload =
+      existingRow.payload && typeof existingRow.payload === 'object' && !Array.isArray(existingRow.payload)
+        ? (existingRow.payload as Record<string, unknown>)
+        : {};
+    const nextPayload: Record<string, unknown> = {
+      ...prevPayload,
+      directPayStatus: 'receipt_uploaded',
+      ...(receiptImageUrl ? { receiptImageUrl } : {}),
+    };
+    const patch: Record<string, unknown> = {
+      payload: nextPayload,
+      direct_pay_status: 'receipt_uploaded',
+      ...(receiptImageUrl
+        ? { receipt_image_url: receiptImageUrl, receipt_url: receiptImageUrl }
+        : {}),
+    };
+
+    for (let i = 0; i < 10; i++) {
+      const { error } = await sb.from(table).update(patch).eq('id', rowId);
+      if (!error) return { ok: true };
+      const msg = error.message || '';
+      const badCol = extractUnknownColFromPgErr(msg);
+      if (badCol && badCol !== 'payload' && Object.prototype.hasOwnProperty.call(patch, badCol)) {
+        delete patch[badCol];
+        continue;
+      }
+      return { ok: false, error: msg };
+    }
+    return { ok: false, error: `Update failed on ${table}` };
+  }
+
+  app.post('/api/receipts/save-order', async (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const raw =
+        body.order && typeof body.order === 'object'
+          ? (body.order as Record<string, unknown>)
+          : body;
+
+      const stallId = String(raw.stallId || '').trim().slice(0, 120);
+      const buyerPhone = String(raw.buyerPhone || '').replace(/[^\d+]/g, '').slice(0, 20);
+      const itemName = String(raw.itemName || '').trim().slice(0, 180);
+      const orderCode = String(raw.orderCode || '').trim().slice(0, 64);
+      const id = String(raw.id || (orderCode ? `ord_${orderCode}` : '')).trim().slice(0, 120);
+      const paymentTypeRaw = String(raw.paymentType || 'direct').trim();
+      const paymentType =
+        paymentTypeRaw === 'safe_pay' || paymentTypeRaw === 'pay_on_delivery' ? paymentTypeRaw : 'direct';
+
+      const quantity = Math.max(1, Math.min(9999, Math.round(Number(raw.quantity) || 1)));
+      const unitPrice = Math.max(1, Math.round(Number(raw.unitPrice) || 0));
+      const deliveryFee = Math.max(0, Math.round(Number(raw.deliveryFee) || 0));
+      const productPrice = unitPrice * quantity;
+      const safePayFee = paymentType === 'safe_pay' ? Math.round(productPrice * 0.03) : 0;
+      const totalAmount = productPrice + deliveryFee + safePayFee;
+
+      if (!id || !orderCode || !stallId || buyerPhone.length < 7 || !itemName || totalAmount <= 0) {
+        res.status(400).json({ ok: false, persisted: false, error: 'Missing required order fields.' });
+        return;
+      }
+
+      const receiptImageUrl = typeof raw.receiptImageUrl === 'string' ? raw.receiptImageUrl.trim() : '';
+      if (receiptImageUrl && !isValidReceiptMediaUrlServer(receiptImageUrl)) {
+        res.status(400).json({ ok: false, persisted: false, error: 'Invalid receipt image format.' });
+        return;
+      }
+
+      const sb = getServerSupabase();
+      if (!sb) {
+        res.status(503).json({ ok: false, persisted: false, error: 'Database unavailable.' });
+        return;
+      }
+
+      const sanitizedOrder: Record<string, unknown> = {
+        id,
+        orderCode,
+        stallId,
+        stallName: String(raw.stallName || '').trim().slice(0, 160),
+        vendorName: String(raw.vendorName || '').trim().slice(0, 160),
+        vendorPhone: String(raw.vendorPhone || '').trim().slice(0, 24),
+        vendorOwnerId: String(raw.vendorOwnerId || '').trim().slice(0, 120),
+        vendorState: String(raw.vendorState || '').trim().slice(0, 60),
+        vendorTown: String(raw.vendorTown || '').trim().slice(0, 80),
+        stallItemId: String(raw.stallItemId || '').trim().slice(0, 120),
+        itemId: String(raw.itemId || '').trim().slice(0, 120),
+        itemName,
+        unit: String(raw.unit || 'unit').trim().slice(0, 60),
+        ...(raw.variantLabel ? { variantLabel: String(raw.variantLabel).trim().slice(0, 80) } : {}),
+        quantity,
+        unitPrice,
+        productPrice,
+        deliveryType: String(raw.deliveryType || 'pickup').trim().slice(0, 40),
+        deliveryFee,
+        safePayFee,
+        totalAmount,
+        paymentType,
+        ...(raw.paymentMethod ? { paymentMethod: String(raw.paymentMethod).trim().slice(0, 40) } : {}),
+        ...(raw.escrowBankName ? { escrowBankName: String(raw.escrowBankName).trim().slice(0, 120) } : {}),
+        buyerName: String(raw.buyerName || 'Market Buyer').trim().slice(0, 120),
+        buyerPhone,
+        ...(raw.buyerState ? { buyerState: String(raw.buyerState).trim().slice(0, 60) } : {}),
+        ...(raw.buyerTown ? { buyerTown: String(raw.buyerTown).trim().slice(0, 80) } : {}),
+        ...(raw.buyerAddress ? { buyerAddress: String(raw.buyerAddress).trim().slice(0, 240) } : {}),
+        deliveryNote: String(raw.deliveryNote || '').trim().slice(0, 300),
+        buyerOwnerId: String(raw.buyerOwnerId || 'guest').trim().slice(0, 120),
+        status: 'pending',
+        priceStatus: String(raw.priceStatus || 'confirmed').trim().slice(0, 40),
+        ...(raw.deliveryOption ? { deliveryOption: String(raw.deliveryOption).trim().slice(0, 80) } : {}),
+        deliveryStatus: 'preparing',
+        escrowStatus: 'not_applicable',
+        snapshotTimestamp: Number(raw.snapshotTimestamp) || Date.now(),
+        ...(receiptImageUrl ? { receiptImageUrl } : {}),
+        ...(paymentType === 'direct' || paymentType === 'safe_pay'
+          ? {
+              directPayStatus:
+                receiptImageUrl || raw.directPayStatus === 'receipt_uploaded'
+                  ? 'receipt_uploaded'
+                  : 'awaiting_transfer',
+            }
+          : {}),
+      };
+
+      const baseRow: Record<string, unknown> = {
+        id,
+        stall_id: stallId,
+        buyer_id: sanitizedOrder.buyerOwnerId,
+        buyer_phone: buyerPhone,
+        vendor_phone: sanitizedOrder.vendorPhone || '',
+        vendor_owner_id: sanitizedOrder.vendorOwnerId || '',
+        total_amount: totalAmount,
+        status: 'pending',
+        order_code: orderCode,
+        receipt_image_url: receiptImageUrl || null,
+        receipt_url: receiptImageUrl || null,
+        direct_pay_status: sanitizedOrder.directPayStatus || null,
+        payload: sanitizedOrder,
+      };
+
+      const txRow: Record<string, unknown> = {
+        id: `txn_${id}`,
+        order_id: orderCode,
+        customer: sanitizedOrder.buyerName,
+        vendor_id: sanitizedOrder.vendorOwnerId || stallId,
+        gross_amount: totalAmount,
+        delivery_fee: deliveryFee,
+        commission_3_percent: safePayFee,
+        net_vendor_earning: Math.max(0, totalAmount - safePayFee),
+        payment_status: 'pending',
+        payout_status: 'pending',
+        refund_status: 'none',
+        payload: {
+          id: `txn_${id}`,
+          orderId: orderCode,
+          orderRecordId: id,
+          paymentType,
+          createdAtMs: sanitizedOrder.snapshotTimestamp,
+        },
+      };
+
+      await upsertOrderTableResilientServer(sb, 'transactions', txRow);
+      const ordRes = await upsertOrderTableResilientServer(sb, 'orders', baseRow);
+      const delRes = await upsertOrderTableResilientServer(sb, 'deliveries', baseRow);
+
+      let anySaved = ordRes.ok || delRes.ok;
+      if (!anySaved) {
+        const rpcRes = await sb.rpc('ego_create_guest_order', { p_order: sanitizedOrder });
+        if (!rpcRes.error) anySaved = true;
+      }
+
+      if (!anySaved) {
+        console.error('[POST /api/receipts/save-order failed]', {
+          ordErr: ordRes.error,
+          delErr: delRes.error,
+        });
+        res.status(502).json({
+          ok: false,
+          persisted: false,
+          error: 'Order could not be saved. Please tap Retry.',
+        });
+        return;
+      }
+
+      res.status(200).json({ ok: true, persisted: true, order: sanitizedOrder });
+    } catch (err) {
+      console.error('[POST /api/receipts/save-order Error]', err);
+      res.status(500).json({ ok: false, persisted: false, error: 'Order could not be saved. Please tap Retry.' });
+    }
+  });
+
+  app.post('/api/receipts/attach-receipt', async (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const orderCode = String(body.orderCode || '').trim().slice(0, 64);
+      const orderId = String(body.orderId || (orderCode ? `ord_${orderCode}` : '')).trim().slice(0, 120);
+      const receiptImageUrl = typeof body.receiptImageUrl === 'string' ? body.receiptImageUrl.trim() : '';
+
+      if (!orderCode && !orderId) {
+        res.status(400).json({ ok: false, persisted: false, error: 'Missing Order ID.' });
+        return;
+      }
+      if (receiptImageUrl && !isValidReceiptMediaUrlServer(receiptImageUrl)) {
+        res.status(400).json({ ok: false, persisted: false, error: 'Invalid receipt image format.' });
+        return;
+      }
+
+      const sb = getServerSupabase();
+      if (!sb) {
+        res.status(503).json({ ok: false, persisted: false, error: 'Database unavailable.' });
+        return;
+      }
+
+      const ordUpd = await updateOrderReceiptResilientServer(
+        sb,
+        'orders',
+        orderId,
+        orderCode,
+        receiptImageUrl || undefined
+      );
+      const delUpd = await updateOrderReceiptResilientServer(
+        sb,
+        'deliveries',
+        orderId,
+        orderCode,
+        receiptImageUrl || undefined
+      );
+
+      let persisted = ordUpd.ok || delUpd.ok;
+      if (!persisted) {
+        const rpcRes = await sb.rpc('ego_attach_direct_pay_receipt', {
+          p_order_id: orderId,
+          p_order_code: orderCode,
+          p_receipt_url: receiptImageUrl || null,
+        });
+        if (!rpcRes.error && rpcRes.data && (rpcRes.data as { ok?: boolean }).ok) {
+          persisted = true;
+        }
+      }
+
+      if (!persisted) {
+        console.error('[POST /api/receipts/attach-receipt failed]', {
+          ordErr: ordUpd.error,
+          delErr: delUpd.error,
+        });
+        res.status(502).json({
+          ok: false,
+          persisted: false,
+          error: 'Order could not be saved. Please tap Retry.',
+        });
+        return;
+      }
+
+      res.status(200).json({ ok: true, persisted: true });
+    } catch (err) {
+      console.error('[POST /api/receipts/attach-receipt Error]', err);
+      res.status(500).json({ ok: false, persisted: false, error: 'Order could not be saved. Please tap Retry.' });
+    }
+  });
 
   app.post('/api/receipts/issue-code', async (req: Request, res: Response) => {
     res.setHeader('Content-Type', 'application/json');

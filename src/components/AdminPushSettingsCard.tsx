@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BellRing, Check, KeyRound, Radio, RefreshCw, Send, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, BellRing, Check, KeyRound, Radio, RefreshCw, Send, ShieldCheck } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { fetchPublicPushConfig, PublicPushConfig, sanitizePushErrorMessage } from '../lib/pushNotifications';
 import { PushProviderMode } from '../types/market';
@@ -144,12 +144,22 @@ export const AdminPushSettingsCard: React.FC = () => {
           <p className="text-[11px] font-bold uppercase text-[#555555] dark:text-[#AAAAAA]">
             OneSignal REST API Key
           </p>
-          <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] mt-1 flex items-center gap-1.5">
-            <KeyRound className="h-4 w-4 text-[#D4AF37]" />
+          <p
+            className={`text-sm font-extrabold mt-1 flex items-center gap-1.5 ${
+              serverInfo?.hasOneSignalRestApiKey
+                ? 'text-[#16A34A] dark:text-[#25D366]'
+                : 'text-[#DC2626]'
+            }`}
+          >
+            {serverInfo?.hasOneSignalRestApiKey ? (
+              <KeyRound className="h-4 w-4 text-[#16A34A] dark:text-[#25D366]" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 text-[#DC2626]" />
+            )}
             <span>
               {serverInfo?.hasOneSignalRestApiKey
-                ? 'Configured on Server ✅'
-                : 'Optional (Web Push active)'}
+                ? 'Configured on Server'
+                : 'Push Not Connected (Key Missing)'}
             </span>
           </p>
         </div>
@@ -158,9 +168,10 @@ export const AdminPushSettingsCard: React.FC = () => {
       {errorMsg && (
         <div
           role="alert"
-          className="rounded-xl border border-[#DC2626] bg-[#DC2626]/10 px-4 py-2.5 text-xs font-bold text-[#DC2626]"
+          className="rounded-xl border border-[#DC2626] bg-[#FEF2F2] dark:bg-[#2A1010] px-4 py-2.5 text-xs font-bold text-[#991B1B] dark:text-[#FCA5A5] flex items-center gap-2"
         >
-          {errorMsg}
+          <AlertTriangle className="h-4 w-4 shrink-0 text-[#DC2626]" />
+          <span>{errorMsg}</span>
         </div>
       )}
       {statusMsg && (

@@ -3,13 +3,13 @@ import {
   Check,
   CheckCircle2,
   Copy,
-  ExternalLink,
   FileCheck2,
   ImagePlus,
   Landmark,
   MessageCircle,
   Minus,
   Plus,
+  RefreshCw,
   ShieldCheck,
   Upload,
   X,
@@ -21,8 +21,6 @@ import {
 } from '../lib/deliveryUtils';
 import {
   buildCopyAllPaymentText,
-  getBankAppLaunchInfo,
-  launchBankAppDeepLink,
   resolveVendorDirectPayBank,
   VENDOR_MISSING_BANK_MSG,
 } from '../lib/bankUtils';
@@ -52,6 +50,59 @@ interface DirectPayModalProps {
   item: StallItem;
   initialQty?: number;
   selectedVariant?: ProductPriceVariant | null;
+}
+
+const SAVE_FAILED_RETRY_MSG = 'Order could not be saved. Please tap Retry.';
+
+function toFriendlySaveError(err: unknown): string {
+  const msg = err instanceof Error ? err.message.trim() : '';
+  if (!msg) return SAVE_FAILED_RETRY_MSG;
+  if (
+    /supabase|row-level security|rls|42501|pgrst|postgres|sql|deliveries|table orders|storage error|failed to fetch|network|timeout|timed out|unavailable|500|502|503/i.test(
+      msg
+    )
+  ) {
+    return SAVE_FAILED_RETRY_MSG;
+  }
+  return msg;
+}
+
+function compressReceiptImage(dataUrl: string): Promise<string> {
+  return new Promise((resolve) => {
+    if (dataUrl.length <= 280_000 || typeof Image === 'undefined') {
+      resolve(dataUrl);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const maxDim = 1024;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const ratio = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * ratio));
+          height = Math.max(1, Math.round(height * ratio));
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(dataUrl);
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, width, height);
+        ctx.drawImage(img, 0, 0, width, height);
+        const compressed = canvas.toDataURL('image/jpeg', 0.78);
+        resolve(compressed && compressed.length < dataUrl.length ? compressed : dataUrl);
+      } catch {
+        resolve(dataUrl);
+      }
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
 }
 
 export const DirectPayModal: React.FC<DirectPayModalProps> = ({
@@ -92,10 +143,10 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   const [paidSubmitted, setPaidSubmitted] = useState(false);
   const [receiptModalOpen, setReceiptModalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [canRetry, setCanRetry] = useState(false);
   const [copiedId, setCopiedId] = useState(false);
   const [copiedAcct, setCopiedAcct] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
-  const [bankAppNotice, setBankAppNotice] = useState<string | null>(null);
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
 
   const unitPrice = selectedVariant ? selectedVariant.price : item.price;
@@ -122,7 +173,6 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   const bankName = vendorBank?.bankName || '';
   const accountNumber = vendorBank?.accountNumber || '';
   const accountName = vendorBank?.accountName || '';
-  const bankAppInfo = useMemo(() => getBankAppLaunchInfo(bankName), [bankName]);
 
   const payStoreDisp = getStoreDisplayInfo({
     realName: stall.vendorName,
@@ -179,43 +229,26 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
     }
   };
 
-  const handlePayWithBankApp = async () => {
-    if (!vendorBank) return;
-    try {
-      await navigator.clipboard.writeText(`${accountNumber} | ${orderCode}`);
-    } catch {
-      // ignore
-    }
-    setCopiedAcct(true);
-    setCopiedId(true);
-    window.setTimeout(() => {
-      setCopiedAcct(false);
-      setCopiedId(false);
-    }, 2200);
-    setBankAppNotice(
-      bankAppInfo.deepLink
-        ? `Copied ${accountNumber} & ${orderCode}. Opening ${bankAppInfo.bankShortName}...`
-        : `Copied ${accountNumber} & ${orderCode}. Open your banking app to transfer.`
-    );
-    launchBankAppDeepLink(bankName);
-  };
-
   const handleReceiptUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
-      setError('Please upload a clear screenshot/image of your transfer receipt.');
+      setCanRetry(false);
+      setError('Please select a clear image screenshot of your transfer receipt.');
       return;
     }
-    if (file.size > 4 * 1024 * 1024) {
-      setError('Receipt image must be smaller than 4MB.');
+    if (file.size > 6 * 1024 * 1024) {
+      setCanRetry(false);
+      setError('Receipt image must be smaller than 6MB.');
       return;
     }
     setError(null);
+    setCanRetry(false);
     const reader = new FileReader();
-    reader.onload = () => {
+    reader.onload = async () => {
       if (typeof reader.result === 'string') {
-        setReceiptDataUrl(reader.result);
+        const compressed = await compressReceiptImage(reader.result);
+        setReceiptDataUrl(compressed);
       }
     };
     reader.readAsDataURL(file);
@@ -223,6 +256,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
 
   const handleRevealAccount = async () => {
     setError(null);
+    setCanRetry(false);
     if (!showVendorAccountToBuyer) {
       setError(
         'Direct bank transfer account details are currently disabled by Admin. Please use WhatsApp Order.'
@@ -269,7 +303,10 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
       setCreatedOrder(saved);
       setRevealed(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to generate Order ID and save order.');
+      setCreatedOrder(null);
+      setRevealed(false);
+      setCanRetry(true);
+      setError(toFriendlySaveError(err));
     } finally {
       setSubmitting(false);
     }
@@ -280,6 +317,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
     if (!createdOrder) return;
     setSubmitting(true);
     setError(null);
+    setCanRetry(false);
     try {
       const updated = await uploadDirectPayReceipt({
         orderCode: createdOrder.orderCode,
@@ -291,7 +329,8 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
         setReceiptModalOpen(true);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save payment confirmation.');
+      setCanRetry(true);
+      setError(toFriendlySaveError(err));
     } finally {
       setSubmitting(false);
     }
@@ -304,9 +343,9 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
       setPaidSubmitted(false);
       setReceiptModalOpen(false);
       setReceiptDataUrl('');
-      setBankAppNotice(null);
       setOrderCode(generateEgoOrderId());
       setError(null);
+      setCanRetry(false);
     }
     onOpenChange(nextOpen);
   };
@@ -318,186 +357,174 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
     createdOrder
       ? `Hello ${vendorDisplayName}, I have placed Direct Pay order ${createdOrder.orderCode} for ${item.itemName} (${formatNaira(
           createdOrder.totalAmount
-        )}) on EGO OLE. Please verify bank alert before releasing goods.`
+        )}) on EGO OLE. Please confirm my bank transfer before releasing goods.`
       : lockedWaText
   );
 
   return (
     <>
       <Dialog open={open} onOpenChange={resetAndClose}>
-        <DialogContent className="!flex !flex-col gap-0 p-0 overflow-hidden bg-[#FFFFFF] dark:bg-[#0A0A0A] border-2 border-[#D4AF37] w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] max-w-lg max-h-[94dvh]">
-          {/* Compact Fixed Header */}
-          <div className="shrink-0 bg-[#0A0A0A] text-[#FFFFFF] px-3.5 py-2.5 pr-14 border-b-2 border-[#D4AF37]">
+        <DialogContent className="!flex !flex-col gap-0 p-0 overflow-hidden bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#16A34A] w-[calc(100%-1rem)] sm:w-[calc(100%-2rem)] max-w-lg max-h-[94dvh]">
+          {/* EGO OLE Green & Gold Header */}
+          <div className="shrink-0 bg-[#14532D] text-[#FFFFFF] px-3.5 py-2 pr-14 border-b-2 border-[#D4AF37]">
             <DialogHeader className="space-y-0.5 pr-0">
               <DialogTitle className="text-[#D4AF37] text-sm sm:text-base font-extrabold flex items-center gap-1.5 leading-tight">
                 <Landmark className="h-4 w-4 shrink-0" />
                 <span>PAY DIRECT TO VENDOR</span>
               </DialogTitle>
-              <DialogDescription className="text-[11px] text-[#F5F5F5]/85 leading-tight">
+              <DialogDescription className="text-[11px] text-[#FFFFFF]/90 leading-tight">
                 Pay vendor directly · Order ID:{' '}
                 <span className="font-mono font-extrabold text-[#FFFFFF]">{activeOrderCode}</span>
               </DialogDescription>
             </DialogHeader>
           </div>
 
-          {/* Scrollable Body (fits one screen cleanly; scrolls when mobile keyboard opens) */}
+          {/* Crisp White Scrollable Body */}
           <div
             ref={scrollBodyRef}
-            className="flex-1 min-h-0 overflow-y-auto px-3 py-2 space-y-2"
+            className="flex-1 min-h-0 overflow-y-auto bg-[#FFFFFF] text-[#0A0A0A] px-3 py-2 space-y-2"
           >
-            {/* Compact Scam Warning Box (max 2 lines) */}
+            {/* Compact Light Yellow Warning Box */}
             <div
               role="alert"
-              className="rounded-lg border border-[#D4AF37] bg-[#FFFBEB] dark:bg-[#1E1A0D] px-2.5 py-1.5 text-[11px] leading-tight font-bold text-[#78350F] dark:text-[#FDE68A] flex items-center gap-1.5"
+              className="rounded-lg border border-[#EAB308] bg-[#FEF9C3] px-2.5 py-1.5 text-[11px] leading-tight font-bold text-[#1F2937] flex items-center gap-1.5"
             >
-              <ShieldCheck className="h-3.5 w-3.5 text-[#B45309] dark:text-[#D4AF37] shrink-0" />
+              <ShieldCheck className="h-3.5 w-3.5 text-[#854D0E] shrink-0" />
               <span className="line-clamp-2">
                 EGO OLE will never ask for your bank PIN, OTP, or password.
               </span>
             </div>
 
             {!showVendorAccountToBuyer ? (
-              <div className="rounded-xl border-2 border-[#DC2626]/60 bg-[#FEF2F2] dark:bg-[#2A0E0E] p-3 space-y-1.5 text-center">
-                <p className="text-xs font-extrabold text-[#DC2626] dark:text-[#FCA5A5]">
+              <div className="rounded-xl border border-[#DC2626] bg-[#FEF2F2] p-3 space-y-1.5 text-center">
+                <p className="text-xs font-extrabold text-[#991B1B]">
                   Direct Bank Transfers Temporarily Disabled by Admin
                 </p>
-                <p className="text-[11px] text-[#7F1D1D] dark:text-[#FECACA]">
-                  Vendor account details cannot be revealed at this time. Please use WhatsApp Order or Safe Pay instead.
+                <p className="text-[11px] text-[#7F1D1D]">
+                  Vendor account details cannot be revealed at this time. Please use WhatsApp Order instead.
                 </p>
               </div>
             ) : createdOrder && revealed ? (
               <div className="space-y-2">
-                {/* Compact Order Generated & Saved + Order ID row */}
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#16A34A]/35 bg-[#16A34A]/10 px-2.5 py-1.5">
+                {/* Order Generated & Saved Strip */}
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#16A34A] bg-[#FFFFFF] px-2.5 py-1.5">
                   <div className="flex items-center gap-2 min-w-0">
-                    <CheckCircle2 className="h-5 w-5 text-[#16A34A] shrink-0" />
+                    <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0" />
                     <div className="min-w-0">
-                      <p className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] leading-tight">
+                      <p className="text-xs font-extrabold text-[#0A0A0A] leading-tight">
                         Order Generated &amp; Saved!
                       </p>
-                      <p className="text-[10px] text-[#555555] dark:text-[#CCCCCC] leading-tight truncate">
-                        Transfer to {vendorDisplayName} · use Order ID as narration
+                      <p className="text-[10px] text-[#4B5563] leading-tight truncate">
+                        Pay directly to {vendorDisplayName}
                       </p>
                     </div>
                   </div>
                   <button
                     type="button"
                     onClick={() => void handleCopyText(createdOrder.orderCode, 'id')}
-                    className="shrink-0 inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#0A0A0A] border border-[#D4AF37] font-mono text-xs font-extrabold text-[#D4AF37] cursor-pointer"
+                    className="shrink-0 inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#F9FAFB] border border-[#D4AF37] font-mono text-xs font-extrabold text-[#0A0A0A] cursor-pointer"
                   >
                     <span>{createdOrder.orderCode}</span>
                     {copiedId ? (
-                      <Check className="h-3.5 w-3.5 text-[#25D366]" />
+                      <Check className="h-3.5 w-3.5 text-[#16A34A]" />
                     ) : (
-                      <Copy className="h-3.5 w-3.5 text-[#FFFFFF]" />
+                      <Copy className="h-3.5 w-3.5 text-[#14532D]" />
                     )}
                   </button>
                 </div>
 
-                {/* Compact Vendor Bank Details Slip */}
+                {/* Clean White Vendor Bank Details Card */}
                 {vendorBank && (
-                  <div className="rounded-xl border-2 border-[#D4AF37] bg-[#FFFBEB] dark:bg-[#191506] p-2.5 space-y-1.5 text-left">
+                  <div className="rounded-xl border-2 border-[#D4AF37] bg-[#FFFFFF] p-2.5 space-y-1.5 text-left">
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div className="min-w-0">
-                        <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block leading-tight">
+                        <span className="text-[10px] font-semibold text-[#4B5563] block leading-tight">
                           Bank
                         </span>
-                        <span className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] text-xs leading-tight block truncate">
+                        <span className="font-extrabold text-[#0A0A0A] text-xs leading-tight block truncate">
                           {bankName}
                         </span>
                       </div>
                       <div className="min-w-0">
-                        <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block leading-tight">
+                        <span className="text-[10px] font-semibold text-[#4B5563] block leading-tight">
                           Account Name
                         </span>
-                        <span className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] text-xs leading-tight block truncate">
+                        <span className="font-extrabold text-[#0A0A0A] text-xs leading-tight block truncate">
                           {accountName}
                         </span>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 rounded-lg bg-[#FFFFFF] dark:bg-[#0A0A0A] border border-[#D4AF37]/50 px-2.5 py-1.5">
+                    {/* Account Number + Copy Account Number Button */}
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F9FAFB] border border-[#D1D5DB] px-2.5 py-1.5">
                       <div className="min-w-0">
-                        <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block leading-tight">
+                        <span className="text-[10px] font-semibold text-[#4B5563] block leading-tight">
                           Account Number
                         </span>
-                        <span className="font-mono text-sm sm:text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] leading-tight">
+                        <span className="font-mono text-sm sm:text-base font-extrabold text-[#0A0A0A] leading-tight">
                           {accountNumber}
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => void handleCopyText(accountNumber, 'acct')}
-                        className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-[#D4AF37]/15 text-[11px] font-extrabold text-[#8A6213] dark:text-[#D4AF37] cursor-pointer"
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#FFFFFF] border border-[#16A34A] text-[11px] font-extrabold text-[#14532D] hover:bg-[#F0FDF4] cursor-pointer"
                       >
                         {copiedAcct ? (
                           <Check className="h-3 w-3 text-[#16A34A]" />
                         ) : (
                           <Copy className="h-3 w-3" />
                         )}
-                        {copiedAcct ? 'Copied' : 'Copy'}
+                        {copiedAcct ? 'Copied Account' : 'Copy Account Number'}
                       </button>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-2 text-xs">
+                    {/* Amount (Bold & Clear) + Narration */}
+                    <div className="grid grid-cols-2 gap-2 text-xs pt-0.5">
                       <div>
-                        <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block leading-tight">
-                          Amount
+                        <span className="text-[10px] font-semibold text-[#4B5563] block leading-tight">
+                          Amount to Transfer
                         </span>
-                        <span className="font-mono text-xs font-extrabold text-[#0A0A0A] dark:text-[#D4AF37]">
+                        <span className="font-mono text-base sm:text-lg font-extrabold text-[#0A0A0A] leading-tight">
                           ₦{Math.round(activeTotalAmount).toLocaleString('en-NG')}
                         </span>
                       </div>
                       <div>
-                        <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block leading-tight">
-                          Narration
+                        <span className="text-[10px] font-semibold text-[#4B5563] block leading-tight">
+                          Narration (Required)
                         </span>
-                        <span className="font-mono text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                        <span className="font-mono text-xs sm:text-sm font-extrabold text-[#0A0A0A] leading-tight">
                           {createdOrder.orderCode}
                         </span>
                       </div>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-1.5 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyText(copyAllPayload, 'all')}
-                        className="h-8 px-2 rounded-lg bg-[#0A0A0A] hover:bg-[#1F1F1F] text-[#D4AF37] text-[10px] sm:text-[11px] font-black tracking-tight inline-flex items-center justify-center gap-1 cursor-pointer truncate"
-                      >
-                        {copiedAll ? (
-                          <Check className="h-3.5 w-3.5 text-[#25D366] shrink-0" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5 shrink-0" />
-                        )}
-                        <span className="truncate">
-                          {copiedAll ? 'COPIED ALL!' : 'COPY ALL FOR PAYMENT'}
-                        </span>
-                      </button>
+                    {/* Copy All Payment Details Button */}
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyText(copyAllPayload, 'all')}
+                      className="w-full h-8 px-2.5 rounded-lg border border-[#16A34A] bg-[#FFFFFF] hover:bg-[#F0FDF4] text-[#14532D] text-[11px] font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedAll ? (
+                        <Check className="h-3.5 w-3.5 text-[#16A34A] shrink-0" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      <span>{copiedAll ? 'Copied All Payment Details!' : 'Copy All Payment Details'}</span>
+                    </button>
 
-                      <button
-                        type="button"
-                        onClick={() => void handlePayWithBankApp()}
-                        className="h-8 px-2 rounded-lg border border-[#0A0A0A] dark:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0A0A0A] dark:text-[#FFFFFF] text-[10px] sm:text-[11px] font-extrabold inline-flex items-center justify-center gap-1 cursor-pointer truncate"
-                      >
-                        <ExternalLink className="h-3 w-3 shrink-0" />
-                        <span className="truncate">{bankAppInfo.label}</span>
-                      </button>
-                    </div>
-
-                    {bankAppNotice && (
-                      <p className="text-[10px] font-bold text-[#15803D] dark:text-[#4ADE80] leading-tight">
-                        {bankAppNotice}
-                      </p>
-                    )}
+                    <p className="text-[11px] font-semibold text-[#374151] leading-snug">
+                      Open your bank app and transfer to the account above. Use Order ID as narration.
+                    </p>
                   </div>
                 )}
 
                 {/* Compact Upload Transfer Receipt Box (Optional) */}
                 <form id="direct-pay-confirm-form" onSubmit={handleConfirmBuyerPaid} className="space-y-1.5">
-                  <div className="rounded-lg border border-dashed border-[#D4AF37] px-2.5 py-1.5 space-y-1 text-left">
+                  <div className="rounded-lg border border-dashed border-[#D4AF37] bg-[#FFFFFF] px-2.5 py-1.5 space-y-1 text-left">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                        <ImagePlus className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+                      <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#0A0A0A]">
+                        <ImagePlus className="h-3.5 w-3.5 text-[#16A34A] shrink-0" />
                         Upload transfer receipt (optional)
                       </span>
                       {receiptDataUrl && (
@@ -514,11 +541,11 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                       <img
                         src={receiptDataUrl}
                         alt="Receipt preview"
-                        className="max-h-14 mx-auto object-contain rounded border border-[#E5E5E5]"
+                        className="max-h-14 mx-auto object-contain rounded border border-[#E5E7EB]"
                       />
                     ) : (
-                      <label className="flex items-center justify-center gap-1.5 h-8 rounded-md bg-[#F5F5F5] dark:bg-[#1A1A1A] hover:bg-[#EAEAEA] dark:hover:bg-[#252525] text-[11px] font-bold cursor-pointer">
-                        <Upload className="h-3 w-3 text-[#D4AF37]" />
+                      <label className="flex items-center justify-center gap-1.5 h-8 rounded-md bg-[#F9FAFB] hover:bg-[#F3F4F6] border border-[#E5E7EB] text-[11px] font-bold text-[#1F2937] cursor-pointer">
+                        <Upload className="h-3 w-3 text-[#16A34A]" />
                         <span>Tap to attach transfer receipt</span>
                         <input
                           type="file"
@@ -531,13 +558,27 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                   </div>
 
                   {error && (
-                    <p className="rounded-lg border border-[#DC2626]/40 bg-[#DC2626]/10 px-2.5 py-1.5 text-[11px] font-bold text-[#DC2626]">
-                      {error}
-                    </p>
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-[#DC2626]/40 bg-[#FEF2F2] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-[#B91C1C]"
+                    >
+                      <span>{error}</span>
+                      {canRetry && (
+                        <button
+                          type="button"
+                          disabled={submitting}
+                          onClick={() => void handleConfirmBuyerPaid()}
+                          className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#16A34A] text-[#FFFFFF] text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          Retry
+                        </button>
+                      )}
+                    </div>
                   )}
 
                   {(paidSubmitted || createdOrder.directPayStatus === 'receipt_uploaded' || createdOrder.receiptImageUrl) && (
-                    <div className="rounded-lg border border-emerald-300 bg-emerald-50 dark:bg-emerald-950/30 px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-emerald-800 dark:text-emerald-300">
+                    <div className="rounded-lg border border-[#16A34A] bg-[#F0FDF4] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-[#14532D]">
                       <span className="leading-tight">
                         Status: BUYER PAID - AWAITING VENDOR CONFIRMATION
                       </span>
@@ -545,7 +586,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                         <button
                           type="button"
                           onClick={() => setReceiptModalOpen(true)}
-                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold cursor-pointer"
+                          className="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded bg-[#16A34A] text-[#FFFFFF] text-[10px] font-extrabold cursor-pointer"
                         >
                           <FileCheck2 className="h-3 w-3" />
                           View Receipt
@@ -557,33 +598,33 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
               </div>
             ) : (
               <div className="space-y-2">
-                {/* Compact Product + Qty + Delivery Summary */}
-                <div className="rounded-xl border border-[#E5E5E5] dark:border-[#333333] p-2.5 space-y-2 bg-[#F9F9F9] dark:bg-[#141414]">
+                {/* Compact Product + Qty + Delivery Summary on Clean White */}
+                <div className="rounded-xl border border-[#D4AF37] p-2.5 space-y-2 bg-[#FFFFFF]">
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-xs sm:text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                      <p className="text-xs sm:text-sm font-extrabold text-[#0A0A0A] truncate">
                         {item.itemName}
                         {selectedVariant ? ` (${selectedVariant.label})` : ''}
                       </p>
-                      <p className="text-[11px] text-[#666666] dark:text-[#AAAAAA] truncate">
+                      <p className="text-[11px] text-[#4B5563] truncate">
                         {formatNaira(unitPrice)} each · {payStoreDisp.mainName}
                       </p>
                     </div>
-                    <div className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-[#333333]/30 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-1 py-0.5">
+                    <div className="shrink-0 inline-flex items-center gap-1.5 rounded-lg border border-[#D1D5DB] bg-[#FFFFFF] px-1 py-0.5">
                       <button
                         type="button"
                         onClick={() => setQty((q) => Math.max(1, q - 1))}
-                        className="h-6 w-6 rounded flex items-center justify-center hover:bg-[#E5E5E5] dark:hover:bg-[#222222] cursor-pointer"
+                        className="h-6 w-6 rounded flex items-center justify-center hover:bg-[#F3F4F6] text-[#0A0A0A] cursor-pointer"
                       >
                         <Minus className="h-3 w-3" />
                       </button>
-                      <span className="font-mono text-xs font-extrabold min-w-[1.25rem] text-center">
+                      <span className="font-mono text-xs font-extrabold min-w-[1.25rem] text-center text-[#0A0A0A]">
                         {qty}
                       </span>
                       <button
                         type="button"
                         onClick={() => setQty((q) => q + 1)}
-                        className="h-6 w-6 rounded flex items-center justify-center hover:bg-[#E5E5E5] dark:hover:bg-[#222222] cursor-pointer"
+                        className="h-6 w-6 rounded flex items-center justify-center hover:bg-[#F3F4F6] text-[#0A0A0A] cursor-pointer"
                       >
                         <Plus className="h-3 w-3" />
                       </button>
@@ -591,7 +632,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[10px] font-extrabold uppercase tracking-wider text-[#555555] dark:text-[#BBBBBB] block">
+                    <label className="text-[10px] font-extrabold uppercase tracking-wider text-[#4B5563] block">
                       Delivery / Pickup Option
                     </label>
                     <div className="grid grid-cols-2 gap-1.5">
@@ -604,12 +645,12 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                             onClick={() => setDeliveryType(opt.type)}
                             className={`px-2 py-1 rounded-lg border text-left text-[11px] font-bold transition-colors cursor-pointer ${
                               active
-                                ? 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#0A0A0A] dark:text-[#FFFFFF]'
-                                : 'border-[#DDDDDD] dark:border-[#333333] text-[#444444] dark:text-[#CCCCCC]'
+                                ? 'border-[#16A34A] bg-[#F0FDF4] text-[#0A0A0A]'
+                                : 'border-[#D1D5DB] bg-[#FFFFFF] text-[#374151]'
                             }`}
                           >
                             <span className="block truncate">{opt.shortLabel}</span>
-                            <span className="font-mono text-[10px] text-[#8A6213] dark:text-[#D4AF37]">
+                            <span className="font-mono text-[10px] font-extrabold text-[#14532D]">
                               {opt.fee > 0 ? formatNaira(opt.fee) : 'FREE'}
                             </span>
                           </button>
@@ -618,21 +659,21 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="pt-1.5 border-t border-[#E5E5E5] dark:border-[#333333] flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#333333] dark:text-[#CCCCCC]">
+                  <div className="pt-1.5 border-t border-[#E5E7EB] flex items-center justify-between">
+                    <span className="text-xs font-bold text-[#374151]">
                       Total Amount
                     </span>
-                    <span className="font-mono text-lg font-extrabold text-[#0A0A0A] dark:text-[#D4AF37]">
+                    <span className="font-mono text-lg font-extrabold text-[#0A0A0A]">
                       {formatNaira(totalAmount)}
                     </span>
                   </div>
                 </div>
 
-                {/* Buyer Info Form (2-col on all screen sizes so inputs stay visible) */}
+                {/* Buyer Info Form (2-col so inputs & CTA fit cleanly without hiding) */}
                 <div className="space-y-2">
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-[10px] font-bold text-[#333333] dark:text-[#CCCCCC] block mb-0.5">
+                      <label className="text-[10px] font-bold text-[#1F2937] block mb-0.5">
                         Your Name *
                       </label>
                       <input
@@ -642,11 +683,11 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                         onFocus={handleInputFocusScroll}
                         onChange={(e) => setBuyerName(e.target.value)}
                         placeholder="Chinedu Okafor"
-                        className="w-full h-9 px-2.5 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-xs"
+                        className="w-full h-9 px-2.5 rounded-lg border border-[#D1D5DB] bg-[#FFFFFF] text-[#0A0A0A] text-xs focus:border-[#16A34A] focus:outline-none"
                       />
                     </div>
                     <div>
-                      <label className="text-[10px] font-bold text-[#333333] dark:text-[#CCCCCC] block mb-0.5">
+                      <label className="text-[10px] font-bold text-[#1F2937] block mb-0.5">
                         Your Phone *
                       </label>
                       <input
@@ -657,7 +698,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                         onFocus={handleInputFocusScroll}
                         onChange={(e) => setBuyerPhone(normalizePhone(e.target.value))}
                         placeholder="0813 861 1234"
-                        className="w-full h-9 px-2.5 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-xs font-mono"
+                        className="w-full h-9 px-2.5 rounded-lg border border-[#D1D5DB] bg-[#FFFFFF] text-[#0A0A0A] text-xs font-mono focus:border-[#16A34A] focus:outline-none"
                       />
                     </div>
                   </div>
@@ -665,14 +706,14 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                   {deliveryType !== 'pickup' && (
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className="text-[10px] font-bold text-[#333333] dark:text-[#CCCCCC] block mb-0.5">
+                        <label className="text-[10px] font-bold text-[#1F2937] block mb-0.5">
                           State
                         </label>
                         <select
                           value={buyerState}
                           onFocus={handleInputFocusScroll}
                           onChange={(e) => setBuyerState(e.target.value as SEState)}
-                          className="w-full h-9 px-2 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-xs"
+                          className="w-full h-9 px-2 rounded-lg border border-[#D1D5DB] bg-[#FFFFFF] text-[#0A0A0A] text-xs focus:border-[#16A34A] focus:outline-none"
                         >
                           {SOUTH_EAST_STATES.map((st) => (
                             <option key={st} value={st}>
@@ -682,7 +723,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                         </select>
                       </div>
                       <div>
-                        <label className="text-[10px] font-bold text-[#333333] dark:text-[#CCCCCC] block mb-0.5">
+                        <label className="text-[10px] font-bold text-[#1F2937] block mb-0.5">
                           Town / Area
                         </label>
                         <input
@@ -691,11 +732,11 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                           onFocus={handleInputFocusScroll}
                           onChange={(e) => setBuyerTown(e.target.value)}
                           placeholder="e.g. Ifite Awka"
-                          className="w-full h-9 px-2.5 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-xs"
+                          className="w-full h-9 px-2.5 rounded-lg border border-[#D1D5DB] bg-[#FFFFFF] text-[#0A0A0A] text-xs focus:border-[#16A34A] focus:outline-none"
                         />
                       </div>
                       <div className="col-span-2">
-                        <label className="text-[10px] font-bold text-[#333333] dark:text-[#CCCCCC] block mb-0.5">
+                        <label className="text-[10px] font-bold text-[#1F2937] block mb-0.5">
                           Delivery Address
                         </label>
                         <input
@@ -704,7 +745,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                           onFocus={handleInputFocusScroll}
                           onChange={(e) => setBuyerAddress(e.target.value)}
                           placeholder="Street, bus stop, or landmark"
-                          className="w-full h-9 px-2.5 rounded-lg border border-[#CCCCCC] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#141414] text-xs"
+                          className="w-full h-9 px-2.5 rounded-lg border border-[#D1D5DB] bg-[#FFFFFF] text-[#0A0A0A] text-xs focus:border-[#16A34A] focus:outline-none"
                         />
                       </div>
                     </div>
@@ -712,16 +753,30 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                 </div>
 
                 {error && (
-                  <p className="rounded-lg border border-[#DC2626]/40 bg-[#DC2626]/10 px-2.5 py-1.5 text-[11px] font-bold text-[#DC2626]">
-                    {error}
-                  </p>
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-[#DC2626]/40 bg-[#FEF2F2] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-[#B91C1C]"
+                  >
+                    <span>{error}</span>
+                    {canRetry && (
+                      <button
+                        type="button"
+                        disabled={submitting}
+                        onClick={() => void handleRevealAccount()}
+                        className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#16A34A] text-[#FFFFFF] text-[11px] font-extrabold cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className="h-3 w-3" />
+                        Retry
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}
           </div>
 
-          {/* Sticky / Fixed Bottom Action Footer (Always Visible) */}
-          <div className="shrink-0 sticky bottom-0 border-t border-[#E5E5E5] dark:border-[#262626] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 py-2 space-y-1.5">
+          {/* Sticky Bottom Action Footer (White background, EGO OLE green/gold main CTA, WhatsApp green button) */}
+          <div className="shrink-0 sticky bottom-0 border-t border-[#E5E7EB] bg-[#FFFFFF] px-3 py-2 space-y-1.5">
             {!showVendorAccountToBuyer ? (
               showWhatsAppOrder ? (
                 <a
@@ -740,15 +795,9 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                   type="submit"
                   form="direct-pay-confirm-form"
                   disabled={submitting}
-                  className="w-full h-10 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-50"
+                  className="w-full h-10 rounded-lg bg-[#16A34A] hover:bg-[#15803D] border-b-2 border-[#D4AF37] text-[#FFFFFF] text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-50"
                 >
-                  {submitting
-                    ? 'Saving Payment...'
-                    : paidSubmitted
-                      ? receiptDataUrl
-                        ? 'I Have Paid (Update Receipt)'
-                        : 'I Have Paid'
-                      : 'I Have Paid'}
+                  {submitting ? 'Saving Payment...' : 'I Have Paid'}
                 </button>
                 {(showWhatsAppOrder || sendReceiptToWhatsApp) && (
                   <a
@@ -768,10 +817,10 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                   type="button"
                   onClick={() => void handleRevealAccount()}
                   disabled={submitting}
-                  className="w-full h-10 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-50"
+                  className="w-full h-10 rounded-lg bg-[#16A34A] hover:bg-[#15803D] border-b-2 border-[#D4AF37] text-[#FFFFFF] text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-50"
                 >
                   {submitting
-                    ? 'Generating Order & Revealing...'
+                    ? 'Saving Order & Revealing...'
                     : 'Generate Order ID & Reveal Vendor Account'}
                 </button>
                 {showWhatsAppOrder && (
@@ -779,7 +828,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                     href={lockedWaText ? formatWhatsAppUrl(stall.phone, lockedWaText) : '#'}
                     target="_blank"
                     rel="noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-1.5 h-8 rounded-lg border border-[#25D366] text-[#15803D] dark:text-[#25D366] hover:bg-[#25D366]/10 text-[11px] font-extrabold"
+                    className="w-full inline-flex items-center justify-center gap-1.5 h-8 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-[#FFFFFF] text-[11px] font-extrabold"
                   >
                     <MessageCircle className="h-3.5 w-3.5" />
                     ORDER VIA WHATSAPP

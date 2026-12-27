@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/api/send-push",
+      "destination": "/api/push/send-push"
+    },
+    {
       "source": "/((?!assets/|src/|api/|.*\\.[a-zA-Z0-9]+$).*)",
       "destination": "/index.html"
     }

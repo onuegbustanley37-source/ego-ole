@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Bell,
   Calendar,
   Check,
@@ -113,6 +114,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
     pushProvider: string;
     onesignalAppId: string;
     hasOneSignalRestApiKey: boolean;
+    serverReachable?: boolean;
     registeredCount?: number;
     webPushSubscriberCount?: number;
     vapidReady?: boolean;
@@ -121,10 +123,13 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
     pushProvider: 'onesignal',
     onesignalAppId: '999470f4-2962-496c-b7d6-7bf3ccd5b6fc',
     hasOneSignalRestApiKey: false,
+    serverReachable: false,
     registeredCount: 0,
     webPushSubscriberCount: 0,
     vapidReady: true,
   });
+  const [serviceLoadError, setServiceLoadError] = useState<string | null>(null);
+  const [hasLoadedPushStatus, setHasLoadedPushStatus] = useState<boolean>(false);
   const [deviceSubStatus, setDeviceSubStatus] = useState<{
     supported: boolean;
     permission: NotificationPermission | 'unsupported';
@@ -187,6 +192,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
 
   const loadSystemData = async () => {
     setLoading(true);
+    setServiceLoadError(null);
     try {
       const [data, devStatus, savedAuto] = await Promise.all([
         fetchPushSystemData(),
@@ -235,15 +241,21 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
           setServerConfig(data.config);
         }
         if (data.error) {
-          setStatusMessage((prev) => prev || { type: 'error', text: data.error! });
+          setServiceLoadError(data.error);
+          setStatusMessage({ type: 'error', text: data.error });
         }
+      } else {
+        setServiceLoadError('Push Not Connected — Unable to reach push server endpoint.');
       }
     } catch (err) {
+      const sanitized = sanitizePushErrorMessage(err);
+      setServiceLoadError(sanitized);
       setStatusMessage({
         type: 'error',
-        text: sanitizePushErrorMessage(err),
+        text: sanitized,
       });
     } finally {
+      setHasLoadedPushStatus(true);
       setLoading(false);
     }
   };
@@ -251,6 +263,31 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
   useEffect(() => {
     void loadSystemData();
   }, []);
+
+  const isPushConnected = Boolean(
+    hasLoadedPushStatus &&
+      !serviceLoadError &&
+      serverConfig.pushEnabled &&
+      serverConfig.onesignalAppId &&
+      serverConfig.hasOneSignalRestApiKey
+  );
+
+  const pushDisconnectReason = useMemo(() => {
+    if (serviceLoadError) return serviceLoadError;
+    if (serverConfig.serverReachable === false && !serverConfig.hasOneSignalRestApiKey) {
+      return 'Server push config endpoint did not respond and OneSignal REST API key is not verified.';
+    }
+    if (!serverConfig.onesignalAppId) {
+      return 'ONESIGNAL_APP_ID is missing on the server.';
+    }
+    if (!serverConfig.hasOneSignalRestApiKey) {
+      return 'ONESIGNAL_REST_API_KEY is missing on the server. Add ONESIGNAL_REST_API_KEY in server/Vercel environment variables to connect OneSignal push delivery.';
+    }
+    if (!serverConfig.pushEnabled) {
+      return 'Push notifications are disabled in server push settings.';
+    }
+    return '';
+  }, [serviceLoadError, serverConfig]);
 
   // Rendered preview for Manual Sender
   const manualStateLabel = audienceToStateLabel(audience);
@@ -282,6 +319,13 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
   );
 
   const handleSaveAutoSettingPatch = async (patch: Partial<AutoPushSettings>) => {
+    if (!isPushConnected) {
+      setStatusMessage({
+        type: 'error',
+        text: `Push Not Connected — ${pushDisconnectReason || 'Cannot change Auto Push toggles until OneSignal is connected.'}`,
+      });
+      return;
+    }
     const next = { ...autoSettings, ...patch };
     setAutoSettings(next);
     setSavingAutoSettings(true);
@@ -387,6 +431,13 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
 
   const handleSendNow = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (!isPushConnected) {
+      setStatusMessage({
+        type: 'error',
+        text: `Push Not Connected — ${pushDisconnectReason || 'OneSignal is not connected.'}`,
+      });
+      return;
+    }
     if (!renderedManualTitle.trim() || !renderedManualMessage.trim()) {
       setStatusMessage({ type: 'error', text: 'Please enter both a Title and Message.' });
       return;
@@ -436,6 +487,13 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
 
   const handleSaveSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isPushConnected) {
+      setStatusMessage({
+        type: 'error',
+        text: `Push Not Connected — ${pushDisconnectReason || 'Cannot schedule push until OneSignal is connected.'}`,
+      });
+      return;
+    }
     if (!renderedSchedTitle.trim() || !renderedSchedMessage.trim()) {
       setStatusMessage({ type: 'error', text: 'Please select a template or enter Title and Message.' });
       return;
@@ -546,6 +604,13 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
   };
 
   const handleTriggerCron = async () => {
+    if (!isPushConnected) {
+      setStatusMessage({
+        type: 'error',
+        text: `Push Not Connected — ${pushDisconnectReason || 'OneSignal is not connected.'}`,
+      });
+      return;
+    }
     setCronRunning(true);
     try {
       const res = await triggerPushCronCheckApi();
@@ -572,6 +637,13 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
   };
 
   const handleCategoryToggle = async (cat: PushCategoryKey, currentAllEnabled: boolean) => {
+    if (!isPushConnected) {
+      setStatusMessage({
+        type: 'error',
+        text: `Push Not Connected — ${pushDisconnectReason || 'OneSignal is not connected.'}`,
+      });
+      return;
+    }
     const nextState = !currentAllEnabled;
     setTemplates((prev) =>
       prev.map((t) => (t.category === cat ? { ...t, enabled: nextState } : t))
@@ -587,6 +659,13 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
   };
 
   const handleTemplateToggle = async (tmplId: string, currentEnabled: boolean) => {
+    if (!isPushConnected) {
+      setStatusMessage({
+        type: 'error',
+        text: `Push Not Connected — ${pushDisconnectReason || 'OneSignal is not connected.'}`,
+      });
+      return;
+    }
     const nextState = !currentEnabled;
     setTemplates((prev) =>
       prev.map((t) => (t.id === tmplId ? { ...t, enabled: nextState } : t))
@@ -662,6 +741,13 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
     action: 'duplicate' | 'resend' | 'delete',
     recordId: string
   ) => {
+    if (action === 'resend' && !isPushConnected) {
+      setStatusMessage({
+        type: 'error',
+        text: `Push Not Connected — ${pushDisconnectReason || 'Cannot resend until OneSignal is connected.'}`,
+      });
+      return;
+    }
     try {
       const res = await historyPushActionApi({ action, recordId });
       if (res.ok) {
@@ -794,6 +880,61 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
 
   return (
     <div className="space-y-6 pt-3">
+      {/* Honest OneSignal Push Service Connection Status Banner */}
+      {hasLoadedPushStatus && !isPushConnected && (
+        <div
+          role="alert"
+          data-testid="push-not-connected-banner"
+          className="rounded-2xl border-2 border-[#DC2626] bg-[#FEF2F2] dark:bg-[#2A1010] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-sm"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="h-5 w-5 shrink-0 text-[#DC2626] mt-0.5" />
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-sm font-black text-[#991B1B] dark:text-[#FCA5A5]">
+                  Push Not Connected
+                </h3>
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-black uppercase bg-[#DC2626] text-[#FFFFFF]">
+                  OFFLINE / DISABLED
+                </span>
+              </div>
+              <p className="text-xs font-semibold text-[#7F1D1D] dark:text-[#FECACA]">
+                {pushDisconnectReason} All Auto Push toggles and Manual Push Dispatcher buttons are disabled until OneSignal is connected.
+              </p>
+            </div>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={loading}
+            onClick={() => void loadSystemData()}
+            className="h-9 px-3 text-xs font-extrabold border-[#DC2626] text-[#991B1B] dark:text-[#FCA5A5] hover:bg-[#DC2626]/10 shrink-0"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>{loading ? 'Checking...' : 'Retry Connection'}</span>
+          </Button>
+        </div>
+      )}
+
+      {isPushConnected && (
+        <div className="rounded-2xl border border-[#25D366]/60 bg-[#25D366]/10 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs font-bold text-[#14532D] dark:text-[#25D366]">
+          <div className="flex items-center gap-2">
+            <Check className="h-4 w-4 shrink-0" />
+            <span>
+              OneSignal Push Connected · App ID ready · {serverConfig.registeredCount ?? 0} subscribed device(s)
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadSystemData()}
+            className="text-[11px] font-extrabold underline cursor-pointer shrink-0"
+          >
+            Refresh Status
+          </button>
+        </div>
+      )}
+
       {/* Status banner */}
       {statusMessage && (
         <div
@@ -802,12 +943,22 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
             statusMessage.type === 'success'
               ? 'border-[#25D366] bg-[#25D366]/10 text-[#14532D] dark:text-[#25D366]'
               : statusMessage.type === 'error'
-              ? 'border-[#DC2626] bg-[#DC2626]/10 text-[#DC2626]'
-              : 'border-[#D4AF37] bg-[#D4AF37]/15 text-[#8A6213] dark:text-[#D4AF37]'
+              ? 'border-[#DC2626] bg-[#FEF2F2] dark:bg-[#2A1010] text-[#991B1B] dark:text-[#FCA5A5]'
+              : 'border-[#D97706] bg-[#FFFBEB] dark:bg-[#2A1F0A] text-[#92400E] dark:text-[#FCD34D]'
           }`}
         >
           <div className="flex items-center gap-2">
-            <Check className="h-4 w-4 shrink-0" />
+            {statusMessage.type === 'success' ? (
+              <Check className="h-4 w-4 shrink-0" />
+            ) : (
+              <AlertTriangle
+                className={`h-4 w-4 shrink-0 ${
+                  statusMessage.type === 'error'
+                    ? 'text-[#DC2626]'
+                    : 'text-[#D97706] dark:text-[#FCD34D]'
+                }`}
+              />
+            )}
             <span>{statusMessage.text}</span>
           </div>
           <button
@@ -829,9 +980,23 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#E5E5E5] dark:border-[#262626]">
           <div>
-            <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-[#15803D]/15 text-[#15803D] dark:text-[#25D366] mb-1">
-              <Power className="h-3 w-3" />
-              <span>24/7 Automation · Never Closes</span>
+            <div
+              className={`inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider mb-1 ${
+                isPushConnected
+                  ? 'bg-[#15803D]/15 text-[#15803D] dark:text-[#25D366]'
+                  : 'bg-[#DC2626]/15 text-[#DC2626]'
+              }`}
+            >
+              {isPushConnected ? (
+                <Power className="h-3 w-3" />
+              ) : (
+                <AlertTriangle className="h-3 w-3" />
+              )}
+              <span>
+                {isPushConnected
+                  ? '24/7 Automation · Never Closes'
+                  : 'Push Not Connected · Auto Push Disabled'}
+              </span>
             </div>
             <h2 className="text-xl font-black text-[#0A0A0A] dark:text-[#FFFFFF]">
               EGO OLE? Auto Push Control
@@ -843,28 +1008,39 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
 
           <button
             type="button"
-            disabled={savingAutoSettings}
+            disabled={!isPushConnected || savingAutoSettings}
             onClick={() =>
               void handleSaveAutoSettingPatch({ masterEnabled: !autoSettings.masterEnabled })
             }
-            className={`h-11 px-5 rounded-xl text-xs font-black flex items-center gap-2 cursor-pointer transition-all shrink-0 ${
-              autoSettings.masterEnabled
-                ? 'bg-[#15803D] text-[#FFFFFF] hover:bg-[#166534] shadow-md'
-                : 'bg-[#DC2626] text-[#FFFFFF] hover:bg-[#B91C1C]'
+            className={`h-11 px-5 rounded-xl text-xs font-black flex items-center gap-2 transition-all shrink-0 ${
+              !isPushConnected
+                ? 'bg-[#E5E5E5] dark:bg-[#262626] text-[#666666] dark:text-[#999999] cursor-not-allowed opacity-75'
+                : autoSettings.masterEnabled
+                ? 'bg-[#15803D] text-[#FFFFFF] hover:bg-[#166534] shadow-md cursor-pointer'
+                : 'bg-[#DC2626] text-[#FFFFFF] hover:bg-[#B91C1C] cursor-pointer'
             }`}
           >
             <Power className="h-4 w-4" />
             <span>
-              Auto Push System: {autoSettings.masterEnabled ? 'ON' : 'OFF'}
+              {!isPushConnected
+                ? 'Auto Push System: OFF (Not Connected)'
+                : `Auto Push System: ${autoSettings.masterEnabled ? 'ON' : 'OFF'}`}
             </span>
           </button>
         </div>
 
-        {!autoSettings.masterEnabled && (
+        {!isPushConnected ? (
+          <div className="p-3 rounded-lg bg-[#FEF2F2] dark:bg-[#2A1010] border border-[#DC2626]/40 text-xs font-bold text-[#991B1B] dark:text-[#FCA5A5] flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-[#DC2626]" />
+            <span>
+              Push Not Connected — Auto Push switches are OFF and locked because OneSignal cannot send yet.
+            </span>
+          </div>
+        ) : !autoSettings.masterEnabled ? (
           <div className="p-3 rounded-lg bg-[#FEF2F2] dark:bg-[#2A1010] border border-[#DC2626]/40 text-xs font-bold text-[#991B1B] dark:text-[#FCA5A5]">
             Master Switch is OFF — No automated event or Morning/Afternoon/Night push notifications will send until turned back ON.
           </div>
-        )}
+        ) : null}
 
         {autoSettingsSavedMsg && (
           <div className="p-2.5 rounded-lg bg-[#15803D]/10 border border-[#15803D]/30 text-[11px] font-bold text-[#15803D] dark:text-[#25D366] flex items-center gap-2">
@@ -873,7 +1049,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
           </div>
         )}
 
-        <div className={`grid grid-cols-1 lg:grid-cols-2 gap-5 ${!autoSettings.masterEnabled ? 'opacity-60' : ''}`}>
+        <div className={`grid grid-cols-1 lg:grid-cols-2 gap-5 ${!isPushConnected || !autoSettings.masterEnabled ? 'opacity-60' : ''}`}>
           {/* Left: 6 Individual Event Toggles */}
           <div className="space-y-2.5">
             <h3 className="text-xs font-black uppercase tracking-wider text-[#555555] dark:text-[#CCCCCC]">
@@ -890,16 +1066,19 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                   { key: 'newServiceEnabled', label: 'New Service Added Auto Push', hint: 'Template #19' },
                 ] as const
               ).map((item) => {
-                const isOn = Boolean(autoSettings[item.key]);
+                const rawOn = Boolean(autoSettings[item.key]);
+                const isOn = isPushConnected && rawOn;
                 return (
                   <button
                     key={item.key}
                     type="button"
-                    disabled={savingAutoSettings}
+                    disabled={!isPushConnected || savingAutoSettings}
                     onClick={() =>
-                      void handleSaveAutoSettingPatch({ [item.key]: !isOn })
+                      void handleSaveAutoSettingPatch({ [item.key]: !rawOn })
                     }
-                    className={`p-3 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                    className={`p-3 rounded-xl border text-left transition-all flex items-center justify-between gap-2 ${
+                      !isPushConnected ? 'cursor-not-allowed' : 'cursor-pointer'
+                    } ${
                       isOn
                         ? 'border-[#15803D]/50 bg-[#15803D]/5 dark:bg-[#15803D]/15'
                         : 'border-[#E5E5E5] dark:border-[#262626] bg-[#F9F9F9] dark:bg-[#141414]'
@@ -962,7 +1141,8 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                   },
                 ]
               ).map(({ enabledKey, timeKey, label, desc, Icon, tint }) => {
-                const isOn = Boolean(autoSettings[enabledKey]);
+                const rawOn = Boolean(autoSettings[enabledKey]);
+                const isOn = isPushConnected && rawOn;
                 return (
                   <div
                     key={enabledKey}
@@ -986,23 +1166,24 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                     <div className="flex items-center gap-2 shrink-0">
                       <input
                         type="time"
+                        disabled={!isPushConnected || savingAutoSettings}
                         value={autoSettings[timeKey]}
                         onChange={(e) =>
                           void handleSaveAutoSettingPatch({ [timeKey]: e.target.value })
                         }
-                        className="h-8 px-2 rounded-md border border-[#D4AF37]/50 bg-[#FFFFFF] dark:bg-[#0A0A0A] text-xs font-mono font-bold text-[#0A0A0A] dark:text-[#FFFFFF]"
+                        className="h-8 px-2 rounded-md border border-[#D4AF37]/50 bg-[#FFFFFF] dark:bg-[#0A0A0A] text-xs font-mono font-bold text-[#0A0A0A] dark:text-[#FFFFFF] disabled:opacity-50 disabled:cursor-not-allowed"
                       />
                       <button
                         type="button"
-                        disabled={savingAutoSettings}
+                        disabled={!isPushConnected || savingAutoSettings}
                         onClick={() =>
-                          void handleSaveAutoSettingPatch({ [enabledKey]: !isOn })
+                          void handleSaveAutoSettingPatch({ [enabledKey]: !rawOn })
                         }
-                        className={`h-8 px-3 rounded-md text-[10px] font-black cursor-pointer ${
+                        className={`h-8 px-3 rounded-md text-[10px] font-black disabled:opacity-60 disabled:cursor-not-allowed ${
                           isOn
                             ? 'bg-[#15803D] text-[#FFFFFF]'
                             : 'bg-[#D4D4D4] dark:bg-[#333333] text-[#444444] dark:text-[#BBBBBB]'
-                        }`}
+                        } ${isPushConnected ? 'cursor-pointer' : ''}`}
                       >
                         {isOn ? 'ON' : 'OFF'}
                       </button>
@@ -1037,6 +1218,12 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {!isPushConnected && hasLoadedPushStatus && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-extrabold bg-[#DC2626]/10 text-[#DC2626] border border-[#DC2626]/40">
+                <AlertTriangle className="h-3 w-3" />
+                <span>Push Not Connected</span>
+              </span>
+            )}
             <span
               className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-extrabold ${
                 (serverConfig.webPushSubscriberCount || 0) > 0
@@ -1056,9 +1243,9 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
               (serverConfig.webPushSubscriberCount ?? serverConfig.registeredCount ?? 0) === 0) ? (
               <button
                 type="button"
-                disabled={subscribingDevice}
+                disabled={subscribingDevice || !isPushConnected}
                 onClick={() => void handleSubscribeThisDevice()}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-extrabold bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#C29B27] cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-extrabold bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#C29B27] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Bell className="h-3 w-3" />
                 <span>{subscribingDevice ? 'Subscribing...' : 'Subscribe This Device'}</span>
@@ -1268,16 +1455,23 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <Button
                 type="button"
-                disabled={dispatching}
+                disabled={dispatching || !isPushConnected}
                 onClick={() => void handleSendNow()}
-                className="h-11 px-6 font-extrabold bg-[#D4AF37] hover:bg-[#C29B27] text-[#0A0A0A] shadow-md"
+                className="h-11 px-6 font-extrabold bg-[#D4AF37] hover:bg-[#C29B27] text-[#0A0A0A] shadow-md disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Send className="h-4 w-4 mr-1.5" />
-                <span>{dispatching ? 'Dispatching Push...' : 'Send Now'}</span>
+                <span>
+                  {!isPushConnected
+                    ? 'Push Not Connected'
+                    : dispatching
+                    ? 'Dispatching Push...'
+                    : 'Send Now'}
+                </span>
               </Button>
               <Button
                 type="button"
                 variant="outline"
+                disabled={!isPushConnected}
                 onClick={() => {
                   const found = templates.find((t) => t.id === selectedTemplateId);
                   if (found) loadTemplateIntoScheduler(found);
@@ -1289,7 +1483,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                       ?.scrollIntoView({ behavior: 'smooth' });
                   }
                 }}
-                className="h-11 px-5 font-bold border-[#D4AF37] text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D4AF37]/10"
+                className="h-11 px-5 font-bold border-[#D4AF37] text-[#0A0A0A] dark:text-[#FFFFFF] hover:bg-[#D4AF37]/10 disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <Calendar className="h-4 w-4 mr-1.5 text-[#D4AF37]" />
                 <span>Schedule This Message</span>
@@ -1404,9 +1598,9 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
             type="button"
             variant="outline"
             size="sm"
-            disabled={cronRunning}
+            disabled={cronRunning || !isPushConnected}
             onClick={() => void handleTriggerCron()}
-            className="h-9 px-3 text-xs font-bold border-[#333333] hover:border-[#D4AF37] shrink-0"
+            className="h-9 px-3 text-xs font-bold border-[#333333] hover:border-[#D4AF37] shrink-0 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Play className={`h-3.5 w-3.5 mr-1 text-[#D4AF37] ${cronRunning ? 'animate-spin' : ''}`} />
             <span>{cronRunning ? 'Checking...' : 'Run 15s Check Now'}</span>
@@ -1562,12 +1756,14 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
           <div className="flex justify-end">
             <Button
               type="submit"
-              disabled={schedBusy}
-              className="h-10 px-5 font-extrabold bg-[#D4AF37] hover:bg-[#C29B27] text-[#0A0A0A]"
+              disabled={schedBusy || !isPushConnected}
+              className="h-10 px-5 font-extrabold bg-[#D4AF37] hover:bg-[#C29B27] text-[#0A0A0A] disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Calendar className="h-4 w-4 mr-1.5" />
               <span>
-                {schedBusy
+                {!isPushConnected
+                  ? 'Push Not Connected'
+                  : schedBusy
                   ? 'Saving...'
                   : editingScheduleId
                   ? 'Save Schedule Changes'
@@ -1723,17 +1919,21 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
             {(() => {
               const catTemplates = templates.filter((t) => t.category === activeCategoryTab);
               const allEnabled = catTemplates.every((t) => t.enabled);
+              const effectiveCategoryOn = isPushConnected && allEnabled;
               return (
                 <button
                   type="button"
+                  disabled={!isPushConnected}
                   onClick={() => void handleCategoryToggle(activeCategoryTab, allEnabled)}
-                  className={`h-8 px-3 rounded-lg text-xs font-extrabold cursor-pointer transition-colors ${
-                    allEnabled
+                  className={`h-8 px-3 rounded-lg text-xs font-extrabold transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                    isPushConnected ? 'cursor-pointer' : ''
+                  } ${
+                    effectiveCategoryOn
                       ? 'bg-[#25D366] text-[#FFFFFF]'
                       : 'bg-[#CCCCCC] dark:bg-[#333333] text-[#555555] dark:text-[#AAAAAA]'
                   }`}
                 >
-                  {allEnabled ? 'Category ON' : 'Category OFF'}
+                  {effectiveCategoryOn ? 'Category ON' : 'Category OFF'}
                 </button>
               );
             })()}
@@ -1743,11 +1943,12 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredTemplates.map((tmpl) => {
             const isEditing = editingTemplateId === tmpl.id;
+            const effectiveTmplOn = isPushConnected && tmpl.enabled;
             return (
               <div
                 key={tmpl.id}
                 className={`rounded-2xl border p-4 space-y-3 transition-all ${
-                  tmpl.enabled
+                  effectiveTmplOn
                     ? 'border-[#D4AF37]/50 bg-[#FFFDF8] dark:bg-[#12110D]'
                     : 'border-[#E5E5E5] dark:border-[#262626] bg-[#FAFAFA] dark:bg-[#121212] opacity-75'
                 }`}
@@ -1783,15 +1984,18 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                   <button
                     type="button"
                     role="switch"
-                    aria-checked={tmpl.enabled}
+                    aria-checked={effectiveTmplOn}
+                    disabled={!isPushConnected}
                     onClick={() => void handleTemplateToggle(tmpl.id, tmpl.enabled)}
-                    className={`h-7 px-2.5 rounded-lg text-[11px] font-extrabold cursor-pointer shrink-0 transition-colors ${
-                      tmpl.enabled
+                    className={`h-7 px-2.5 rounded-lg text-[11px] font-extrabold shrink-0 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                      isPushConnected ? 'cursor-pointer' : ''
+                    } ${
+                      effectiveTmplOn
                         ? 'bg-[#25D366] text-[#FFFFFF]'
                         : 'bg-[#CCCCCC] dark:bg-[#333333] text-[#555555] dark:text-[#888888]'
                     }`}
                   >
-                    {tmpl.enabled ? 'ON' : 'OFF'}
+                    {effectiveTmplOn ? 'ON' : 'OFF'}
                   </button>
                 </div>
 
@@ -1842,16 +2046,18 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                         <span className="text-[#999999]">•</span>
                         <button
                           type="button"
+                          disabled={!isPushConnected}
                           onClick={() => loadTemplateIntoScheduler(tmpl)}
-                          className="font-bold text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer"
+                          className="font-bold text-[#2563EB] dark:text-[#60A5FA] hover:underline cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:no-underline"
                         >
                           Schedule
                         </button>
                         <span className="text-[#999999]">•</span>
                         <button
                           type="button"
+                          disabled={!isPushConnected}
                           onClick={() => loadTemplateIntoManualSender(tmpl)}
-                          className="font-bold text-[#15803D] dark:text-[#25D366] hover:underline cursor-pointer"
+                          className="font-bold text-[#15803D] dark:text-[#25D366] hover:underline cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:no-underline"
                         >
                           Send Now
                         </button>
@@ -2041,9 +2247,10 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                         </button>
                         <button
                           type="button"
-                          title="Resend Push Now"
+                          title={isPushConnected ? 'Resend Push Now' : 'Push Not Connected'}
+                          disabled={!isPushConnected}
                           onClick={() => void handleHistoryAction('resend', record.id)}
-                          className="p-1 rounded hover:bg-[#EAEAEA] dark:hover:bg-[#262626] text-[#15803D] dark:text-[#25D366] cursor-pointer"
+                          className="p-1 rounded hover:bg-[#EAEAEA] dark:hover:bg-[#262626] text-[#15803D] dark:text-[#25D366] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                         >
                           <Repeat className="h-3.5 w-3.5" />
                         </button>

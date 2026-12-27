@@ -7,7 +7,6 @@ import {
   Clock,
   Eye,
   Megaphone,
-  PauseCircle,
   Send,
   Smartphone,
   Square,
@@ -31,7 +30,6 @@ import {
 } from './ui/dialog';
 import { Input } from './ui/input';
 import { AdminCustomPushSystem } from './AdminCustomPushSystem';
-import { AdminPushControlPanel } from './AdminPushControlPanel';
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -60,8 +58,8 @@ export const AdminNotificationsTab: React.FC = () => {
   const [sending, setSending] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [activeSubTab, setActiveSubTab] = useState<
-    'onesignal_push' | 'push_control' | 'in_app_broadcasts' | 'cleanup_history'
-  >('push_control');
+    'onesignal_push' | 'in_app_broadcasts' | 'cleanup_history'
+  >('onesignal_push');
   const [pushLogsCount, setPushLogsCount] = useState<number>(0);
 
   // Bulk cleanup state for notifications
@@ -418,20 +416,7 @@ export const AdminNotificationsTab: React.FC = () => {
           }`}
         >
           <Smartphone className="h-4 w-4" />
-          <span>OneSignal Push System (31 Templates &amp; 24/7 Auto Push)</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSubTab('push_control')}
-          className={`h-10 px-5 rounded-xl text-xs font-black cursor-pointer transition-all flex items-center gap-2 ${
-            activeSubTab === 'push_control'
-              ? 'bg-[#D4AF37] text-[#0A0A0A] shadow-md scale-[1.01]'
-              : 'bg-[#F5F5F5] dark:bg-[#1A1A1A] text-[#555555] dark:text-[#CCCCCC] hover:text-[#0A0A0A] dark:hover:text-[#FFFFFF]'
-          }`}
-        >
-          <PauseCircle className="h-4 w-4" />
-          <span>Push Control &amp; Queue (Pause / Resume / Stop)</span>
+          <span>OneSignal Push System</span>
         </button>
 
         <button
@@ -464,8 +449,6 @@ export const AdminNotificationsTab: React.FC = () => {
       {activeSubTab === 'onesignal_push' && (
         <AdminCustomPushSystem onHistoryCountChange={setPushLogsCount} />
       )}
-
-      {activeSubTab === 'push_control' && <AdminPushControlPanel />}
 
       {activeSubTab === 'cleanup_history' && renderSentNotificationsCleanupCard()}
 
