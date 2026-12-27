@@ -12,10 +12,144 @@ interface ServerlessResponse {
 }
 
 const PUBLIC_APP_URL = 'https://www.egooleapp.com.ng';
+const DEFAULT_ONESIGNAL_APP_ID = '999470f4-2962-496c-b7d6-7bf3ccd5b6fc';
 
 function cleanEnv(value: string | undefined): string {
   if (typeof value !== 'string') return '';
   return value.trim().replace(/^[`"'(\s]+|[`"'),;\s]+$/g, '').trim();
+}
+
+function resolveOneSignalCredentials() {
+  const onesignalAppId =
+    cleanEnv(process.env.ONESIGNAL_APP_ID) ||
+    cleanEnv(process.env.VITE_ONESIGNAL_APP_ID) ||
+    cleanEnv(process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID) ||
+    cleanEnv(process.env.ONE_SIGNAL_APP_ID) ||
+    DEFAULT_ONESIGNAL_APP_ID;
+
+  const candidateKeyNames = [
+    'ONESIGNAL_REST_API_KEY',
+    'VITE_ONESIGNAL_REST_API_KEY',
+    'ONE_SIGNAL_REST_API_KEY',
+    'ONESIGNAL_API_KEY',
+    'ONE_SIGNAL_API_KEY',
+    'ONESIGNAL_APP_API_KEY',
+    'ONESIGNAL_SECRET_KEY',
+  ] as const;
+
+  let onesignalRestApiKey = '';
+  let matchedKeyEnvVar = '';
+  for (const name of candidateKeyNames) {
+    const val = cleanEnv(process.env[name]);
+    if (val && !val.startsWith('not-set')) {
+      onesignalRestApiKey = val;
+      matchedKeyEnvVar = name;
+      break;
+    }
+  }
+
+  return { onesignalAppId, onesignalRestApiKey, matchedKeyEnvVar };
+}
+
+function buildOneSignalAuthHeader(restApiKey: string, forceScheme?: 'Key' | 'Basic'): string {
+  if (forceScheme) return `${forceScheme} ${restApiKey}`;
+  return restApiKey.startsWith('os_v2_') ? `Key ${restApiKey}` : `Basic ${restApiKey}`;
+}
+
+async function fetchOneSignalWithAuthFallback(
+  url: string,
+  restApiKey: string,
+  init: { method: string; body?: string }
+): Promise<globalThis.Response> {
+  const primaryScheme: 'Key' | 'Basic' = restApiKey.startsWith('os_v2_') ? 'Key' : 'Basic';
+  const secondaryScheme: 'Key' | 'Basic' = primaryScheme === 'Key' ? 'Basic' : 'Key';
+
+  const first = await fetch(url, {
+    method: init.method,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: buildOneSignalAuthHeader(restApiKey, primaryScheme),
+    },
+    ...(init.body ? { body: init.body } : {}),
+  });
+
+  if (first.status === 401 || first.status === 403) {
+    return fetch(url, {
+      method: init.method,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: buildOneSignalAuthHeader(restApiKey, secondaryScheme),
+      },
+      ...(init.body ? { body: init.body } : {}),
+    });
+  }
+  return first;
+}
+
+interface OneSignalVerificationResult {
+  hasOneSignalRestApiKey: boolean;
+  keyVerified: boolean;
+  statusCode: 'connected' | 'env_var_missing' | 'key_verification_failed' | 'network_error';
+  statusMessage: string;
+  players?: number;
+  messageablePlayers?: number;
+  matchedKeyEnvVar?: string;
+}
+
+async function verifyOneSignalConnection(
+  onesignalAppId: string,
+  onesignalRestApiKey: string,
+  matchedKeyEnvVar?: string
+): Promise<OneSignalVerificationResult> {
+  if (!onesignalRestApiKey) {
+    return {
+      hasOneSignalRestApiKey: false,
+      keyVerified: false,
+      statusCode: 'env_var_missing',
+      statusMessage: 'ENV_VAR_MISSING: ONESIGNAL_REST_API_KEY is not set in server environment variables.',
+    };
+  }
+  try {
+    const resp = await fetchOneSignalWithAuthFallback(
+      `https://api.onesignal.com/apps/${encodeURIComponent(onesignalAppId)}`,
+      onesignalRestApiKey,
+      { method: 'GET' }
+    );
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!resp.ok) {
+      const errDetail =
+        typeof data.errors === 'string'
+          ? data.errors
+          : Array.isArray(data.errors)
+            ? data.errors.join('; ')
+            : `HTTP ${resp.status}`;
+      return {
+        hasOneSignalRestApiKey: true,
+        keyVerified: false,
+        statusCode: 'key_verification_failed',
+        statusMessage: `KEY_VERIFICATION_FAILED: OneSignal rejected REST API key for App ${onesignalAppId} (${errDetail}).`,
+        matchedKeyEnvVar,
+      };
+    }
+    return {
+      hasOneSignalRestApiKey: true,
+      keyVerified: true,
+      statusCode: 'connected',
+      statusMessage: `Connected to OneSignal app ${String(data.name || onesignalAppId)}.`,
+      players: typeof data.players === 'number' ? data.players : undefined,
+      messageablePlayers:
+        typeof data.messageable_players === 'number' ? data.messageable_players : undefined,
+      matchedKeyEnvVar,
+    };
+  } catch (err) {
+    return {
+      hasOneSignalRestApiKey: true,
+      keyVerified: false,
+      statusCode: 'network_error',
+      statusMessage: `NETWORK_ERROR: Unable to reach api.onesignal.com (${err instanceof Error ? err.message : 'request failed'}).`,
+      matchedKeyEnvVar,
+    };
+  }
 }
 
 function getSupabaseCreds() {
@@ -57,56 +191,64 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
   const sub = segments[1] || '';
 
   const { url, key } = getSupabaseCreds();
+  const { onesignalAppId, onesignalRestApiKey, matchedKeyEnvVar } = resolveOneSignalCredentials();
 
   try {
-    // 1. GET /api/push/public-config
-    if (action === 'public-config' && req.method === 'GET') {
-      const onesignalAppId =
-        cleanEnv(process.env.ONESIGNAL_APP_ID) ||
-        cleanEnv(process.env.VITE_ONESIGNAL_APP_ID) ||
-        '999470f4-2962-496c-b7d6-7bf3ccd5b6fc';
+    // 1. GET /api/push/public-config, GET /api/push/admin-config, GET /api/push/verify
+    if (
+      (action === 'public-config' || action === 'admin-config' || action === 'verify') &&
+      req.method === 'GET'
+    ) {
       const vapidPublicKey =
         cleanEnv(process.env.VITE_VAPID_PUBLIC_KEY) || cleanEnv(process.env.VAPID_PUBLIC_KEY) || '';
       let subCount = 0;
       if (url && key) {
-        const rows = await fetchRows(url, key, 'push_subscribers?select=id&enabled=eq.true');
+        const rows = await fetchRows(url, key, 'push_subscriptions?select=id&enabled=eq.true');
         subCount = rows.length;
       }
+      const verified = await verifyOneSignalConnection(
+        onesignalAppId,
+        onesignalRestApiKey,
+        matchedKeyEnvVar
+      );
+      const effectiveSubs = Math.max(subCount, verified.messageablePlayers ?? verified.players ?? 0);
+
       res.status(200).json({
-        ok: true,
+        ok: verified.keyVerified || !verified.hasOneSignalRestApiKey,
         pushEnabled: true,
         pushProvider: 'onesignal',
         onesignalAppId,
         vapidPublicKey,
         fcmVapidKey: '',
-        hasOneSignalRestApiKey: Boolean(cleanEnv(process.env.ONESIGNAL_REST_API_KEY)),
-        registeredCount: subCount,
-        webPushSubscriberCount: subCount,
+        hasOneSignalRestApiKey: verified.hasOneSignalRestApiKey,
+        onesignalKeyVerified: verified.keyVerified,
+        onesignalStatusCode: verified.statusCode,
+        onesignalStatusMessage: verified.statusMessage,
+        onesignalPlayers: verified.messageablePlayers ?? verified.players,
+        matchedKeyEnvVar: verified.matchedKeyEnvVar || undefined,
+        registeredCount: effectiveSubs,
+        webPushSubscriberCount: effectiveSubs,
         vapidReady: true,
       });
       return;
     }
 
-    // 2. GET /api/push/admin-config
-    if (action === 'admin-config' && req.method === 'GET') {
-      const onesignalAppId =
-        cleanEnv(process.env.ONESIGNAL_APP_ID) ||
-        cleanEnv(process.env.VITE_ONESIGNAL_APP_ID) ||
-        '999470f4-2962-496c-b7d6-7bf3ccd5b6fc';
-      let subCount = 0;
-      if (url && key) {
-        const rows = await fetchRows(url, key, 'push_subscribers?select=id&enabled=eq.true');
-        subCount = rows.length;
-      }
+    // 2. POST /api/push/admin-config
+    if (action === 'admin-config' && req.method === 'POST') {
+      const verified = await verifyOneSignalConnection(
+        onesignalAppId,
+        onesignalRestApiKey,
+        matchedKeyEnvVar
+      );
       res.status(200).json({
         ok: true,
         pushEnabled: true,
         pushProvider: 'onesignal',
         onesignalAppId,
-        hasOneSignalRestApiKey: Boolean(cleanEnv(process.env.ONESIGNAL_REST_API_KEY)),
-        registeredCount: subCount,
-        webPushSubscriberCount: subCount,
-        vapidReady: true,
+        hasOneSignalRestApiKey: verified.hasOneSignalRestApiKey,
+        onesignalKeyVerified: verified.keyVerified,
+        onesignalStatusCode: verified.statusCode,
+        onesignalStatusMessage: verified.statusMessage,
       });
       return;
     }
@@ -116,7 +258,7 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
       const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
       const subscriberId = String(body.subscriberId || body.token || `sub_${Date.now()}`);
       if (url && key) {
-        await fetch(`${url}/rest/v1/push_subscribers`, {
+        await fetch(`${url}/rest/v1/push_subscriptions`, {
           method: 'POST',
           headers: {
             apikey: key,
@@ -145,21 +287,28 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
     if (action === 'system' && req.method === 'GET') {
       let subCount = 0;
       if (url && key) {
-        const rows = await fetchRows(url, key, 'push_subscribers?select=id&enabled=eq.true');
+        const rows = await fetchRows(url, key, 'push_subscriptions?select=id&enabled=eq.true');
         subCount = rows.length;
       }
+      const verified = await verifyOneSignalConnection(
+        onesignalAppId,
+        onesignalRestApiKey,
+        matchedKeyEnvVar
+      );
+      const effectiveSubs = Math.max(subCount, verified.messageablePlayers ?? verified.players ?? 0);
       res.status(200).json({
         ok: true,
         config: {
           pushEnabled: true,
           pushProvider: 'onesignal',
-          onesignalAppId:
-            cleanEnv(process.env.ONESIGNAL_APP_ID) ||
-            cleanEnv(process.env.VITE_ONESIGNAL_APP_ID) ||
-            '999470f4-2962-496c-b7d6-7bf3ccd5b6fc',
-          hasOneSignalRestApiKey: Boolean(cleanEnv(process.env.ONESIGNAL_REST_API_KEY)),
-          registeredCount: subCount,
-          webPushSubscriberCount: subCount,
+          onesignalAppId,
+          hasOneSignalRestApiKey: verified.hasOneSignalRestApiKey,
+          onesignalKeyVerified: verified.keyVerified,
+          onesignalStatusCode: verified.statusCode,
+          onesignalStatusMessage: verified.statusMessage,
+          onesignalPlayers: verified.messageablePlayers ?? verified.players,
+          registeredCount: effectiveSubs,
+          webPushSubscriberCount: effectiveSubs,
           vapidReady: true,
         },
       });
@@ -204,7 +353,7 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
     // 6. POST /api/push/history/clear
     if (action === 'history' && sub === 'clear' && req.method === 'POST') {
       if (url && key) {
-        await fetch(`${url}/rest/v1/push_history_logs?id=not.is.null`, {
+        await fetch(`${url}/rest/v1/push_logs?id=not.is.null`, {
           method: 'DELETE',
           headers: { apikey: key, Authorization: `Bearer ${key}` },
         });
@@ -227,22 +376,22 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
             ? body.body.trim()
             : '';
       if (!messageRaw) {
-        res.status(400).json({ ok: false, onesignalSent: 0, deliveredCount: 0, error: 'Push notification message is required.' });
+        res.status(400).json({
+          ok: false,
+          onesignalSent: 0,
+          deliveredCount: 0,
+          error: 'Push notification message is required.',
+        });
         return;
       }
 
-      const onesignalAppId =
-        cleanEnv(process.env.ONESIGNAL_APP_ID) ||
-        cleanEnv(process.env.VITE_ONESIGNAL_APP_ID) ||
-        '999470f4-2962-496c-b7d6-7bf3ccd5b6fc';
-      const onesignalRestApiKey = cleanEnv(process.env.ONESIGNAL_REST_API_KEY);
-
-      if (!onesignalRestApiKey || onesignalRestApiKey.startsWith('not-set')) {
+      if (!onesignalRestApiKey) {
         res.status(500).json({
           ok: false,
           onesignalSent: 0,
           deliveredCount: 0,
-          error: 'ONESIGNAL_REST_API_KEY is missing on server.',
+          errorCode: 'env_var_missing',
+          error: 'ENV_VAR_MISSING: ONESIGNAL_REST_API_KEY is missing on server.',
         });
         return;
       }
@@ -253,7 +402,13 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
           for (const val of src) {
             if (typeof val === 'string') {
               const clean = val.trim();
-              if (clean && clean !== 'undefined' && clean !== 'null' && !clean.startsWith('web_') && !clean.startsWith('http')) {
+              if (
+                clean &&
+                clean !== 'undefined' &&
+                clean !== 'null' &&
+                !clean.startsWith('web_') &&
+                !clean.startsWith('http')
+              ) {
                 subIdSet.add(clean);
               }
             }
@@ -262,7 +417,12 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
       }
       const subscriptionIds = Array.from(subIdSet).slice(0, 2000);
       const audience = typeof body.audience === 'string' ? body.audience.trim().toLowerCase() : 'all';
-      const rawUrl = typeof body.targetUrl === 'string' ? body.targetUrl : typeof body.url === 'string' ? body.url : '/';
+      const rawUrl =
+        typeof body.targetUrl === 'string'
+          ? body.targetUrl
+          : typeof body.url === 'string'
+            ? body.url
+            : '/';
       const relPath = rawUrl.startsWith('/') && !rawUrl.startsWith('//') ? rawUrl.slice(0, 300) : '/';
       const rawImg = typeof body.imageUrl === 'string' ? body.imageUrl : '';
 
@@ -291,14 +451,11 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
         osPayload.included_segments = ['Total Subscriptions'];
       }
 
-      const osResp = await fetch('https://api.onesignal.com/notifications', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Key ${onesignalRestApiKey}`,
-        },
-        body: JSON.stringify(osPayload),
-      });
+      const osResp = await fetchOneSignalWithAuthFallback(
+        'https://api.onesignal.com/notifications',
+        onesignalRestApiKey,
+        { method: 'POST', body: JSON.stringify(osPayload) }
+      );
 
       const osData = (await osResp.json().catch(() => ({}))) as Record<string, unknown>;
       if (!osResp.ok) {
@@ -312,15 +469,17 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
           ok: false,
           onesignalSent: 0,
           deliveredCount: 0,
+          errorCode: osResp.status === 401 || osResp.status === 403 ? 'key_verification_failed' : 'onesignal_api_error',
           error: errMsg,
         });
         return;
       }
 
-      const recipients = Number(osData.recipients) || subscriptionIds.length || 1;
+      const recipients = Number(osData.recipients) || subscriptionIds.length || 0;
       res.status(200).json({
         ok: true,
         success: true,
+        notificationId: osData.id || undefined,
         sentCount: recipients,
         onesignalSent: recipients,
         deliveredCount: recipients,

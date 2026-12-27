@@ -114,6 +114,10 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
     pushProvider: string;
     onesignalAppId: string;
     hasOneSignalRestApiKey: boolean;
+    onesignalKeyVerified?: boolean;
+    onesignalStatusCode?: string;
+    onesignalStatusMessage?: string;
+    onesignalPlayers?: number;
     serverReachable?: boolean;
     registeredCount?: number;
     webPushSubscriberCount?: number;
@@ -128,7 +132,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
     webPushSubscriberCount: 0,
     vapidReady: true,
   });
-  const [serviceLoadError, setServiceLoadError] = useState<string | null>(null);
+  const [testingRealPush, setTestingRealPush] = useState<boolean>(false);
   const [hasLoadedPushStatus, setHasLoadedPushStatus] = useState<boolean>(false);
   const [deviceSubStatus, setDeviceSubStatus] = useState<{
     supported: boolean;
@@ -192,7 +196,6 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
 
   const loadSystemData = async () => {
     setLoading(true);
-    setServiceLoadError(null);
     try {
       const [data, devStatus, savedAuto] = await Promise.all([
         fetchPushSystemData(),
@@ -240,19 +243,19 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
         if (data.config) {
           setServerConfig(data.config);
         }
-        if (data.error) {
-          setServiceLoadError(data.error);
+        if (data.error && (!data.config?.hasOneSignalRestApiKey || data.config?.onesignalKeyVerified === false)) {
           setStatusMessage({ type: 'error', text: data.error });
         }
       } else {
-        setServiceLoadError('Push Not Connected — Unable to reach push server endpoint.');
+        setStatusMessage({
+          type: 'error',
+          text: 'Server push config endpoint did not respond.',
+        });
       }
     } catch (err) {
-      const sanitized = sanitizePushErrorMessage(err);
-      setServiceLoadError(sanitized);
       setStatusMessage({
         type: 'error',
-        text: sanitized,
+        text: sanitizePushErrorMessage(err),
       });
     } finally {
       setHasLoadedPushStatus(true);
@@ -266,28 +269,67 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
 
   const isPushConnected = Boolean(
     hasLoadedPushStatus &&
-      !serviceLoadError &&
       serverConfig.pushEnabled &&
       serverConfig.onesignalAppId &&
-      serverConfig.hasOneSignalRestApiKey
+      serverConfig.hasOneSignalRestApiKey &&
+      serverConfig.onesignalKeyVerified !== false
   );
 
   const pushDisconnectReason = useMemo(() => {
-    if (serviceLoadError) return serviceLoadError;
+    if (serverConfig.onesignalStatusMessage && !isPushConnected) {
+      return serverConfig.onesignalStatusMessage;
+    }
     if (serverConfig.serverReachable === false && !serverConfig.hasOneSignalRestApiKey) {
-      return 'Server push config endpoint did not respond and OneSignal REST API key is not verified.';
+      return 'Route/Endpoint error: /api/push/public-config did not return valid JSON.';
     }
     if (!serverConfig.onesignalAppId) {
-      return 'ONESIGNAL_APP_ID is missing on the server.';
+      return 'ENV_VAR_MISSING: Set ONESIGNAL_APP_ID / VITE_ONESIGNAL_APP_ID in Settings > Secrets or Vercel Environment Variables.';
     }
     if (!serverConfig.hasOneSignalRestApiKey) {
-      return 'ONESIGNAL_REST_API_KEY is missing on the server. Add ONESIGNAL_REST_API_KEY in server/Vercel environment variables to connect OneSignal push delivery.';
+      return 'ENV_VAR_MISSING: Set ONESIGNAL_REST_API_KEY in Settings > Secrets or Vercel Environment Variables.';
+    }
+    if (serverConfig.onesignalKeyVerified === false) {
+      return 'KEY_VERIFICATION_FAILED: OneSignal rejected the configured REST API key for this App ID.';
     }
     if (!serverConfig.pushEnabled) {
-      return 'Push notifications are disabled in server push settings.';
+      return 'Push notifications are currently disabled in server push settings.';
     }
     return '';
-  }, [serviceLoadError, serverConfig]);
+  }, [serverConfig, isPushConnected]);
+
+  const handleSendRealTestPush = async () => {
+    if (!isPushConnected) return;
+    setTestingRealPush(true);
+    setStatusMessage(null);
+    try {
+      const res = await sendCustomPushNotification({
+        title: 'EGO OLE? - Push Connection Verified!',
+        message: 'Live push test delivered via OneSignal. Your Auto Push and Broadcast alerts are active.',
+        audience: 'all',
+        url: '/markets',
+      });
+      if (res.ok) {
+        const count = Number(res.deliveredCount ?? res.onesignalSent ?? 0);
+        setStatusMessage({
+          type: 'success',
+          text: `Test push sent via OneSignal (${count} subscribed recipient${count === 1 ? '' : 's'} reached).`,
+        });
+        await loadSystemData();
+      } else {
+        setStatusMessage({
+          type: 'error',
+          text: sanitizePushErrorMessage(res.error || 'OneSignal test push failed.'),
+        });
+      }
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: sanitizePushErrorMessage(err),
+      });
+    } finally {
+      setTestingRealPush(false);
+    }
+  };
 
   // Rendered preview for Manual Sender
   const manualStateLabel = audienceToStateLabel(audience);
@@ -922,16 +964,27 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
           <div className="flex items-center gap-2">
             <Check className="h-4 w-4 shrink-0" />
             <span>
-              OneSignal Push Connected · App ID ready · {serverConfig.registeredCount ?? 0} subscribed device(s)
+              OneSignal Push Connected · App ID {serverConfig.onesignalAppId} · {serverConfig.registeredCount ?? 0} subscribed device(s)
             </span>
           </div>
-          <button
-            type="button"
-            onClick={() => void loadSystemData()}
-            className="text-[11px] font-extrabold underline cursor-pointer shrink-0"
-          >
-            Refresh Status
-          </button>
+          <div className="flex items-center gap-3 shrink-0">
+            <button
+              type="button"
+              disabled={testingRealPush}
+              onClick={() => void handleSendRealTestPush()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#15803D] text-[#FFFFFF] text-[11px] font-extrabold hover:bg-[#166534] cursor-pointer disabled:opacity-50"
+            >
+              <Send className="h-3 w-3" />
+              <span>{testingRealPush ? 'Sending Test...' : 'Send Real Test Push'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadSystemData()}
+              className="text-[11px] font-extrabold underline cursor-pointer shrink-0"
+            >
+              Refresh Status
+            </button>
+          </div>
         </div>
       )}
 

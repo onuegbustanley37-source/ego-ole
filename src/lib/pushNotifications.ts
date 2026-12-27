@@ -40,6 +40,10 @@ export interface PublicPushConfig {
   onesignalAppId: string;
   fcmVapidKey: string;
   hasOneSignalRestApiKey: boolean;
+  onesignalKeyVerified?: boolean;
+  onesignalStatusCode?: string;
+  onesignalStatusMessage?: string;
+  onesignalPlayers?: number;
   serverReachable?: boolean;
   registeredCount: number;
   webPushSubscriberCount?: number;
@@ -297,16 +301,9 @@ export function bootstrapOneSignal(
     return Promise.resolve(false);
   }
 
-  const rawEnvAppId = (import.meta.env?.VITE_ONESIGNAL_APP_ID || '').trim();
-  if (!rawEnvAppId) {
-    console.error(
-      '[OneSignal Init Error] VITE_ONESIGNAL_APP_ID is undefined or empty. Ensure VITE_ONESIGNAL_APP_ID is set in Vercel/Vite environment variables.'
-    );
-  }
-
   const cleanAppId = resolveConfiguredOneSignalAppId(overrideAppId);
   if (!isUuidString(cleanAppId)) {
-    const errMsg = `Invalid OneSignal App ID: "${cleanAppId}". Check VITE_ONESIGNAL_APP_ID.`;
+    const errMsg = `Invalid OneSignal App ID: "${cleanAppId}". Check ONESIGNAL_APP_ID / VITE_ONESIGNAL_APP_ID.`;
     console.error('[OneSignal Init Error]', errMsg);
     window.__egoOleOneSignalInitError = errMsg;
     return Promise.resolve(false);
@@ -501,7 +498,11 @@ export async function fetchPublicPushConfig(forceRefresh = false): Promise<Publi
   }
 
   const supabaseSubs = await fetchSupabasePushSubscriptions();
-  const realCount = supabaseSubs.length;
+  const realCount = Math.max(
+    supabaseSubs.length,
+    typeof serverData?.onesignalPlayers === 'number' ? serverData.onesignalPlayers : 0,
+    serverData?.registeredCount ?? 0
+  );
 
   const merged: PublicPushConfig = {
     pushEnabled: serverData?.pushEnabled ?? true,
@@ -510,9 +511,13 @@ export async function fetchPublicPushConfig(forceRefresh = false): Promise<Publi
     onesignalAppId: resolveConfiguredOneSignalAppId(serverData?.onesignalAppId),
     fcmVapidKey: serverData?.fcmVapidKey || '',
     hasOneSignalRestApiKey: Boolean(serverData?.hasOneSignalRestApiKey),
+    onesignalKeyVerified: serverData?.onesignalKeyVerified,
+    onesignalStatusCode: serverData?.onesignalStatusCode,
+    onesignalStatusMessage: serverData?.onesignalStatusMessage,
+    onesignalPlayers: serverData?.onesignalPlayers,
     serverReachable: Boolean(serverData),
-    registeredCount: realCount > 0 ? realCount : serverData?.registeredCount ?? 0,
-    webPushSubscriberCount: realCount > 0 ? realCount : serverData?.webPushSubscriberCount ?? 0,
+    registeredCount: realCount,
+    webPushSubscriberCount: supabaseSubs.length > 0 ? supabaseSubs.length : realCount,
     vapidReady: serverData?.vapidReady ?? true,
   };
   cachedPublicPushConfig = merged;
@@ -1717,6 +1722,10 @@ export async function fetchPushSystemData(): Promise<{
     pushProvider: string;
     onesignalAppId: string;
     hasOneSignalRestApiKey: boolean;
+    onesignalKeyVerified?: boolean;
+    onesignalStatusCode?: string;
+    onesignalStatusMessage?: string;
+    onesignalPlayers?: number;
     serverReachable?: boolean;
     registeredCount?: number;
     webPushSubscriberCount?: number;
@@ -1733,7 +1742,7 @@ export async function fetchPushSystemData(): Promise<{
     ]);
 
     const scheduled = logs.filter((item) => item.status === 'Scheduled');
-    const subCount = subscriptions.length;
+    const subCount = Math.max(subscriptions.length, pubConfig?.registeredCount ?? 0);
 
     return {
       templates,
@@ -1744,17 +1753,20 @@ export async function fetchPushSystemData(): Promise<{
         pushProvider: pubConfig?.pushProvider || 'onesignal',
         onesignalAppId: resolveConfiguredOneSignalAppId(pubConfig?.onesignalAppId),
         hasOneSignalRestApiKey: Boolean(pubConfig?.hasOneSignalRestApiKey),
+        onesignalKeyVerified: pubConfig?.onesignalKeyVerified,
+        onesignalStatusCode: pubConfig?.onesignalStatusCode,
+        onesignalStatusMessage: pubConfig?.onesignalStatusMessage,
+        onesignalPlayers: pubConfig?.onesignalPlayers,
         serverReachable: Boolean(pubConfig?.serverReachable),
         registeredCount: subCount,
-        webPushSubscriberCount: subCount,
+        webPushSubscriberCount: subscriptions.length > 0 ? subscriptions.length : subCount,
         vapidReady: pubConfig?.vapidReady ?? true,
       },
     };
   } catch (err) {
     const errText = sanitizePushErrorMessage(err);
-    const isNetworkError = /failed to fetch|networkerror|load failed|timed out/i.test(errText);
 
-    if (isNetworkError && typeof window !== 'undefined') {
+    if (typeof window !== 'undefined') {
       try {
         const resp = await fetch('/api/push/system', {
           headers: { Accept: 'application/json' },
@@ -1769,28 +1781,21 @@ export async function fetchPushSystemData(): Promise<{
               pushProvider: string;
               onesignalAppId: string;
               hasOneSignalRestApiKey: boolean;
+              onesignalKeyVerified?: boolean;
+              onesignalStatusCode?: string;
+              onesignalStatusMessage?: string;
+              onesignalPlayers?: number;
               registeredCount?: number;
               webPushSubscriberCount?: number;
               vapidReady?: boolean;
             };
           } | null>(resp, null);
-          if (localData && Array.isArray(localData.templates)) {
+          if (localData && localData.config) {
             return {
-              templates: localData.templates,
+              templates: Array.isArray(localData.templates) ? localData.templates : [],
               scheduled: Array.isArray(localData.scheduled) ? localData.scheduled : [],
               history: Array.isArray(localData.history) ? localData.history : [],
-              config: localData.config
-                ? { ...localData.config, serverReachable: true }
-                : {
-                    pushEnabled: true,
-                    pushProvider: 'onesignal',
-                    onesignalAppId: resolveConfiguredOneSignalAppId(),
-                    hasOneSignalRestApiKey: false,
-                    serverReachable: true,
-                    registeredCount: 0,
-                    webPushSubscriberCount: 0,
-                    vapidReady: true,
-                  },
+              config: { ...localData.config, serverReachable: true },
             };
           }
         }
@@ -1809,14 +1814,15 @@ export async function fetchPushSystemData(): Promise<{
         pushProvider: 'onesignal',
         onesignalAppId: resolveConfiguredOneSignalAppId(),
         hasOneSignalRestApiKey: false,
+        onesignalKeyVerified: false,
+        onesignalStatusCode: 'network_error',
+        onesignalStatusMessage: errText,
         serverReachable: false,
         registeredCount: 0,
         webPushSubscriberCount: 0,
         vapidReady: true,
       },
-      error: isNetworkError
-        ? 'Push Not Connected — Unable to connect to push database or server endpoint.'
-        : errText,
+      error: errText,
     };
   }
 }

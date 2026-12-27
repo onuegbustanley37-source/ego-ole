@@ -199,6 +199,11 @@ function initPushServiceInBackground() {
   }
 }
 
+function cleanEnvVal(value: string | undefined): string {
+  if (typeof value !== 'string') return '';
+  return value.trim().replace(/^[`"'(\s]+|[`"'),;\s]+$/g, '').trim();
+}
+
 const serverPushConfig: {
   pushEnabled: boolean;
   pushProvider: PushProviderMode;
@@ -208,10 +213,162 @@ const serverPushConfig: {
 } = {
   pushEnabled: true,
   pushProvider: 'auto',
-  onesignalAppId: (process.env.VITE_ONESIGNAL_APP_ID || '').trim() || '999470f4-2962-496c-b7d6-7bf3ccd5b6fc',
-  onesignalRestApiKey: (process.env.ONESIGNAL_REST_API_KEY || '').trim(),
-  fcmVapidKey: (process.env.VITE_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY || '').trim(),
+  onesignalAppId:
+    cleanEnvVal(process.env.ONESIGNAL_APP_ID) ||
+    cleanEnvVal(process.env.VITE_ONESIGNAL_APP_ID) ||
+    cleanEnvVal(process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID) ||
+    cleanEnvVal(process.env.ONE_SIGNAL_APP_ID) ||
+    '999470f4-2962-496c-b7d6-7bf3ccd5b6fc',
+  onesignalRestApiKey:
+    cleanEnvVal(process.env.ONESIGNAL_REST_API_KEY) ||
+    cleanEnvVal(process.env.VITE_ONESIGNAL_REST_API_KEY) ||
+    cleanEnvVal(process.env.ONE_SIGNAL_REST_API_KEY) ||
+    cleanEnvVal(process.env.ONESIGNAL_API_KEY) ||
+    cleanEnvVal(process.env.ONE_SIGNAL_API_KEY) ||
+    cleanEnvVal(process.env.ONESIGNAL_APP_API_KEY) ||
+    cleanEnvVal(process.env.ONESIGNAL_SECRET_KEY) ||
+    '',
+  fcmVapidKey: cleanEnvVal(process.env.VITE_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY),
 };
+
+function resolveOneSignalServerCredentials(): {
+  onesignalAppId: string;
+  onesignalRestApiKey: string;
+  matchedKeyEnvVar: string;
+} {
+  const onesignalAppId =
+    cleanEnvVal(process.env.ONESIGNAL_APP_ID) ||
+    cleanEnvVal(process.env.VITE_ONESIGNAL_APP_ID) ||
+    cleanEnvVal(process.env.NEXT_PUBLIC_ONESIGNAL_APP_ID) ||
+    cleanEnvVal(process.env.ONE_SIGNAL_APP_ID) ||
+    cleanEnvVal(serverPushConfig.onesignalAppId) ||
+    '999470f4-2962-496c-b7d6-7bf3ccd5b6fc';
+
+  const candidates = [
+    'ONESIGNAL_REST_API_KEY',
+    'VITE_ONESIGNAL_REST_API_KEY',
+    'ONE_SIGNAL_REST_API_KEY',
+    'ONESIGNAL_API_KEY',
+    'ONE_SIGNAL_API_KEY',
+    'ONESIGNAL_APP_API_KEY',
+    'ONESIGNAL_SECRET_KEY',
+  ] as const;
+
+  let onesignalRestApiKey = '';
+  let matchedKeyEnvVar = '';
+  for (const name of candidates) {
+    const val = cleanEnvVal(process.env[name]);
+    if (val && !val.startsWith('not-set')) {
+      onesignalRestApiKey = val;
+      matchedKeyEnvVar = name;
+      break;
+    }
+  }
+  if (!onesignalRestApiKey) {
+    const stored = cleanEnvVal(serverPushConfig.onesignalRestApiKey);
+    if (stored && !stored.startsWith('not-set')) {
+      onesignalRestApiKey = stored;
+      matchedKeyEnvVar = 'server_config';
+    }
+  }
+
+  return { onesignalAppId, onesignalRestApiKey, matchedKeyEnvVar };
+}
+
+async function fetchOneSignalWithAuthFallback(
+  url: string,
+  restApiKey: string,
+  init: { method: string; body?: string }
+): Promise<globalThis.Response> {
+  const primaryScheme = restApiKey.startsWith('os_v2_') ? 'Key' : 'Basic';
+  const secondaryScheme = primaryScheme === 'Key' ? 'Basic' : 'Key';
+  const first = await fetch(url, {
+    method: init.method,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `${primaryScheme} ${restApiKey}`,
+    },
+    ...(init.body ? { body: init.body } : {}),
+  });
+  if (first.status === 401 || first.status === 403) {
+    return fetch(url, {
+      method: init.method,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `${secondaryScheme} ${restApiKey}`,
+      },
+      ...(init.body ? { body: init.body } : {}),
+    });
+  }
+  return first;
+}
+
+async function verifyOneSignalServerConnection(): Promise<{
+  onesignalAppId: string;
+  hasOneSignalRestApiKey: boolean;
+  keyVerified: boolean;
+  statusCode: 'connected' | 'env_var_missing' | 'key_verification_failed' | 'network_error';
+  statusMessage: string;
+  players?: number;
+  messageablePlayers?: number;
+  matchedKeyEnvVar?: string;
+}> {
+  const { onesignalAppId, onesignalRestApiKey, matchedKeyEnvVar } =
+    resolveOneSignalServerCredentials();
+  if (!onesignalRestApiKey) {
+    return {
+      onesignalAppId,
+      hasOneSignalRestApiKey: false,
+      keyVerified: false,
+      statusCode: 'env_var_missing',
+      statusMessage: 'ENV_VAR_MISSING: ONESIGNAL_REST_API_KEY is not set in server environment variables.',
+    };
+  }
+  try {
+    const resp = await fetchOneSignalWithAuthFallback(
+      `https://api.onesignal.com/apps/${encodeURIComponent(onesignalAppId)}`,
+      onesignalRestApiKey,
+      { method: 'GET' }
+    );
+    const data = (await resp.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!resp.ok) {
+      const errDetail =
+        typeof data.errors === 'string'
+          ? data.errors
+          : Array.isArray(data.errors)
+            ? data.errors.join('; ')
+            : `HTTP ${resp.status}`;
+      return {
+        onesignalAppId,
+        hasOneSignalRestApiKey: true,
+        keyVerified: false,
+        statusCode: 'key_verification_failed',
+        statusMessage: `KEY_VERIFICATION_FAILED: OneSignal rejected REST API key for App ${onesignalAppId} (${errDetail}).`,
+        matchedKeyEnvVar,
+      };
+    }
+    return {
+      onesignalAppId,
+      hasOneSignalRestApiKey: true,
+      keyVerified: true,
+      statusCode: 'connected',
+      statusMessage: `Connected to OneSignal app ${String(data.name || onesignalAppId)}.`,
+      players: typeof data.players === 'number' ? data.players : undefined,
+      messageablePlayers:
+        typeof data.messageable_players === 'number' ? data.messageable_players : undefined,
+      matchedKeyEnvVar,
+    };
+  } catch (err) {
+    return {
+      onesignalAppId,
+      hasOneSignalRestApiKey: true,
+      keyVerified: false,
+      statusCode: 'network_error',
+      statusMessage: `NETWORK_ERROR: Unable to reach api.onesignal.com (${err instanceof Error ? err.message : 'request failed'}).`,
+      matchedKeyEnvVar,
+    };
+  }
+}
 
 const pushSubscribers = new Map<string, RegisteredPushSubscriber>();
 
@@ -589,16 +746,17 @@ async function dispatchPushToAudience(params: {
   const tag = params.tag || `ego_ole_push_${Date.now().toString(36)}`;
   const aud = (params.audience || 'all').toLowerCase().trim();
 
-  // 1. OneSignal Dispatch using saved App ID + REST API Key (optional secondary)
+  // 1. OneSignal Dispatch using saved App ID + REST API Key
+  const { onesignalAppId: osAppId, onesignalRestApiKey: osRestKey } =
+    resolveOneSignalServerCredentials();
   const hasOneSignal =
     (serverPushConfig.pushProvider === 'auto' || serverPushConfig.pushProvider === 'onesignal') &&
-    Boolean(serverPushConfig.onesignalAppId) &&
-    Boolean(serverPushConfig.onesignalRestApiKey) &&
-    !serverPushConfig.onesignalRestApiKey.startsWith('not-set');
+    Boolean(osAppId) &&
+    Boolean(osRestKey);
   if (hasOneSignal) {
     try {
       const osBody: Record<string, unknown> = {
-        app_id: serverPushConfig.onesignalAppId,
+        app_id: osAppId,
         headings: { en: params.title },
         contents: { en: params.message },
         chrome_web_icon: `${PUBLIC_APP_URL}/pwa-192x192.png`,
@@ -643,14 +801,11 @@ async function dispatchPushToAudience(params: {
         osBody.include_subscription_ids = osPlayerIds.slice(0, 2000);
       }
 
-      const osResp = await fetch('https://api.onesignal.com/notifications', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${serverPushConfig.onesignalRestApiKey}`,
-        },
-        body: JSON.stringify(osBody),
-      });
+      const osResp = await fetchOneSignalWithAuthFallback(
+        'https://api.onesignal.com/notifications',
+        osRestKey,
+        { method: 'POST', body: JSON.stringify(osBody) }
+      );
 
       if (osResp.ok) {
         onesignalSent = osPlayerIds.length > 0 ? osPlayerIds.length : 1;
@@ -1593,48 +1748,56 @@ async function startServer() {
     }
   });
 
-  app.get('/api/push/public-config', (_req: Request, res: Response) => {
+  app.get('/api/push/public-config', async (_req: Request, res: Response) => {
     const enabledSubs = Array.from(pushSubscribers.values()).filter((s) => s.enabled);
     const activeCount = enabledSubs.length;
     const webPushSubscriberCount = enabledSubs.filter((s) => Boolean(s.subscription?.endpoint)).length;
-    const cleanRestKey = (
-      process.env.ONESIGNAL_REST_API_KEY ||
-      serverPushConfig.onesignalRestApiKey ||
-      ''
-    ).trim();
-    const hasRestKey = Boolean(cleanRestKey && !cleanRestKey.startsWith('not-set'));
+    const verified = await verifyOneSignalServerConnection();
+    const effectiveSubs = Math.max(activeCount, verified.messageablePlayers ?? verified.players ?? 0);
     res.json({
       pushEnabled: serverPushConfig.pushEnabled,
       pushProvider: serverPushConfig.pushProvider,
       vapidPublicKey: runtimeVapidKeys.publicKey,
-      onesignalAppId: serverPushConfig.onesignalAppId,
+      onesignalAppId: verified.onesignalAppId,
       fcmVapidKey: serverPushConfig.fcmVapidKey === 'not-set' ? '' : serverPushConfig.fcmVapidKey,
-      hasOneSignalRestApiKey: hasRestKey,
-      registeredCount: activeCount,
+      hasOneSignalRestApiKey: verified.hasOneSignalRestApiKey,
+      onesignalKeyVerified: verified.keyVerified,
+      onesignalStatusCode: verified.statusCode,
+      onesignalStatusMessage: verified.statusMessage,
+      onesignalPlayers: verified.messageablePlayers ?? verified.players,
+      registeredCount: effectiveSubs,
       webPushSubscriberCount,
       vapidReady: Boolean(webPushClient && runtimeVapidKeys.publicKey),
     });
   });
 
-  app.get('/api/push/admin-config', (_req: Request, res: Response) => {
+  app.get('/api/push/admin-config', async (_req: Request, res: Response) => {
     const enabledSubs = Array.from(pushSubscribers.values()).filter((s) => s.enabled);
     const activeCount = enabledSubs.length;
     const webPushSubscriberCount = enabledSubs.filter((s) => Boolean(s.subscription?.endpoint)).length;
-    const cleanRestKey = (
-      process.env.ONESIGNAL_REST_API_KEY ||
-      serverPushConfig.onesignalRestApiKey ||
-      ''
-    ).trim();
-    const hasRestKey = Boolean(cleanRestKey && !cleanRestKey.startsWith('not-set'));
+    const verified = await verifyOneSignalServerConnection();
+    const effectiveSubs = Math.max(activeCount, verified.messageablePlayers ?? verified.players ?? 0);
     res.json({
       ok: true,
       pushEnabled: serverPushConfig.pushEnabled,
       pushProvider: serverPushConfig.pushProvider,
-      onesignalAppId: serverPushConfig.onesignalAppId,
-      hasOneSignalRestApiKey: hasRestKey,
-      registeredCount: activeCount,
+      onesignalAppId: verified.onesignalAppId,
+      hasOneSignalRestApiKey: verified.hasOneSignalRestApiKey,
+      onesignalKeyVerified: verified.keyVerified,
+      onesignalStatusCode: verified.statusCode,
+      onesignalStatusMessage: verified.statusMessage,
+      onesignalPlayers: verified.messageablePlayers ?? verified.players,
+      registeredCount: effectiveSubs,
       webPushSubscriberCount,
       vapidReady: Boolean(webPushClient && runtimeVapidKeys.publicKey),
+    });
+  });
+
+  app.get('/api/push/verify', async (_req: Request, res: Response) => {
+    const verified = await verifyOneSignalServerConnection();
+    res.json({
+      ok: verified.keyVerified,
+      ...verified,
     });
   });
 
@@ -1888,18 +2051,19 @@ async function startServer() {
       }
 
       let onesignalSent = 0;
+      const { onesignalAppId: osAppIdSend, onesignalRestApiKey: osRestKeySend } =
+        resolveOneSignalServerCredentials();
       const shouldSendOneSignal =
         (serverPushConfig.pushProvider === 'auto' || serverPushConfig.pushProvider === 'onesignal') &&
-        Boolean(serverPushConfig.onesignalAppId) &&
-        Boolean(serverPushConfig.onesignalRestApiKey) &&
-        !serverPushConfig.onesignalRestApiKey.startsWith('not-set');
+        Boolean(osAppIdSend) &&
+        Boolean(osRestKeySend);
 
       if (shouldSendOneSignal) {
         const osPlayerIds = targetedSubs
           .filter((s) => s.provider === 'onesignal' && s.token)
           .map((s) => s.token);
         const osBody: Record<string, unknown> = {
-          app_id: serverPushConfig.onesignalAppId,
+          app_id: osAppIdSend,
           headings: { en: title },
           contents: { en: message },
           chrome_web_icon: `${PUBLIC_APP_URL}/pwa-192x192.png`,
@@ -1913,14 +2077,11 @@ async function startServer() {
         }
         if (osPlayerIds.length > 0 || (!recipientSubscriberId && !recipientVendorId)) {
           try {
-            const osResp = await fetch('https://api.onesignal.com/notifications', {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Authorization: `Bearer ${serverPushConfig.onesignalRestApiKey}`,
-              },
-              body: JSON.stringify(osBody),
-            });
+            const osResp = await fetchOneSignalWithAuthFallback(
+              'https://api.onesignal.com/notifications',
+              osRestKeySend,
+              { method: 'POST', body: JSON.stringify(osBody) }
+            );
             if (osResp.ok) {
               onesignalSent = osPlayerIds.length > 0 ? osPlayerIds.length : 1;
             }
@@ -1998,17 +2159,14 @@ async function startServer() {
       }
       const subscriptionIds = Array.from(subIdSet).slice(0, 2000);
 
-      const onesignalAppId =
-        (process.env.ONESIGNAL_APP_ID || process.env.VITE_ONESIGNAL_APP_ID || serverPushConfig.onesignalAppId || '').trim();
-      const onesignalRestApiKey =
-        (process.env.ONESIGNAL_REST_API_KEY || serverPushConfig.onesignalRestApiKey || '').trim();
+      const { onesignalAppId, onesignalRestApiKey } = resolveOneSignalServerCredentials();
 
       if (!onesignalAppId) {
-        res.status(500).json({ ok: false, onesignalSent: 0, deliveredCount: 0, error: 'ONESIGNAL_APP_ID is missing on server.' });
+        res.status(500).json({ ok: false, onesignalSent: 0, deliveredCount: 0, errorCode: 'env_var_missing', error: 'ONESIGNAL_APP_ID is missing on server.' });
         return;
       }
-      if (!onesignalRestApiKey || onesignalRestApiKey.startsWith('not-set')) {
-        res.status(500).json({ ok: false, onesignalSent: 0, deliveredCount: 0, error: 'ONESIGNAL_REST_API_KEY is missing on server.' });
+      if (!onesignalRestApiKey) {
+        res.status(500).json({ ok: false, onesignalSent: 0, deliveredCount: 0, errorCode: 'env_var_missing', error: 'ENV_VAR_MISSING: ONESIGNAL_REST_API_KEY is missing on server.' });
         return;
       }
 
@@ -2040,14 +2198,11 @@ async function startServer() {
         osPayload.included_segments = ['Total Subscriptions'];
       }
 
-      const osResp = await fetch('https://api.onesignal.com/notifications', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Key ${onesignalRestApiKey}`,
-        },
-        body: JSON.stringify(osPayload),
-      });
+      const osResp = await fetchOneSignalWithAuthFallback(
+        'https://api.onesignal.com/notifications',
+        onesignalRestApiKey,
+        { method: 'POST', body: JSON.stringify(osPayload) }
+      );
 
       const rawText = await osResp.text();
       let osData: Record<string, unknown> = {};
@@ -2121,16 +2276,12 @@ async function startServer() {
   });
 
   // Complete EGO OLE Push System Endpoints
-  app.get('/api/push/system', (_req: Request, res: Response) => {
+  app.get('/api/push/system', async (_req: Request, res: Response) => {
     try {
       const enabledSubs = Array.from(pushSubscribers.values()).filter((s) => s.enabled);
       const webPushSubscriberCount = enabledSubs.filter((s) => Boolean(s.subscription?.endpoint)).length;
-      const cleanRestKey = (
-        process.env.ONESIGNAL_REST_API_KEY ||
-        serverPushConfig.onesignalRestApiKey ||
-        ''
-      ).trim();
-      const hasRestKey = Boolean(cleanRestKey && !cleanRestKey.startsWith('not-set'));
+      const verified = await verifyOneSignalServerConnection();
+      const effectiveSubs = Math.max(enabledSubs.length, verified.messageablePlayers ?? verified.players ?? 0);
       res.json({
         ok: true,
         templates: pushStore.templates,
@@ -2139,10 +2290,14 @@ async function startServer() {
         config: {
           pushEnabled: serverPushConfig.pushEnabled,
           pushProvider: serverPushConfig.pushProvider,
-          onesignalAppId: serverPushConfig.onesignalAppId,
-          hasOneSignalRestApiKey: hasRestKey,
+          onesignalAppId: verified.onesignalAppId,
+          hasOneSignalRestApiKey: verified.hasOneSignalRestApiKey,
+          onesignalKeyVerified: verified.keyVerified,
+          onesignalStatusCode: verified.statusCode,
+          onesignalStatusMessage: verified.statusMessage,
+          onesignalPlayers: verified.messageablePlayers ?? verified.players,
           fcmVapidKey: serverPushConfig.fcmVapidKey === 'not-set' ? '' : serverPushConfig.fcmVapidKey,
-          registeredCount: enabledSubs.length,
+          registeredCount: effectiveSubs,
           webPushSubscriberCount,
           vapidReady: Boolean(webPushClient && runtimeVapidKeys.publicKey),
         },
@@ -5919,6 +6074,21 @@ async function startServer() {
       ok: false,
       error: err instanceof Error ? err.message : 'Internal Server Error',
     });
+  });
+
+  // Ensure OneSignal service worker at site root always sends proper Service-Worker-Allowed headers in both dev & prod
+  app.get('/OneSignalSDKWorker.js', (_req: Request, res: Response) => {
+    const prodWorker = path.resolve(__dirname, 'dist', 'OneSignalSDKWorker.js');
+    const pubWorker = path.resolve(__dirname, 'public', 'OneSignalSDKWorker.js');
+    const targetWorker = fs.existsSync(prodWorker) ? prodWorker : pubWorker;
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Service-Worker-Allowed', '/');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    if (fs.existsSync(targetWorker)) {
+      res.sendFile(targetWorker);
+    } else {
+      res.send('importScripts("https://cdn.onesignal.com/sdks/web/v16/OneSignalSDK.sw.js");\n');
+    }
   });
 
   if (process.env.NODE_ENV === 'production') {
