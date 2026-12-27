@@ -2,10 +2,14 @@
   "rewrites": [
     {
       "source": "/api/send-push",
-      "destination": "/api/push/send-push"
+      "destination": "/api/push/send"
     },
     {
-      "source": "/((?!assets/|src/|api/|.*\\.[a-zA-Z0-9]+$).*)",
+      "source": "/api/:path*",
+      "destination": "/api/:path*"
+    },
+    {
+      "source": "/((?!assets/|src/|api/|OneSignalSDKWorker\\.js|.*\\.[a-zA-Z0-9]+$).*)",
       "destination": "/index.html"
     }
   ],
@@ -91,6 +95,10 @@
         {
           "key": "Cache-Control",
           "value": "no-cache, no-store, must-revalidate"
+        },
+        {
+          "key": "Content-Type",
+          "value": "application/json; charset=utf-8"
         }
       ]
     }

@@ -47,6 +47,7 @@ import {
   getOneSignalInitState,
   getThisDevicePushStatus,
   historyPushActionApi,
+  PublicPushConfig,
   sanitizePushErrorMessage,
   saveAutoPushSettings,
   schedulePushNotification,
@@ -109,23 +110,14 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
   useEffect(() => {
     onHistoryCountChange?.(history.length);
   }, [history.length, onHistoryCountChange]);
-  const [serverConfig, setServerConfig] = useState<{
-    pushEnabled: boolean;
-    pushProvider: string;
-    onesignalAppId: string;
-    hasOneSignalRestApiKey: boolean;
-    onesignalKeyVerified?: boolean;
-    onesignalStatusCode?: string;
-    onesignalStatusMessage?: string;
-    onesignalPlayers?: number;
-    serverReachable?: boolean;
-    registeredCount?: number;
-    webPushSubscriberCount?: number;
-    vapidReady?: boolean;
-  }>({
+  const [serverConfig, setServerConfig] = useState<PublicPushConfig>({
+    configured: false,
+    appId: '',
     pushEnabled: true,
     pushProvider: 'onesignal',
     onesignalAppId: '999470f4-2962-496c-b7d6-7bf3ccd5b6fc',
+    vapidPublicKey: '',
+    fcmVapidKey: '',
     hasOneSignalRestApiKey: false,
     serverReachable: false,
     registeredCount: 0,
@@ -269,32 +261,35 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
 
   const isPushConnected = Boolean(
     hasLoadedPushStatus &&
-      serverConfig.pushEnabled &&
-      serverConfig.onesignalAppId &&
-      serverConfig.hasOneSignalRestApiKey &&
+      serverConfig.pushEnabled !== false &&
+      (serverConfig.configured === true || serverConfig.hasOneSignalRestApiKey) &&
       serverConfig.onesignalKeyVerified !== false
   );
 
   const pushDisconnectReason = useMemo(() => {
-    if (serverConfig.onesignalStatusMessage && !isPushConnected) {
-      return serverConfig.onesignalStatusMessage;
+    if (isPushConnected) return '';
+    if (serverConfig.routeError) {
+      return `Route/Endpoint error: ${serverConfig.routeError}.`;
     }
-    if (serverConfig.serverReachable === false && !serverConfig.hasOneSignalRestApiKey) {
+    if (serverConfig.serverReachable === false && !serverConfig.hasOneSignalRestApiKey && !serverConfig.configured) {
       return 'Route/Endpoint error: /api/push/public-config did not return valid JSON.';
     }
-    if (!serverConfig.onesignalAppId) {
+    if (serverConfig.onesignalStatusMessage && serverConfig.onesignalKeyVerified === false) {
+      return serverConfig.onesignalStatusMessage;
+    }
+    if (!serverConfig.onesignalAppId && !serverConfig.appId) {
       return 'ENV_VAR_MISSING: Set ONESIGNAL_APP_ID / VITE_ONESIGNAL_APP_ID in Settings > Secrets or Vercel Environment Variables.';
     }
-    if (!serverConfig.hasOneSignalRestApiKey) {
+    if (!serverConfig.hasOneSignalRestApiKey && !serverConfig.configured) {
       return 'ENV_VAR_MISSING: Set ONESIGNAL_REST_API_KEY in Settings > Secrets or Vercel Environment Variables.';
     }
     if (serverConfig.onesignalKeyVerified === false) {
       return 'KEY_VERIFICATION_FAILED: OneSignal rejected the configured REST API key for this App ID.';
     }
-    if (!serverConfig.pushEnabled) {
+    if (serverConfig.pushEnabled === false) {
       return 'Push notifications are currently disabled in server push settings.';
     }
-    return '';
+    return serverConfig.onesignalStatusMessage || 'Push notification service is not connected.';
   }, [serverConfig, isPushConnected]);
 
   const handleSendRealTestPush = async () => {

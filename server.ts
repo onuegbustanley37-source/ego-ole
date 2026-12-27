@@ -769,7 +769,7 @@ async function dispatchPushToAudience(params: {
       }
 
       if (aud === 'all') {
-        osBody.included_segments = ['Total Subscriptions'];
+        osBody.included_segments = ['Subscribed Users', 'Total Subscriptions'];
       } else if (aud === 'buyers') {
         osBody.filters = [{ field: 'tag', key: 'role', relation: '=', value: 'buyer' }];
       } else if (aud === 'vendors') {
@@ -1755,6 +1755,8 @@ async function startServer() {
     const verified = await verifyOneSignalServerConnection();
     const effectiveSubs = Math.max(activeCount, verified.messageablePlayers ?? verified.players ?? 0);
     res.json({
+      configured: true,
+      appId: verified.onesignalAppId,
       pushEnabled: serverPushConfig.pushEnabled,
       pushProvider: serverPushConfig.pushProvider,
       vapidPublicKey: runtimeVapidKeys.publicKey,
@@ -1958,10 +1960,13 @@ async function startServer() {
         typeof body.title === 'string' && body.title.trim()
           ? body.title.trim().slice(0, 140)
           : 'EGO OLE? Market Alert';
-      const message =
-        typeof body.body === 'string' && body.body.trim()
-          ? body.body.trim().slice(0, 500)
+      const rawMsg =
+        typeof body.message === 'string' && body.message.trim()
+          ? body.message.trim()
+          : typeof body.body === 'string' && body.body.trim()
+          ? body.body.trim()
           : '';
+      const message = rawMsg ? rawMsg.slice(0, 500) : '';
       if (!message) {
         res.status(400).json({ error: 'Notification body message is required.' });
         return;
@@ -2073,7 +2078,7 @@ async function startServer() {
         if (osPlayerIds.length > 0) {
           osBody.include_subscription_ids = osPlayerIds.slice(0, 2000);
         } else if (!recipientSubscriberId && !recipientVendorId) {
-          osBody.included_segments = ['Total Subscriptions'];
+          osBody.included_segments = ['Subscribed Users', 'Total Subscriptions'];
         }
         if (osPlayerIds.length > 0 || (!recipientSubscriberId && !recipientVendorId)) {
           try {
@@ -2195,7 +2200,7 @@ async function startServer() {
         const stateName = audience.charAt(0).toUpperCase() + audience.slice(1);
         osPayload.filters = [{ field: 'tag', key: 'state', relation: '=', value: stateName }];
       } else {
-        osPayload.included_segments = ['Total Subscriptions'];
+        osPayload.included_segments = ['Subscribed Users', 'Total Subscriptions'];
       }
 
       const osResp = await fetchOneSignalWithAuthFallback(

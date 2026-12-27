@@ -34,6 +34,8 @@ import {
 } from '../data/pushTemplates';
 
 export interface PublicPushConfig {
+  configured?: boolean;
+  appId?: string;
   pushEnabled: boolean;
   pushProvider: PushProviderMode;
   vapidPublicKey: string;
@@ -48,6 +50,7 @@ export interface PublicPushConfig {
   registeredCount: number;
   webPushSubscriberCount?: number;
   vapidReady?: boolean;
+  routeError?: string;
 }
 
 export interface SubscribePushResult {
@@ -485,16 +488,27 @@ export async function fetchPublicPushConfig(forceRefresh = false): Promise<Publi
     return cachedPublicPushConfig;
   }
 
-  let serverData: Partial<PublicPushConfig> | null = null;
+  let serverData: (Partial<PublicPushConfig> & { configured?: boolean; appId?: string }) | null = null;
+  let fetchError: string | undefined;
+
   try {
     const resp = await fetch('/api/push/public-config', {
       headers: { Accept: 'application/json' },
     });
-    if (resp.ok) {
+    const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+    if (!resp.ok) {
+      fetchError = `HTTP ${resp.status} ${resp.statusText || ''}`.trim();
+    } else if (!contentType.includes('application/json')) {
+      fetchError = `Server returned non-JSON (${contentType || 'empty'})`;
+      console.warn('[PushConfig] Expected application/json from /api/push/public-config, received:', contentType);
+    } else {
       serverData = await safeParsePushJson<Partial<PublicPushConfig> | null>(resp, null);
+      if (!serverData) {
+        fetchError = 'Endpoint returned invalid or unparseable JSON.';
+      }
     }
-  } catch {
-    // Non-fatal on Vercel static hosting where only /api/send-push exists
+  } catch (err) {
+    fetchError = err instanceof Error ? err.message : 'Network error reaching /api/push/public-config';
   }
 
   const supabaseSubs = await fetchSupabasePushSubscriptions();
@@ -505,20 +519,27 @@ export async function fetchPublicPushConfig(forceRefresh = false): Promise<Publi
   );
 
   const merged: PublicPushConfig = {
+    configured: serverData?.configured ?? Boolean(serverData?.hasOneSignalRestApiKey),
+    appId: serverData?.appId || serverData?.onesignalAppId || '',
     pushEnabled: serverData?.pushEnabled ?? true,
     pushProvider: (serverData?.pushProvider as PushProviderMode) || 'onesignal',
     vapidPublicKey: serverData?.vapidPublicKey || '',
-    onesignalAppId: resolveConfiguredOneSignalAppId(serverData?.onesignalAppId),
+    onesignalAppId: resolveConfiguredOneSignalAppId(serverData?.onesignalAppId || serverData?.appId),
     fcmVapidKey: serverData?.fcmVapidKey || '',
-    hasOneSignalRestApiKey: Boolean(serverData?.hasOneSignalRestApiKey),
-    onesignalKeyVerified: serverData?.onesignalKeyVerified,
-    onesignalStatusCode: serverData?.onesignalStatusCode,
-    onesignalStatusMessage: serverData?.onesignalStatusMessage,
+    hasOneSignalRestApiKey: Boolean(serverData?.hasOneSignalRestApiKey || serverData?.configured),
+    onesignalKeyVerified:
+      serverData?.onesignalKeyVerified ??
+      Boolean(serverData?.hasOneSignalRestApiKey || serverData?.configured),
+    onesignalStatusCode:
+      serverData?.onesignalStatusCode || (serverData?.configured ? 'connected' : undefined),
+    onesignalStatusMessage:
+      serverData?.onesignalStatusMessage || (serverData?.configured ? 'Connected' : undefined),
     onesignalPlayers: serverData?.onesignalPlayers,
-    serverReachable: Boolean(serverData),
+    serverReachable: Boolean(serverData && !fetchError),
     registeredCount: realCount,
     webPushSubscriberCount: supabaseSubs.length > 0 ? supabaseSubs.length : realCount,
     vapidReady: serverData?.vapidReady ?? true,
+    routeError: fetchError,
   };
   cachedPublicPushConfig = merged;
   return merged;
@@ -1595,21 +1616,31 @@ async function dispatchViaApiAndLog(params: {
   let errText: string | undefined;
 
   try {
-    const resp = await fetch('/api/send-push', {
+    const payloadBody = JSON.stringify({
+      title: params.title,
+      message: params.message,
+      body: params.message,
+      audience: params.audience,
+      url: targetUrl,
+      targetUrl,
+      imageUrl: params.imageUrl,
+      templateId: params.templateId,
+      subscriptionIds,
+    });
+
+    let resp = await fetch('/api/push/send', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        title: params.title,
-        message: params.message,
-        body: params.message,
-        audience: params.audience,
-        url: targetUrl,
-        targetUrl,
-        imageUrl: params.imageUrl,
-        templateId: params.templateId,
-        subscriptionIds,
-      }),
+      body: payloadBody,
     });
+
+    if (resp.status === 404 || resp.status === 405) {
+      resp = await fetch('/api/send-push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: payloadBody,
+      });
+    }
 
     const data = await safeParsePushJson<Record<string, unknown> | null>(resp, null);
     if (!data) {
@@ -1717,20 +1748,7 @@ export async function fetchPushSystemData(): Promise<{
   templates: PushNotificationTemplate[];
   scheduled: PushLogRecordNormalized[];
   history: PushLogRecordNormalized[];
-  config: {
-    pushEnabled: boolean;
-    pushProvider: string;
-    onesignalAppId: string;
-    hasOneSignalRestApiKey: boolean;
-    onesignalKeyVerified?: boolean;
-    onesignalStatusCode?: string;
-    onesignalStatusMessage?: string;
-    onesignalPlayers?: number;
-    serverReachable?: boolean;
-    registeredCount?: number;
-    webPushSubscriberCount?: number;
-    vapidReady?: boolean;
-  };
+  config: PublicPushConfig;
   error?: string;
 } | null> {
   try {
@@ -1744,23 +1762,29 @@ export async function fetchPushSystemData(): Promise<{
     const scheduled = logs.filter((item) => item.status === 'Scheduled');
     const subCount = Math.max(subscriptions.length, pubConfig?.registeredCount ?? 0);
 
+    const config: PublicPushConfig = pubConfig || {
+      configured: false,
+      appId: resolveConfiguredOneSignalAppId(),
+      pushEnabled: true,
+      pushProvider: 'onesignal',
+      vapidPublicKey: '',
+      fcmVapidKey: '',
+      onesignalAppId: resolveConfiguredOneSignalAppId(),
+      hasOneSignalRestApiKey: false,
+      serverReachable: false,
+      registeredCount: subCount,
+      webPushSubscriberCount: subscriptions.length > 0 ? subscriptions.length : subCount,
+      vapidReady: true,
+    };
+
     return {
       templates,
       scheduled,
       history: logs,
       config: {
-        pushEnabled: pubConfig?.pushEnabled ?? true,
-        pushProvider: pubConfig?.pushProvider || 'onesignal',
-        onesignalAppId: resolveConfiguredOneSignalAppId(pubConfig?.onesignalAppId),
-        hasOneSignalRestApiKey: Boolean(pubConfig?.hasOneSignalRestApiKey),
-        onesignalKeyVerified: pubConfig?.onesignalKeyVerified,
-        onesignalStatusCode: pubConfig?.onesignalStatusCode,
-        onesignalStatusMessage: pubConfig?.onesignalStatusMessage,
-        onesignalPlayers: pubConfig?.onesignalPlayers,
-        serverReachable: Boolean(pubConfig?.serverReachable),
+        ...config,
         registeredCount: subCount,
         webPushSubscriberCount: subscriptions.length > 0 ? subscriptions.length : subCount,
-        vapidReady: pubConfig?.vapidReady ?? true,
       },
     };
   } catch (err) {
@@ -1776,19 +1800,7 @@ export async function fetchPushSystemData(): Promise<{
             templates?: PushNotificationTemplate[];
             scheduled?: PushLogRecordNormalized[];
             history?: PushLogRecordNormalized[];
-            config?: {
-              pushEnabled: boolean;
-              pushProvider: string;
-              onesignalAppId: string;
-              hasOneSignalRestApiKey: boolean;
-              onesignalKeyVerified?: boolean;
-              onesignalStatusCode?: string;
-              onesignalStatusMessage?: string;
-              onesignalPlayers?: number;
-              registeredCount?: number;
-              webPushSubscriberCount?: number;
-              vapidReady?: boolean;
-            };
+            config?: PublicPushConfig;
           } | null>(resp, null);
           if (localData && localData.config) {
             return {
@@ -1810,8 +1822,12 @@ export async function fetchPushSystemData(): Promise<{
       scheduled: [],
       history: [],
       config: {
+        configured: false,
+        appId: resolveConfiguredOneSignalAppId(),
         pushEnabled: true,
         pushProvider: 'onesignal',
+        vapidPublicKey: '',
+        fcmVapidKey: '',
         onesignalAppId: resolveConfiguredOneSignalAppId(),
         hasOneSignalRestApiKey: false,
         onesignalKeyVerified: false,
