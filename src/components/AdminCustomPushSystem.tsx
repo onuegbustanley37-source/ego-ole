@@ -57,6 +57,7 @@ import {
   updateScheduledPushApi,
 } from '../lib/pushNotifications';
 import { useMarket } from '../context/MarketContext';
+import { formatReceiptDateTime } from '../lib/receipt';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 import { Input } from './ui/input';
@@ -100,7 +101,7 @@ export interface AdminCustomPushSystemProps {
 export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
   onHistoryCountChange,
 }) => {
-  const { enablePushNotifications } = useMarket();
+  const { isAdmin, enablePushNotifications } = useMarket();
   const [templates, setTemplates] = useState<PushNotificationTemplate[]>([]);
   const [scheduled, setScheduled] = useState<ScheduledPushRecord[]>([]);
   const [history, setHistory] = useState<ScheduledPushRecord[]>([]);
@@ -562,7 +563,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
         if (res.ok) {
           setStatusMessage({
             type: 'success',
-            text: `Scheduled push updated for ${new Date(isoTarget).toLocaleString()} (${schedStateLabel}, ${schedRepeat}).`,
+            text: `Scheduled push updated for ${formatReceiptDateTime(new Date(isoTarget).getTime())} (${schedStateLabel}, ${schedRepeat}).`,
           });
           setEditingScheduleId(null);
           await loadSystemData();
@@ -589,7 +590,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
             type: 'success',
             text: alreadySent
               ? 'Scheduled time was immediate — dispatched now!'
-              : `Push scheduled for ${new Date(isoTarget).toLocaleString()} · ${schedStateLabel} · Repeat: ${schedRepeat}.`,
+              : `Push scheduled for ${formatReceiptDateTime(new Date(isoTarget).getTime())} · ${schedStateLabel} · Repeat: ${schedRepeat}.`,
           });
           await loadSystemData();
         } else {
@@ -914,6 +915,8 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
       </optgroup>
     </>
   );
+
+  if (!isAdmin) return null;
 
   return (
     <div className="space-y-6 pt-3">
@@ -1858,13 +1861,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                         {item.targetState || audienceToStateLabel(item.audience)}
                       </td>
                       <td className="py-2.5 pr-3 whitespace-nowrap font-mono text-[11px]">
-                        {new Date(item.scheduledFor).toLocaleString([], {
-                          month: 'short',
-                          day: 'numeric',
-                          year: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })}
+                        {formatReceiptDateTime(new Date(item.scheduledFor).getTime())}
                       </td>
                       <td className="py-2.5 pr-3 whitespace-nowrap uppercase text-[10px] font-extrabold text-[#8A6213] dark:text-[#D4AF37]">
                         {item.repeat || 'once'}
@@ -2269,16 +2266,13 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                       </span>
                     </td>
                     <td className="py-3 pr-3 whitespace-nowrap font-mono text-[11px] text-[#555555] dark:text-[#AAAAAA]">
-                      {new Date(
-                        record.status === 'Scheduled'
-                          ? record.scheduledFor
-                          : record.sentAt || record.createdAt
-                      ).toLocaleString([], {
-                        month: 'short',
-                        day: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {formatReceiptDateTime(
+                        new Date(
+                          record.status === 'Scheduled'
+                            ? record.scheduledFor
+                            : record.sentAt || record.createdAt
+                        ).getTime()
+                      )}
                     </td>
                     <td className="py-3 pr-3 text-right whitespace-nowrap font-mono font-black text-xs tabular-nums text-[#8A6213] dark:text-[#D4AF37]">
                       {record.openRate || '—'}

@@ -984,8 +984,8 @@ export async function showServiceWorkerNotificationPreview(params: {
   const reg = await ensurePushServiceWorker();
   const options: NotificationOptions = {
     body: params.body,
-    icon: '/pwa-192x192.png',
-    badge: '/pwa-192x192.png',
+    icon: '/icon-512.png',
+    badge: '/icon-512.png',
     tag: params.tag || 'ego-ole-alert',
     data: { url: canonicalUrl },
   };

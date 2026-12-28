@@ -81,7 +81,7 @@ import {
   buildBuyerDisputeMessage,
   formatSnapshotTimestamp,
 } from '../lib/orderSnapshot';
-import { getUnifiedOrderPaymentState } from '../lib/receipt';
+import { formatReceiptDateTime, getUnifiedOrderPaymentState } from '../lib/receipt';
 import { OrderReceiptModal } from '../components/OrderReceiptModal';
 import { VerifyReceiptBox } from '../components/VerifyReceiptBox';
 import {
@@ -1151,11 +1151,13 @@ export const AdminDashboardPage: React.FC = () => {
       paramTab === 'adverts' ||
       paramTab === 'market_days' ||
       paramTab === 'analytics' ||
-      paramTab === 'notifications' ||
-      paramTab === 'price_plans' ||
-      paramTab === 'settings'
+      paramTab === 'price_plans'
     ) {
       setActiveTab(paramTab);
+    } else if ((paramTab === 'notifications' || paramTab === 'settings') && isAdmin) {
+      setActiveTab(paramTab);
+    } else if ((paramTab === 'notifications' || paramTab === 'settings') && !isAdmin) {
+      setActiveTab('stalls');
     }
     const paramSubTab = searchParams.get('subtab');
     if (paramSubTab === 'pending' || paramSubTab === 'settings' || paramSubTab === 'manage') {
@@ -4143,6 +4145,47 @@ export const AdminDashboardPage: React.FC = () => {
   }
 
   if (!isAdmin) {
+    const requestedDirectTab = (searchParams.get('tab') || '').toLowerCase();
+    const isDirectPushAttempt =
+      requestedDirectTab === 'notifications' || requestedDirectTab === 'push';
+    if (isDirectPushAttempt && (currentVendor || activeActorId || user)) {
+      return (
+        <div className="mx-auto max-w-xl px-4 sm:px-6 py-14">
+          <div className="rounded-2xl border-2 border-[#DC2626] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-6 text-center space-y-4 shadow-lg">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#DC2626]/10 text-[#DC2626]">
+              <Lock className="h-6 w-6" />
+            </div>
+            <h1 className="text-lg font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+              Admin Access Only
+            </h1>
+            <p className="text-sm text-[#475569] dark:text-[#CBD5E1]">
+              Send Push Notification tools are restricted to EGO OLE administrators. Vendors and buyers can manage alerts using Enable Notifications in their own profile.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              {currentVendor ? (
+                <Link to="/vendor/dashboard">
+                  <Button type="button" className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold">
+                    Go to Vendor Dashboard
+                  </Button>
+                </Link>
+              ) : (
+                <Link to="/profile">
+                  <Button type="button" className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold">
+                    Go to Notifications Settings
+                  </Button>
+                </Link>
+              )}
+              <Link to="/">
+                <Button type="button" variant="outline" className="font-bold">
+                  Back to Home
+                </Button>
+              </Link>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
     return (
       <div className="mx-auto max-w-4xl px-4 sm:px-6 py-10">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
@@ -10165,10 +10208,12 @@ export const AdminDashboardPage: React.FC = () => {
                     rawCreated &&
                     typeof rawCreated === 'object' &&
                     typeof rawCreated.toDate === 'function'
-                      ? rawCreated.toDate().toLocaleString('en-NG')
-                      : typeof rawCreated === 'number' || typeof rawCreated === 'string'
-                        ? new Date(rawCreated).toLocaleString('en-NG')
-                        : 'Just now';
+                      ? formatReceiptDateTime(rawCreated.toDate().getTime())
+                      : typeof rawCreated === 'number'
+                        ? formatReceiptDateTime(rawCreated)
+                        : typeof rawCreated === 'string'
+                          ? formatReceiptDateTime(new Date(rawCreated).getTime())
+                          : 'Just now';
 
                   return (
                     <div
@@ -13594,7 +13639,7 @@ export const AdminDashboardPage: React.FC = () => {
         </div>
       )}
 
-      {activeTab === 'notifications' && <AdminNotificationsTab />}
+      {isAdmin && activeTab === 'notifications' && <AdminNotificationsTab />}
 
       {activeTab === 'security' && (
         <AdminSecurityPanel
@@ -13604,7 +13649,7 @@ export const AdminDashboardPage: React.FC = () => {
 
       {activeTab === 'trash' && <AdminTrashBin />}
 
-      {activeTab === 'settings' && (
+      {isAdmin && activeTab === 'settings' && (
         <div className="space-y-6">
           {settingsError && (
             <div
@@ -13621,7 +13666,7 @@ export const AdminDashboardPage: React.FC = () => {
             </div>
           )}
 
-          <AdminPushSettingsCard />
+          {isAdmin && <AdminPushSettingsCard />}
 
           <Card className="p-4 sm:p-6 space-y-5 border-2 border-[#D4AF37]">
             <div className="pb-3 border-b border-[#F5F5F5] dark:border-[#333333]">

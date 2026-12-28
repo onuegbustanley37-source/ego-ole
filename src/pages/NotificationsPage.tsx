@@ -22,9 +22,9 @@ import { Card, CardContent } from '../components/ui/card';
 import { useMarket } from '../context/MarketContext';
 import {
   formatNairaSymbol,
-  formatTimeAgo,
   getNotificationTypeLabel,
 } from '../lib/notifications';
+import { formatReceiptDateTime } from '../lib/receipt';
 import {
   DEFAULT_MARKET_DAY_PICTURES,
   getDefaultCategoryImage,
@@ -473,7 +473,7 @@ export const NotificationsPage: React.FC = () => {
                               )}
                               <span className="inline-flex items-center gap-1 font-mono">
                                 <Clock className="h-3 w-3 text-[#D4AF37]" />
-                                {formatTimeAgo(notif.createdAtMs)}
+                                {formatReceiptDateTime(notif.createdAtMs)}
                               </span>
                             </div>
                           </div>

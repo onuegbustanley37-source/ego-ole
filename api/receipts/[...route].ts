@@ -42,24 +42,51 @@ function generateServerVerificationCode(): string {
   return `${out.slice(0, 4)}-${out.slice(4, 8)}`;
 }
 
+const LAGOS_MONTH_SHORT = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+];
+
 function formatLagosDateTime(ms?: number | null): string {
-  const safeMs = typeof ms === 'number' && ms > 0 ? ms : Date.now();
+  const safeMs =
+    typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : Date.now();
   try {
-    return (
-      new Date(safeMs).toLocaleString('en-NG', {
-        timeZone: 'Africa/Lagos',
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: true,
-      }) + ' WAT'
-    );
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'Africa/Lagos',
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit',
+      hour12: true,
+    }).formatToParts(new Date(safeMs));
+
+    const map: Record<string, string> = {};
+    for (const p of parts) {
+      if (p.type !== 'literal') map[p.type] = p.value;
+    }
+    if (map.day && map.month && map.year && map.hour && map.minute && map.dayPeriod) {
+      return `${map.day} ${map.month} ${map.year}, ${map.hour}:${map.minute} ${map.dayPeriod.toUpperCase()}`;
+    }
   } catch {
-    return new Date(safeMs).toISOString();
+    // Fallback to deterministic UTC+1 formatting
   }
+  const wat = new Date(safeMs + 60 * 60 * 1000);
+  const h24 = wat.getUTCHours();
+  const h12 = h24 % 12 || 12;
+  const min = String(wat.getUTCMinutes()).padStart(2, '0');
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  return `${wat.getUTCDate()} ${LAGOS_MONTH_SHORT[wat.getUTCMonth()]} ${wat.getUTCFullYear()}, ${h12}:${min} ${ampm}`;
 }
 
 function maskPhoneLast4(phone: string): { masked: string; last4: string } {

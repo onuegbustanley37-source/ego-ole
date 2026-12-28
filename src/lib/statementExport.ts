@@ -1,4 +1,5 @@
 import { Order } from '../types/market';
+import { formatReceiptDateTime } from './receipt';
 import {
   formatBankPaymentMethodLabel,
   getOrderGrossSettlementAmount,
@@ -33,7 +34,7 @@ export function downloadTransactionsCsv(params: {
   wallet: VendorWalletMetrics;
 }): void {
   const { vendorName, stallName, orders, wallet } = params;
-  const generatedAt = new Date().toLocaleString('en-NG');
+  const generatedAt = formatReceiptDateTime(Date.now());
   const lines: string[] = [];
 
   lines.push(['EGO OLE MERCHANT TRANSACTION STATEMENT'].map(csvEscape).join(','));
@@ -69,7 +70,7 @@ export function downloadTransactionsCsv(params: {
 
   for (const o of orders) {
     const ts = o.paidAtMs || o.snapshotTimestamp || Date.now();
-    const dateStr = new Date(ts).toISOString().slice(0, 19).replace('T', ' ');
+    const dateStr = formatReceiptDateTime(ts);
     const channel = o.paymentType === 'safe_pay' ? 'Safe Pay Escrow' : 'Direct / WhatsApp';
     const methodLabel =
       o.paymentType === 'safe_pay'

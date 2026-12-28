@@ -56,6 +56,7 @@ import {
   buildVendorMarkedDeliveredMessage,
   formatSnapshotTimestamp,
 } from '../lib/orderSnapshot';
+import { formatReceiptDateTime } from '../lib/receipt';
 import {
   DELIVERY_RESPONSIBILITY_NOTE,
   formatDeliveryTypeDisplay,
@@ -4564,7 +4565,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                           {alert.message}
                         </p>
                         <p className="text-[10px] text-[#777777] dark:text-[#AAAAAA]">
-                          {new Date(alert.createdAtMs).toLocaleString()}
+                          {formatReceiptDateTime(alert.createdAtMs)}
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">

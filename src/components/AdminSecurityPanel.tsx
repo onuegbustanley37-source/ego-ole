@@ -20,6 +20,7 @@ import {
   resolveFakePaymentReportAction,
   runSecurityBackupAction,
 } from '../lib/security';
+import { formatReceiptDateTime } from '../lib/receipt';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
 
@@ -299,7 +300,7 @@ export const AdminSecurityPanel: React.FC<{ adminName?: string }> = ({ adminName
                       Buyer: {r.buyerName} {r.buyerPhone ? `(${r.buyerPhone})` : ''} — {r.reason}
                     </div>
                     <div className="text-[11px] text-[#666666] dark:text-[#999999]">
-                      {new Date(r.createdAtMs).toLocaleString('en-NG')}
+                      {formatReceiptDateTime(r.createdAtMs)}
                       {r.status === 'resolved' && r.resolvedBy ? ` · Resolved by ${r.resolvedBy}` : ''}
                     </div>
                   </div>
@@ -394,7 +395,7 @@ export const AdminSecurityPanel: React.FC<{ adminName?: string }> = ({ adminName
                         {entry.changedByName} ({entry.changedByRole})
                       </td>
                       <td className="py-2 pr-3 whitespace-nowrap text-[#666666]">
-                        {new Date(entry.createdAtMs).toLocaleString('en-NG')}
+                        {formatReceiptDateTime(entry.createdAtMs)}
                       </td>
                       <td className="py-2 text-right">
                         <button
@@ -460,7 +461,7 @@ export const AdminSecurityPanel: React.FC<{ adminName?: string }> = ({ adminName
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="text-[11px] text-[#777777] whitespace-nowrap">
-                      {new Date(log.createdAtMs).toLocaleString('en-NG')}
+                      {formatReceiptDateTime(log.createdAtMs)}
                     </span>
                     <button
                       type="button"
@@ -500,7 +501,7 @@ export const AdminSecurityPanel: React.FC<{ adminName?: string }> = ({ adminName
                   <span className="text-[#666666]">({b.trigger}, {(b.sizeBytes / 1024).toFixed(1)} KB)</span>
                 </div>
                 <span className="text-[11px] text-[#777777]">
-                  {new Date(b.createdAtMs).toLocaleString('en-NG')}
+                  {formatReceiptDateTime(b.createdAtMs)}
                 </span>
               </div>
             ))}

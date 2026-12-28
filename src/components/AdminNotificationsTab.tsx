@@ -15,9 +15,9 @@ import {
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import {
-  formatTimeAgo,
   getNotificationTypeLabel,
 } from '../lib/notifications';
+import { formatReceiptDateTime } from '../lib/receipt';
 import { NotificationTargetAudience } from '../types/market';
 import { Button } from './ui/button';
 import { Card } from './ui/card';
@@ -106,12 +106,16 @@ export const AdminNotificationsTab: React.FC = () => {
   const targetMarket = markets.find((m) => m.id === selectedMarketId);
   const targetStall = stalls.find((s) => s.id === selectedStallId);
 
-  const liveAudienceLabel =
+    const liveAudienceLabel =
     targetAudience === 'all'
       ? 'All EGO OLE? Users'
       : targetAudience === 'market'
         ? `Users following ${targetMarket?.name || 'Selected Market'}`
         : `Followers of ${targetStall?.stallName || 'Selected Vendor'}`;
+
+  if (!isAdmin) {
+    return null;
+  }
 
   const handleBroadcastSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -351,7 +355,7 @@ export const AdminNotificationsTab: React.FC = () => {
                       {n.sendApp ? n.appSentCount : 0}
                     </td>
                     <td className="py-3 text-right whitespace-nowrap font-mono text-[#555555] dark:text-[#CCCCCC]">
-                      {formatTimeAgo(n.createdAtMs)}
+                      {formatReceiptDateTime(n.createdAtMs)}
                     </td>
                   </tr>
                 );

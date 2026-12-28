@@ -4596,6 +4596,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   ]);
 
   const sendTestPushNotification = useCallback(async () => {
+    if (!isAdmin) {
+      throw new Error('Only administrators can send push notifications.');
+    }
     await sendServerPushNotification({
       title: 'EGO OLE? Live Market Test',
       body: 'Live Southeast market prices and notifications are active.',
@@ -4603,7 +4606,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       tag: 'ego_ole_test_push',
       isTestPush: true,
     });
-  }, []);
+  }, [isAdmin]);
 
   const isPushEnabledForUser = useMemo(
     () => Boolean(userNotificationPrefs.pushOptIn && notificationPermission === 'granted'),

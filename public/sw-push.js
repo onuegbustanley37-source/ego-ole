@@ -68,12 +68,12 @@ self.addEventListener('push', function (event) {
   const icon =
     payload.icon ||
     notificationObj.icon ||
-    '/pwa-192x192.png';
+    '/icon-512.png';
 
   const badge =
     payload.badge ||
     notificationObj.badge ||
-    '/pwa-192x192.png';
+    '/icon-512.png';
 
   const image =
     payload.image ||

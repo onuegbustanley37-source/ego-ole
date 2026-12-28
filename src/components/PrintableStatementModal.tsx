@@ -16,6 +16,7 @@ import {
   VendorTrustSummary,
   VendorWalletMetrics,
 } from '../lib/trustAndWallet';
+import { formatReceiptDateTime } from '../lib/receipt';
 import { downloadTransactionsCsv, resolveEscrowStatusLabel } from '../lib/statementExport';
 
 interface PrintableStatementModalProps {
@@ -41,10 +42,7 @@ export const PrintableStatementModal: React.FC<PrintableStatementModalProps> = (
   wallet,
   orders,
 }) => {
-  const generatedAt = new Date().toLocaleString('en-NG', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+  const generatedAt = formatReceiptDateTime(Date.now());
 
   const handlePrintPdf = () => {
     window.print();
@@ -166,11 +164,7 @@ export const PrintableStatementModal: React.FC<PrintableStatementModalProps> = (
                 ) : (
                   orders.map((ord) => {
                     const ts = ord.paidAtMs || ord.snapshotTimestamp || Date.now();
-                    const dateLabel = new Date(ts).toLocaleDateString('en-NG', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                    });
+                    const dateLabel = formatReceiptDateTime(ts);
                     return (
                       <tr key={ord.id} className="hover:bg-[#F8FAFC]">
                         <td className="py-2.5 px-3 whitespace-nowrap text-[#475569] tabular-nums">

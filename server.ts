@@ -759,8 +759,10 @@ async function dispatchPushToAudience(params: {
         app_id: osAppId,
         headings: { en: params.title },
         contents: { en: params.message },
-        chrome_web_icon: `${PUBLIC_APP_URL}/pwa-192x192.png`,
-        chrome_web_badge: `${PUBLIC_APP_URL}/pwa-192x192.png`,
+        large_icon: `${PUBLIC_APP_URL}/icon-512.png`,
+        chrome_web_icon: `${PUBLIC_APP_URL}/icon-512.png`,
+        chrome_web_badge: `${PUBLIC_APP_URL}/icon-512.png`,
+        firefox_icon: `${PUBLIC_APP_URL}/icon-512.png`,
         url: targetUrl,
       };
       if (params.imageUrl && params.imageUrl.trim().startsWith('http')) {
@@ -839,8 +841,8 @@ async function dispatchPushToAudience(params: {
     const webPushPayload = JSON.stringify({
       title: params.title,
       body: params.message,
-      icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
+      icon: '/icon-512.png',
+      badge: '/icon-512.png',
       image: params.imageUrl,
       path: relPath,
       url: targetUrl,
@@ -2006,8 +2008,8 @@ async function startServer() {
       const webPushPayload = JSON.stringify({
         title,
         body: message,
-        icon: '/pwa-192x192.png',
-        badge: '/pwa-192x192.png',
+        icon: '/icon-512.png',
+        badge: '/icon-512.png',
         image,
         path: relPath,
         url: targetUrl,
@@ -2071,8 +2073,10 @@ async function startServer() {
           app_id: osAppIdSend,
           headings: { en: title },
           contents: { en: message },
-          chrome_web_icon: `${PUBLIC_APP_URL}/pwa-192x192.png`,
-          chrome_web_badge: `${PUBLIC_APP_URL}/pwa-192x192.png`,
+          large_icon: `${PUBLIC_APP_URL}/icon-512.png`,
+          chrome_web_icon: `${PUBLIC_APP_URL}/icon-512.png`,
+          chrome_web_badge: `${PUBLIC_APP_URL}/icon-512.png`,
+          firefox_icon: `${PUBLIC_APP_URL}/icon-512.png`,
           url: targetUrl,
         };
         if (osPlayerIds.length > 0) {
@@ -2180,8 +2184,10 @@ async function startServer() {
         target_channel: 'push',
         headings: { en: title },
         contents: { en: message },
-        chrome_web_icon: `${PUBLIC_APP_URL}/pwa-192x192.png`,
-        chrome_web_badge: `${PUBLIC_APP_URL}/pwa-192x192.png`,
+        large_icon: `${PUBLIC_APP_URL}/icon-512.png`,
+        chrome_web_icon: `${PUBLIC_APP_URL}/icon-512.png`,
+        chrome_web_badge: `${PUBLIC_APP_URL}/icon-512.png`,
+        firefox_icon: `${PUBLIC_APP_URL}/icon-512.png`,
         url: targetUrl,
         priority: 10,
         ttl: 259200,
@@ -5501,24 +5507,51 @@ async function startServer() {
     return `${out.slice(0, 4)}-${out.slice(4, 8)}`;
   }
 
+  const LAGOS_MONTH_SHORT_SERVER = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
   function formatLagosDateTimeServer(ms?: number | null): string {
-    const safeMs = typeof ms === 'number' && ms > 0 ? ms : Date.now();
+    const safeMs =
+      typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? ms : Date.now();
     try {
-      return (
-        new Date(safeMs).toLocaleString('en-NG', {
-          timeZone: 'Africa/Lagos',
-          day: 'numeric',
-          month: 'short',
-          year: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-          second: '2-digit',
-          hour12: true,
-        }) + ' WAT'
-      );
+      const parts = new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Africa/Lagos',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+      }).formatToParts(new Date(safeMs));
+
+      const map: Record<string, string> = {};
+      for (const p of parts) {
+        if (p.type !== 'literal') map[p.type] = p.value;
+      }
+      if (map.day && map.month && map.year && map.hour && map.minute && map.dayPeriod) {
+        return `${map.day} ${map.month} ${map.year}, ${map.hour}:${map.minute} ${map.dayPeriod.toUpperCase()}`;
+      }
     } catch {
-      return new Date(safeMs).toISOString();
+      // Fallback to deterministic UTC+1 formatting
     }
+    const wat = new Date(safeMs + 60 * 60 * 1000);
+    const h24 = wat.getUTCHours();
+    const h12 = h24 % 12 || 12;
+    const min = String(wat.getUTCMinutes()).padStart(2, '0');
+    const ampm = h24 >= 12 ? 'PM' : 'AM';
+    return `${wat.getUTCDate()} ${LAGOS_MONTH_SHORT_SERVER[wat.getUTCMonth()]} ${wat.getUTCFullYear()}, ${h12}:${min} ${ampm}`;
   }
 
   function maskReceiptPhoneLast4(phone: string): { masked: string; last4: string } {

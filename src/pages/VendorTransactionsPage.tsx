@@ -18,6 +18,7 @@ import {
   getVendorWalletMetrics,
 } from '../lib/trustAndWallet';
 import { downloadTransactionsCsv, resolveEscrowStatusLabel } from '../lib/statementExport';
+import { formatReceiptDateTime } from '../lib/receipt';
 import { formatNaira } from '../lib/utils';
 import { PrintableStatementModal } from '../components/PrintableStatementModal';
 import {
@@ -329,11 +330,7 @@ export const VendorTransactionsPage: React.FC = () => {
                 <tbody className="divide-y divide-[#E2E8F0] dark:divide-[#262626]">
                   {filteredOrders.map((ord) => {
                     const ts = ord.paidAtMs || ord.snapshotTimestamp || Date.now();
-                    const dateStr = new Date(ts).toLocaleDateString('en-NG', {
-                      day: '2-digit',
-                      month: 'short',
-                      year: 'numeric',
-                    });
+                    const dateStr = formatReceiptDateTime(ts);
                     const statusLabel = resolveEscrowStatusLabel(ord);
                     const isReleased = statusLabel === 'Released to Vendor';
                     const isDisputed = statusLabel === 'On Hold (Disputed)';
@@ -392,11 +389,7 @@ export const VendorTransactionsPage: React.FC = () => {
             <div className="md:hidden space-y-3">
               {filteredOrders.map((ord) => {
                 const ts = ord.paidAtMs || ord.snapshotTimestamp || Date.now();
-                const dateStr = new Date(ts).toLocaleDateString('en-NG', {
-                  day: '2-digit',
-                  month: 'short',
-                  year: 'numeric',
-                });
+                const dateStr = formatReceiptDateTime(ts);
                 return (
                   <div
                     key={ord.id}

@@ -1,3 +1,4 @@
+import { formatReceiptDateTime } from './receipt';
 import { formatNaira } from './utils';
 
 export interface PriceSnapshot {
@@ -59,14 +60,7 @@ export function createAndSavePriceSnapshot(params: {
 }
 
 export function formatSnapshotTimestamp(ms: number): string {
-  try {
-    return new Date(ms).toLocaleString('en-NG', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    });
-  } catch {
-    return new Date(ms).toISOString();
-  }
+  return formatReceiptDateTime(ms);
 }
 
 function formatItemWithSize(itemName: string, sizeLabel?: string): string {

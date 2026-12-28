@@ -34,7 +34,6 @@ export const AlertsDialog: React.FC = () => {
     notificationPermission,
     enablePushNotifications,
     disablePushNotifications,
-    sendTestPushNotification,
     isPushEnabledForUser,
   } = useMarket();
 
@@ -117,16 +116,7 @@ export const AlertsDialog: React.FC = () => {
                     ).catch(() => undefined)
                   }
                 >
-                  {isPushEnabledForUser ? 'Turn OFF' : 'Enable Push'}
-                </Button>
-              )}
-              {isPushEnabledForUser && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void sendTestPushNotification().catch(() => undefined)}
-                >
-                  Send Test Push
+                  {isPushEnabledForUser ? 'Turn OFF' : 'Enable Notifications'}
                 </Button>
               )}
             </div>

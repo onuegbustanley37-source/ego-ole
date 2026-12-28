@@ -10,6 +10,7 @@ import { AdminCustomPushSystem } from './AdminCustomPushSystem';
 
 export const AdminPushSettingsCard: React.FC = () => {
   const {
+    isAdmin,
     pushSettings,
     updatePushSettings,
     sendTestPushNotification,
@@ -87,6 +88,10 @@ export const AdminPushSettingsCard: React.FC = () => {
       setTesting(false);
     }
   };
+
+  if (!isAdmin) {
+    return null;
+  }
 
   return (
     <>

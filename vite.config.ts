@@ -63,6 +63,7 @@ export default defineConfig(({ command, mode }) => {
         registerType: 'prompt',
         manifest: false,
         includeAssets: [
+          'icon-512.png',
           'my-uploaded-logo.png',
           'logo.png',
           'logo-512.png',

@@ -12,7 +12,6 @@ import {
   MapPin,
   MessageCircle,
   Save,
-  Send,
   Store,
   User,
 } from 'lucide-react';
@@ -74,7 +73,6 @@ export const ProfileNotificationsPage: React.FC = () => {
     notificationPermission,
     enablePushNotifications,
     disablePushNotifications,
-    sendTestPushNotification,
     isPushEnabledForUser,
   } = useMarket();
 
@@ -219,7 +217,7 @@ export const ProfileNotificationsPage: React.FC = () => {
             className="shrink-0"
           >
             <Bell className="h-4 w-4" />
-            <span>Allow Browser Alerts</span>
+            <span>Enable Notifications</span>
           </Button>
         )}
       </div>
@@ -271,7 +269,7 @@ export const ProfileNotificationsPage: React.FC = () => {
               type="button"
               role="switch"
               aria-checked={isPushEnabledForUser}
-              aria-label="Toggle Outside-App Push Notifications"
+              aria-label="Enable or Disable Push Notifications"
               disabled={pushToggleBusy || notificationPermission === 'unsupported'}
               onClick={() => void handleTogglePushSwitch()}
               className={`min-h-[42px] px-4 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
@@ -283,20 +281,9 @@ export const ProfileNotificationsPage: React.FC = () => {
               {pushToggleBusy
                 ? 'Updating...'
                 : isPushEnabledForUser
-                  ? 'Push ON (Turn OFF)'
-                  : 'Push OFF (Turn ON)'}
+                  ? 'Notifications Enabled (Turn OFF)'
+                  : 'Enable Notifications'}
             </button>
-            {isPushEnabledForUser && (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => void sendTestPushNotification()}
-                className="min-h-[42px] text-xs font-bold"
-              >
-                <Send className="h-3.5 w-3.5" />
-                <span>Test Push</span>
-              </Button>
-            )}
           </div>
         </CardContent>
       </Card>
