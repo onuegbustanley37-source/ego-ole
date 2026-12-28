@@ -605,7 +605,7 @@ export const AdminDashboardPage: React.FC = () => {
       : dt.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
   }, [effectiveLastSavedIso]);
   const [orderDisputeFilter, setOrderDisputeFilter] = useState<
-    'all' | 'disputed' | 'held' | 'released' | 'completed' | 'archived'
+    'all' | 'direct_pay' | 'suspect' | 'disputed' | 'held' | 'released' | 'completed' | 'archived'
   >('all');
   const [orderDisputeBusyId, setOrderDisputeBusyId] = useState<string | null>(null);
   const [orderArchiveBusyId, setOrderArchiveBusyId] = useState<string | null>(null);
@@ -3462,14 +3462,35 @@ export const AdminDashboardPage: React.FC = () => {
     [orders]
   );
 
+  const directPayOrders = useMemo(
+    () => orders.filter((o) => o.paymentType === 'direct'),
+    [orders]
+  );
+
+  const allActiveOrders = useMemo(
+    () =>
+      orders.filter(
+        (o) => (o.paymentType === 'safe_pay' || o.paymentType === 'direct') && !isSafePayArchived(o)
+      ),
+    [orders, adminArchivedRegistry]
+  );
+
   const activeSafePayOrders = useMemo(
     () => safePayOrders.filter((o) => !isSafePayArchived(o)),
     [safePayOrders, adminArchivedRegistry]
   );
 
   const archivedSafePayOrders = useMemo(
-    () => safePayOrders.filter((o) => isSafePayArchived(o)),
-    [safePayOrders, adminArchivedRegistry]
+    () =>
+      orders.filter(
+        (o) => (o.paymentType === 'safe_pay' || o.paymentType === 'direct') && isSafePayArchived(o)
+      ),
+    [orders, adminArchivedRegistry]
+  );
+
+  const suspectTellerOrders = useMemo(
+    () => allActiveOrders.filter((o) => Boolean(o.tellerSuspect)),
+    [allActiveOrders]
   );
 
   const disputedOrders = useMemo(
@@ -3486,21 +3507,28 @@ export const AdminDashboardPage: React.FC = () => {
     if (orderDisputeFilter === 'archived') {
       return archivedSafePayOrders;
     }
+    if (orderDisputeFilter === 'suspect') {
+      return suspectTellerOrders;
+    }
+    if (orderDisputeFilter === 'direct_pay') {
+      return directPayOrders.filter((o) => !isSafePayArchived(o));
+    }
     if (orderDisputeFilter === 'disputed') {
       return activeSafePayOrders.filter(
         (o) => o.deliveryStatus === 'disputed' || o.escrowStatus === 'on_hold_dispute'
       );
     }
     if (orderDisputeFilter === 'released') {
-      return activeSafePayOrders.filter(
+      return allActiveOrders.filter(
         (o) => o.deliveryStatus === 'confirmed_by_buyer' || o.escrowStatus === 'released'
       );
     }
     if (orderDisputeFilter === 'completed') {
-      return activeSafePayOrders.filter(
+      return allActiveOrders.filter(
         (o) =>
           o.deliveryStatus === 'confirmed_by_buyer' ||
           o.escrowStatus === 'released' ||
+          o.status === 'completed' ||
           o.status === 'cancelled'
       );
     }
@@ -3514,8 +3542,15 @@ export const AdminDashboardPage: React.FC = () => {
           o.status !== 'cancelled'
       );
     }
-    return activeSafePayOrders;
-  }, [activeSafePayOrders, archivedSafePayOrders, orderDisputeFilter]);
+    return allActiveOrders;
+  }, [
+    allActiveOrders,
+    activeSafePayOrders,
+    directPayOrders,
+    suspectTellerOrders,
+    archivedSafePayOrders,
+    orderDisputeFilter,
+  ]);
 
   const filteredPlanPayments = useMemo(() => {
     if (paymentFilter === 'archived') return archivedPlanPayments;
@@ -10310,14 +10345,21 @@ export const AdminDashboardPage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-lg sm:text-xl font-extrabold flex items-center gap-2">
                 <ShieldCheck className="h-5 w-5 text-[#D4AF37]" />
-                Safe Pay Escrow Orders &amp; Buyer Disputes ({safePayOrders.length})
+                SafePay, Direct Pay &amp; Teller Flags ({allActiveOrders.length})
               </h2>
-              <span className="rounded bg-[#DC2626] px-2.5 py-1 text-xs font-extrabold text-[#FFFFFF]">
-                {disputedOrders.length} Active Dispute{disputedOrders.length === 1 ? '' : 's'}
-              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                {suspectTellerOrders.length > 0 && (
+                  <span className="rounded bg-[#DC2626] px-2.5 py-1 text-xs font-extrabold text-[#FFFFFF]">
+                    {suspectTellerOrders.length} SUSPECT Teller{suspectTellerOrders.length === 1 ? '' : 's'}
+                  </span>
+                )}
+                <span className="rounded bg-[#D4AF37] px-2.5 py-1 text-xs font-extrabold text-[#0A0A0A]">
+                  {disputedOrders.length} Dispute{disputedOrders.length === 1 ? '' : 's'}
+                </span>
+              </div>
             </div>
             <p className="text-xs text-[#F5F5F5]/85">
-              Verify buyer receipts, confirm Bank Transfer payments into EGO OLE account to turn receipts green (PAID - IN ESCROW), and manage disputes.
+              Inspect bank tellers, review SUSPECT flags, confirm SafePay alerts into EGO OLE holding (PAID - HELD BY EGO OLE), and track Direct Pay orders.
             </p>
           </Card>
 
@@ -10327,11 +10369,16 @@ export const AdminDashboardPage: React.FC = () => {
             <div className="flex flex-wrap gap-2">
               {(
                 [
-                  { id: 'all', label: `Active View (${activeSafePayOrders.length})` },
+                  { id: 'all', label: `All Orders (${allActiveOrders.length})` },
+                  { id: 'suspect', label: `SUSPECT Flags (${suspectTellerOrders.length})` },
+                  {
+                    id: 'direct_pay',
+                    label: `Direct Pay (${directPayOrders.filter((o) => !isSafePayArchived(o)).length})`,
+                  },
                   { id: 'disputed', label: `Disputed (${disputedOrders.length})` },
                   {
                     id: 'held',
-                    label: `In Escrow (${
+                    label: `SafePay Escrow (${
                       activeSafePayOrders.filter(
                         (o) =>
                           o.deliveryStatus !== 'disputed' &&
@@ -10345,7 +10392,7 @@ export const AdminDashboardPage: React.FC = () => {
                   {
                     id: 'released',
                     label: `Released (${
-                      activeSafePayOrders.filter(
+                      allActiveOrders.filter(
                         (o) =>
                           o.deliveryStatus === 'confirmed_by_buyer' ||
                           o.escrowStatus === 'released'
@@ -10355,10 +10402,11 @@ export const AdminDashboardPage: React.FC = () => {
                   {
                     id: 'completed',
                     label: `Completed (${
-                      activeSafePayOrders.filter(
+                      allActiveOrders.filter(
                         (o) =>
                           o.deliveryStatus === 'confirmed_by_buyer' ||
                           o.escrowStatus === 'released' ||
+                          o.status === 'completed' ||
                           o.status === 'cancelled'
                       ).length
                     })`,
@@ -10472,6 +10520,20 @@ export const AdminDashboardPage: React.FC = () => {
                               {ord.orderCode}
                             </span>
                             <span
+                              className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded ${
+                                ord.paymentType === 'direct'
+                                  ? 'bg-[#1D4ED8] text-[#FFFFFF]'
+                                  : 'bg-[#14532D] text-[#D4AF37]'
+                              }`}
+                            >
+                              {ord.paymentType === 'direct' ? 'Direct Pay' : 'SafePay'}
+                            </span>
+                            {ord.tellerSuspect && (
+                              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-[#DC2626] text-[#FFFFFF]">
+                                SUSPECT TELLER
+                              </span>
+                            )}
+                            <span
                               className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded"
                               style={{
                                 backgroundColor: paymentState.badgeBg,
@@ -10488,7 +10550,13 @@ export const AdminDashboardPage: React.FC = () => {
                             {ord.itemName} ({sizeDisplay}) × {ord.quantity} — {ord.stallName}
                           </p>
                           <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/85">
-                            Buyer: {ord.buyerName} ({ord.buyerPhone}) · Vendor Phone: {ord.vendorPhone} ·{' '}
+                            Buyer: {ord.buyerName} ({ord.buyerAccountPhone || ord.buyerPhone || 'No phone'})
+                            {ord.buyerAccountPhone &&
+                            ord.buyerPhone &&
+                            ord.buyerAccountPhone !== ord.buyerPhone
+                              ? ` [Checkout Phone: ${ord.buyerPhone}]`
+                              : ''}{' '}
+                            · Vendor Phone: {ord.vendorPhone || '—'} ·{' '}
                             {ord.snapshotTimestamp
                               ? formatSnapshotTimestamp(ord.snapshotTimestamp)
                               : 'Recent'}
@@ -10505,10 +10573,59 @@ export const AdminDashboardPage: React.FC = () => {
                             {formatNaira(ord.totalAmount)}
                           </p>
                           <p className="text-[10px] font-bold uppercase text-[#333333] dark:text-[#F5F5F5]/75">
-                            {paymentState.isPaid ? 'Total Held / Verified' : 'Awaiting Bank Alert'}
+                            {paymentState.isPaid
+                              ? ord.paymentType === 'direct'
+                                ? 'Confirmed by Vendor'
+                                : 'Held by EGO OLE'
+                              : 'Awaiting Bank Alert'}
                           </p>
                         </div>
                       </div>
+
+                      {ord.tellerSuspect && (
+                        <div
+                          role="alert"
+                          className="rounded-lg border-2 border-[#DC2626] bg-[#FEF2F2] dark:bg-[#450A0A]/50 p-3 space-y-1.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-xs font-black uppercase tracking-wider text-[#991B1B] dark:text-[#FCA5A5]">
+                              SUSPECT BANK TELLER FLAGGED — MANUAL ADMIN REVIEW REQUIRED
+                            </span>
+                            <span className="text-[10px] font-bold text-[#7F1D1D] dark:text-[#FECACA]">
+                              Never auto-rejected
+                            </span>
+                          </div>
+                          {Array.isArray(ord.tellerFlagReasons) && ord.tellerFlagReasons.length > 0 && (
+                            <ul className="list-disc pl-4 text-xs font-semibold text-[#7F1D1D] dark:text-[#FECACA] space-y-0.5">
+                              {ord.tellerFlagReasons.map((reason, rIdx) => (
+                                <li key={`${ord.id}-flag-${rIdx}`}>{reason}</li>
+                              ))}
+                            </ul>
+                          )}
+                          {ord.tellerOcrData && (
+                            <div className="text-[11px] font-mono text-[#7F1D1D] dark:text-[#FECACA] pt-1 border-t border-[#DC2626]/20 flex flex-wrap gap-x-4 gap-y-1">
+                              {typeof ord.tellerOcrData.amount === 'number' && (
+                                <span>OCR Amt: {formatNaira(ord.tellerOcrData.amount)}</span>
+                              )}
+                              {ord.tellerOcrData.dateText && (
+                                <span>OCR Date: {ord.tellerOcrData.dateText}</span>
+                              )}
+                              {ord.tellerOcrData.recipientName && (
+                                <span>Recipient: {ord.tellerOcrData.recipientName}</span>
+                              )}
+                              {ord.tellerOcrData.recipientAccount && (
+                                <span>Acct: {ord.tellerOcrData.recipientAccount}</span>
+                              )}
+                              {ord.tellerOcrData.narration && (
+                                <span>Narration: {ord.tellerOcrData.narration}</span>
+                              )}
+                              {ord.tellerOcrData.duplicateOrderCode && (
+                                <span>Duplicate of: {ord.tellerOcrData.duplicateOrderCode}</span>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       {(ord.receiptImageUrl || ord.directPayStatus === 'receipt_uploaded') && (
                         <div className="rounded-lg border border-[#EAB308]/50 bg-[#FEFCE8] dark:bg-[#2A2006]/40 p-2.5 flex flex-wrap items-center gap-3">
@@ -10534,7 +10651,9 @@ export const AdminDashboardPage: React.FC = () => {
                             </p>
                             {!paymentState.isPaid && (
                               <p className="text-[11px] text-[#854D0E] dark:text-[#FEF08A]">
-                                Verify bank alert in EGO OLE account before confirming payment.
+                                {ord.paymentType === 'direct'
+                                  ? 'Direct Pay order — vendor confirms bank alert directly.'
+                                  : 'Verify bank alert in EGO OLE account before confirming payment.'}
                               </p>
                             )}
                           </div>
@@ -10559,7 +10678,7 @@ export const AdminDashboardPage: React.FC = () => {
                             View Receipt / QR
                           </Button>
 
-                          {!paymentState.isPaid && (
+                          {ord.paymentType === 'safe_pay' && !paymentState.isPaid && (
                             <Button
                               type="button"
                               size="sm"
@@ -10571,7 +10690,7 @@ export const AdminDashboardPage: React.FC = () => {
                                 try {
                                   await adminConfirmSafePayPayment(ord.id);
                                   setOrderDisputeMsg(
-                                    `Order ${ord.orderCode} confirmed! Status is now PAID - IN ESCROW (green receipt ready).`
+                                    `Order ${ord.orderCode} confirmed! Status is now PAID - HELD BY EGO OLE.`
                                   );
                                 } catch (err) {
                                   setOrderDisputeError(
@@ -10586,7 +10705,7 @@ export const AdminDashboardPage: React.FC = () => {
                               className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold text-xs"
                             >
                               <Check className="h-3.5 w-3.5" />
-                              Confirm Payment Received (PAID - IN ESCROW)
+                              Confirm Payment Received (PAID - HELD BY EGO OLE)
                             </Button>
                           )}
 

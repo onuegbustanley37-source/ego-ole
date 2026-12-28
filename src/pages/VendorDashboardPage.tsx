@@ -4624,7 +4624,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     No release goods based on WhatsApp picture. Confirm PAID here or verify code.
                   </p>
                   <p className="text-[#7F1D1D] dark:text-[#FECACA] mt-0.5">
-                    Always check that the order badge below says PAID - IN ESCROW (green) or enter the Verification Code below before handing over goods.
+                    Always check that the order badge below says PAID - HELD BY EGO OLE (green) or enter the Verification Code below before handing over goods.
                   </p>
                 </div>
               </div>
@@ -4666,10 +4666,14 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                     .filter((ord) => {
                       const q = orderSearchQuery.trim().toLowerCase();
                       if (!q) return true;
+                      const isPaid = getUnifiedOrderPaymentState(ord).isPaid;
+                      const searchablePhone = isPaid
+                        ? (ord.buyerPhone || '').toLowerCase()
+                        : (ord.buyerPhone || '').replace(/\D/g, '').slice(-4);
                       return (
                         ord.orderCode.toLowerCase().includes(q) ||
                         (ord.buyerName || '').toLowerCase().includes(q) ||
-                        (ord.buyerPhone || '').toLowerCase().includes(q) ||
+                        searchablePhone.includes(q) ||
                         (ord.itemName || '').toLowerCase().includes(q)
                       );
                     })
@@ -4780,7 +4784,12 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                             </p>
                             <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/85">
                               Buyer: {ord.buyerName}
-                              {ord.buyerPhone ? ` · Phone: ${ord.buyerPhone}` : ''} ·{' '}
+                              {ord.buyerPhone
+                                ? paymentState.isPaid
+                                  ? ` · Phone: ${ord.buyerPhone}`
+                                  : ` · Phone: **** ${ord.buyerPhone.replace(/\D/g, '').slice(-4)} (Locked until paid)`
+                                : ''}{' '}
+                              ·{' '}
                               {ord.snapshotTimestamp
                                 ? formatSnapshotTimestamp(ord.snapshotTimestamp)
                                 : 'Just now'}
@@ -4851,21 +4860,37 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                             </div>
                           )}
                           <div className="sm:col-span-2 flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#F5F5F5] dark:border-[#222222]">
-                            <span className="text-xs font-semibold text-[#0A0A0A] dark:text-[#F5F5F5]">
-                              <strong>Phone:</strong> {ord.buyerPhone || 'Not provided'}
-                            </span>
-                            <a
-                              href={formatWhatsAppUrl(
-                                hasBuyerWhatsAppPhone ? ord.buyerPhone : '',
-                                `Hello ${ord.buyerName}, regarding your EGO OLE Order ${ord.orderCode} (${ord.itemName}, ${resolvedOrderDeliveryLabel}, Total ${formatNaira(ord.totalAmount)}).`
-                              )}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-[11px] font-extrabold"
-                            >
-                              <MessageCircle className="h-3.5 w-3.5" />
-                              WhatsApp Buyer
-                            </a>
+                            {paymentState.isPaid ? (
+                              <>
+                                <span className="text-xs font-semibold text-[#0A0A0A] dark:text-[#F5F5F5]">
+                                  <strong>Buyer Phone:</strong> {ord.buyerPhone || 'Not provided'}
+                                </span>
+                                <a
+                                  href={formatWhatsAppUrl(
+                                    hasBuyerWhatsAppPhone ? ord.buyerPhone : '',
+                                    `Hello ${ord.buyerName}, regarding your EGO OLE Order ${ord.orderCode} (${ord.itemName}, ${resolvedOrderDeliveryLabel}, Total ${formatNaira(ord.totalAmount)}).`
+                                  )}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-[11px] font-extrabold"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  WhatsApp Buyer
+                                </a>
+                              </>
+                            ) : (
+                              <>
+                                <span className="text-xs font-semibold text-[#475569] dark:text-[#CBD5E1]">
+                                  <strong>Buyer Phone:</strong>{' '}
+                                  {ord.buyerPhone
+                                    ? `**** ${ord.buyerPhone.replace(/\D/g, '').slice(-4)}`
+                                    : 'Hidden'}
+                                </span>
+                                <span className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[#EAB308]/60 bg-[#FEFCE8] dark:bg-[#422006]/40 text-[#92400E] dark:text-[#FDE047] text-[11px] font-extrabold">
+                                  Full phone unlocks after payment confirmation
+                                </span>
+                              </>
+                            )}
                           </div>
                         </div>
 
@@ -4902,12 +4927,12 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                               <EscrowProgressStepper order={ord} compact />
                               {!paymentState.isPaid ? (
                                 <div className="rounded-lg bg-[#FEFCE8] dark:bg-[#422006]/40 text-[#92400E] dark:text-[#FDE047] p-3 border border-[#EAB308] text-xs font-extrabold">
-                                  BUYER PAID - AWAITING VENDOR CONFIRMATION — Do NOT release goods yet. Wait until Admin confirms payment and this badge turns green (PAID - IN ESCROW).
+                                  AWAITING CONFIRMATION — Do NOT release goods yet. Wait until Admin confirms payment and this badge turns green (PAID - HELD BY EGO OLE).
                                 </div>
                               ) : (
                                 <div className="rounded-lg bg-[#0A0A0A] text-[#FFFFFF] p-3 border border-[#16A34A]/60 text-xs space-y-1">
                                   <p className="font-extrabold text-[#16A34A]">
-                                    PAID - IN ESCROW (Safe to Prepare &amp; Deliver)
+                                    PAID - HELD BY EGO OLE (Safe to Prepare &amp; Deliver)
                                   </p>
                                   <p className="text-[#F5F5F5]/90 leading-relaxed">{safePayNotice}</p>
                                 </div>
@@ -5032,7 +5057,7 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
                                   : ord.paymentConfirmedByVendor || ord.directPayStatus === 'paid'
                                     ? 'PAID TO VENDOR'
                                     : ord.directPayStatus === 'receipt_uploaded' || ord.receiptImageUrl
-                                      ? 'BUYER PAID - AWAITING VENDOR CONFIRMATION'
+                                      ? 'AWAITING VENDOR CONFIRMATION'
                                       : 'Awaiting Payment'}
                               </span>
                             </div>

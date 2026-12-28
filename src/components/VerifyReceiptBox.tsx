@@ -27,7 +27,7 @@ export const VerifyReceiptBox: React.FC<VerifyReceiptBoxProps> = ({
   initialCode = '',
   autoSubmit = false,
   compact = false,
-  title = 'Verify Receipt (Anti-Fake Check)',
+  title = 'Verify Receipt (Live Check)',
 }) => {
   const [orderIdInput, setOrderIdInput] = useState(initialOrderId);
   const [codeInput, setCodeInput] = useState(initialCode);
@@ -91,7 +91,7 @@ export const VerifyReceiptBox: React.FC<VerifyReceiptBoxProps> = ({
             {title}
           </h3>
           <p className="text-xs text-[#475569] dark:text-[#94A3B8]">
-            Do not trust screenshots alone. Verify code first before releasing goods.
+            Enter Order ID and 8-character Verification Code to check live payment status in EGO OLE.
           </p>
         </div>
       </div>
@@ -111,7 +111,7 @@ export const VerifyReceiptBox: React.FC<VerifyReceiptBoxProps> = ({
         </div>
         <div className="sm:col-span-4">
           <label className="block text-[11px] font-bold text-[#334155] dark:text-[#CBD5E1] mb-1">
-            Verification Code
+            Verification Code (8 Chars)
           </label>
           <input
             type="text"
@@ -144,7 +144,7 @@ export const VerifyReceiptBox: React.FC<VerifyReceiptBoxProps> = ({
               {result.message || INVALID_RECEIPT_MESSAGE}
             </p>
             <p className="text-xs text-[#7F1D1D] dark:text-[#FECACA]">
-              Do not release goods based on screenshots or WhatsApp pictures.
+              Verification code did not match any order. Do not release goods.
             </p>
           </div>
         </div>
@@ -167,8 +167,8 @@ export const VerifyReceiptBox: React.FC<VerifyReceiptBoxProps> = ({
               )}
               <span className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                 {result.receipt.isPaid
-                  ? 'AUTHENTIC EGO OLE RECEIPT'
-                  : 'ORDER FOUND — NOT CONFIRMED PAID YET'}
+                  ? 'VERIFIED AUTHENTIC EGO OLE RECEIPT'
+                  : 'ORDER FOUND — AWAITING CONFIRMATION'}
               </span>
             </div>
             <span
@@ -182,6 +182,42 @@ export const VerifyReceiptBox: React.FC<VerifyReceiptBoxProps> = ({
             </span>
           </div>
 
+          {result.receipt.receiptNotice && (
+            <div
+              className={`rounded-lg px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wide ${
+                result.receipt.isDirectPay
+                  ? 'bg-[#1D4ED8]/15 text-[#1E3A8A] dark:text-[#93C5FD]'
+                  : 'bg-[#16A34A]/15 text-[#14532D] dark:text-[#86EFAC]'
+              }`}
+            >
+              {result.receipt.receiptNotice}
+            </div>
+          )}
+
+          {/* Product Summary */}
+          <div className="flex items-center gap-3 pt-1">
+            {result.receipt.productImageUrl && (
+              <img
+                src={result.receipt.productImageUrl}
+                alt={result.receipt.itemName}
+                className="h-12 w-12 rounded-lg object-cover border border-[#D4AF37]/50 shrink-0"
+              />
+            )}
+            <div className="min-w-0 flex-1 text-xs">
+              <p className="font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF] truncate">
+                {result.receipt.itemName} × {result.receipt.quantity}
+              </p>
+              <p className="font-mono text-base font-extrabold text-[#15803D] dark:text-[#4ADE80]">
+                {formatNaira(result.receipt.totalAmount)}
+              </p>
+            </div>
+            <div className="text-right shrink-0">
+              <span className="inline-block rounded bg-[#16A34A]/15 px-2 py-0.5 text-[10px] font-extrabold text-[#15803D] dark:text-[#4ADE80]">
+                CODE MATCHED
+              </span>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs pt-2 border-t border-black/10 dark:border-white/10">
             <div>
               <span className="text-[#475569] dark:text-[#94A3B8] font-semibold">Order ID:</span>{' '}
@@ -190,21 +226,21 @@ export const VerifyReceiptBox: React.FC<VerifyReceiptBoxProps> = ({
               </span>
             </div>
             <div>
-              <span className="text-[#475569] dark:text-[#94A3B8] font-semibold">Code:</span>{' '}
+              <span className="text-[#475569] dark:text-[#94A3B8] font-semibold">Verification Code:</span>{' '}
               <span className="font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                 {result.receipt.verificationCode}
               </span>
             </div>
             <div>
-              <span className="text-[#475569] dark:text-[#94A3B8] font-semibold">Total Amount:</span>{' '}
-              <span className="font-mono font-extrabold text-[#15803D] dark:text-[#4ADE80]">
-                {formatNaira(result.receipt.totalAmount)}
+              <span className="text-[#475569] dark:text-[#94A3B8] font-semibold">Date (Lagos):</span>{' '}
+              <span className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                {result.receipt.date}
               </span>
             </div>
             <div>
-              <span className="text-[#475569] dark:text-[#94A3B8] font-semibold">Date:</span>{' '}
-              <span className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                {result.receipt.date}
+              <span className="text-[#475569] dark:text-[#94A3B8] font-semibold">Buyer Phone (Last 4):</span>{' '}
+              <span className="font-mono font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                {result.receipt.buyerPhoneMasked}
               </span>
             </div>
             <div>
@@ -214,21 +250,9 @@ export const VerifyReceiptBox: React.FC<VerifyReceiptBoxProps> = ({
               </span>
             </div>
             <div>
-              <span className="text-[#475569] dark:text-[#94A3B8] font-semibold">Market:</span>{' '}
-              <span className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                {result.receipt.market}
-              </span>
-            </div>
-            <div>
-              <span className="text-[#475569] dark:text-[#94A3B8] font-semibold">Item:</span>{' '}
-              <span className="font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                {result.receipt.itemName} × {result.receipt.quantity}
-              </span>
-            </div>
-            <div>
-              <span className="text-[#475569] dark:text-[#94A3B8] font-semibold">Buyer Phone:</span>{' '}
+              <span className="text-[#475569] dark:text-[#94A3B8] font-semibold">Vendor Phone:</span>{' '}
               <span className="font-mono font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                {result.receipt.buyerPhoneMasked}
+                {result.receipt.vendorPhone || '—'}
               </span>
             </div>
             <div>

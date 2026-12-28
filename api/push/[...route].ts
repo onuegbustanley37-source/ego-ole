@@ -362,8 +362,11 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
       return;
     }
 
-    // 7. POST /api/push/send-push (also handles rewritten /api/send-push)
-    if ((action === 'send-push' || segments.length === 0) && req.method === 'POST') {
+    // 7. POST /api/push/send-push or /api/push/custom-send (also handles rewritten /api/send-push)
+    if (
+      (action === 'send-push' || action === 'custom-send' || segments.length === 0) &&
+      req.method === 'POST'
+    ) {
       const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
       const title =
         typeof body.title === 'string' && body.title.trim()
@@ -415,6 +418,25 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
           }
         }
       }
+
+      // Look up targeted OneSignal IDs from Supabase push_subscriptions if targetVendorId / targetOwnerId provided
+      const targetVendorId = typeof body.targetVendorId === 'string' ? body.targetVendorId.trim() : '';
+      const targetOwnerId = typeof body.targetOwnerId === 'string' ? body.targetOwnerId.trim() : '';
+      if (subIdSet.size === 0 && (targetVendorId || targetOwnerId) && url && key) {
+        const rows = await fetchRows(url, key, 'push_subscriptions?select=onesignal_id,subscriber_id,owner_id,role,enabled&enabled=eq.true');
+        for (const r of rows as Array<Record<string, unknown>>) {
+          const rOwner = String(r.owner_id || '').trim();
+          const osId = String(r.onesignal_id || r.subscriber_id || '').trim();
+          if (
+            osId &&
+            !osId.startsWith('web_') &&
+            ((targetVendorId && rOwner === targetVendorId) || (targetOwnerId && rOwner === targetOwnerId))
+          ) {
+            subIdSet.add(osId);
+          }
+        }
+      }
+
       const subscriptionIds = Array.from(subIdSet).slice(0, 2000);
       const audience = typeof body.audience === 'string' ? body.audience.trim().toLowerCase() : 'all';
       const rawUrl =
@@ -447,6 +469,8 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
         osPayload.filters = [{ field: 'tag', key: 'role', relation: '=', value: 'buyer' }];
       } else if (audience === 'vendors') {
         osPayload.filters = [{ field: 'tag', key: 'role', relation: '=', value: 'vendor' }];
+      } else if (audience === 'admins' || audience === 'admin') {
+        osPayload.filters = [{ field: 'tag', key: 'role', relation: '=', value: 'admin' }];
       } else {
         osPayload.included_segments = ['Total Subscriptions'];
       }

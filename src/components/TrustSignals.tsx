@@ -137,7 +137,7 @@ export const EscrowProgressStepper: React.FC<{
           <span className="text-[11px] font-bold text-[#DC2626]">Disputed · Held Safely</span>
         ) : isAwaitingVerification ? (
           <span className="text-[11px] font-extrabold text-[#A16207] dark:text-[#FACC15]">
-            BUYER PAID - AWAITING VENDOR CONFIRMATION
+            AWAITING CONFIRMATION
           </span>
         ) : previewMode ? (
           <span className="text-[11px] font-semibold text-[#475569] dark:text-[#94A3B8]">

@@ -119,6 +119,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
     uploadDirectPayReceipt,
     attachOrderVerificationCode,
     currentVendor,
+    currentBuyer,
     user,
     vendors,
   } = useMarket();
@@ -130,9 +131,11 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
     () => deliveryOptions[0]?.type || 'pickup'
   );
   const [buyerName, setBuyerName] = useState(
-    () => currentVendor?.brandName || user?.displayName || ''
+    () => currentBuyer?.name || currentVendor?.brandName || user?.displayName || ''
   );
-  const [buyerPhone, setBuyerPhone] = useState(() => currentVendor?.phone || '');
+  const [buyerPhone, setBuyerPhone] = useState(
+    () => currentBuyer?.phone || currentVendor?.phone || user?.phone || ''
+  );
   const [buyerState, setBuyerState] = useState<SEState>(stall.state || 'Anambra');
   const [buyerTown, setBuyerTown] = useState('');
   const [buyerAddress, setBuyerAddress] = useState('');
@@ -285,6 +288,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
       const saved = await createOrder({
         stall,
         item: effectiveItem,
+        productImageUrl: item.photo || item.extraPhotos?.[0] || '',
         quantity: qty,
         paymentType: 'direct',
         buyerName: buyerName.trim(),
@@ -580,7 +584,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                   {(paidSubmitted || createdOrder.directPayStatus === 'receipt_uploaded' || createdOrder.receiptImageUrl) && (
                     <div className="rounded-lg border border-[#16A34A] bg-[#F0FDF4] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px] font-bold text-[#14532D]">
                       <span className="leading-tight">
-                        Status: BUYER PAID - AWAITING VENDOR CONFIRMATION
+                        Status: AWAITING VENDOR CONFIRMATION
                       </span>
                       {showDigitalReceipt && (
                         <button

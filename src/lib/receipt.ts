@@ -1,5 +1,5 @@
 import QRCode from 'qrcode';
-import type { Order } from '../types/market';
+import type { Order, TellerOcrData } from '../types/market';
 import { formatNaira } from './utils';
 import { getShortPaymentMethodLabel } from './trustAndWallet';
 
@@ -21,6 +21,7 @@ export interface UnifiedOrderPaymentState {
   badgeLabel: string;
   badgeBg: string;
   badgeText: string;
+  receiptNotice: string;
   isPaid: boolean;
   isSafePay: boolean;
   isDirectPay: boolean;
@@ -28,24 +29,29 @@ export interface UnifiedOrderPaymentState {
   isDisputed: boolean;
   isReleased: boolean;
   isDelivered: boolean;
-  escrowStepIndex: number; // -1: awaiting verification (NONE ticked!), 1: Paid+In Escrow, 2: Delivered, 3: Released
+  escrowStepIndex: number; // -1: awaiting confirmation (NONE ticked!), 1: Paid+Held, 2: Delivered, 3: Released
   showRetryPaystack: boolean;
   methodLabel: string;
   referenceText: string;
 }
 
+export const SAFEPAY_RECEIPT_NOTICE = 'PAID THROUGH EGO OLE SAFEPAY';
+export const DIRECTPAY_RECEIPT_NOTICE =
+  'PAID DIRECT TO VENDOR - EGO OLE DOES NOT HOLD THIS MONEY';
+
 /**
- * Single source of truth driving UNPAID/AWAITING/PAID badges, escrow stepper ticks,
- * receipt PNG status badge, WhatsApp text receipt, and Retry Paystack button visibility.
- * Never returns PAID unless Admin confirmed money entered EGO OLE or Paystack verified it.
+ * Single source of truth driving AWAITING CONFIRMATION / PAID badges, escrow stepper ticks,
+ * certificate receipt UI, PNG receipt, and WhatsApp receipt.
+ * Never returns PAID - HELD BY EGO OLE unless Admin confirmed bank alert (paidAtMs / held).
  */
 export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): UnifiedOrderPaymentState {
   if (!order) {
     return {
       statusKey: 'awaiting_verification',
-      badgeLabel: 'BUYER PAID - AWAITING VENDOR CONFIRMATION',
+      badgeLabel: 'AWAITING CONFIRMATION',
       badgeBg: '#EAB308',
       badgeText: '#0A0A0A',
+      receiptNotice: SAFEPAY_RECEIPT_NOTICE,
       isPaid: false,
       isSafePay: true,
       isDirectPay: false,
@@ -85,12 +91,14 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
 
   const methodLabel =
     order.paymentMethod === 'bank_transfer'
-      ? 'Bank Transfer'
+      ? isDirectPay
+        ? 'Direct Bank Transfer'
+        : 'SafePay Bank Transfer'
       : order.paymentMethod
         ? getShortPaymentMethodLabel(order.paymentMethod)
         : isDirectPay
-          ? 'Bank Transfer (Direct Pay)'
-          : 'Bank Transfer';
+          ? 'Direct Bank Transfer'
+          : 'SafePay Bank Transfer';
 
   const rawRef = (order.paymentReference || '').trim();
   const referenceText = rawRef || (isPaid ? 'Confirmed' : 'Awaiting confirmation');
@@ -108,6 +116,7 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
       badgeLabel: 'CANCELLED / REFUNDED',
       badgeBg: '#374151',
       badgeText: '#FFFFFF',
+      receiptNotice: isDirectPay ? DIRECTPAY_RECEIPT_NOTICE : SAFEPAY_RECEIPT_NOTICE,
       isPaid: false,
       isSafePay,
       isDirectPay,
@@ -128,12 +137,12 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
       order.deliveryStatus === 'confirmed_by_buyer' ||
       order.status === 'completed';
     const directBadgeLabel = isDirectDelivered
-      ? 'DELIVERED'
+      ? 'DELIVERED (DIRECT PAY)'
       : isDirectConfirmed
-        ? 'PAID TO VENDOR'
-        : 'BUYER PAID - AWAITING VENDOR CONFIRMATION';
-    const directBadgeBg = isDirectDelivered || isDirectConfirmed ? '#16A34A' : '#EAB308';
-    const directBadgeText = isDirectDelivered || isDirectConfirmed ? '#FFFFFF' : '#0A0A0A';
+        ? 'PAID DIRECT TO VENDOR'
+        : 'AWAITING VENDOR CONFIRMATION';
+    const directBadgeBg = isDirectDelivered || isDirectConfirmed ? '#0F766E' : '#1D4ED8';
+    const directBadgeText = '#FFFFFF';
     return {
       statusKey: isDirectDelivered
         ? 'delivered'
@@ -143,6 +152,7 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
       badgeLabel: directBadgeLabel,
       badgeBg: directBadgeBg,
       badgeText: directBadgeText,
+      receiptNotice: DIRECTPAY_RECEIPT_NOTICE,
       isPaid: isDirectConfirmed,
       isSafePay: false,
       isDirectPay: true,
@@ -153,7 +163,8 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
       escrowStepIndex: isDirectConfirmed ? (isReleased ? 3 : isDelivered ? 2 : 1) : -1,
       showRetryPaystack: false,
       methodLabel,
-      referenceText: rawRef || (isDirectConfirmed ? 'Confirmed by vendor' : 'Awaiting vendor confirmation'),
+      referenceText:
+        rawRef || (isDirectConfirmed ? 'Confirmed by vendor' : 'Awaiting vendor confirmation'),
     };
   }
 
@@ -163,6 +174,7 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
       badgeLabel: 'DISPUTED - FUNDS ON HOLD',
       badgeBg: '#DC2626',
       badgeText: '#FFFFFF',
+      receiptNotice: SAFEPAY_RECEIPT_NOTICE,
       isPaid: true,
       isSafePay: true,
       isDirectPay: false,
@@ -177,32 +189,13 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
     };
   }
 
-  if (isReleased) {
-    return {
-      statusKey: 'released',
-      badgeLabel: 'PAID TO VENDOR',
-      badgeBg: '#16A34A',
-      badgeText: '#FFFFFF',
-      isPaid: true,
-      isSafePay: true,
-      isDirectPay: false,
-      isCancelled: false,
-      isDisputed: false,
-      isReleased: true,
-      isDelivered: true,
-      escrowStepIndex: 3,
-      showRetryPaystack: false,
-      methodLabel,
-      referenceText,
-    };
-  }
-
   if (!isSafePayVerified) {
     return {
       statusKey: 'awaiting_verification',
-      badgeLabel: 'BUYER PAID - AWAITING VENDOR CONFIRMATION',
+      badgeLabel: 'AWAITING CONFIRMATION',
       badgeBg: '#EAB308',
       badgeText: '#0A0A0A',
+      receiptNotice: SAFEPAY_RECEIPT_NOTICE,
       isPaid: false,
       isSafePay: true,
       isDirectPay: false,
@@ -217,12 +210,34 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
     };
   }
 
+  if (isReleased) {
+    return {
+      statusKey: 'released',
+      badgeLabel: 'PAID - HELD BY EGO OLE (RELEASED)',
+      badgeBg: '#16A34A',
+      badgeText: '#FFFFFF',
+      receiptNotice: SAFEPAY_RECEIPT_NOTICE,
+      isPaid: true,
+      isSafePay: true,
+      isDirectPay: false,
+      isCancelled: false,
+      isDisputed: false,
+      isReleased: true,
+      isDelivered: true,
+      escrowStepIndex: 3,
+      showRetryPaystack: false,
+      methodLabel,
+      referenceText,
+    };
+  }
+
   if (isDelivered) {
     return {
       statusKey: 'delivered',
-      badgeLabel: 'DELIVERED',
+      badgeLabel: 'PAID - HELD BY EGO OLE (DELIVERED)',
       badgeBg: '#16A34A',
       badgeText: '#FFFFFF',
+      receiptNotice: SAFEPAY_RECEIPT_NOTICE,
       isPaid: true,
       isSafePay: true,
       isDirectPay: false,
@@ -239,9 +254,10 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
 
   return {
     statusKey: 'paid_in_escrow',
-    badgeLabel: 'PAID - IN ESCROW',
+    badgeLabel: 'PAID - HELD BY EGO OLE',
     badgeBg: '#16A34A',
     badgeText: '#FFFFFF',
+    receiptNotice: SAFEPAY_RECEIPT_NOTICE,
     isPaid: true,
     isSafePay: true,
     isDirectPay: false,
@@ -257,26 +273,39 @@ export function getUnifiedOrderPaymentState(order?: Partial<Order> | null): Unif
 }
 
 /**
- * Masks phone number like "0803 *** 1234" so buyer privacy stays protected on shared receipts.
+ * Masks phone number showing only last 4 digits like "**** 1234" so buyer privacy stays protected.
  */
-export function maskBuyerPhone(phone?: string | null): string {
+export function maskBuyerPhoneLast4(phone?: string | null): string {
   const digits = (phone || '').replace(/\D/g, '');
   if (!digits) return '—';
-  if (digits.length < 7) return `${digits.slice(0, 2)}***`;
-  return `${digits.slice(0, 4)} *** ${digits.slice(-4)}`;
+  return `**** ${digits.slice(-4)}`;
 }
 
+/**
+ * Masks phone number showing only last 4 digits ("**** 1234") on public verification & shared texts.
+ */
+export function maskBuyerPhone(phone?: string | null): string {
+  return maskBuyerPhoneLast4(phone);
+}
+
+/**
+ * Formats date and exact time in Africa/Lagos timezone (WAT).
+ */
 export function formatReceiptDateTime(ms?: number | null): string {
   const safeMs = typeof ms === 'number' && ms > 0 ? ms : Date.now();
   try {
-    return new Date(safeMs).toLocaleString('en-NG', {
-      day: 'numeric',
-      month: 'short',
-      year: 'numeric',
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true,
-    });
+    return (
+      new Date(safeMs).toLocaleString('en-NG', {
+        timeZone: 'Africa/Lagos',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+        hour: 'numeric',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      }) + ' WAT'
+    );
   } catch {
     return new Date(safeMs).toISOString();
   }
@@ -286,9 +315,11 @@ export function getReceiptVerifyUrl(orderCode: string, verificationCode?: string
   const origin =
     typeof window !== 'undefined' && window.location?.origin
       ? window.location.origin
-      : 'https://egooleapp.com.ng';
+      : 'https://www.egooleapp.com';
   const base = `${origin}/verify/${encodeURIComponent((orderCode || '').trim())}`;
-  return verificationCode ? `${base}?code=${encodeURIComponent(verificationCode.trim().toUpperCase())}` : base;
+  return verificationCode
+    ? `${base}?code=${encodeURIComponent(verificationCode.trim().toUpperCase())}`
+    : base;
 }
 
 export function buildMarketLocationLine(order: Partial<Order>): string {
@@ -300,13 +331,13 @@ export function buildMarketLocationLine(order: Partial<Order>): string {
 }
 
 /**
- * Builds the exact WhatsApp text receipt message (Safe Pay & Direct Pay versions).
+ * Builds WhatsApp text receipt message (SafePay & Direct Pay versions).
  */
 export function buildWhatsAppReceiptText(order: Order): string {
   const state = getUnifiedOrderPaymentState(order);
   const code = (order.verificationCode || '').trim() || 'PENDING';
   const dateText = formatReceiptDateTime(order.paidAtMs || order.snapshotTimestamp);
-  const maskedPhone = maskBuyerPhone(order.buyerPhone);
+  const maskedPhone = maskBuyerPhoneLast4(order.buyerAccountPhone || order.buyerPhone);
   const marketLoc = buildMarketLocationLine(order);
   const deliveryFee = Math.max(0, Math.round(Number(order.deliveryFee) || 0));
   const safePayFee = Math.max(0, Math.round(Number(order.safePayFee) || 0));
@@ -319,51 +350,46 @@ export function buildWhatsAppReceiptText(order: Order): string {
   if (state.isDirectPay) {
     return [
       '🛡️ *EGO OLE DIRECT PAY RECEIPT*',
+      state.receiptNotice,
       '━━━━━━━━━━━━━━━━━━',
       `*Status:* ${state.badgeLabel}`,
       `*Order ID:* ${order.orderCode}`,
+      `*Reference ID:* ${state.referenceText}`,
       `*Verification Code:* ${code}`,
-      `*Date:* ${dateText}`,
+      `*Date (Africa/Lagos):* ${dateText}`,
       '━━━━━━━━━━━━━━━━━━',
       `*Buyer:* ${order.buyerName || 'Market Buyer'}`,
       `*Buyer Phone:* ${maskedPhone}`,
       `*Vendor:* ${order.stallName || order.vendorName || 'Vendor Stall'}`,
+      `*Vendor Phone:* ${order.vendorPhone || '—'}`,
       `*Market:* ${marketLoc}`,
       '━━━━━━━━━━━━━━━━━━',
       '*Item(s):*',
       itemDisplay,
       `*Delivery:* ${deliveryLine}`,
       '━━━━━━━━━━━━━━━━━━',
-      `*TOTAL PAID: ${totalFormatted}*`,
+      `*TOTAL AMOUNT: ${totalFormatted}*`,
       `*Payment Method:* ${state.methodLabel}`,
-      `*Reference:* ${state.referenceText}`,
       '━━━━━━━━━━━━━━━━━━',
       'Vendor must confirm bank alert before releasing goods.',
       '*EGO OLE - Buy Safe, Sell Safe.*',
     ].join('\n');
   }
 
-  const statusText = state.isReleased
-    ? 'PAID TO VENDOR ✅'
-    : state.isDelivered
-      ? 'DELIVERED ✅'
-      : state.isPaid
-        ? 'PAID - IN ESCROW ✅'
-        : state.isCancelled
-          ? 'CANCELLED / REFUNDED'
-          : 'BUYER PAID - AWAITING VENDOR CONFIRMATION';
-
   return [
-    '🛡️ *EGO OLE SAFE PAY RECEIPT*',
+    '🛡️ *EGO OLE SAFEPAY RECEIPT*',
+    state.receiptNotice,
     '━━━━━━━━━━━━━━━━━━',
-    `*Status:* ${statusText}`,
+    `*Status:* ${state.badgeLabel}`,
     `*Order ID:* ${order.orderCode}`,
+    `*Reference ID:* ${state.referenceText}`,
     `*Verification Code:* ${code}`,
-    `*Date:* ${dateText}`,
+    `*Date (Africa/Lagos):* ${dateText}`,
     '━━━━━━━━━━━━━━━━━━',
     `*Buyer:* ${order.buyerName || 'Market Buyer'}`,
     `*Buyer Phone:* ${maskedPhone}`,
     `*Vendor:* ${order.stallName || order.vendorName || 'Vendor Stall'}`,
+    `*Vendor Phone:* ${order.vendorPhone || '—'}`,
     `*Market:* ${marketLoc}`,
     '━━━━━━━━━━━━━━━━━━',
     '*Item(s):*',
@@ -371,12 +397,12 @@ export function buildWhatsAppReceiptText(order: Order): string {
     `*Delivery:* ${deliveryLine}`,
     `*Safe Pay Fee:* ${formatNaira(safePayFee)}`,
     '━━━━━━━━━━━━━━━━━━',
-    `*TOTAL PAID: ${totalFormatted}*`,
+    `*TOTAL AMOUNT: ${totalFormatted}*`,
     `*Payment Method:* ${state.methodLabel}`,
-    `*Reference:* ${state.referenceText}`,
     '━━━━━━━━━━━━━━━━━━',
-    '🔒 Funds are safely held in EGO OLE Safe Pay escrow.',
-    'Vendor receives payout after buyer confirms delivery.',
+    state.isPaid
+      ? '🔒 Funds confirmed and held by EGO OLE until delivery.'
+      : '⏳ Receipt received — awaiting EGO OLE admin bank alert confirmation.',
     '*EGO OLE - Buy Safe, Sell Safe.*',
   ].join('\n');
 }
@@ -388,7 +414,6 @@ export function buildWhatsAppReceiptSupportUrl(order: Order): string {
 
 /**
  * Safely calls server endpoint to get or create the order's immutable XXXX-XXXX verification code.
- * Never throws raw JSON parsing errors to customers.
  */
 export async function requestOrderVerificationCodeFromServer(
   order: Order
@@ -417,22 +442,120 @@ export async function requestOrderVerificationCodeFromServer(
   }
 }
 
+export interface LiveReceiptFetchResult {
+  ok: boolean;
+  order?: Partial<Order>;
+  liveMeta?: {
+    isPaid: boolean;
+    isDirectPay: boolean;
+    statusLabel: string;
+    receiptNotice: string;
+    badgeBg: string;
+    badgeText: string;
+    lagosDate: string;
+  };
+}
+
+/**
+ * Fetches live status straight from Supabase via /api/receipts/live every time receipt opens.
+ */
+export async function fetchLiveOrderStatusFromServer(
+  orderId?: string,
+  orderCode?: string
+): Promise<LiveReceiptFetchResult> {
+  const cleanId = (orderId || '').trim();
+  const cleanCode = (orderCode || '').trim();
+  if (!cleanId && !cleanCode) return { ok: false };
+  try {
+    const params = new URLSearchParams();
+    if (cleanId) params.set('orderId', cleanId);
+    if (cleanCode) params.set('orderCode', cleanCode);
+    const res = await fetch(`/api/receipts/live?${params.toString()}`, {
+      cache: 'no-store',
+    });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const raw = await res.text();
+    if (!raw || (!contentType.includes('application/json') && /^\s*</.test(raw))) {
+      return { ok: false };
+    }
+    const data = JSON.parse(raw) as LiveReceiptFetchResult;
+    if (res.ok && data.ok && data.order) {
+      return data;
+    }
+    return { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export interface AnalyzeTellerPayload {
+  orderId?: string;
+  orderCode?: string;
+  receiptImageUrl: string;
+  totalAmount?: number;
+  createdAtMs?: number;
+  paymentType?: string;
+  expectedRecipientAccount?: string;
+  expectedRecipientName?: string;
+}
+
+export interface AnalyzeTellerResult {
+  ok: boolean;
+  receiptImageHash?: string;
+  tellerSuspect?: boolean;
+  tellerFlagReasons?: string[];
+  tellerOcrData?: TellerOcrData;
+}
+
+/**
+ * Analyzes uploaded bank teller via server-side OCR + duplicate SHA-256 hash check.
+ * Never rejects orders automatically — saves SUSPECT flags for Admin review.
+ */
+export async function analyzeTellerOnServer(
+  payload: AnalyzeTellerPayload
+): Promise<AnalyzeTellerResult> {
+  try {
+    const res = await fetch('/api/receipts/analyze-teller', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const raw = await res.text();
+    if (!raw || (!contentType.includes('application/json') && /^\s*</.test(raw))) {
+      return { ok: false };
+    }
+    const data = JSON.parse(raw) as AnalyzeTellerResult;
+    if (res.ok && data.ok) {
+      return data;
+    }
+    return { ok: false };
+  } catch {
+    return { ok: false };
+  }
+}
+
 export interface VerifyReceiptApiResult {
   valid: boolean;
   message: string;
   receipt?: {
     orderId: string;
     verificationCode: string;
+    codeMatched?: boolean;
     status: string;
     statusLabel: string;
+    receiptNotice?: string;
     badgeBg: string;
     badgeText: string;
     isPaid: boolean;
+    isDirectPay?: boolean;
     paymentType: string;
     totalAmount: number;
     vendorStallName: string;
+    vendorPhone?: string;
     market: string;
     itemName: string;
+    productImageUrl?: string;
     quantity: number;
     variantLabel?: string;
     deliveryFee: number;
@@ -441,6 +564,7 @@ export interface VerifyReceiptApiResult {
     paymentMethod: string;
     reference: string;
     buyerPhoneMasked: string;
+    buyerPhoneLast4?: string;
   };
 }
 
@@ -494,6 +618,10 @@ export async function verifyReceiptOnServer(
 
 function loadImageSafe(src: string): Promise<HTMLImageElement | null> {
   return new Promise((resolve) => {
+    if (!src) {
+      resolve(null);
+      return;
+    }
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => resolve(img);
@@ -523,16 +651,25 @@ function roundRectPath(
   ctx.closePath();
 }
 
+export interface ReceiptPngOptions {
+  accountPhone?: string;
+}
+
 /**
- * Renders the professional bank-style PNG receipt with:
- * - Black header bar + small circular existing EGO OLE logo + gold title
- * - Gold guilloche wave bank-paper pattern + diagonal repeated watermark
- * - Status badge (yellow / green / blue)
- * - Scannable QR code + XXXX-XXXX verification code + red anti-fake warning
+ * Renders the dark, gold-bordered premium EGO OLE certificate receipt PNG:
+ * - Dark #0A0A0A certificate canvas with #D4AF37 gold double border
+ * - Top centered EGO OLE logo + certificate header
+ * - Live status badge + SafePay / Direct Pay notice bar
+ * - Product image + name + qty + Naira amount
+ * - Buyer account phone, Vendor phone, Order ID, Reference ID, Payment Method, Africa/Lagos timestamp
+ * - Large 8-char verification code + scannable QR code
  */
-export async function generateReceiptPngDataUrl(order: Order): Promise<string> {
+export async function generateReceiptPngDataUrl(
+  order: Order,
+  options?: ReceiptPngOptions
+): Promise<string> {
   const W = 900;
-  const H = 1280;
+  const H = 1360;
   const canvas = document.createElement('canvas');
   canvas.width = W;
   canvas.height = H;
@@ -543,76 +680,58 @@ export async function generateReceiptPngDataUrl(order: Order): Promise<string> {
   const code = (order.verificationCode || '').trim().toUpperCase() || 'PENDING';
   const verifyUrl = getReceiptVerifyUrl(order.orderCode, code !== 'PENDING' ? code : undefined);
   const dateStr = formatReceiptDateTime(order.paidAtMs || order.snapshotTimestamp);
-  const marketStr = buildMarketLocationLine(order);
-  const maskedPhone = maskBuyerPhone(order.buyerPhone);
-  const unitPrice = Math.max(0, Math.round(Number(order.unitPrice) || 0));
+  const buyerAccountPhone =
+    (options?.accountPhone || order.buyerAccountPhone || order.buyerPhone || '').trim() || '—';
+  const vendorPhone = (order.vendorPhone || '').trim() || '—';
   const qty = Math.max(1, Math.round(Number(order.quantity) || 1));
-  const productTotal = Math.max(0, Math.round(Number(order.productPrice) || unitPrice * qty));
-  const deliveryFee = Math.max(0, Math.round(Number(order.deliveryFee) || 0));
-  const safePayFee = Math.max(0, Math.round(Number(order.safePayFee) || 0));
   const totalAmount = Math.max(0, Math.round(Number(order.totalAmount) || 0));
 
-  // Crisp ivory/white bank paper background
-  ctx.fillStyle = '#FFFDF7';
+  // Dark premium certificate background
+  ctx.fillStyle = '#0A0A0A';
   ctx.fillRect(0, 0, W, H);
 
-  // Subtle gold outer security border
-  ctx.strokeStyle = '#C9A227';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(16, 16, W - 32, H - 32);
-  ctx.strokeStyle = '#0A0A0A';
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(26, 26, W - 52, H - 52);
+  // Inner certificate panel
+  ctx.fillStyle = '#111111';
+  roundRectPath(ctx, 22, 22, W - 44, H - 44, 18);
+  ctx.fill();
 
-  // Faint gold guilloche wave pattern (like bank paper)
+  // Double gold certificate border
+  ctx.strokeStyle = '#D4AF37';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(20, 20, W - 40, H - 40);
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.45)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(32, 32, W - 64, H - 64);
+
+  // Subtle diagonal gold watermark
   ctx.save();
   ctx.beginPath();
-  ctx.rect(28, 150, W - 56, H - 230);
+  ctx.rect(34, 34, W - 68, H - 68);
   ctx.clip();
-  ctx.strokeStyle = 'rgba(201, 162, 39, 0.12)';
-  ctx.lineWidth = 1;
-  for (let row = 0; row < 28; row++) {
-    const baseY = 160 + row * 40;
-    ctx.beginPath();
-    for (let x = 20; x <= W - 20; x += 6) {
-      const y =
-        baseY +
-        Math.sin((x + row * 25) * 0.018) * 14 +
-        Math.cos((x - row * 12) * 0.042) * 5;
-      if (x === 20) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-
-  // Faint diagonal repeated watermark: "EGO OLE - {OrderID}"
   ctx.translate(W / 2, H / 2);
   ctx.rotate(-Math.PI / 5.5);
   ctx.font = 'bold 26px sans-serif';
-  ctx.fillStyle = 'rgba(10, 10, 10, 0.048)';
+  ctx.fillStyle = 'rgba(212, 175, 55, 0.045)';
   ctx.textAlign = 'center';
-  const wmText = `EGO OLE - ${order.orderCode}`;
-  for (let y = -760; y <= 760; y += 110) {
-    for (let x = -700; x <= 700; x += 360) {
+  const wmText = `EGO OLE · ${order.orderCode}`;
+  for (let y = -800; y <= 800; y += 120) {
+    for (let x = -700; x <= 700; x += 380) {
       ctx.fillText(wmText, x, y);
     }
   }
   ctx.restore();
 
-  // BLACK HEADER BAR (#0A0A0A)
-  ctx.fillStyle = '#0A0A0A';
-  ctx.fillRect(28, 28, W - 56, 126);
-  ctx.fillStyle = '#D4AF37';
-  ctx.fillRect(28, 150, W - 56, 5);
-
-  // Small circular existing EGO OLE logo (left of header)
-  const logoImg = await loadImageSafe('/logo.png');
-  const logoCx = 86;
-  const logoCy = 91;
-  const logoR = 30;
+  // Centered EGO OLE logo at top
+  const [logoImg, prodImg] = await Promise.all([
+    loadImageSafe('/logo.png'),
+    loadImageSafe(order.productImageUrl || ''),
+  ]);
+  const logoCx = W / 2;
+  const logoCy = 90;
+  const logoR = 36;
   ctx.save();
   ctx.beginPath();
-  ctx.arc(logoCx, logoCy, logoR + 2, 0, Math.PI * 2);
+  ctx.arc(logoCx, logoCy, logoR + 3, 0, Math.PI * 2);
   ctx.fillStyle = '#D4AF37';
   ctx.fill();
   ctx.beginPath();
@@ -624,150 +743,131 @@ export async function generateReceiptPngDataUrl(order: Order): Promise<string> {
     ctx.drawImage(logoImg, logoCx - logoR, logoCy - logoR, logoR * 2, logoR * 2);
   } else {
     ctx.fillStyle = '#D4AF37';
-    ctx.font = 'bold 12px sans-serif';
+    ctx.font = '900 18px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('EGO', logoCx, logoCy - 6);
-    ctx.fillText('OLE', logoCx, logoCy + 8);
+    ctx.fillText('EGO', logoCx, logoCy - 8);
+    ctx.fillText('OLE', logoCx, logoCy + 10);
   }
   ctx.restore();
 
-  // Brand name + tagline
-  ctx.textAlign = 'left';
+  // Title below centered logo
+  ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   ctx.fillStyle = '#D4AF37';
-  ctx.font = '900 32px sans-serif';
-  ctx.fillText('EGO OLE', 132, 88);
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '700 13px sans-serif';
-  ctx.fillText('KNOW BEFORE YOU BUY!', 134, 112);
+  ctx.font = '900 28px sans-serif';
+  ctx.fillText('EGO OLE OFFICIAL PAYMENT CERTIFICATE', W / 2, 160);
 
-  // Right header receipt label
-  ctx.textAlign = 'right';
+  // Payment Type Notice Ribbon (distinct SafePay vs DirectPay)
+  const noticeBg = state.isDirectPay ? '#1E3A8A' : '#14532D';
+  const noticeBorder = state.isDirectPay ? '#60A5FA' : '#D4AF37';
+  ctx.fillStyle = noticeBg;
+  roundRectPath(ctx, 56, 178, W - 112, 42, 8);
+  ctx.fill();
+  ctx.strokeStyle = noticeBorder;
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
   ctx.fillStyle = '#FFFFFF';
-  ctx.font = '800 19px sans-serif';
-  ctx.fillText(state.isDirectPay ? 'DIRECT PAY RECEIPT' : 'SAFE PAY RECEIPT', W - 56, 86);
-  ctx.fillStyle = '#D4AF37';
-  ctx.font = '700 13px monospace';
-  ctx.fillText(order.orderCode, W - 56, 112);
+  ctx.font = '900 15px sans-serif';
+  ctx.fillText(state.receiptNotice, W / 2, 204, W - 140);
 
-  // STATUS BADGE
-  let cursorY = 186;
-  ctx.textAlign = 'center';
+  // Status Badge
+  let cursorY = 236;
   ctx.font = '900 16px sans-serif';
-  const measuredBadgeTextW = ctx.measureText(state.badgeLabel).width;
-  const badgeW = Math.min(W - 96, Math.max(420, Math.ceil(measuredBadgeTextW) + 56));
+  const badgeW = Math.min(W - 112, Math.max(420, Math.ceil(ctx.measureText(state.badgeLabel).width) + 64));
   const badgeH = 44;
-  const badgeX = (W - badgeW) / 2;
   ctx.fillStyle = state.badgeBg;
-  roundRectPath(ctx, badgeX, cursorY, badgeW, badgeH, 8);
+  roundRectPath(ctx, (W - badgeW) / 2, cursorY, badgeW, badgeH, 10);
   ctx.fill();
   ctx.fillStyle = state.badgeText;
-  ctx.font = '900 16px sans-serif';
   ctx.fillText(state.badgeLabel, W / 2, cursorY + 28, badgeW - 24);
-  cursorY += 72;
+  cursorY += 66;
 
-  // Section divider helper
-  const drawSectionRule = (y: number) => {
-    ctx.strokeStyle = 'rgba(10, 10, 10, 0.14)';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(64, y);
-    ctx.lineTo(W - 64, y);
-    ctx.stroke();
-  };
+  // Product Card with image + name + Naira amount
+  ctx.fillStyle = '#181818';
+  roundRectPath(ctx, 56, cursorY, W - 112, 118, 12);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(212, 175, 55, 0.5)';
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
 
-  // Detail rows helper
+  const thumbX = 76;
+  const thumbY = cursorY + 17;
+  const thumbSize = 84;
+  ctx.fillStyle = '#0A0A0A';
+  roundRectPath(ctx, thumbX, thumbY, thumbSize, thumbSize, 10);
+  ctx.fill();
+  ctx.save();
+  roundRectPath(ctx, thumbX, thumbY, thumbSize, thumbSize, 10);
+  ctx.clip();
+  if (prodImg) {
+    ctx.drawImage(prodImg, thumbX, thumbY, thumbSize, thumbSize);
+  } else {
+    ctx.fillStyle = '#D4AF37';
+    ctx.font = '800 13px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('PRODUCT', thumbX + thumbSize / 2, thumbY + thumbSize / 2 + 4);
+  }
+  ctx.restore();
+
+  const infoX = thumbX + thumbSize + 20;
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = '900 20px sans-serif';
+  const prodName = `${order.itemName}${order.variantLabel ? ` (${order.variantLabel})` : ''}`;
+  ctx.fillText(prodName.length > 34 ? `${prodName.slice(0, 31)}...` : prodName, infoX, cursorY + 46);
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = '700 15px sans-serif';
+  ctx.fillText(`Quantity: ${qty} · Unit: ${formatNaira(order.unitPrice)}`, infoX, cursorY + 76);
+
+  ctx.textAlign = 'right';
+  ctx.fillStyle = '#D4AF37';
+  ctx.font = '900 30px monospace';
+  ctx.fillText(formatNaira(totalAmount), W - 76, cursorY + 68);
+  cursorY += 144;
+
+  // Detail rows
   const drawRow = (label: string, value: string, mono = false) => {
     ctx.textAlign = 'left';
-    ctx.fillStyle = '#555555';
-    ctx.font = '700 16px sans-serif';
-    ctx.fillText(label, 68, cursorY);
+    ctx.fillStyle = '#94A3B8';
+    ctx.font = '700 15px sans-serif';
+    ctx.fillText(label, 64, cursorY);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = '#0A0A0A';
-    ctx.font = mono ? '800 17px monospace' : '800 17px sans-serif';
-    const clipped = value.length > 44 ? `${value.slice(0, 41)}...` : value;
-    ctx.fillText(clipped, W - 68, cursorY);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = mono ? '800 16px monospace' : '800 16px sans-serif';
+    const clipped = value.length > 42 ? `${value.slice(0, 39)}...` : value;
+    ctx.fillText(clipped, W - 64, cursorY);
 
     cursorY += 16;
-    drawSectionRule(cursorY);
+    ctx.strokeStyle = 'rgba(212, 175, 55, 0.2)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(64, cursorY);
+    ctx.lineTo(W - 64, cursorY);
+    ctx.stroke();
     cursorY += 32;
   };
 
   drawRow('Order ID', order.orderCode, true);
-  drawRow('Date / Time', dateStr);
-  drawRow('Buyer', order.buyerName || 'Market Buyer');
-  drawRow('Buyer Phone', maskedPhone, true);
-  drawRow('Vendor Stall', order.stallName || order.vendorName || 'Vendor Stall');
-  drawRow('Market / Town / State', marketStr);
-
-  // ITEMS BREAKDOWN HEADER
-  cursorY += 6;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#0A0A0A';
-  ctx.font = '900 15px sans-serif';
-  ctx.fillText('ORDER ITEMS & BREAKDOWN', 68, cursorY);
-  cursorY += 14;
-  ctx.fillStyle = '#D4AF37';
-  ctx.fillRect(68, cursorY, W - 136, 2.5);
-  cursorY += 32;
-
-  const itemTitle = `${order.itemName}${order.variantLabel ? ` (${order.variantLabel})` : ''} x${qty}`;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#0A0A0A';
-  ctx.font = '800 17px sans-serif';
-  ctx.fillText(itemTitle.length > 42 ? `${itemTitle.slice(0, 39)}...` : itemTitle, 68, cursorY);
-  ctx.textAlign = 'right';
-  ctx.font = '700 15px sans-serif';
-  ctx.fillStyle = '#444444';
-  ctx.fillText(`${formatNaira(unitPrice)} each`, W - 68, cursorY);
-  cursorY += 22;
-  ctx.textAlign = 'right';
-  ctx.font = '800 17px monospace';
-  ctx.fillStyle = '#0A0A0A';
-  ctx.fillText(formatNaira(productTotal), W - 68, cursorY);
-  cursorY += 28;
-
-  drawRow(
-    'Delivery Fee',
-    deliveryFee > 0 ? formatNaira(deliveryFee) : 'Pickup FREE',
-    deliveryFee > 0
-  );
-  if (!state.isDirectPay) {
-    drawRow('Safe Pay Fee', formatNaira(safePayFee), true);
-  }
-
-  // BLACK TOTAL BAR
-  cursorY += 6;
-  ctx.fillStyle = '#0A0A0A';
-  roundRectPath(ctx, 64, cursorY, W - 128, 72, 10);
-  ctx.fill();
-  ctx.fillStyle = '#FFFFFF';
-  ctx.textAlign = 'left';
-  ctx.font = '900 22px sans-serif';
-  ctx.fillText('TOTAL PAID', 92, cursorY + 44);
-  ctx.fillStyle = '#D4AF37';
-  ctx.textAlign = 'right';
-  ctx.font = '900 30px monospace';
-  ctx.fillText(formatNaira(totalAmount), W - 92, cursorY + 46);
-  cursorY += 108;
-
-  // PAYMENT METHOD & REFERENCE
+  drawRow('Reference ID', state.referenceText, true);
   drawRow('Payment Method', state.methodLabel);
-  drawRow('Transaction Reference', state.referenceText, true);
+  drawRow('Date & Time (Africa/Lagos)', dateStr);
+  drawRow('Buyer Name', order.buyerName || 'Market Buyer');
+  drawRow('Buyer Account Phone', buyerAccountPhone, true);
+  drawRow('Vendor / Store', order.stallName || order.vendorName || 'Vendor Stall');
+  drawRow('Vendor Phone', vendorPhone, true);
 
-  // ANTI-FAKE VERIFICATION BOX (QR + CODE + RED WARNING)
-  cursorY += 10;
-  const boxH = 224;
-  ctx.fillStyle = '#FFFFFF';
-  roundRectPath(ctx, 64, cursorY, W - 128, boxH, 12);
+  // Verification Code + QR Security Box
+  cursorY += 8;
+  const boxH = 250;
+  ctx.fillStyle = '#141414';
+  roundRectPath(ctx, 56, cursorY, W - 112, boxH, 14);
   ctx.fill();
   ctx.strokeStyle = '#D4AF37';
   ctx.lineWidth = 2.5;
   ctx.stroke();
 
-  // Generate QR code directly to data URL
   let qrDataUrl = '';
   try {
     qrDataUrl = await QRCode.toDataURL(verifyUrl, {
@@ -779,52 +879,50 @@ export async function generateReceiptPngDataUrl(order: Order): Promise<string> {
     qrDataUrl = '';
   }
   const qrImg = qrDataUrl ? await loadImageSafe(qrDataUrl) : null;
-  const qrSize = 158;
-  const qrX = 90;
-  const qrY = cursorY + 33;
-  ctx.strokeStyle = '#0A0A0A';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(qrX - 4, qrY - 4, qrSize + 8, qrSize + 8);
+  const qrSize = 180;
+  const qrX = 84;
+  const qrY = cursorY + 35;
+  ctx.fillStyle = '#FFFFFF';
+  roundRectPath(ctx, qrX - 6, qrY - 6, qrSize + 12, qrSize + 12, 10);
+  ctx.fill();
   if (qrImg) {
     ctx.drawImage(qrImg, qrX, qrY, qrSize, qrSize);
   }
 
-  // Verification text beside QR
-  const textX = qrX + qrSize + 34;
+  const textX = qrX + qrSize + 36;
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#0A0A0A';
-  ctx.font = '900 16px sans-serif';
-  ctx.fillText('VERIFY THIS RECEIPT', textX, cursorY + 48);
-
-  ctx.fillStyle = '#444444';
-  ctx.font = '600 14px sans-serif';
-  ctx.fillText('Scan QR or enter code on the EGO OLE app', textX, cursorY + 72);
-
-  // Highlighted Verification Code pill
-  ctx.fillStyle = '#0A0A0A';
-  roundRectPath(ctx, textX, cursorY + 90, 290, 56, 8);
-  ctx.fill();
   ctx.fillStyle = '#D4AF37';
-  ctx.font = '900 28px monospace';
-  ctx.textAlign = 'center';
-  ctx.fillText(code, textX + 145, cursorY + 128);
+  ctx.font = '900 16px sans-serif';
+  ctx.fillText('LIVE VERIFICATION CODE', textX, cursorY + 52);
 
-  // Red warning
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#DC2626';
-  ctx.font = '800 14px sans-serif';
-  ctx.fillText('⚠ Do not trust screenshots alone. Verify code first.', textX, cursorY + 178);
-  ctx.fillStyle = '#666666';
-  ctx.font = '600 12px monospace';
-  ctx.fillText(`/verify/${order.orderCode}`, textX, cursorY + 198);
+  ctx.fillStyle = '#CBD5E1';
+  ctx.font = '600 14px sans-serif';
+  ctx.fillText('Scan QR or check code live on /verify', textX, cursorY + 76);
 
-  // FOOTER
   ctx.fillStyle = '#0A0A0A';
-  ctx.fillRect(28, H - 84, W - 56, 56);
+  roundRectPath(ctx, textX, cursorY + 94, 340, 68, 10);
+  ctx.fill();
+  ctx.strokeStyle = '#D4AF37';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = '#D4AF37';
+  ctx.font = '900 34px monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(code, textX + 170, cursorY + 139);
+
+  ctx.textAlign = 'left';
+  ctx.fillStyle = '#FCA5A5';
+  ctx.font = '800 14px sans-serif';
+  ctx.fillText('⚠ Always verify live DB status before releasing goods.', textX, cursorY + 194);
+  ctx.fillStyle = '#94A3B8';
+  ctx.font = '600 12px monospace';
+  ctx.fillText(`/verify/${order.orderCode}`, textX, cursorY + 218);
+
+  // Footer
   ctx.textAlign = 'center';
   ctx.fillStyle = '#D4AF37';
   ctx.font = '800 17px sans-serif';
-  ctx.fillText('EGO OLE - Buy Safe, Sell Safe', W / 2, H - 50);
+  ctx.fillText('EGO OLE · Official Verified Transaction Certificate', W / 2, H - 54);
 
   return canvas.toDataURL('image/png');
 }
@@ -840,8 +938,11 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mime });
 }
 
-export async function downloadReceiptPng(order: Order): Promise<void> {
-  const dataUrl = await generateReceiptPngDataUrl(order);
+export async function downloadReceiptPng(
+  order: Order,
+  options?: ReceiptPngOptions
+): Promise<void> {
+  const dataUrl = await generateReceiptPngDataUrl(order, options);
   const a = document.createElement('a');
   a.href = dataUrl;
   a.download = `EGO-OLE-Receipt-${order.orderCode}.png`;
@@ -850,8 +951,11 @@ export async function downloadReceiptPng(order: Order): Promise<void> {
   document.body.removeChild(a);
 }
 
-export async function shareReceiptPng(order: Order): Promise<'shared' | 'downloaded'> {
-  const dataUrl = await generateReceiptPngDataUrl(order);
+export async function shareReceiptPng(
+  order: Order,
+  options?: ReceiptPngOptions
+): Promise<'shared' | 'downloaded'> {
+  const dataUrl = await generateReceiptPngDataUrl(order, options);
   const blob = dataUrlToBlob(dataUrl);
   const filename = `EGO-OLE-Receipt-${order.orderCode}.png`;
   const file = new File([blob], filename, { type: 'image/png' });

@@ -100,6 +100,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     orders,
     vendors,
     currentVendor,
+    currentBuyer,
     user,
     paymentSettings,
     refreshPaymentSettings,
@@ -206,9 +207,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   });
 
   useEffect(() => {
-    setBuyerName((prev) => prev || currentVendor?.brandName || user?.displayName || '');
-    setBuyerPhone((prev) => prev || currentVendor?.phone || '');
-  }, [currentVendor, user]);
+    setBuyerName(
+      (prev) => prev || currentBuyer?.name || currentVendor?.brandName || user?.displayName || ''
+    );
+    setBuyerPhone(
+      (prev) => prev || currentBuyer?.phone || currentVendor?.phone || user?.phone || ''
+    );
+  }, [currentBuyer, currentVendor, user]);
 
   useEffect(() => {
     if (paymentMode === 'safe_pay_only') {
@@ -364,6 +369,12 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
       const created = await createOrder({
         stall,
         item: effectiveItem,
+        productImageUrl: resolveProductImage({
+          itemName: item.itemName,
+          category: item.category,
+          photo: item.photo,
+          extraPhotos: item.extraPhotos,
+        }),
         quantity,
         paymentType: selectedType,
         paymentMethod: selectedType === 'safe_pay' ? 'bank_transfer' : undefined,
@@ -1109,10 +1120,10 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
                         <p className="text-sm font-extrabold text-[#15803D] dark:text-[#4ADE80]">
-                          Transfer to EGO OLE
+                          Transfer to EGO OLE - pay from any bank app, Opay, Moniepoint or USSD
                         </p>
                         <p className="text-xs font-semibold text-[#334155] dark:text-[#CBD5E1] mt-0.5">
-                          Pay from any bank app, Opay, Moniepoint or USSD.
+                          Narration = Order ID ({displayOrderCode})
                         </p>
                       </div>
                       <button
@@ -1743,7 +1754,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                       <span>Receipt received, awaiting admin confirmation</span>
                     </div>
                     <p className="text-[11px] text-[#854D0E] dark:text-[#FEF08A]">
-                      Your order is NOT marked paid yet. Admin will confirm your bank alert before marking this order as PAID - IN ESCROW.
+                      Your order is NOT marked paid yet. Admin will confirm your bank alert before marking this order as PAID - HELD BY EGO OLE.
                     </p>
                     {liveSavedOrder.receiptImageUrl && (
                       <img

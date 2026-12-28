@@ -5490,7 +5490,7 @@ async function startServer() {
   // =========================================================================
   const RECEIPT_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const INVALID_RECEIPT_API_MSG =
-    'INVALID RECEIPT - This code no dey EGO OLE system. No release goods.';
+    'INVALID RECEIPT - This code was not found in the EGO OLE system. Do not release goods.';
 
   function generateServerVerificationCode(): string {
     const bytes = crypto.randomBytes(8);
@@ -5501,11 +5501,39 @@ async function startServer() {
     return `${out.slice(0, 4)}-${out.slice(4, 8)}`;
   }
 
-  function maskReceiptPhone(phone: string): string {
-    const digits = phone.replace(/\D/g, '');
-    if (!digits) return '—';
-    if (digits.length < 7) return `${digits.slice(0, 2)}***`;
-    return `${digits.slice(0, 4)} *** ${digits.slice(-4)}`;
+  function formatLagosDateTimeServer(ms?: number | null): string {
+    const safeMs = typeof ms === 'number' && ms > 0 ? ms : Date.now();
+    try {
+      return (
+        new Date(safeMs).toLocaleString('en-NG', {
+          timeZone: 'Africa/Lagos',
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true,
+        }) + ' WAT'
+      );
+    } catch {
+      return new Date(safeMs).toISOString();
+    }
+  }
+
+  function maskReceiptPhoneLast4(phone: string): { masked: string; last4: string } {
+    const digits = (phone || '').replace(/\D/g, '');
+    if (!digits) return { masked: '—', last4: '' };
+    const last4 = digits.slice(-4);
+    return { masked: `**** ${last4}`, last4 };
+  }
+
+  function computeReceiptHashServer(receiptImageUrl: string): string {
+    const parsed = parseDataUrl(receiptImageUrl);
+    if (parsed) {
+      return crypto.createHash('sha256').update(Buffer.from(parsed.data, 'base64')).digest('hex');
+    }
+    return crypto.createHash('sha256').update(receiptImageUrl.trim()).digest('hex');
   }
 
   function isValidReceiptMediaUrlServer(val: string): boolean {
@@ -5537,6 +5565,171 @@ async function startServer() {
       return { ok: false, error: msg };
     }
     return { ok: false, error: `Column mismatch on ${table}` };
+  }
+
+  async function updateOrderFieldsResilientServer(
+    sb: SupabaseClient,
+    table: 'orders' | 'deliveries',
+    rowId: string,
+    columnPatch: Record<string, unknown>
+  ): Promise<{ ok: boolean; error?: string }> {
+    const patch = { ...columnPatch };
+    for (let i = 0; i < 15; i++) {
+      const { error } = await sb.from(table).update(patch).eq('id', rowId);
+      if (!error) return { ok: true };
+      const msg = error.message || '';
+      const badCol = extractUnknownColFromPgErr(msg);
+      if (badCol && badCol !== 'payload' && Object.prototype.hasOwnProperty.call(patch, badCol)) {
+        delete patch[badCol];
+        continue;
+      }
+      return { ok: false, error: msg };
+    }
+    return { ok: false, error: `Update failed on ${table}` };
+  }
+
+  async function findOrderRowServer(
+    sb: SupabaseClient,
+    orderIdInput: string,
+    orderCodeInput?: string
+  ): Promise<{ row: Record<string, unknown>; table: 'orders' | 'deliveries' } | null> {
+    const cleanId = (orderIdInput || '').trim();
+    const cleanCode = (orderCodeInput || orderIdInput || '').trim();
+    for (const table of ['orders', 'deliveries'] as const) {
+      if (cleanCode) {
+        const byPayloadCode = await sb
+          .from(table)
+          .select('*')
+          .filter('payload->>orderCode', 'eq', cleanCode)
+          .limit(1);
+        if (Array.isArray(byPayloadCode.data) && byPayloadCode.data[0]) {
+          return { row: byPayloadCode.data[0] as Record<string, unknown>, table };
+        }
+        const byColCode = await sb
+          .from(table)
+          .select('*')
+          .eq('order_code', cleanCode)
+          .limit(1);
+        if (Array.isArray(byColCode.data) && byColCode.data[0]) {
+          return { row: byColCode.data[0] as Record<string, unknown>, table };
+        }
+      }
+      if (cleanId) {
+        const byId = await sb.from(table).select('*').eq('id', cleanId).limit(1);
+        if (Array.isArray(byId.data) && byId.data[0]) {
+          return { row: byId.data[0] as Record<string, unknown>, table };
+        }
+      }
+    }
+    return null;
+  }
+
+  function resolveReceiptLiveViewServer(foundRow: Record<string, unknown>) {
+    const payload =
+      foundRow.payload && typeof foundRow.payload === 'object'
+        ? (foundRow.payload as Record<string, unknown>)
+        : {};
+    const merged: Record<string, unknown> = { ...payload, ...foundRow };
+    const paymentType = String(merged.paymentType ?? merged.payment_type ?? 'safe_pay');
+    const escrowStatus = String(merged.escrowStatus ?? merged.escrow_status ?? 'not_applicable');
+    const status = String(merged.status ?? 'pending');
+    const deliveryStatus = String(merged.deliveryStatus ?? merged.delivery_status ?? 'preparing');
+    const directPayStatus = String(merged.directPayStatus ?? merged.direct_pay_status ?? '');
+    const paidAtMs = Number(merged.paidAtMs ?? merged.paid_at_ms ?? 0) || 0;
+    const isDirectPay = paymentType === 'direct';
+    const isCancelled = status === 'cancelled';
+    const isDisputed = deliveryStatus === 'disputed' || escrowStatus === 'on_hold_dispute';
+    const isReleased =
+      escrowStatus === 'released' || deliveryStatus === 'confirmed_by_buyer' || status === 'completed';
+    const isDirectConfirmed =
+      isDirectPay &&
+      (Boolean(merged.paymentConfirmedByVendor ?? merged.payment_confirmed_by_vendor) ||
+        directPayStatus === 'paid');
+    const isSafePayPaid =
+      !isDirectPay &&
+      (escrowStatus === 'held' ||
+        escrowStatus === 'released' ||
+        escrowStatus === 'on_hold_dispute' ||
+        paidAtMs > 0);
+    const isPaid = isDirectPay ? isDirectConfirmed : isSafePayPaid;
+
+    let statusLabel = 'AWAITING CONFIRMATION';
+    let badgeBg = '#EAB308';
+    let badgeText = '#0A0A0A';
+    const receiptNotice = isDirectPay
+      ? 'PAID DIRECT TO VENDOR - EGO OLE DOES NOT HOLD THIS MONEY'
+      : 'PAID THROUGH EGO OLE SAFEPAY';
+
+    if (isCancelled) {
+      statusLabel = 'CANCELLED / REFUNDED';
+      badgeBg = '#374151';
+      badgeText = '#FFFFFF';
+    } else if (isDirectPay) {
+      const isDirectDelivered =
+        deliveryStatus === 'delivered' || deliveryStatus === 'confirmed_by_buyer' || status === 'completed';
+      statusLabel = isDirectDelivered
+        ? 'DELIVERED (DIRECT PAY)'
+        : isDirectConfirmed
+          ? 'PAID DIRECT TO VENDOR'
+          : 'AWAITING VENDOR CONFIRMATION';
+      badgeBg = isDirectConfirmed || isDirectDelivered ? '#0F766E' : '#1D4ED8';
+      badgeText = '#FFFFFF';
+    } else if (isDisputed) {
+      statusLabel = 'DISPUTED - FUNDS ON HOLD';
+      badgeBg = '#DC2626';
+      badgeText = '#FFFFFF';
+    } else if (isReleased) {
+      statusLabel = 'PAID - HELD BY EGO OLE (RELEASED)';
+      badgeBg = '#16A34A';
+      badgeText = '#FFFFFF';
+    } else if (deliveryStatus === 'delivered' && isSafePayPaid) {
+      statusLabel = 'PAID - HELD BY EGO OLE (DELIVERED)';
+      badgeBg = '#16A34A';
+      badgeText = '#FFFFFF';
+    } else if (isSafePayPaid) {
+      statusLabel = 'PAID - HELD BY EGO OLE';
+      badgeBg = '#16A34A';
+      badgeText = '#FFFFFF';
+    }
+
+    const storedCode = String(
+      payload.verificationCode ||
+        payload.verification_code ||
+        merged.verificationCode ||
+        merged.verification_code ||
+        ''
+    )
+      .trim()
+      .toUpperCase();
+
+    const buyerAccountPhone = String(merged.buyerAccountPhone ?? merged.buyer_account_phone ?? '').trim();
+    const buyerPhoneRaw = buyerAccountPhone || String(merged.buyerPhone ?? merged.buyer_phone ?? '').trim();
+    const { masked: buyerPhoneMasked, last4: buyerPhoneLast4 } = maskReceiptPhoneLast4(buyerPhoneRaw);
+
+    const town = String(merged.vendorTown ?? merged.vendor_town ?? merged.buyerTown ?? '').trim();
+    const st = String(merged.vendorState ?? merged.vendor_state ?? merged.buyerState ?? '').trim();
+    const market = [town, st ? `${st} State` : ''].filter(Boolean).join(', ') || 'South East Nigeria';
+    const ts = paidAtMs || Number(merged.snapshotTimestamp ?? merged.snapshot_timestamp ?? 0) || Date.now();
+
+    return {
+      merged,
+      storedCode,
+      isDirectPay,
+      isPaid,
+      status,
+      escrowStatus,
+      deliveryStatus,
+      directPayStatus,
+      paidAtMs: paidAtMs || undefined,
+      statusLabel,
+      receiptNotice,
+      badgeBg,
+      badgeText,
+      buyerPhoneMasked,
+      buyerPhoneLast4,
+      market,
+      lagosDate: formatLagosDateTimeServer(ts),
+    };
   }
 
   async function updateOrderReceiptResilientServer(
@@ -5579,18 +5772,7 @@ async function startServer() {
         : {}),
     };
 
-    for (let i = 0; i < 10; i++) {
-      const { error } = await sb.from(table).update(patch).eq('id', rowId);
-      if (!error) return { ok: true };
-      const msg = error.message || '';
-      const badCol = extractUnknownColFromPgErr(msg);
-      if (badCol && badCol !== 'payload' && Object.prototype.hasOwnProperty.call(patch, badCol)) {
-        delete patch[badCol];
-        continue;
-      }
-      return { ok: false, error: msg };
-    }
-    return { ok: false, error: `Update failed on ${table}` };
+    return updateOrderFieldsResilientServer(sb, table, rowId, patch);
   }
 
   app.post('/api/receipts/save-order', async (req: Request, res: Response) => {
@@ -5604,6 +5786,7 @@ async function startServer() {
 
       const stallId = String(raw.stallId || '').trim().slice(0, 120);
       const buyerPhone = String(raw.buyerPhone || '').replace(/[^\d+]/g, '').slice(0, 20);
+      const buyerAccountPhone = String(raw.buyerAccountPhone || '').replace(/[^\d+]/g, '').slice(0, 20);
       const itemName = String(raw.itemName || '').trim().slice(0, 180);
       const orderCode = String(raw.orderCode || '').trim().slice(0, 64);
       const id = String(raw.id || (orderCode ? `ord_${orderCode}` : '')).trim().slice(0, 120);
@@ -5635,6 +5818,8 @@ async function startServer() {
         return;
       }
 
+      const productImageUrl = typeof raw.productImageUrl === 'string' ? raw.productImageUrl.trim().slice(0, 500) : '';
+
       const sanitizedOrder: Record<string, unknown> = {
         id,
         orderCode,
@@ -5648,6 +5833,7 @@ async function startServer() {
         stallItemId: String(raw.stallItemId || '').trim().slice(0, 120),
         itemId: String(raw.itemId || '').trim().slice(0, 120),
         itemName,
+        ...(productImageUrl ? { productImageUrl } : {}),
         unit: String(raw.unit || 'unit').trim().slice(0, 60),
         ...(raw.variantLabel ? { variantLabel: String(raw.variantLabel).trim().slice(0, 80) } : {}),
         quantity,
@@ -5662,6 +5848,7 @@ async function startServer() {
         ...(raw.escrowBankName ? { escrowBankName: String(raw.escrowBankName).trim().slice(0, 120) } : {}),
         buyerName: String(raw.buyerName || 'Market Buyer').trim().slice(0, 120),
         buyerPhone,
+        ...(buyerAccountPhone ? { buyerAccountPhone } : {}),
         ...(raw.buyerState ? { buyerState: String(raw.buyerState).trim().slice(0, 60) } : {}),
         ...(raw.buyerTown ? { buyerTown: String(raw.buyerTown).trim().slice(0, 80) } : {}),
         ...(raw.buyerAddress ? { buyerAddress: String(raw.buyerAddress).trim().slice(0, 240) } : {}),
@@ -5674,6 +5861,10 @@ async function startServer() {
         escrowStatus: 'not_applicable',
         snapshotTimestamp: Number(raw.snapshotTimestamp) || Date.now(),
         ...(receiptImageUrl ? { receiptImageUrl } : {}),
+        ...(raw.receiptImageHash ? { receiptImageHash: String(raw.receiptImageHash).trim() } : {}),
+        ...(raw.tellerSuspect !== undefined ? { tellerSuspect: Boolean(raw.tellerSuspect) } : {}),
+        ...(Array.isArray(raw.tellerFlagReasons) ? { tellerFlagReasons: raw.tellerFlagReasons } : {}),
+        ...(raw.tellerOcrData && typeof raw.tellerOcrData === 'object' ? { tellerOcrData: raw.tellerOcrData } : {}),
         ...(paymentType === 'direct' || paymentType === 'safe_pay'
           ? {
               directPayStatus:
@@ -5689,13 +5880,20 @@ async function startServer() {
         stall_id: stallId,
         buyer_id: sanitizedOrder.buyerOwnerId,
         buyer_phone: buyerPhone,
+        buyer_account_phone: sanitizedOrder.buyerAccountPhone || null,
         vendor_phone: sanitizedOrder.vendorPhone || '',
         vendor_owner_id: sanitizedOrder.vendorOwnerId || '',
+        product_image_url: productImageUrl || null,
+        payment_type: paymentType,
         total_amount: totalAmount,
         status: 'pending',
         order_code: orderCode,
         receipt_image_url: receiptImageUrl || null,
         receipt_url: receiptImageUrl || null,
+        receipt_image_hash: sanitizedOrder.receiptImageHash || null,
+        teller_suspect: Boolean(sanitizedOrder.tellerSuspect),
+        teller_flag_reasons: sanitizedOrder.tellerFlagReasons || [],
+        teller_ocr_data: sanitizedOrder.tellerOcrData || null,
         direct_pay_status: sanitizedOrder.directPayStatus || null,
         payload: sanitizedOrder,
       };
@@ -5838,41 +6036,17 @@ async function startServer() {
         return;
       }
 
-      let foundRow: Record<string, unknown> | null = null;
-      let foundTable = '';
-      for (const table of ['orders', 'deliveries']) {
-        if (orderId) {
-          const { data } = await sb.from(table).select('*').eq('id', orderId).limit(1);
-          if (Array.isArray(data) && data[0]) {
-            foundRow = data[0] as Record<string, unknown>;
-            foundTable = table;
-            break;
-          }
-        }
-        if (orderCode) {
-          const { data } = await sb
-            .from(table)
-            .select('*')
-            .filter('payload->>orderCode', 'eq', orderCode)
-            .limit(1);
-          if (Array.isArray(data) && data[0]) {
-            foundRow = data[0] as Record<string, unknown>;
-            foundTable = table;
-            break;
-          }
-        }
-      }
-
-      if (foundRow) {
+      const found = await findOrderRowServer(sb, orderId, orderCode);
+      if (found) {
         const payload =
-          foundRow.payload && typeof foundRow.payload === 'object'
-            ? (foundRow.payload as Record<string, unknown>)
+          found.row.payload && typeof found.row.payload === 'object'
+            ? (found.row.payload as Record<string, unknown>)
             : {};
         const existingCode = String(
           payload.verificationCode ||
             payload.verification_code ||
-            foundRow.verificationCode ||
-            foundRow.verification_code ||
+            found.row.verificationCode ||
+            found.row.verification_code ||
             ''
         )
           .trim()
@@ -5882,10 +6056,12 @@ async function startServer() {
           return;
         }
         const nextPayload = { ...payload, verificationCode: newCode };
-        const rowId = String(foundRow.id || orderId);
-        for (const table of [foundTable, ...['orders', 'deliveries'].filter((t) => t !== foundTable)]) {
-          if (!table) continue;
-          await sb.from(table).update({ payload: nextPayload }).eq('id', rowId);
+        const rowId = String(found.row.id || orderId);
+        for (const table of ['orders', 'deliveries'] as const) {
+          await updateOrderFieldsResilientServer(sb, table, rowId, {
+            payload: nextPayload,
+            verification_code: newCode,
+          });
         }
         res.status(200).json({ ok: true, verificationCode: newCode, persisted: true });
         return;
@@ -5896,13 +6072,305 @@ async function startServer() {
       console.error('[POST /api/receipts/issue-code Error]', err);
       res.status(500).json({
         ok: false,
-        error: 'We dey confirm your payment, refresh in few seconds.',
+        error: 'Unable to issue verification code right now.',
       });
+    }
+  });
+
+  app.get('/api/receipts/live', async (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    try {
+      const orderIdInput = String(req.query.orderId || '').trim();
+      const orderCodeInput = String(req.query.orderCode || '').trim();
+      if (!orderIdInput && !orderCodeInput) {
+        res.status(400).json({ ok: false, error: 'orderId or orderCode is required.' });
+        return;
+      }
+      const sb = getServerSupabase();
+      if (!sb) {
+        res.status(503).json({ ok: false, error: 'Database unavailable.' });
+        return;
+      }
+      const found = await findOrderRowServer(sb, orderIdInput, orderCodeInput);
+      if (!found) {
+        res.status(404).json({ ok: false, error: 'Order not found.' });
+        return;
+      }
+      const view = resolveReceiptLiveViewServer(found.row);
+      const m = view.merged;
+      res.status(200).json({
+        ok: true,
+        order: {
+          id: String(m.id || orderIdInput),
+          orderCode: String(m.orderCode ?? m.order_code ?? orderCodeInput ?? m.id),
+          status: view.status,
+          escrowStatus: view.escrowStatus,
+          deliveryStatus: view.deliveryStatus,
+          directPayStatus: view.directPayStatus || undefined,
+          paidAtMs: view.paidAtMs,
+          snapshotTimestamp: Number(m.snapshotTimestamp ?? m.snapshot_timestamp ?? 0) || undefined,
+          paymentReference: String(m.paymentReference ?? m.payment_reference ?? '') || undefined,
+          verificationCode: view.storedCode || undefined,
+          totalAmount: Number(m.totalAmount ?? m.total_amount ?? 0),
+          quantity: Math.max(1, Number(m.quantity ?? 1)),
+          itemName: String(m.itemName ?? m.item_name ?? ''),
+          productImageUrl: String(m.productImageUrl ?? m.product_image_url ?? '') || undefined,
+          stallName: String(m.stallName ?? m.stall_name ?? m.vendorName ?? ''),
+          vendorPhone: String(m.vendorPhone ?? m.vendor_phone ?? ''),
+          buyerName: String(m.buyerName ?? m.buyer_name ?? ''),
+          buyerAccountPhone: String(m.buyerAccountPhone ?? m.buyer_account_phone ?? '') || undefined,
+          buyerPhone: String(m.buyerPhone ?? m.buyer_phone ?? ''),
+          paymentType: String(m.paymentType ?? m.payment_type ?? 'safe_pay'),
+          paymentMethod: String(m.paymentMethod ?? m.payment_method ?? 'bank_transfer'),
+          tellerSuspect: Boolean(m.tellerSuspect ?? m.teller_suspect),
+          tellerFlagReasons: Array.isArray(m.tellerFlagReasons ?? m.teller_flag_reasons)
+            ? (m.tellerFlagReasons ?? m.teller_flag_reasons)
+            : [],
+          tellerOcrData: m.tellerOcrData ?? m.teller_ocr_data ?? undefined,
+        },
+        liveMeta: {
+          isPaid: view.isPaid,
+          isDirectPay: view.isDirectPay,
+          statusLabel: view.statusLabel,
+          receiptNotice: view.receiptNotice,
+          badgeBg: view.badgeBg,
+          badgeText: view.badgeText,
+          lagosDate: view.lagosDate,
+        },
+      });
+    } catch (err) {
+      console.error('[GET /api/receipts/live Error]', err);
+      res.status(500).json({ ok: false, error: 'Unable to load live order status.' });
+    }
+  });
+
+  app.post('/api/receipts/analyze-teller', async (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/json');
+    try {
+      const body = (req.body && typeof req.body === 'object' ? req.body : {}) as Record<string, unknown>;
+      const orderId = String(body.orderId || '').trim();
+      const orderCode = String(body.orderCode || '').trim();
+      const receiptImageUrl = typeof body.receiptImageUrl === 'string' ? body.receiptImageUrl.trim() : '';
+      const totalAmount = Number(body.totalAmount || 0);
+      const orderCreatedAtMs = Number(body.createdAtMs || 0) || Date.now();
+      const paymentType = String(body.paymentType || 'safe_pay').trim();
+      const expectedRecipientAccount = String(body.expectedRecipientAccount || '').replace(/\D/g, '');
+      const expectedRecipientName = String(body.expectedRecipientName || '').trim().toLowerCase();
+
+      if (!receiptImageUrl || !isValidReceiptMediaUrlServer(receiptImageUrl)) {
+        res.status(400).json({ ok: false, error: 'Valid teller image is required.' });
+        return;
+      }
+
+      const imageHash = computeReceiptHashServer(receiptImageUrl);
+      const flagReasons: string[] = [];
+      let duplicateOrderCode = '';
+
+      const sb = getServerSupabase();
+      if (sb) {
+        for (const table of ['orders', 'deliveries'] as const) {
+          const byHashCol = await sb
+            .from(table)
+            .select('id,order_code,payload')
+            .eq('receipt_image_hash', imageHash)
+            .limit(5);
+          const rows = Array.isArray(byHashCol.data) ? byHashCol.data : [];
+          for (const row of rows) {
+            const rId = String((row as Record<string, unknown>).id || '');
+            const rPayload = ((row as Record<string, unknown>).payload || {}) as Record<string, unknown>;
+            const rCode = String((row as Record<string, unknown>).order_code || rPayload.orderCode || rId);
+            if (rId && rId !== orderId && rCode !== orderCode) {
+              duplicateOrderCode = rCode;
+              break;
+            }
+          }
+          if (duplicateOrderCode) break;
+
+          const byHashPayload = await sb
+            .from(table)
+            .select('id,order_code,payload')
+            .filter('payload->>receiptImageHash', 'eq', imageHash)
+            .limit(5);
+          const rows2 = Array.isArray(byHashPayload.data) ? byHashPayload.data : [];
+          for (const row of rows2) {
+            const rId = String((row as Record<string, unknown>).id || '');
+            const rPayload = ((row as Record<string, unknown>).payload || {}) as Record<string, unknown>;
+            const rCode = String((row as Record<string, unknown>).order_code || rPayload.orderCode || rId);
+            if (rId && rId !== orderId && rCode !== orderCode) {
+              duplicateOrderCode = rCode;
+              break;
+            }
+          }
+          if (duplicateOrderCode) break;
+        }
+      }
+
+      if (duplicateOrderCode) {
+        flagReasons.push(`Duplicate teller image already uploaded on order ${duplicateOrderCode}.`);
+      }
+
+      const ocrData: Record<string, unknown> = {
+        analyzedAtMs: Date.now(),
+        ...(duplicateOrderCode ? { duplicateOrderCode } : {}),
+      };
+
+      const apiKey = (process.env.GEMINI_API_KEY || '').trim();
+      const parsedImg = parseDataUrl(receiptImageUrl);
+      if (apiKey && parsedImg) {
+        try {
+          const ai = getAiClient();
+          const interaction = await ai.interactions.create({
+            model: 'gemini-helium',
+            store: false,
+            input: [
+              {
+                type: 'image',
+                mime_type: parsedImg.mimeType,
+                data: parsedImg.data,
+              },
+              {
+                type: 'text',
+                text:
+                  'Extract Nigerian bank transfer receipt/teller details strictly as JSON. ' +
+                  'Return numeric amount in Naira (digits only), dateText (exact date/time shown), dateIso (ISO-8601 in +01:00 if legible else empty string), ' +
+                  'recipientName, recipientAccount (digits only), narration (remarks/description), and reference (session ID / transaction ref).',
+              },
+            ],
+            response_format: {
+              type: 'text',
+              mime_type: 'application/json',
+              schema: {
+                type: 'object',
+                properties: {
+                  amount: { type: 'number' },
+                  dateText: { type: 'string' },
+                  dateIso: { type: 'string' },
+                  recipientName: { type: 'string' },
+                  recipientAccount: { type: 'string' },
+                  narration: { type: 'string' },
+                  reference: { type: 'string' },
+                },
+                required: ['dateText', 'recipientName', 'recipientAccount', 'narration', 'reference'],
+              },
+            },
+          });
+          const rawJson = (interaction.output_text || '').trim();
+          if (rawJson) {
+            const ext = JSON.parse(rawJson) as Record<string, unknown>;
+            const extAmount = typeof ext.amount === 'number' && Number.isFinite(ext.amount) ? ext.amount : null;
+            const extDateText = String(ext.dateText || '').trim();
+            const extDateIso = String(ext.dateIso || '').trim();
+            const extRecName = String(ext.recipientName || '').trim();
+            const extRecAcct = String(ext.recipientAccount || '').replace(/\D/g, '');
+            const extNarration = String(ext.narration || '').trim();
+            const extRef = String(ext.reference || '').trim();
+
+            ocrData.amount = extAmount;
+            ocrData.dateText = extDateText;
+            ocrData.dateIso = extDateIso;
+            ocrData.recipientName = extRecName;
+            ocrData.recipientAccount = extRecAcct;
+            ocrData.narration = extNarration;
+            ocrData.reference = extRef;
+            ocrData.ocrEngine = 'gemini-helium';
+
+            if (extAmount !== null && totalAmount > 0 && Math.abs(extAmount - totalAmount) > 5) {
+              flagReasons.push(
+                `Amount mismatch: teller shows ₦${Math.round(extAmount).toLocaleString('en-NG')} vs order total ₦${Math.round(totalAmount).toLocaleString('en-NG')}.`
+              );
+            }
+
+            const parsedDateMs = extDateIso ? Date.parse(extDateIso) : extDateText ? Date.parse(extDateText) : NaN;
+            if (Number.isFinite(parsedDateMs) && parsedDateMs < orderCreatedAtMs - 10 * 60 * 1000) {
+              flagReasons.push(
+                `Old teller timestamp (${extDateText || extDateIso}) is earlier than order creation time.`
+              );
+            }
+
+            if (paymentType === 'safe_pay') {
+              const acctMatch =
+                expectedRecipientAccount.length >= 6 &&
+                extRecAcct.length >= 4 &&
+                (extRecAcct.includes(expectedRecipientAccount) ||
+                  extRecAcct.endsWith(expectedRecipientAccount.slice(-4)));
+              const nameTokens = expectedRecipientName.split(/\s+/).filter((t) => t.length >= 3);
+              const nameLower = extRecName.toLowerCase();
+              const nameMatch =
+                nameTokens.length > 0 && nameTokens.some((tok) => nameLower.includes(tok));
+              if ((extRecAcct || extRecName) && !acctMatch && !nameMatch) {
+                flagReasons.push(
+                  `Recipient mismatch: teller shows "${extRecName || extRecAcct}" instead of EGO OLE account.`
+                );
+              }
+            }
+
+            if (orderCode) {
+              const cleanCode = orderCode.toUpperCase();
+              const shortDigits = cleanCode.replace(/[^A-Z0-9]/g, '');
+              const narUpper = `${extNarration} ${extRef}`.toUpperCase().replace(/\s+/g, '');
+              if (
+                !narUpper.includes(cleanCode.replace(/-/g, '')) &&
+                !narUpper.includes(cleanCode) &&
+                (!shortDigits || !narUpper.includes(shortDigits))
+              ) {
+                flagReasons.push(`Narration on teller does not contain Order ID (${orderCode}).`);
+              }
+            }
+          }
+        } catch (ocrErr) {
+          ocrData.ocrEngine = 'unavailable';
+          ocrData.ocrError = ocrErr instanceof Error ? ocrErr.message.slice(0, 120) : 'OCR failed';
+        }
+      } else {
+        ocrData.ocrEngine = 'hash_only';
+      }
+
+      const tellerSuspect = flagReasons.length > 0;
+
+      if (sb && (orderId || orderCode)) {
+        const found = await findOrderRowServer(sb, orderId, orderCode);
+        if (found) {
+          const rowId = String(found.row.id || orderId);
+          const prevPayload =
+            found.row.payload && typeof found.row.payload === 'object'
+              ? (found.row.payload as Record<string, unknown>)
+              : {};
+          const nextPayload = {
+            ...prevPayload,
+            receiptImageHash: imageHash,
+            tellerSuspect,
+            tellerFlagReasons: flagReasons,
+            tellerOcrData: ocrData,
+          };
+          for (const tbl of ['orders', 'deliveries'] as const) {
+            await updateOrderFieldsResilientServer(sb, tbl, rowId, {
+              payload: nextPayload,
+              receipt_image_hash: imageHash,
+              teller_suspect: tellerSuspect,
+              teller_flag_reasons: flagReasons,
+              teller_ocr_data: ocrData,
+            });
+          }
+        }
+      }
+
+      res.status(200).json({
+        ok: true,
+        receiptImageHash: imageHash,
+        tellerSuspect,
+        tellerFlagReasons: flagReasons,
+        tellerOcrData: ocrData,
+      });
+    } catch (err) {
+      console.error('[POST /api/receipts/analyze-teller Error]', err);
+      res.status(500).json({ ok: false, error: 'Unable to analyze receipt image right now.' });
     }
   });
 
   app.get('/api/receipts/verify', async (req: Request, res: Response) => {
     res.setHeader('Content-Type', 'application/json');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     try {
       const orderIdInput = String(req.query.orderId || '').trim();
       const codeInput = String(req.query.code || '').trim().toUpperCase();
@@ -5915,50 +6383,19 @@ async function startServer() {
       if (!sb) {
         res.status(503).json({
           valid: false,
-          message: 'We dey confirm your payment, refresh in few seconds.',
+          message: 'Unable to reach verification database.',
         });
         return;
       }
 
-      let foundRow: Record<string, unknown> | null = null;
-      for (const table of ['orders', 'deliveries']) {
-        const byCode = await sb
-          .from(table)
-          .select('*')
-          .filter('payload->>orderCode', 'eq', orderIdInput)
-          .limit(1);
-        if (Array.isArray(byCode.data) && byCode.data[0]) {
-          foundRow = byCode.data[0] as Record<string, unknown>;
-          break;
-        }
-        const byId = await sb.from(table).select('*').eq('id', orderIdInput).limit(1);
-        if (Array.isArray(byId.data) && byId.data[0]) {
-          foundRow = byId.data[0] as Record<string, unknown>;
-          break;
-        }
-      }
-
-      if (!foundRow) {
+      const found = await findOrderRowServer(sb, orderIdInput, orderIdInput);
+      if (!found) {
         res.status(404).json({ valid: false, message: INVALID_RECEIPT_API_MSG });
         return;
       }
 
-      const payload =
-        foundRow.payload && typeof foundRow.payload === 'object'
-          ? (foundRow.payload as Record<string, unknown>)
-          : {};
-      const merged: Record<string, unknown> = { ...payload, ...foundRow };
-      const storedCode = String(
-        payload.verificationCode ||
-          payload.verification_code ||
-          merged.verificationCode ||
-          merged.verification_code ||
-          ''
-      )
-        .trim()
-        .toUpperCase();
-
-      const bufA = Buffer.from(storedCode, 'utf8');
+      const view = resolveReceiptLiveViewServer(found.row);
+      const bufA = Buffer.from(view.storedCode, 'utf8');
       const bufB = Buffer.from(codeInput, 'utf8');
       const matches = bufA.length > 0 && bufA.length === bufB.length && crypto.timingSafeEqual(bufA, bufB);
       if (!matches) {
@@ -5966,101 +6403,48 @@ async function startServer() {
         return;
       }
 
-      const paymentType = String(merged.paymentType ?? merged.payment_type ?? 'safe_pay');
-      const escrowStatus = String(merged.escrowStatus ?? merged.escrow_status ?? 'not_applicable');
-      const status = String(merged.status ?? 'pending');
-      const deliveryStatus = String(merged.deliveryStatus ?? merged.delivery_status ?? 'preparing');
-      const directPayStatus = String(merged.directPayStatus ?? merged.direct_pay_status ?? '');
-      const paidAtMs = Number(merged.paidAtMs ?? merged.paid_at_ms ?? 0) || 0;
-      const isDirectPay = paymentType === 'direct';
-      const isCancelled = status === 'cancelled';
-      const isDisputed = deliveryStatus === 'disputed' || escrowStatus === 'on_hold_dispute';
-      const isReleased =
-        escrowStatus === 'released' || deliveryStatus === 'confirmed_by_buyer' || status === 'completed';
-      const isDirectConfirmed =
-        isDirectPay &&
-        (Boolean(merged.paymentConfirmedByVendor ?? merged.payment_confirmed_by_vendor) ||
-          directPayStatus === 'paid');
-      const isSafePayPaid =
-        !isDirectPay &&
-        (escrowStatus === 'held' ||
-          escrowStatus === 'released' ||
-          escrowStatus === 'on_hold_dispute' ||
-          paidAtMs > 0);
-      const isPaid = isDirectPay ? isDirectConfirmed : isSafePayPaid;
-
-      let statusLabel = 'AWAITING VERIFICATION';
-      let badgeBg = '#EAB308';
-      let badgeText = '#0A0A0A';
-      if (isCancelled) {
-        statusLabel = 'CANCELLED / REFUNDED';
-        badgeBg = '#374151';
-        badgeText = '#FFFFFF';
-      } else if (isDirectPay) {
-        statusLabel = 'DIRECT PAY - SENT TO VENDOR';
-        badgeBg = isDirectConfirmed ? '#16A34A' : '#2563EB';
-        badgeText = '#FFFFFF';
-      } else if (isDisputed) {
-        statusLabel = 'DISPUTED - FUNDS ON HOLD';
-        badgeBg = '#DC2626';
-        badgeText = '#FFFFFF';
-      } else if (isReleased) {
-        statusLabel = 'PAID - RELEASED TO VENDOR';
-        badgeBg = '#16A34A';
-        badgeText = '#FFFFFF';
-      } else if (isSafePayPaid) {
-        statusLabel = 'PAID - IN ESCROW';
-        badgeBg = '#16A34A';
-        badgeText = '#FFFFFF';
-      }
-
-      const town = String(merged.vendorTown ?? merged.vendor_town ?? merged.buyerTown ?? '').trim();
-      const st = String(merged.vendorState ?? merged.vendor_state ?? merged.buyerState ?? '').trim();
-      const market = [town, st ? `${st} State` : ''].filter(Boolean).join(', ') || 'South East Nigeria';
-      const ts = paidAtMs || Number(merged.snapshotTimestamp ?? merged.snapshot_timestamp ?? 0) || Date.now();
-
+      const m = view.merged;
       res.status(200).json({
         valid: true,
-        message: isPaid
+        message: view.isPaid
           ? 'VERIFIED AUTHENTIC EGO OLE RECEIPT'
-          : 'ORDER FOUND - PAYMENT AWAITING VERIFICATION',
+          : 'ORDER FOUND - AWAITING CONFIRMATION',
         receipt: {
-          orderId: String(merged.orderCode ?? merged.order_code ?? merged.id),
-          verificationCode: storedCode,
-          status,
-          statusLabel,
-          badgeBg,
-          badgeText,
-          isPaid,
-          paymentType,
-          totalAmount: Number(merged.totalAmount ?? merged.total_amount ?? 0),
-          vendorStallName: String(merged.stallName ?? merged.stall_name ?? merged.vendorName ?? 'Vendor Stall'),
-          market,
-          itemName: String(merged.itemName ?? merged.item_name ?? 'Market Item'),
-          quantity: Math.max(1, Number(merged.quantity ?? 1)),
-          variantLabel: String(merged.variantLabel ?? merged.variant_label ?? '') || undefined,
-          deliveryFee: Number(merged.deliveryFee ?? merged.delivery_fee ?? 0),
-          safePayFee: Number(merged.safePayFee ?? merged.safe_pay_fee ?? 0),
-          date: new Date(ts).toLocaleString('en-NG', {
-            day: 'numeric',
-            month: 'short',
-            year: 'numeric',
-            hour: 'numeric',
-            minute: '2-digit',
-            hour12: true,
-          }),
-          paymentMethod: String(merged.paymentMethod ?? merged.payment_method ?? 'Bank Transfer').replace(/_/g, ' '),
+          orderId: String(m.orderCode ?? m.order_code ?? m.id),
+          verificationCode: view.storedCode,
+          codeMatched: true,
+          status: view.status,
+          statusLabel: view.statusLabel,
+          receiptNotice: view.receiptNotice,
+          badgeBg: view.badgeBg,
+          badgeText: view.badgeText,
+          isPaid: view.isPaid,
+          isDirectPay: view.isDirectPay,
+          paymentType: String(m.paymentType ?? m.payment_type ?? 'safe_pay'),
+          totalAmount: Number(m.totalAmount ?? m.total_amount ?? 0),
+          vendorStallName: String(m.stallName ?? m.stall_name ?? m.vendorName ?? 'Vendor Stall'),
+          vendorPhone: String(m.vendorPhone ?? m.vendor_phone ?? ''),
+          market: view.market,
+          itemName: String(m.itemName ?? m.item_name ?? ''),
+          productImageUrl: String(m.productImageUrl ?? m.product_image_url ?? '') || undefined,
+          quantity: Math.max(1, Number(m.quantity ?? 1)),
+          variantLabel: String(m.variantLabel ?? m.variant_label ?? '') || undefined,
+          deliveryFee: Number(m.deliveryFee ?? m.delivery_fee ?? 0),
+          safePayFee: Number(m.safePayFee ?? m.safe_pay_fee ?? 0),
+          date: view.lagosDate,
+          paymentMethod: String(m.paymentMethod ?? m.payment_method ?? 'Bank Transfer').replace(/_/g, ' '),
           reference:
-            String(merged.paymentReference ?? merged.payment_reference ?? '') ||
-            (isPaid ? 'Confirmed' : 'Awaiting confirmation'),
-          buyerPhoneMasked: maskReceiptPhone(String(merged.buyerPhone ?? merged.buyer_phone ?? '')),
+            String(m.paymentReference ?? m.payment_reference ?? '') ||
+            (view.isPaid ? 'Confirmed' : 'Awaiting confirmation'),
+          buyerPhoneMasked: view.buyerPhoneMasked,
+          buyerPhoneLast4: view.buyerPhoneLast4,
         },
       });
     } catch (err) {
       console.error('[GET /api/receipts/verify Error]', err);
       res.status(500).json({
         valid: false,
-        message: 'We dey confirm your payment, refresh in few seconds.',
+        message: 'Unable to verify receipt right now.',
       });
     }
   });

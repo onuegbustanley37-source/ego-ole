@@ -2797,6 +2797,7 @@ export function normalizeDeliveryRow(rawRow: Record<string, unknown>): Order {
     stallItemId: str(row.stallItemId ?? row.stall_item_id),
     itemId: str(row.itemId ?? row.item_id),
     itemName: str(row.itemName ?? row.item_name),
+    productImageUrl: str(row.productImageUrl ?? row.product_image_url) || undefined,
     unit: str(row.unit) || 'unit',
     variantLabel: str(row.variantLabel ?? row.variant_label) || undefined,
     quantity: Math.max(1, num(row.quantity, 1)),
@@ -2811,6 +2812,7 @@ export function normalizeDeliveryRow(rawRow: Record<string, unknown>): Order {
     escrowBankName: str(row.escrowBankName ?? row.escrow_bank_name) || undefined,
     buyerName: str(row.buyerName ?? row.buyer_name),
     buyerPhone: str(row.buyerPhone ?? row.buyer_phone),
+    buyerAccountPhone: str(row.buyerAccountPhone ?? row.buyer_account_phone) || undefined,
     buyerState: str(row.buyerState ?? row.buyer_state) || undefined,
     buyerTown: str(row.buyerTown ?? row.buyer_town) || undefined,
     buyerAddress: str(row.buyerAddress ?? row.buyer_address) || undefined,
@@ -2828,6 +2830,18 @@ export function normalizeDeliveryRow(rawRow: Record<string, unknown>): Order {
     paidAtMs: row.paidAtMs != null || row.paid_at_ms != null ? num(row.paidAtMs ?? row.paid_at_ms) : undefined,
     snapshotTimestamp: row.snapshotTimestamp != null || row.snapshot_timestamp != null ? num(row.snapshotTimestamp ?? row.snapshot_timestamp) : Date.now(),
     receiptImageUrl: str(row.receiptImageUrl ?? row.receipt_image_url ?? row.receipt_url) || undefined,
+    receiptImageHash: str(row.receiptImageHash ?? row.receipt_image_hash) || undefined,
+    tellerSuspect: Boolean(row.tellerSuspect ?? row.teller_suspect),
+    tellerFlagReasons: Array.isArray(row.tellerFlagReasons ?? row.teller_flag_reasons)
+      ? ((row.tellerFlagReasons ?? row.teller_flag_reasons) as unknown[])
+          .map((x: unknown) => String(x))
+          .filter(Boolean)
+      : undefined,
+    tellerOcrData:
+      (row.tellerOcrData ?? row.teller_ocr_data) &&
+      typeof (row.tellerOcrData ?? row.teller_ocr_data) === 'object'
+        ? ((row.tellerOcrData ?? row.teller_ocr_data) as Order['tellerOcrData'])
+        : undefined,
     paymentConfirmedByVendor: Boolean(row.paymentConfirmedByVendor ?? row.payment_confirmed_by_vendor),
     paymentConfirmedAtMs:
       row.paymentConfirmedAtMs != null || row.payment_confirmed_at_ms != null
@@ -2891,6 +2905,7 @@ export function serializeDeliveryRow(o: Order): Record<string, unknown> {
     item_id: o.itemId,
     itemName: o.itemName,
     item_name: o.itemName,
+    ...(o.productImageUrl ? { productImageUrl: o.productImageUrl, product_image_url: o.productImageUrl } : {}),
     unit: o.unit,
     variantLabel: o.variantLabel || '',
     variant_label: o.variantLabel || '',
@@ -2911,6 +2926,7 @@ export function serializeDeliveryRow(o: Order): Record<string, unknown> {
     buyerName: o.buyerName,
     buyer_name: o.buyerName,
     buyerPhone: o.buyerPhone,
+    ...(o.buyerAccountPhone ? { buyerAccountPhone: o.buyerAccountPhone, buyer_account_phone: o.buyerAccountPhone } : {}),
     buyerState: o.buyerState || '',
     buyer_state: o.buyerState || '',
     buyerTown: o.buyerTown || '',
@@ -2932,6 +2948,10 @@ export function serializeDeliveryRow(o: Order): Record<string, unknown> {
     snapshotTimestamp: o.snapshotTimestamp || Date.now(),
     snapshot_timestamp: o.snapshotTimestamp || Date.now(),
     ...(o.receiptImageUrl ? { receiptImageUrl: o.receiptImageUrl, receipt_image_url: o.receiptImageUrl, receipt_url: o.receiptImageUrl } : {}),
+    ...(o.receiptImageHash ? { receiptImageHash: o.receiptImageHash, receipt_image_hash: o.receiptImageHash } : {}),
+    ...(o.tellerSuspect !== undefined ? { tellerSuspect: Boolean(o.tellerSuspect), teller_suspect: Boolean(o.tellerSuspect) } : {}),
+    ...(o.tellerFlagReasons ? { tellerFlagReasons: o.tellerFlagReasons, teller_flag_reasons: o.tellerFlagReasons } : {}),
+    ...(o.tellerOcrData ? { tellerOcrData: o.tellerOcrData, teller_ocr_data: o.tellerOcrData } : {}),
     ...(o.directPayStatus ? { directPayStatus: o.directPayStatus, direct_pay_status: o.directPayStatus } : {}),
     ...(o.verificationCode ? { verificationCode: o.verificationCode, verification_code: o.verificationCode } : {}),
     ...(o.paymentReference ? { paymentReference: o.paymentReference, payment_reference: o.paymentReference } : {}),

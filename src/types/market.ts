@@ -435,6 +435,19 @@ export type OrderDeliveryType =
   | 'in_state'
   | 'other_se_state';
 
+export interface TellerOcrData {
+  amount?: number | null;
+  dateText?: string;
+  dateIso?: string;
+  recipientName?: string;
+  recipientAccount?: string;
+  narration?: string;
+  reference?: string;
+  duplicateOrderCode?: string;
+  ocrEngine?: string;
+  analyzedAtMs?: number;
+}
+
 export interface Order {
   id: string;
   orderCode: string;
@@ -448,6 +461,7 @@ export interface Order {
   stallItemId: string;
   itemId: string;
   itemName: string;
+  productImageUrl?: string;
   unit: string;
   variantLabel?: string;
   quantity: number;
@@ -462,6 +476,7 @@ export interface Order {
   escrowBankName?: string;
   buyerName: string;
   buyerPhone: string;
+  buyerAccountPhone?: string;
   buyerState?: string;
   buyerTown?: string;
   buyerAddress?: string;
@@ -479,6 +494,10 @@ export interface Order {
   paidAtMs?: number;
   snapshotTimestamp?: number;
   receiptImageUrl?: string;
+  receiptImageHash?: string;
+  tellerSuspect?: boolean;
+  tellerFlagReasons?: string[];
+  tellerOcrData?: TellerOcrData;
   paymentConfirmedByVendor?: boolean;
   paymentConfirmedAtMs?: number;
   directPayStatus?: 'awaiting_transfer' | 'receipt_uploaded' | 'paid' | 'fake_payment_reported';
