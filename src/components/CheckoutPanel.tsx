@@ -23,14 +23,6 @@ import { Link } from 'react-router-dom';
 import { useMarket } from '../context/MarketContext';
 import { useOnlineStatus } from '../hooks/useOnlineStatus';
 import {
-  FRIENDLY_PAYMENT_CONFIRM_MSG,
-  fetchPaystackConfig,
-  initializePaystackTransaction,
-  loadPaystackScript,
-  normalizePaystackEmail,
-  verifyPaystackTransaction,
-} from '../lib/paystack';
-import {
   EGO_OLE_SUPPORT_PHONE_DISPLAY,
   buildWhatsAppReceiptSupportUrl,
   getUnifiedOrderPaymentState,
@@ -103,7 +95,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
 }) => {
   const {
     createOrder,
-    markOrderPaidAfterVerification,
+    uploadDirectPayReceipt,
     recordWhatsAppInquiryOrder,
     orders,
     vendors,
@@ -142,8 +134,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     if (paymentMode === 'whatsapp_only') return 'direct';
     return 'safe_pay';
   });
-  const [selectedPaymentMethod, setSelectedPaymentMethod] =
-    useState<OrderBankPaymentMethod>('bank_transfer');
+  const selectedPaymentMethod: OrderBankPaymentMethod = 'bank_transfer';
   const deliveryConfig = useMemo(() => resolveStallDeliveryConfig(stall), [stall]);
   const deliveryOptions = useMemo(() => getAvailableDeliveryOptions(stall), [stall]);
   const vendorTown = useMemo(() => getEffectiveVendorTown(stall), [stall]);
@@ -169,25 +160,14 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   const [disputeReasonText, setDisputeReasonText] = useState('');
   const [copiedMsg4b, setCopiedMsg4b] = useState(false);
   const [receiptDataUrl, setReceiptDataUrl] = useState('');
+  const [safePayReceiptUploading, setSafePayReceiptUploading] = useState(false);
   const [copiedPayId, setCopiedPayId] = useState(false);
   const [copiedPayAcct, setCopiedPayAcct] = useState(false);
+  const [copiedPayAmount, setCopiedPayAmount] = useState(false);
+  const [copiedPayNarration, setCopiedPayNarration] = useState(false);
   const [copiedPayAll, setCopiedPayAll] = useState(false);
-  const [paystackBusy, setPaystackBusy] = useState(false);
-  const [paystackStatus, setPaystackStatus] = useState<'idle' | 'verifying' | 'paid' | 'unpaid' | 'failed'>('idle');
-  const [paystackRef, setPaystackRef] = useState('');
   const [paystackNotice, setPaystackNotice] = useState('');
-  const [paystackConfigured, setPaystackConfigured] = useState(false);
   const [receiptModalOpen, setReceiptModalOpen] = useState(false);
-
-  useEffect(() => {
-    let active = true;
-    void fetchPaystackConfig().then((cfg) => {
-      if (active) setPaystackConfigured(Boolean(cfg.configured));
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   const friendlyPaymentError = (err: unknown): string => {
     const raw = err instanceof Error ? err.message.trim() : '';
@@ -331,13 +311,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   }, [isDeliveryOrder, deliveryConfig.pickupLocation, deliveryConfig.vendorState, vendorTown, buyerAddress, buyerTown, buyerState]);
 
   const handlePay = async () => {
-    if (!selectedType || savingOrder || paystackBusy || isSubmittingOrderRef.current) return;
-    if (orderSubmitted && savedOrder) {
-      if (selectedType === 'safe_pay') {
-        await launchPaystackForOrder(savedOrder);
-      }
-      return;
-    }
+    if (!selectedType || savingOrder || isSubmittingOrderRef.current) return;
+    if (orderSubmitted && savedOrder) return;
     if (!isOnline) {
       setOrderError('Internet connection is required to place an order or open WhatsApp chat.');
       return;
@@ -385,12 +360,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
       const effectiveItem: StallItem = activeVariant
         ? { ...item, price: activeVariant.price, unit: activeVariant.label }
         : { ...item, price: effectiveUnitPrice };
+      const hasReceiptAttached = Boolean(receiptDataUrl.trim());
       const created = await createOrder({
         stall,
         item: effectiveItem,
         quantity,
         paymentType: selectedType,
-        paymentMethod: selectedType === 'safe_pay' ? selectedPaymentMethod : undefined,
+        paymentMethod: selectedType === 'safe_pay' ? 'bank_transfer' : undefined,
         escrowBankName:
           selectedType === 'safe_pay' ? paymentSettings.bankName || 'Partner Bank' : undefined,
         buyerName,
@@ -404,10 +380,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         deliveryNote,
         orderCode: snapshotCode,
         variantLabel: effectiveUnitLabel,
-        receiptImageUrl: selectedType === 'direct' && receiptDataUrl ? receiptDataUrl : undefined,
-        directPayStatus:
-          selectedType === 'direct'
+        receiptImageUrl:
+          (selectedType === 'direct' || selectedType === 'safe_pay') && hasReceiptAttached
             ? receiptDataUrl
+            : undefined,
+        directPayStatus:
+          selectedType === 'direct' || selectedType === 'safe_pay'
+            ? hasReceiptAttached
               ? 'receipt_uploaded'
               : 'awaiting_transfer'
             : undefined,
@@ -416,19 +395,11 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
       setSavedOrder(created);
       setOrderSubmitted(true);
       if (selectedType === 'safe_pay') {
-        const isBankTransfer =
-          !selectedPaymentMethod ||
-          selectedPaymentMethod === 'bank_transfer' ||
-          selectedPaymentMethod === 'opay_moniepoint';
-        setPaystackStatus('unpaid');
-        if (!isBankTransfer && paystackConfigured) {
-          setPaystackNotice('');
-          await launchPaystackForOrder(created);
-        } else {
-          setPaystackNotice(
-            `Order ${created.orderCode} saved as BUYER PAID - AWAITING VENDOR CONFIRMATION. Transfer to EGO OLE bank account, send your receipt on WhatsApp (${EGO_OLE_SUPPORT_PHONE_DISPLAY}), and Admin will confirm to update your receipt.`
-          );
-        }
+        setPaystackNotice(
+          hasReceiptAttached
+            ? 'Receipt received, awaiting admin confirmation'
+            : `Order ${created.orderCode} saved. Transfer to EGO OLE and upload your receipt below. Payment will not be marked paid until admin confirms bank alert.`
+        );
       }
     } catch (err) {
       setOrderSubmitted(false);
@@ -440,98 +411,44 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     }
   };
 
-  const launchPaystackForOrder = async (orderToPay: Order) => {
-    setPaystackBusy(true);
-    setOrderError('');
-    setPaystackNotice('');
-    try {
-      const init = await initializePaystackTransaction({
-        purpose: 'order',
-        email: normalizePaystackEmail(user?.email, orderToPay.buyerPhone || buyerPhone),
-        amountNaira: orderToPay.totalAmount,
-        orderId: orderToPay.id,
-        orderCode: orderToPay.orderCode,
-        vendorId: orderToPay.vendorOwnerId || orderToPay.stallId,
-        customer: orderToPay.buyerName || buyerName || 'Customer',
-        productPrice: orderToPay.productPrice,
-        deliveryFee: orderToPay.deliveryFee || 0,
-        commission3Percent: orderToPay.safePayFee,
-        paymentType: orderToPay.paymentType,
-      });
-
-      setPaystackRef(init.reference);
-      const loaded = await loadPaystackScript();
-      if (!loaded || !window.PaystackPop) {
-        setPaystackStatus('unpaid');
-        setOrderError('Unable to load Paystack popup. Your order is saved as UNPAID — retry when connected.');
-        setPaystackBusy(false);
-        return;
-      }
-
-      const handler = window.PaystackPop.setup({
-        key: init.publicKey,
-        email: normalizePaystackEmail(user?.email, orderToPay.buyerPhone || buyerPhone),
-        amount: init.amountKobo,
-        currency: 'NGN',
-        ref: init.reference,
-        metadata: {
-          purpose: 'order',
-          orderId: orderToPay.id,
-          orderCode: orderToPay.orderCode,
-          vendorId: orderToPay.vendorOwnerId || orderToPay.stallId,
-          mode: init.mode,
-        },
-        callback: (response) => {
-          void (async () => {
-            const verifyRef = response.reference || init.reference;
-            setPaystackStatus('verifying');
-            setPaystackNotice('Verifying payment with server...');
-            try {
-              const verification = await verifyPaystackTransaction(verifyRef);
-              if (!verification.verified) {
-                setPaystackStatus('failed');
-                setPaystackNotice('');
-                setOrderError(
-                  verification.message ||
-                    verification.error ||
-                    'Payment could not be verified. Order stays UNPAID — you can retry.'
-                );
-                return;
-              }
-              const confirmedOrder = await markOrderPaidAfterVerification(
-                orderToPay.id,
-                verifyRef,
-                verification.ledger
-              );
-              setSavedOrder(confirmedOrder);
-              setPaystackStatus('paid');
-              setPaystackNotice(
-                `Payment verified (${verifyRef}) · ${init.mode === 'live' ? 'Live' : 'Test Mode'} · Funds held safely in escrow.`
-              );
-            } catch (err) {
-              setPaystackStatus('failed');
-              setPaystackNotice(FRIENDLY_PAYMENT_CONFIRM_MSG);
-              setOrderError(friendlyPaymentError(err));
-            } finally {
-              setPaystackBusy(false);
-            }
-          })();
-        },
-        onClose: () => {
-          setPaystackBusy(false);
-          setPaystackStatus((prev) => (prev === 'paid' || prev === 'verifying' ? prev : 'unpaid'));
-          setPaystackNotice(
-            `Payment window closed. Order ${orderToPay.orderCode} stays BUYER PAID - AWAITING VENDOR CONFIRMATION — you can pay by Bank Transfer or retry anytime.`
-          );
-        },
-      });
-      handler.openIframe();
-    } catch (err) {
-      setPaystackBusy(false);
-      setPaystackStatus('unpaid');
-      setPaystackNotice(FRIENDLY_PAYMENT_CONFIRM_MSG);
-      setOrderError(friendlyPaymentError(err));
+  const handleReceiptFileSelect = async (
+    file: File | undefined,
+    attachToOrderCode?: string
+  ) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setOrderError('Please upload an image receipt.');
+      return;
     }
+    if (file.size > 4 * 1024 * 1024) {
+      setOrderError('Receipt image must be smaller than 4MB.');
+      return;
+    }
+    setOrderError('');
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') return;
+      const dataUrl = reader.result;
+      setReceiptDataUrl(dataUrl);
+      if (attachToOrderCode) {
+        setSafePayReceiptUploading(true);
+        void uploadDirectPayReceipt({
+          orderCode: attachToOrderCode,
+          receiptImageUrl: dataUrl,
+        })
+          .then((updated) => {
+            setSavedOrder(updated);
+            setPaystackNotice('Receipt received, awaiting admin confirmation');
+          })
+          .catch((err) => {
+            setOrderError(friendlyPaymentError(err));
+          })
+          .finally(() => {
+            setSafePayReceiptUploading(false);
+          });
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const lockedWhatsAppText = useMemo(
@@ -1182,54 +1099,22 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 </p>
               </div>
 
-              {/* Safe Pay EGO OLE Escrow Info + Bank Payment Methods */}
+              {/* Safe Pay — Single Transfer to EGO OLE Section */}
               {selectedType === 'safe_pay' && (
                 <div className="space-y-3">
                   <BuyerProtectionNotice />
                   <EscrowProgressStepper previewMode compact />
 
-                  <div className="rounded-xl border border-[#E2E8F0] dark:border-[#262626] bg-[#F8FAFC] dark:bg-[#0F172A]/40 p-4 space-y-2.5">
+                  <div className="rounded-xl bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0F172A] dark:text-[#FFFFFF] p-4 border-2 border-[#16A34A]/60 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-xs font-extrabold uppercase tracking-wider text-[#0F172A] dark:text-[#FFFFFF]">
-                        Choose Payment Method
-                      </p>
-                      <span className="text-[11px] font-bold text-[#15803D] dark:text-[#4ADE80]">
-                        Secured by {paymentSettings.bankName || 'Partner Bank'}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                      {(
-                        [
-                          { id: 'bank_transfer', label: 'Bank Transfer' },
-                          { id: 'card', label: 'Card' },
-                          { id: 'ussd', label: 'USSD' },
-                          { id: 'opay_moniepoint', label: 'Opay / Moniepoint' },
-                        ] as const
-                      ).map((pm) => {
-                        const active = selectedPaymentMethod === pm.id;
-                        return (
-                          <button
-                            key={pm.id}
-                            type="button"
-                            onClick={() => setSelectedPaymentMethod(pm.id)}
-                            className={`h-10 px-2.5 rounded-lg text-xs font-bold border text-center transition-colors cursor-pointer whitespace-nowrap ${
-                              active
-                                ? 'bg-[#16A34A] text-[#FFFFFF] border-[#16A34A]'
-                                : 'bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0F172A] dark:text-[#F8FAFC] border-[#CBD5E1] dark:border-[#333333] hover:border-[#16A34A]'
-                            }`}
-                          >
-                            {pm.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  <div className="rounded-xl bg-[#FFFFFF] dark:bg-[#0A0A0A] text-[#0F172A] dark:text-[#FFFFFF] p-4 border-2 border-[#16A34A]/50 space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#15803D] dark:text-[#4ADE80]">
-                        EGO OLE SafePay Escrow · EGOLE ID: {displayOrderCode}
-                      </p>
+                      <div>
+                        <p className="text-sm font-extrabold text-[#15803D] dark:text-[#4ADE80]">
+                          Transfer to EGO OLE
+                        </p>
+                        <p className="text-xs font-semibold text-[#334155] dark:text-[#CBD5E1] mt-0.5">
+                          Pay from any bank app, Opay, Moniepoint or USSD.
+                        </p>
+                      </div>
                       <button
                         type="button"
                         onClick={() => {
@@ -1237,12 +1122,29 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                           setCopiedPayId(true);
                           window.setTimeout(() => setCopiedPayId(false), 1800);
                         }}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold cursor-pointer shrink-0"
                       >
                         {copiedPayId ? <Check className="h-3 w-3 text-[#25D366]" /> : <Copy className="h-3 w-3" />}
-                        {copiedPayId ? 'Copied ID' : 'Copy ID'}
+                        {copiedPayId ? 'Copied ID' : `ID: ${displayOrderCode}`}
                       </button>
                     </div>
+
+                    {/* 4 Clear Steps */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px] font-extrabold">
+                      <div className="rounded-lg border border-[#16A34A]/30 bg-[#F0FDF4] dark:bg-[#052E16]/40 px-2.5 py-1.5 text-[#14532D] dark:text-[#4ADE80]">
+                        1. Copy details
+                      </div>
+                      <div className="rounded-lg border border-[#16A34A]/30 bg-[#F0FDF4] dark:bg-[#052E16]/40 px-2.5 py-1.5 text-[#14532D] dark:text-[#4ADE80]">
+                        2. Transfer
+                      </div>
+                      <div className="rounded-lg border border-[#16A34A]/30 bg-[#F0FDF4] dark:bg-[#052E16]/40 px-2.5 py-1.5 text-[#14532D] dark:text-[#4ADE80]">
+                        3. Fill contact
+                      </div>
+                      <div className="rounded-lg border border-[#16A34A]/30 bg-[#F0FDF4] dark:bg-[#052E16]/40 px-2.5 py-1.5 text-[#14532D] dark:text-[#4ADE80]">
+                        4. Upload receipt
+                      </div>
+                    </div>
+
                     <div className="grid grid-cols-2 gap-2 text-xs">
                       <div>
                         <span className="text-[10px] text-[#64748B] block">Bank</span>
@@ -1253,7 +1155,9 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                         <span className="font-extrabold">{paymentSettings.accountName}</span>
                       </div>
                     </div>
-                    <div className="flex items-center justify-between rounded-lg bg-[#F0FDF4] dark:bg-[#052E16]/40 border border-[#16A34A]/40 px-3 py-2">
+
+                    {/* Account Number + Copy */}
+                    <div className="flex items-center justify-between gap-2 rounded-lg bg-[#F0FDF4] dark:bg-[#052E16]/40 border border-[#16A34A]/40 px-3 py-2">
                       <div>
                         <span className="text-[10px] text-[#15803D] dark:text-[#4ADE80] block">Account Number</span>
                         <span className="font-mono text-base font-extrabold tabular-nums text-[#15803D] dark:text-[#4ADE80]">
@@ -1267,23 +1171,61 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                           setCopiedPayAcct(true);
                           window.setTimeout(() => setCopiedPayAcct(false), 1800);
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#16A34A] text-[#FFFFFF] text-xs font-extrabold cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#16A34A] text-[#FFFFFF] text-xs font-extrabold cursor-pointer shrink-0"
                       >
                         {copiedPayAcct ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                         {copiedPayAcct ? 'Copied' : 'Copy Account'}
                       </button>
                     </div>
-                    <div className="grid grid-cols-2 gap-2 text-xs">
-                      <div>
-                        <span className="text-[10px] text-[#64748B] block">Amount</span>
-                        <span className="font-mono font-extrabold">₦{Math.round(finalTotal).toLocaleString('en-NG')}</span>
+
+                    {/* Amount + Narration with Copy Buttons */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] dark:border-[#262626] px-3 py-2">
+                        <div>
+                          <span className="text-[10px] text-[#64748B] block">Amount</span>
+                          <span className="font-mono text-sm font-extrabold">
+                            ₦{Math.round(finalTotal).toLocaleString('en-NG')}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard
+                              ?.writeText(String(Math.round(finalTotal)))
+                              .catch(() => {});
+                            setCopiedPayAmount(true);
+                            window.setTimeout(() => setCopiedPayAmount(false), 1800);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#16A34A]/50 text-[#15803D] dark:text-[#4ADE80] text-[11px] font-extrabold cursor-pointer shrink-0"
+                        >
+                          {copiedPayAmount ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                          {copiedPayAmount ? 'Copied' : 'Copy'}
+                        </button>
                       </div>
-                      <div>
-                        <span className="text-[10px] text-[#64748B] block">Narration</span>
-                        <span className="font-mono font-extrabold">{displayOrderCode}</span>
+
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-[#E2E8F0] dark:border-[#262626] px-3 py-2">
+                        <div className="min-w-0">
+                          <span className="text-[10px] text-[#64748B] block">Narration</span>
+                          <span className="font-mono text-sm font-extrabold truncate block">
+                            {displayOrderCode}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(displayOrderCode).catch(() => {});
+                            setCopiedPayNarration(true);
+                            window.setTimeout(() => setCopiedPayNarration(false), 1800);
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded border border-[#16A34A]/50 text-[#15803D] dark:text-[#4ADE80] text-[11px] font-extrabold cursor-pointer shrink-0"
+                        >
+                          {copiedPayNarration ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                          {copiedPayNarration ? 'Copied' : 'Copy'}
+                        </button>
                       </div>
                     </div>
-                    <div className="pt-1">
+
+                    <div className="pt-0.5">
                       <button
                         type="button"
                         onClick={() => {
@@ -1304,9 +1246,6 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                         {copiedPayAll ? 'Copied All Payment Details!' : 'Copy All Payment Details'}
                       </button>
                     </div>
-                    <p className="text-[11px] text-[#475569] dark:text-[#CBD5E1]">
-                      Open your bank app and transfer to the account above. Use Order ID as narration. Funds release only after you confirm delivery.
-                    </p>
                   </div>
                 </div>
               )}
@@ -1644,6 +1583,51 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                   />
                 </div>
               </div>
+              {/* Step 4: Upload Transfer Receipt for SafePay */}
+              {selectedType === 'safe_pay' && !orderSubmitted && (
+                <div className="rounded-lg border border-dashed border-[#16A34A] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-3.5 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
+                      <ImagePlus className="h-4 w-4 text-[#16A34A]" />
+                      Step 4: Upload receipt
+                    </span>
+                    {receiptDataUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setReceiptDataUrl('')}
+                        className="text-xs font-bold text-[#DC2626] inline-flex items-center gap-0.5 cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" /> Remove
+                      </button>
+                    )}
+                  </div>
+                  {receiptDataUrl ? (
+                    <div className="space-y-1.5">
+                      <img
+                        src={receiptDataUrl}
+                        alt="SafePay transfer receipt preview"
+                        className="max-h-36 mx-auto object-contain rounded border border-[#E5E5E5]"
+                      />
+                      <p className="text-[11px] text-center font-bold text-[#15803D] dark:text-[#4ADE80]">
+                        Receipt selected — tap below to submit order &amp; receipt. Payment stays awaiting until admin confirms bank alert.
+                      </p>
+                    </div>
+                  ) : (
+                    <label className="flex items-center justify-center gap-2 h-10 rounded bg-[#F0FDF4] dark:bg-[#052E16]/40 border border-[#16A34A]/30 text-xs font-bold text-[#15803D] dark:text-[#4ADE80] cursor-pointer">
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>Tap to upload transfer receipt</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          void handleReceiptFileSelect(e.target.files?.[0]);
+                        }}
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1655,7 +1639,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               </div>
               <button
                 type="button"
-                disabled={savingOrder || paystackBusy}
+                disabled={savingOrder}
                 onClick={handlePay}
                 className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded bg-[#16A34A] text-[#FFFFFF] text-xs font-extrabold cursor-pointer disabled:opacity-50"
               >
@@ -1673,14 +1657,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               !selectedType ||
               !isPriceLocked ||
               savingOrder ||
-              paystackBusy ||
               orderSubmitted ||
               (selectedType === 'direct' && !vendorDirectBank)
             }
             onClick={handlePay}
             className="w-full"
           >
-            {savingOrder || paystackBusy ? (
+            {savingOrder ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : !isOnline ? (
               <WifiOff className="h-4 w-4" />
@@ -1689,8 +1672,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
             )}
             {!isOnline
               ? 'Internet Required to Place Order'
-              : savingOrder || paystackBusy
-                ? 'Processing Order & Payment...'
+              : savingOrder
+                ? 'Saving Order...'
                 : orderSubmitted
                   ? `Order ${displayOrderCode} Placed`
                   : !isPriceLocked
@@ -1698,7 +1681,9 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     : !selectedType
                       ? 'Select Checkout Option Above'
                       : selectedType === 'safe_pay'
-                        ? `Pay Safely via EGO OLE · ${formatNaira(finalTotal)}`
+                        ? receiptDataUrl
+                          ? `Submit Order & Receipt · ${formatNaira(finalTotal)}`
+                          : `Submit Safe Pay Order · ${formatNaira(finalTotal)}`
                         : selectedType === 'direct'
                           ? !vendorDirectBank
                             ? VENDOR_MISSING_BANK_MSG
@@ -1724,13 +1709,11 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 <span
                   className="font-mono text-xs font-extrabold px-2.5 py-1 rounded uppercase tracking-wide"
                   style={{
-                    backgroundColor:
-                      paystackStatus === 'verifying' ? '#EAB308' : unifiedPayState.badgeBg,
-                    color:
-                      paystackStatus === 'verifying' ? '#0A0A0A' : unifiedPayState.badgeText,
+                    backgroundColor: unifiedPayState.badgeBg,
+                    color: unifiedPayState.badgeText,
                   }}
                 >
-                  {paystackStatus === 'verifying' ? 'VERIFYING...' : unifiedPayState.badgeLabel}
+                  {unifiedPayState.badgeLabel}
                 </span>
               </div>
 
@@ -1751,13 +1734,64 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 </div>
               )}
 
-              {selectedType === 'safe_pay' && paystackNotice && (
-                <p className="rounded-lg border border-[#D4AF37] bg-[#D4AF37]/10 px-3 py-2 text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                  {paystackNotice}
-                </p>
+              {selectedType === 'safe_pay' && !unifiedPayState.isPaid && (
+                liveSavedOrder.receiptImageUrl ||
+                liveSavedOrder.directPayStatus === 'receipt_uploaded' ? (
+                  <div className="rounded-lg border-2 border-[#EAB308] bg-[#FEFCE8] dark:bg-[#2A2006] px-3.5 py-3 space-y-2">
+                    <div className="flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#713F12] dark:text-[#FDE047]">
+                      <Clock className="h-4 w-4 shrink-0" />
+                      <span>Receipt received, awaiting admin confirmation</span>
+                    </div>
+                    <p className="text-[11px] text-[#854D0E] dark:text-[#FEF08A]">
+                      Your order is NOT marked paid yet. Admin will confirm your bank alert before marking this order as PAID - IN ESCROW.
+                    </p>
+                    {liveSavedOrder.receiptImageUrl && (
+                      <img
+                        src={liveSavedOrder.receiptImageUrl}
+                        alt="Uploaded transfer receipt"
+                        className="max-h-32 object-contain rounded border border-[#EAB308]/40"
+                      />
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-lg border border-dashed border-[#16A34A] bg-[#F0FDF4] dark:bg-[#052E16]/40 p-3 space-y-2">
+                    <p className="text-xs font-extrabold text-[#15803D] dark:text-[#4ADE80]">
+                      Step 4: Upload receipt after transfer
+                    </p>
+                    <label className="flex items-center justify-center gap-2 h-10 rounded bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-xs font-extrabold cursor-pointer">
+                      {safePayReceiptUploading ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Upload className="h-4 w-4" />
+                      )}
+                      <span>
+                        {safePayReceiptUploading
+                          ? 'Uploading receipt...'
+                          : 'Upload Transfer Receipt'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        disabled={safePayReceiptUploading}
+                        className="hidden"
+                        onChange={(e) => {
+                          void handleReceiptFileSelect(
+                            e.target.files?.[0],
+                            liveSavedOrder.orderCode
+                          );
+                        }}
+                      />
+                    </label>
+                    {paystackNotice && (
+                      <p className="text-[11px] font-semibold text-[#14532D] dark:text-[#BBF7D0]">
+                        {paystackNotice}
+                      </p>
+                    )}
+                  </div>
+                )
               )}
 
-              {/* View / Download Receipt & Retry Paystack */}
+              {/* View / Download Receipt */}
               <div className="flex flex-wrap items-center gap-2">
                 {showDigitalReceipt && (
                   <Button
@@ -1769,29 +1803,11 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     View / Download Receipt
                   </Button>
                 )}
-
-                {paystackConfigured && unifiedPayState.showRetryPaystack && (
-                  <Button
-                    type="button"
-                    disabled={paystackBusy || !isOnline}
-                    onClick={() => void launchPaystackForOrder(liveSavedOrder)}
-                    className="bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#D4AF37]/90 font-extrabold text-xs"
-                  >
-                    {paystackBusy ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ShieldCheck className="h-4 w-4" />
-                    )}
-                    {paystackBusy
-                      ? 'Opening Paystack Checkout...'
-                      : `Retry Paystack Payment (${formatNaira(liveSavedOrder.totalAmount)})`}
-                  </Button>
-                )}
               </div>
 
-              {(paystackRef || liveSavedOrder.paymentReference) && (
+              {liveSavedOrder.paymentReference && (
                 <p className="text-[11px] font-mono text-[#333333] dark:text-[#F5F5F5]/80">
-                  Reference: {liveSavedOrder.paymentReference || paystackRef}
+                  Reference: {liveSavedOrder.paymentReference}
                 </p>
               )}
               <p className="text-sm font-bold text-[#0A0A0A] dark:text-[#FFFFFF]">

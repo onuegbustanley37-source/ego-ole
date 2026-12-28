@@ -10295,15 +10295,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         paidAtMs: undefined,
         snapshotTimestamp: ts,
         receiptImageUrl: payload.receiptImageUrl,
-        // Direct Pay buyer CANNOT mark order as 'paid' — only receipt upload or awaiting transfer
+        // Safe Pay and Direct Pay buyers CANNOT mark order as 'paid' — only receipt upload or awaiting transfer
         directPayStatus:
-          payload.paymentType === 'direct'
+          payload.paymentType === 'direct' || payload.paymentType === 'safe_pay'
             ? payload.receiptImageUrl
               ? 'receipt_uploaded'
               : 'awaiting_transfer'
-            : payload.paymentType === 'safe_pay'
-              ? 'awaiting_transfer'
-              : undefined,
+            : undefined,
       };
 
       await persistOrderRecord(order);

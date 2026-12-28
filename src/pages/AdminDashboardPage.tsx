@@ -5177,17 +5177,47 @@ export const AdminDashboardPage: React.FC = () => {
           title: string,
           sub: string,
           isOn: boolean,
-          blockedReason?: string
+          blockedReason?: string,
+          options?: { disabled?: boolean; isChild?: boolean }
         ) => {
           const isRowSaving = Boolean(savingControlKeys[key]);
+          const isDisabled = Boolean(options?.disabled);
+          const isChild = Boolean(options?.isChild);
           return (
             <div
               key={key}
-              className="flex items-center justify-between gap-3 rounded-xl bg-[#161616] p-3.5 border border-[#333333]"
+              data-disabled={isDisabled ? 'true' : 'false'}
+              className={`flex items-center justify-between gap-3 rounded-xl p-3.5 border transition-opacity ${
+                isDisabled
+                  ? 'bg-[#111111] border-[#262626] opacity-55'
+                  : 'bg-[#161616] border-[#333333]'
+              }`}
             >
               <div className="min-w-0">
-                <p className="text-xs sm:text-sm font-extrabold text-[#FFFFFF]">{title}</p>
-                <p className="text-[11px] text-[#F5F5F5]/80 mt-0.5">{sub}</p>
+                <div className="flex items-center gap-2">
+                  {isChild && (
+                    <span
+                      aria-hidden="true"
+                      className="text-xs font-bold text-[#D4AF37]/80 select-none"
+                    >
+                      ↳
+                    </span>
+                  )}
+                  <p
+                    className={`text-xs sm:text-sm font-extrabold ${
+                      isDisabled ? 'text-[#A3A3A3]' : 'text-[#FFFFFF]'
+                    }`}
+                  >
+                    {title}
+                  </p>
+                </div>
+                <p
+                  className={`text-[11px] mt-0.5 ${
+                    isDisabled ? 'text-[#8A8A8A]' : 'text-[#F5F5F5]/80'
+                  }`}
+                >
+                  {sub}
+                </p>
                 {blockedReason && (
                   <p className="text-[11px] font-bold text-[#FBBF24] mt-1">{blockedReason}</p>
                 )}
@@ -5196,17 +5226,25 @@ export const AdminDashboardPage: React.FC = () => {
                 type="button"
                 role="switch"
                 aria-checked={isOn}
+                aria-disabled={isDisabled}
                 aria-label={title}
-                disabled={isRowSaving}
-                onClick={() => void handleToggleField(key, title, isOn)}
-                className={`relative inline-flex h-9 w-16 shrink-0 cursor-pointer rounded-full border-2 border-[#D4AF37] transition-colors disabled:opacity-50 ${
-                  isOn ? 'bg-[#16A34A]' : 'bg-[#333333]'
+                disabled={isRowSaving || isDisabled}
+                onClick={() => {
+                  if (isDisabled) return;
+                  void handleToggleField(key, title, isOn);
+                }}
+                className={`relative inline-flex h-9 w-16 shrink-0 rounded-full border-2 transition-colors ${
+                  isDisabled
+                    ? 'cursor-not-allowed border-[#525252] bg-[#262626]'
+                    : `cursor-pointer border-[#D4AF37] disabled:opacity-50 ${
+                        isOn ? 'bg-[#16A34A]' : 'bg-[#333333]'
+                      }`
                 }`}
               >
                 <span
-                  className={`pointer-events-none inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#FFFFFF] text-[10px] font-extrabold text-[#0A0A0A] shadow transition-transform ${
-                    isOn ? 'translate-x-7' : 'translate-x-0'
-                  }`}
+                  className={`pointer-events-none inline-flex h-8 w-8 items-center justify-center rounded-full text-[10px] font-extrabold shadow transition-transform ${
+                    isDisabled ? 'bg-[#A3A3A3] text-[#171717]' : 'bg-[#FFFFFF] text-[#0A0A0A]'
+                  } ${isOn ? 'translate-x-7' : 'translate-x-0'}`}
                 >
                   {isOn ? 'ON' : 'OFF'}
                 </span>
@@ -5226,7 +5264,7 @@ export const AdminDashboardPage: React.FC = () => {
                   </h2>
                 </div>
                 <p className="text-xs sm:text-sm text-[#F5F5F5]">
-                  Master payment mode selector, buyer display, digital receipt, and commission settings.
+                  Master payment mode selector, Direct Pay, buyer display, digital receipt, and commission settings.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
@@ -5330,12 +5368,12 @@ export const AdminDashboardPage: React.FC = () => {
               </div>
             </div>
 
-            {/* BUYER DISPLAY */}
+            {/* DIRECT PAY */}
             <div className="space-y-2">
               <p className="text-xs font-extrabold uppercase tracking-wider text-[#D4AF37]">
-                BUYER DISPLAY
+                DIRECT PAY
               </p>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-2">
                 {renderBooleanRow(
                   'showVendorAccountToBuyer',
                   'Show Vendor Account Details to Buyer',
@@ -5345,6 +5383,15 @@ export const AdminDashboardPage: React.FC = () => {
                     ? 'Blocked by Safe Pay Only mode — switch mode to WhatsApp + Direct Pay to show vendor bank details.'
                     : undefined
                 )}
+              </div>
+            </div>
+
+            {/* BUYER DISPLAY */}
+            <div className="space-y-2">
+              <p className="text-xs font-extrabold uppercase tracking-wider text-[#D4AF37]">
+                BUYER DISPLAY
+              </p>
+              <div className="space-y-2">
                 {renderBooleanRow(
                   'paymentMessagesEnabled',
                   'Payment Messages (Locked)',
@@ -5362,19 +5409,34 @@ export const AdminDashboardPage: React.FC = () => {
               <p className="text-xs font-extrabold uppercase tracking-wider text-[#D4AF37]">
                 DIGITAL RECEIPT
               </p>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-2">
                 {renderBooleanRow(
                   'showDigitalReceipt',
                   'Show Digital Receipt',
                   'Allows buyers to generate, view, and download the EGO OLE digital receipt/teller.',
                   derivedControls.showDigitalReceipt
                 )}
-                {renderBooleanRow(
-                  'sendReceiptToWhatsApp',
-                  'Send Receipt to WhatsApp',
-                  'Shows the WhatsApp button to send receipt confirmation after payment.',
-                  derivedControls.sendReceiptToWhatsApp
-                )}
+                <div
+                  className={`ml-3 sm:ml-5 pl-3.5 sm:pl-4 border-l-2 ${
+                    derivedControls.showDigitalReceipt
+                      ? 'border-[#D4AF37]/50'
+                      : 'border-[#333333]'
+                  }`}
+                >
+                  {renderBooleanRow(
+                    'sendReceiptToWhatsApp',
+                    'Send Receipt to WhatsApp',
+                    'Shows the WhatsApp button to send receipt confirmation after payment.',
+                    derivedControls.sendReceiptToWhatsApp,
+                    !derivedControls.showDigitalReceipt
+                      ? 'Disabled while Show Digital Receipt is OFF.'
+                      : undefined,
+                    {
+                      disabled: !derivedControls.showDigitalReceipt,
+                      isChild: true,
+                    }
+                  )}
+                </div>
               </div>
             </div>
 
@@ -10447,6 +10509,37 @@ export const AdminDashboardPage: React.FC = () => {
                           </p>
                         </div>
                       </div>
+
+                      {(ord.receiptImageUrl || ord.directPayStatus === 'receipt_uploaded') && (
+                        <div className="rounded-lg border border-[#EAB308]/50 bg-[#FEFCE8] dark:bg-[#2A2006]/40 p-2.5 flex flex-wrap items-center gap-3">
+                          {ord.receiptImageUrl && (
+                            <a
+                              href={ord.receiptImageUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="shrink-0"
+                            >
+                              <img
+                                src={ord.receiptImageUrl}
+                                alt={`Transfer receipt for ${ord.orderCode}`}
+                                className="h-14 w-14 object-cover rounded border border-[#EAB308]"
+                              />
+                            </a>
+                          )}
+                          <div className="text-xs space-y-0.5">
+                            <p className="font-extrabold text-[#713F12] dark:text-[#FDE047]">
+                              {paymentState.isPaid
+                                ? 'Buyer transfer receipt attached (Confirmed)'
+                                : 'Receipt received, awaiting admin confirmation'}
+                            </p>
+                            {!paymentState.isPaid && (
+                              <p className="text-[11px] text-[#854D0E] dark:text-[#FEF08A]">
+                                Verify bank alert in EGO OLE account before confirming payment.
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      )}
 
                       {isDisputed && (
                         <div className="rounded-lg bg-[#DC2626]/10 border border-[#DC2626]/40 p-3 text-xs font-bold text-[#DC2626] dark:text-[#FCA5A5]">
