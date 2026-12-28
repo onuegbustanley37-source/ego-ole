@@ -20,7 +20,6 @@ import { useMarket } from '../context/MarketContext';
 import { stallOffersDelivery } from '../lib/deliveryUtils';
 import { SEHighlightsCarousel } from '../components/SEHighlightsCarousel';
 import { EgoOleSplashLockup } from '../components/EgoOleSplashLockup';
-import { HomePWAInstallBanner } from '../components/HomePWAInstallBanner';
 import { resolveMarketCity, resolveMarketTown, SE_CITY_FILTERS, SE_STATES } from '../data/igboMarkets';
 import {
   formatInDaysLabel,
@@ -1153,9 +1152,6 @@ export const HomePage: React.FC = () => {
             <Link to="/markets">Browse Markets →</Link>
           </Button>
         </div>
-
-        {/* Compact Prominent Gold App Install Banner (visible without scrolling, auto-hides when installed) */}
-        <HomePWAInstallBanner />
 
         {/* Big-Brand Architectural Trust Bar Directly Under Hero Card */}
         <div

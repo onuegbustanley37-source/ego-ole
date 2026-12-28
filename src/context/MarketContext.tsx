@@ -9921,6 +9921,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   // =========================================================================
 
   const persistOrderRecord = useCallback(async (order: Order) => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      throw new Error('You appear offline. Reconnect and tap Retry to save order.');
+    }
+
     const existingOrder = [...fsOrders, ...localOrders].find((o) => o.id === order.id);
     if (existingOrder) {
       // Immutability lock: core financial & identity fields can NEVER be modified after order creation
@@ -9944,72 +9948,99 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     let savedToSupabase = false;
     const technicalErrors: string[] = [];
 
-    // 1. Try validated server API first (handles guest & phone-auth buyers cleanly while keeping RLS enabled)
-    try {
-      const apiRes = await fetch('/api/receipts/save-order', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ order }),
-      });
-      if (apiRes.ok) {
-        const apiJson = (await apiRes.json().catch(() => ({}))) as { persisted?: boolean };
-        if (apiJson?.persisted) {
-          savedToSupabase = true;
-        }
-      } else {
-        const errJson = (await apiRes.json().catch(() => ({}))) as { error?: string };
-        technicalErrors.push(`api(${apiRes.status}): ${errJson?.error || 'unavailable'}`);
-      }
-    } catch (apiErr) {
-      technicalErrors.push(`api: ${apiErr instanceof Error ? apiErr.message : String(apiErr)}`);
-    }
-
-    // 2. Fallback to direct client Supabase RPC + resilient table upserts if server route couldn't persist
-    if (!savedToSupabase) {
+    const runWithDeadline = async () => {
+      // 1. Try validated server API first with AbortController (6s budget so fallback still fits within 10s)
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const apiTimer = controller ? window.setTimeout(() => controller.abort(), 6000) : null;
       try {
-        await upsertFinancialRecordStrict('transactions', serializeTransactionRow(ledgerRow));
-      } catch (txErr) {
-        technicalErrors.push(txErr instanceof Error ? txErr.message : String(txErr));
+        const apiRes = await fetch('/api/receipts/save-order', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ order }),
+          ...(controller ? { signal: controller.signal } : {}),
+        });
+        if (apiRes.ok) {
+          const apiJson = (await apiRes.json().catch(() => ({}))) as { persisted?: boolean };
+          if (apiJson?.persisted) {
+            savedToSupabase = true;
+          }
+        } else {
+          const errJson = (await apiRes.json().catch(() => ({}))) as { error?: string };
+          technicalErrors.push(`api(${apiRes.status}): ${errJson?.error || 'unavailable'}`);
+        }
+      } catch (apiErr) {
+        technicalErrors.push(`api: ${apiErr instanceof Error ? apiErr.message : String(apiErr)}`);
+      } finally {
+        if (apiTimer !== null) window.clearTimeout(apiTimer);
       }
 
-      if (supabase) {
-        try {
-          const { error: rpcErr } = await supabase.rpc('ego_create_guest_order', {
-            p_order: order,
-          });
-          if (!rpcErr) {
+      // 2. Fallback to direct client Supabase RPC + resilient table upserts if server route couldn't persist
+      if (!savedToSupabase) {
+        void upsertFinancialRecordStrict('transactions', serializeTransactionRow(ledgerRow)).catch((txErr) => {
+          technicalErrors.push(txErr instanceof Error ? txErr.message : String(txErr));
+        });
+
+        if (supabase) {
+          try {
+            const rpcRes = await Promise.race([
+              supabase.rpc('ego_create_guest_order', { p_order: order }),
+              new Promise<never>((_, reject) =>
+                window.setTimeout(() => reject(new Error('rpc timeout')), 4000)
+              ),
+            ]);
+            if (!rpcRes.error) {
+              savedToSupabase = true;
+            } else {
+              technicalErrors.push(`rpc: ${rpcRes.error.message}`);
+            }
+          } catch (rpcEx) {
+            technicalErrors.push(`rpc: ${rpcEx instanceof Error ? rpcEx.message : String(rpcEx)}`);
+          }
+        }
+
+        if (!savedToSupabase) {
+          const [delivRes, ordersSaveRes] = await Promise.allSettled([
+            upsertResilient('deliveries', serializeDeliveryRow(order)),
+            upsertResilient('orders', serializeDeliveryRow(order)),
+          ]);
+          if (delivRes.status === 'fulfilled' || ordersSaveRes.status === 'fulfilled') {
             savedToSupabase = true;
           } else {
-            technicalErrors.push(`rpc: ${rpcErr.message}`);
+            const dErr =
+              delivRes.status === 'rejected'
+                ? delivRes.reason instanceof Error
+                  ? delivRes.reason.message
+                  : String(delivRes.reason)
+                : '';
+            const oErr =
+              ordersSaveRes.status === 'rejected'
+                ? ordersSaveRes.reason instanceof Error
+                  ? ordersSaveRes.reason.message
+                  : String(ordersSaveRes.reason)
+                : '';
+            if (dErr) technicalErrors.push(`deliveries: ${dErr}`);
+            if (oErr) technicalErrors.push(`orders: ${oErr}`);
           }
-        } catch (rpcEx) {
-          technicalErrors.push(`rpc: ${rpcEx instanceof Error ? rpcEx.message : String(rpcEx)}`);
         }
       }
+    };
 
+    try {
+      await Promise.race([
+        runWithDeadline(),
+        new Promise<never>((_, reject) =>
+          window.setTimeout(
+            () => reject(new Error('Order save timed out. Please tap Retry.')),
+            10000
+          )
+        ),
+      ]);
+    } catch (deadlineErr) {
       if (!savedToSupabase) {
-        const [delivRes, ordersSaveRes] = await Promise.allSettled([
-          upsertResilient('deliveries', serializeDeliveryRow(order)),
-          upsertResilient('orders', serializeDeliveryRow(order)),
-        ]);
-        if (delivRes.status === 'fulfilled' || ordersSaveRes.status === 'fulfilled') {
-          savedToSupabase = true;
-        } else {
-          const dErr =
-            delivRes.status === 'rejected'
-              ? delivRes.reason instanceof Error
-                ? delivRes.reason.message
-                : String(delivRes.reason)
-              : '';
-          const oErr =
-            ordersSaveRes.status === 'rejected'
-              ? ordersSaveRes.reason instanceof Error
-                ? ordersSaveRes.reason.message
-                : String(ordersSaveRes.reason)
-              : '';
-          if (dErr) technicalErrors.push(`deliveries: ${dErr}`);
-          if (oErr) technicalErrors.push(`orders: ${oErr}`);
-        }
+        const errMsg = deadlineErr instanceof Error ? deadlineErr.message : String(deadlineErr);
+        console.error('[persistOrderRecord] Failed or timed out saving order:', technicalErrors.join(' | ') || errMsg);
+        setFinancialSyncError('Order could not be saved.');
+        throw new Error('Order could not be saved. Please tap Retry.');
       }
     }
 
@@ -10018,6 +10049,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setFinancialSyncError('Order could not be saved.');
       throw new Error('Order could not be saved. Please tap Retry.');
     }
+
+    const existingLocal = readLocalJson<Order[]>(LOCAL_ORDERS_KEY, []);
+    const nextLocalOrders = [order, ...existingLocal.filter((o) => o.id !== order.id)].slice(0, 100);
+    writeLocalJson(LOCAL_ORDERS_KEY, nextLocalOrders);
 
     setTransactions((prev) =>
       prev.some((t) => t.id === ledgerRow.id)
@@ -10029,11 +10064,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ? prev.map((o) => (o.id === order.id ? order : o))
         : [order, ...prev]
     );
-    setLocalOrders((prev) => {
-      const next = [order, ...prev.filter((o) => o.id !== order.id)].slice(0, 100);
-      writeLocalJson(LOCAL_ORDERS_KEY, next);
-      return next;
-    });
+    setLocalOrders(nextLocalOrders);
   }, [fsOrders, localOrders]);
 
   const uploadDirectPayReceipt = useCallback(
@@ -10042,21 +10073,28 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       const cleanImage = (payload.receiptImageUrl || '').trim();
       if (!cleanCode) throw new Error('Missing Order ID.');
 
-      const target = [...orders, ...localOrders].find(
+      const storedLocal = readLocalJson<Order[]>(LOCAL_ORDERS_KEY, []);
+      const target = [...orders, ...localOrders, ...storedLocal].find(
         (o) => o.orderCode === cleanCode || o.id === `ord_${cleanCode}`
       );
       if (!target) {
         throw new Error(`Order ${cleanCode} could not be found.`);
       }
 
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        throw new Error('You appear offline. Reconnect and tap Retry to upload receipt.');
+      }
+
       const hasNewReceipt = Boolean(cleanImage);
-      let updatedOrder: Order = {
+      const updatedOrder: Order = {
         ...target,
         ...(hasNewReceipt ? { receiptImageUrl: cleanImage } : {}),
         directPayStatus: 'receipt_uploaded',
       };
 
       let updatedRemote = false;
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const apiTimer = controller ? window.setTimeout(() => controller.abort(), 8000) : null;
       try {
         const apiRes = await fetch('/api/receipts/attach-receipt', {
           method: 'POST',
@@ -10066,6 +10104,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             orderCode: target.orderCode,
             receiptImageUrl: cleanImage || undefined,
           }),
+          ...(controller ? { signal: controller.signal } : {}),
         });
         if (apiRes.ok) {
           const json = (await apiRes.json().catch(() => ({}))) as { persisted?: boolean };
@@ -10075,16 +10114,23 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       } catch (err) {
         console.warn('[uploadDirectPayReceipt api fallback]', err);
+      } finally {
+        if (apiTimer !== null) window.clearTimeout(apiTimer);
       }
 
       if (!updatedRemote && supabase) {
         try {
-          const { data: rpcData, error: rpcErr } = await supabase.rpc('ego_attach_direct_pay_receipt', {
-            p_order_id: target.id,
-            p_order_code: target.orderCode,
-            p_receipt_url: cleanImage || null,
-          });
-          if (!rpcErr && rpcData && (rpcData as { ok?: boolean }).ok) {
+          const rpcRes = await Promise.race([
+            supabase.rpc('ego_attach_direct_pay_receipt', {
+              p_order_id: target.id,
+              p_order_code: target.orderCode,
+              p_receipt_url: cleanImage || null,
+            }),
+            new Promise<never>((_, reject) =>
+              window.setTimeout(() => reject(new Error('rpc timeout')), 5000)
+            ),
+          ]);
+          if (!rpcRes.error && rpcRes.data && (rpcRes.data as { ok?: boolean }).ok) {
             updatedRemote = true;
           }
         } catch (err) {
@@ -10096,40 +10142,61 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await persistOrderRecord(updatedOrder);
       }
 
-      // Run fake bank teller flagging + duplicate SHA-256 hash analysis (never auto-rejects)
+      // Run fake bank teller flagging + duplicate SHA-256 hash analysis ASYNC (never blocks UI save)
       if (hasNewReceipt) {
         const ownerVendor = vendors.find(
           (v) => v.id === target.vendorOwnerId || v.id === target.stallId
         );
-        try {
-          const analysis = await analyzeTellerOnServer({
-            orderId: target.id,
-            orderCode: target.orderCode,
-            receiptImageUrl: cleanImage,
-            totalAmount: target.totalAmount,
-            createdAtMs: target.snapshotTimestamp || Date.now(),
-            paymentType: target.paymentType,
-            expectedRecipientAccount:
-              target.paymentType === 'safe_pay'
-                ? paymentSettings.accountNumber || ''
-                : ownerVendor?.accountNumber || '',
-            expectedRecipientName:
-              target.paymentType === 'safe_pay'
-                ? paymentSettings.accountName || 'EGO OLE'
-                : ownerVendor?.accountName || target.stallName || '',
-          });
-          if (analysis.ok) {
-            updatedOrder = {
+        void analyzeTellerOnServer({
+          orderId: target.id,
+          orderCode: target.orderCode,
+          receiptImageUrl: cleanImage,
+          totalAmount: target.totalAmount,
+          createdAtMs: target.snapshotTimestamp || Date.now(),
+          paymentType: target.paymentType,
+          expectedRecipientAccount:
+            target.paymentType === 'safe_pay'
+              ? paymentSettings.accountNumber || ''
+              : ownerVendor?.accountNumber || '',
+          expectedRecipientName:
+            target.paymentType === 'safe_pay'
+              ? paymentSettings.accountName || 'EGO OLE'
+              : ownerVendor?.accountName || target.stallName || '',
+        })
+          .then((analysis) => {
+            if (!analysis.ok) return;
+            const enriched: Order = {
               ...updatedOrder,
               ...(analysis.receiptImageHash ? { receiptImageHash: analysis.receiptImageHash } : {}),
               tellerSuspect: Boolean(analysis.tellerSuspect),
               tellerFlagReasons: analysis.tellerFlagReasons || [],
               ...(analysis.tellerOcrData ? { tellerOcrData: analysis.tellerOcrData } : {}),
             };
-          }
-        } catch {
-          // Non-blocking: admin can still review the receipt manually
-        }
+            setFsOrders((prev) => prev.map((o) => (o.id === enriched.id ? enriched : o)));
+            setLocalOrders((prev) => {
+              const next = prev.map((o) => (o.id === enriched.id ? enriched : o));
+              writeLocalJson(LOCAL_ORDERS_KEY, next);
+              return next;
+            });
+            if (analysis.tellerSuspect) {
+              emitAppNotification({
+                id: `notif_suspect_${target.orderCode}`,
+                type: 'receipt_uploaded',
+                title: `SUSPECT Teller Flagged (${target.orderCode})`,
+                message: `Suspect teller flagged on ${target.orderCode}: ${(analysis.tellerFlagReasons || []).join(' ')}`,
+                vendorId: target.vendorOwnerId,
+                vendorName: target.stallName,
+                vendorPhone: target.vendorPhone,
+                stallId: target.stallId,
+                targetRole: 'admin',
+                relatedId: target.orderCode,
+                linkUrl: '/ego-ole-owner-2026?tab=orders_disputes',
+                dedupeKey: `admin_suspect_${target.orderCode}`,
+                sendPush: true,
+              });
+            }
+          })
+          .catch(() => {});
       }
 
       setFsOrders((prev) =>
@@ -10398,36 +10465,35 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
 
       await persistOrderRecord(order);
 
-      // Run server verification code issue + bank teller fraud analysis in parallel
-      let finalOrder: Order = order;
-      try {
-        const [codeRes, analysisRes] = await Promise.allSettled([
-          requestOrderVerificationCodeFromServer(order),
-          order.receiptImageUrl
-            ? analyzeTellerOnServer({
-                orderId: order.id,
-                orderCode: order.orderCode,
-                receiptImageUrl: order.receiptImageUrl,
-                totalAmount: order.totalAmount,
-                createdAtMs: ts,
-                paymentType: order.paymentType,
-                expectedRecipientAccount:
-                  order.paymentType === 'safe_pay'
-                    ? paymentSettings.accountNumber || ''
-                    : payload.stall.accountNumber || ownerVendor?.accountNumber || '',
-                expectedRecipientName:
-                  order.paymentType === 'safe_pay'
-                    ? paymentSettings.accountName || 'EGO OLE'
-                    : payload.stall.accountName || ownerVendor?.accountName || payload.stall.stallName,
-              })
-            : Promise.resolve<AnalyzeTellerResult>({ ok: false }),
-        ]);
-
-        const serverCode = codeRes.status === 'fulfilled' ? codeRes.value : null;
-        const analysis: AnalyzeTellerResult =
-          analysisRes.status === 'fulfilled' ? analysisRes.value : { ok: false };
-        if (serverCode || analysis.ok) {
-          finalOrder = {
+      // Run server verification code issue + bank teller fraud analysis ASYNC after save (never blocks checkout)
+      const finalOrder: Order = order;
+      void Promise.allSettled([
+        requestOrderVerificationCodeFromServer(order),
+        order.receiptImageUrl
+          ? analyzeTellerOnServer({
+              orderId: order.id,
+              orderCode: order.orderCode,
+              receiptImageUrl: order.receiptImageUrl,
+              totalAmount: order.totalAmount,
+              createdAtMs: ts,
+              paymentType: order.paymentType,
+              expectedRecipientAccount:
+                order.paymentType === 'safe_pay'
+                  ? paymentSettings.accountNumber || ''
+                  : payload.stall.accountNumber || ownerVendor?.accountNumber || '',
+              expectedRecipientName:
+                order.paymentType === 'safe_pay'
+                  ? paymentSettings.accountName || 'EGO OLE'
+                  : payload.stall.accountName || ownerVendor?.accountName || payload.stall.stallName,
+            })
+          : Promise.resolve<AnalyzeTellerResult>({ ok: false }),
+      ])
+        .then(([codeRes, analysisRes]) => {
+          const serverCode = codeRes.status === 'fulfilled' ? codeRes.value : null;
+          const analysis: AnalyzeTellerResult =
+            analysisRes.status === 'fulfilled' ? analysisRes.value : { ok: false };
+          if (!serverCode && !analysis.ok) return;
+          const enrichedOrder: Order = {
             ...order,
             ...(serverCode ? { verificationCode: serverCode } : {}),
             ...(analysis.ok
@@ -10440,21 +10506,36 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               : {}),
           };
           setFsOrders((prev) =>
-            prev.map((o) => (o.id === finalOrder.id ? finalOrder : o))
+            prev.map((o) => (o.id === enrichedOrder.id ? enrichedOrder : o))
           );
           setLocalOrders((prev) => {
-            const next = prev.map((o) => (o.id === finalOrder.id ? finalOrder : o));
+            const next = prev.map((o) => (o.id === enrichedOrder.id ? enrichedOrder : o));
             writeLocalJson(LOCAL_ORDERS_KEY, next);
             return next;
           });
           void Promise.allSettled([
-            upsertResilient('deliveries', serializeDeliveryRow(finalOrder)),
-            upsertResilient('orders', serializeDeliveryRow(finalOrder)),
+            upsertResilient('deliveries', serializeDeliveryRow(enrichedOrder)),
+            upsertResilient('orders', serializeDeliveryRow(enrichedOrder)),
           ]);
-        }
-      } catch {
-        // Non-blocking: receipt modal can sync code later
-      }
+          if (analysis.ok && analysis.tellerSuspect) {
+            emitAppNotification({
+              id: `notif_suspect_${enrichedOrder.orderCode}`,
+              type: 'receipt_uploaded',
+              title: `SUSPECT Teller Flagged (${enrichedOrder.orderCode})`,
+              message: `Suspect teller flagged on ${enrichedOrder.orderCode}: ${(analysis.tellerFlagReasons || []).join(' ')}`,
+              vendorId: enrichedOrder.vendorOwnerId,
+              vendorName: enrichedOrder.stallName,
+              vendorPhone: enrichedOrder.vendorPhone,
+              stallId: enrichedOrder.stallId,
+              targetRole: 'admin',
+              relatedId: enrichedOrder.orderCode,
+              linkUrl: '/ego-ole-owner-2026?tab=orders_disputes',
+              dedupeKey: `admin_suspect_${enrichedOrder.orderCode}`,
+              sendPush: true,
+            });
+          }
+        })
+        .catch(() => {});
 
       const targetVendorId = payload.stall.vendorId || payload.stall.ownerId || ownerVendor?.id;
       const targetVendorPhone = finalOrder.vendorPhone || payload.stall.phone || ownerVendor?.phone || '';

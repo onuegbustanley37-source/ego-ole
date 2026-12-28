@@ -265,7 +265,7 @@ export const CartDialog: React.FC = () => {
                           {canCheckoutInApp && ci.price > 0 && (
                             isOnline ? (
                               <Link
-                                to={`/checkout?stallId=${ci.stallId}&itemId=${ci.stallItemId}&qty=${ci.quantity}${variantQuery}`}
+                                to={`/checkout?stallId=${ci.stallId}&itemId=${ci.stallItemId}&qty=${ci.quantity}&method=${showSafePay ? 'safe_pay' : 'direct'}${variantQuery}`}
                                 onClick={() => setCartDrawerOpen(false)}
                                 className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors"
                               >
@@ -327,7 +327,7 @@ export const CartDialog: React.FC = () => {
                     return (
                       <Button asChild onClick={() => setCartDrawerOpen(false)} className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] whitespace-nowrap">
                         <Link
-                          to={`/checkout?stallId=${firstPriced.stallId}&itemId=${firstPriced.stallItemId}&qty=${firstPriced.quantity}${variantQuery}`}
+                          to={`/checkout?stallId=${firstPriced.stallId}&itemId=${firstPriced.stallItemId}&qty=${firstPriced.quantity}&method=${showSafePay ? 'safe_pay' : 'direct'}${variantQuery}`}
                         >
                           {showSafePay ? 'Pay Safely via EGO OLE' : 'Proceed to Direct Pay'}
                         </Link>

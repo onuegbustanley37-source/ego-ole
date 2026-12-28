@@ -993,7 +993,7 @@ export const StallDetailPage: React.FC = () => {
                 {showSafePay && firstCheckoutItem && (
                   isOnline ? (
                     <Link
-                      to={`/checkout?stallId=${stall.id}&itemId=${firstCheckoutItem.id}`}
+                      to={`/checkout?stallId=${stall.id}&itemId=${firstCheckoutItem.id}&method=safe_pay`}
                       className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-sm font-extrabold whitespace-nowrap transition-colors"
                     >
                       Pay Safely via EGO OLE
@@ -1731,7 +1731,7 @@ export const StallDetailPage: React.FC = () => {
                           </button>
                         ) : isOnline ? (
                           <Link
-                            to={`/checkout?stallId=${stall.id}&itemId=${item.id}${
+                            to={`/checkout?stallId=${stall.id}&itemId=${item.id}&method=safe_pay${
                               cardSelectedVariant
                                 ? `&variant=${encodeURIComponent(cardSelectedVariant.label)}`
                                 : ''
@@ -2160,7 +2160,7 @@ export const StallDetailPage: React.FC = () => {
                     {showSafePay && isDetailInStock && detailIsPriceLocked && (
                       isOnline ? (
                         <Link
-                          to={`/checkout?stallId=${stall.id}&itemId=${selectedProduct.id}&qty=${detailQty}${
+                          to={`/checkout?stallId=${stall.id}&itemId=${selectedProduct.id}&qty=${detailQty}&method=safe_pay${
                             activeVariant
                               ? `&variant=${encodeURIComponent(activeVariant.label)}`
                               : ''

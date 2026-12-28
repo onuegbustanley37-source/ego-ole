@@ -43,16 +43,13 @@ import {
   buildAfterSafePayVendorMessage,
   buildBuyerConfirmedDeliveryMessage,
   buildBuyerDisputeMessage,
-  buildLockedWhatsAppMessage,
   buildVendorMarkedDeliveredMessage,
-  createAndSavePriceSnapshot,
   formatSnapshotTimestamp,
   generateEgoOrderId,
 } from '../lib/orderSnapshot';
 import { formatProductPriceDisplay } from '../lib/pricingUtils';
 import {
   buildCopyAllPaymentText,
-  maskAccountNumber,
   resolveVendorDirectPayBank,
   VENDOR_MISSING_BANK_MSG,
 } from '../lib/bankUtils';
@@ -62,14 +59,12 @@ import { formatNaira, formatWhatsAppUrl, getStoreDisplayInfo } from '../lib/util
 import { getDerivedPaymentControls } from '../lib/vendorPlans';
 import {
   Order,
-  OrderBankPaymentMethod,
   OrderDeliveryType,
   OrderPaymentType,
   SEState,
   Stall,
   StallItem,
 } from '../types/market';
-import { getShortPaymentMethodLabel } from '../lib/trustAndWallet';
 import { BuyerProtectionNotice, EscrowProgressStepper } from './TrustSignals';
 import { OrderReceiptModal } from './OrderReceiptModal';
 import { MarketImage } from './MarketImage';
@@ -83,6 +78,7 @@ interface CheckoutPanelProps {
   stall: Stall;
   initialQuantity?: number;
   initialVariantLabel?: string;
+  lockedMethod?: TransactionType;
 }
 
 const EGO_OLE_SUPPORT_WA = '2349116586105';
@@ -92,11 +88,11 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   stall,
   initialQuantity = 1,
   initialVariantLabel,
+  lockedMethod,
 }) => {
   const {
     createOrder,
     uploadDirectPayReceipt,
-    recordWhatsAppInquiryOrder,
     orders,
     vendors,
     currentVendor,
@@ -121,21 +117,20 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   const showVendorAccountToBuyer = paymentControls.showVendorAccountToBuyer;
   const showDigitalReceipt = paymentControls.showDigitalReceipt;
   const sendReceiptToWhatsApp = paymentControls.sendReceiptToWhatsApp;
-
-  const isWhatsAppDirect = paymentControls.isWhatsAppDirect;
-  const isSafePayOnly = paymentControls.isSafePayOnly;
   const showSafePayOption = paymentControls.showSafePay;
-  const showWhatsAppOption = paymentControls.showWhatsAppFallback && paymentMessagesEnabled;
-  const showDirectPayCard = paymentControls.showDirectPay;
-  const showPayOnDeliveryCard = paymentControls.showDirectPay;
 
   const [quantity, setQuantity] = useState(() => Math.max(1, Math.round(initialQuantity || 1)));
-  const [selectedType, setSelectedType] = useState<TransactionType | null>(() => {
-    if (paymentMode === 'safe_pay_only') return 'safe_pay';
-    if (paymentMode === 'whatsapp_only') return 'direct';
-    return 'safe_pay';
-  });
-  const selectedPaymentMethod: OrderBankPaymentMethod = 'bank_transfer';
+  // Chosen method on product card / cart is final and locks checkout strictly to that method only
+  const selectedType: TransactionType = useMemo(() => {
+    if (lockedMethod === 'safe_pay') {
+      return showSafePayOption ? 'safe_pay' : 'direct';
+    }
+    if (lockedMethod === 'direct') {
+      return allowDirectPay ? 'direct' : showSafePayOption ? 'safe_pay' : 'direct';
+    }
+    if (paymentMode === 'safe_pay_only' || showSafePayOption) return 'safe_pay';
+    return 'direct';
+  }, [lockedMethod, showSafePayOption, allowDirectPay, paymentMode]);
   const deliveryConfig = useMemo(() => resolveStallDeliveryConfig(stall), [stall]);
   const deliveryOptions = useMemo(() => getAvailableDeliveryOptions(stall), [stall]);
   const vendorTown = useMemo(() => getEffectiveVendorTown(stall), [stall]);
@@ -206,6 +201,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     return '';
   });
 
+  const prevProductKeyRef = useRef<string>(`${stall.id}::${item.id}`);
+
   useEffect(() => {
     setBuyerName(
       (prev) => prev || currentBuyer?.name || currentVendor?.brandName || user?.displayName || ''
@@ -216,14 +213,10 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   }, [currentBuyer, currentVendor, user]);
 
   useEffect(() => {
-    if (paymentMode === 'safe_pay_only') {
-      setSelectedType('safe_pay');
-    } else if (paymentMode === 'whatsapp_only' && selectedType === 'safe_pay') {
-      setSelectedType('direct');
-    }
-  }, [paymentMode, selectedType]);
+    const productKey = `${stall.id}::${item.id}`;
+    const itemChanged = prevProductKeyRef.current !== productKey;
+    prevProductKeyRef.current = productKey;
 
-  useEffect(() => {
     setQuantity(Math.max(1, Math.round(initialQuantity || 1)));
     const nextVariants = formatProductPriceDisplay(item).variants;
     if (initialVariantLabel && nextVariants.some((v) => v.label === initialVariantLabel)) {
@@ -233,12 +226,15 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     } else {
       setSelectedVariantLabel('');
     }
-    setOrderSubmitted(false);
-    setSavedOrder(null);
-    setOrderError('');
-    setSnapshotCode(generateEgoOrderId());
-    setSnapshotTimeMs(Date.now());
-  }, [item.id, stall.id, initialQuantity, initialVariantLabel]);
+    if (itemChanged) {
+      setOrderSubmitted(false);
+      setSavedOrder(null);
+      setOrderError('');
+      // Generate ONE Order ID per product checkout session and reuse across qty/variant/retry
+      setSnapshotCode(generateEgoOrderId());
+      setSnapshotTimeMs(Date.now());
+    }
+  }, [item, item.id, stall.id, initialQuantity, initialVariantLabel]);
 
   useEffect(() => {
     const allowed = deliveryOptions.map((o) => o.type);
@@ -290,19 +286,11 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     [orders, stall.id, item.id]
   );
 
-  const handleSelectType = (type: TransactionType) => {
-    setSelectedType(type);
-    setOrderSubmitted(false);
-    setSavedOrder(null);
-    setOrderError('');
-  };
-
   const handleQuantityChange = (nextQty: number) => {
     setQuantity(Math.max(1, nextQty));
     setOrderSubmitted(false);
     setSavedOrder(null);
     setOrderError('');
-    setSnapshotTimeMs(Date.now());
   };
 
   const deliveryAddressSummary = useMemo(() => {
@@ -319,7 +307,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     if (!selectedType || savingOrder || isSubmittingOrderRef.current) return;
     if (orderSubmitted && savedOrder) return;
     if (!isOnline) {
-      setOrderError('Internet connection is required to place an order or open WhatsApp chat.');
+      setOrderError('You appear offline. Reconnect and tap Retry to save your order.');
       return;
     }
     if (!isPriceLocked || effectiveUnitPrice <= 0) {
@@ -462,39 +450,6 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const lockedWhatsAppText = useMemo(
-    () =>
-      buildLockedWhatsAppMessage({
-        itemName: item.itemName,
-        sizeLabel: activeVariant ? activeVariant.label : item.unit,
-        stallName: stall.stallName,
-        unitPrice: effectiveUnitPrice,
-        lockedTotalPrice: productPrice,
-        qty: quantity,
-        deliveryLabel: activeDeliveryChoice?.shortLabel,
-        deliveryFee,
-        deliveryAddressSummary,
-        orderId: displayOrderCode,
-        timestampMs: snapshotTimeMs,
-      }),
-    [
-      item.itemName,
-      item.unit,
-      activeVariant,
-      stall.stallName,
-      effectiveUnitPrice,
-      productPrice,
-      quantity,
-      activeDeliveryChoice,
-      deliveryFee,
-      deliveryAddressSummary,
-      displayOrderCode,
-      snapshotTimeMs,
-    ]
-  );
-
-  const whatsappVendorInterestedUrl = formatWhatsAppUrl(stall.phone, lockedWhatsAppText);
-
   const afterSafePayVendorMsg = useMemo(
     () =>
       buildAfterSafePayVendorMessage({
@@ -520,64 +475,6 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
   );
 
   const afterSafePayVendorWhatsAppUrl = formatWhatsAppUrl(stall.phone, afterSafePayVendorMsg);
-
-  const safePayWhatsAppUrl = `https://wa.me/${EGO_OLE_SUPPORT_WA}?text=${encodeURIComponent(
-    `Hello EGO OLE Safe Pay, Order ID: ${displayOrderCode}. Item: ${item.itemName}${
-      activeVariant ? ` (${activeVariant.label})` : ` (${item.unit})`
-    }, Stall: ${stall.stallName} (${vendorTown}, ${stall.state}), Items: ${formatNaira(
-      productPrice
-    )}, Delivery (${activeDeliveryChoice?.shortLabel || 'Pickup FREE'}): ${formatNaira(
-      deliveryFee
-    )}, 3% Safe Pay Fee: ${formatNaira(safePayFee)}, Total Held: ${formatNaira(
-      finalTotal
-    )}, Qty: ${quantity}. ${deliveryAddressSummary}.${
-      savedOrder ? ` Buyer: ${savedOrder.buyerName} (${savedOrder.buyerPhone}).` : ''
-    }`
-  )}`;
-
-  const handleWhatsAppInterestedClick = (e: React.MouseEvent<HTMLAnchorElement>) => {
-    if (!isOnline) {
-      e.preventDefault();
-      setOrderError('Internet connection is required for Orders & WhatsApp Chat.');
-      return;
-    }
-    if (!isPriceLocked || effectiveUnitPrice <= 0) return;
-    createAndSavePriceSnapshot({
-      orderId: displayOrderCode,
-      stallId: stall.id,
-      stallName: stall.stallName,
-      itemId: item.id,
-      itemName: item.itemName,
-      sizeLabel: effectiveUnitLabel,
-      lockedUnitPrice: effectiveUnitPrice,
-      qty: quantity,
-      timestampMs: snapshotTimeMs,
-    });
-    void recordWhatsAppInquiryOrder({
-      orderCode: displayOrderCode,
-      stallId: stall.id,
-      stallName: stall.stallName,
-      vendorName: stall.vendorName,
-      vendorPhone: stall.phone,
-      vendorOwnerId: stall.ownerId || stall.vendorId,
-      vendorState: stall.state,
-      vendorTown,
-      stallItemId: item.id,
-      itemId: item.itemId || item.id,
-      itemName: item.itemName,
-      sizeLabel: effectiveUnitLabel,
-      unitPrice: effectiveUnitPrice,
-      quantity,
-      deliveryType: activeDeliveryChoice?.type || 'pickup',
-      deliveryFee,
-      deliveryOption: activeDeliveryChoice?.shortLabel || 'Pickup FREE',
-      buyerState: isDeliveryOrder ? buyerState : deliveryConfig.vendorState,
-      buyerTown: isDeliveryOrder ? buyerTown.trim() : vendorTown,
-      buyerAddress: isDeliveryOrder ? buyerAddress.trim() : deliveryConfig.pickupLocation,
-      deliveryNote,
-      timestampMs: snapshotTimeMs,
-    });
-  };
 
   return (
     <div className="space-y-6">
@@ -835,207 +732,24 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
         </Card>
       )}
 
-      {/* Payment Option Selector */}
-      <section className="space-y-4">
-        <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
-          {isSafePayOnly
-            ? 'Safe Pay Checkout (Escrow Protected)'
-            : isWhatsAppDirect
-              ? 'WhatsApp & Direct Pay Checkout (Locked Price)'
-              : 'Choose Checkout Option (Same Locked Price)'}
-        </h2>
-
-        <div
-          className={`grid grid-cols-1 ${
-            showSafePayOption && (showWhatsAppOption || showDirectPayCard || showPayOnDeliveryCard)
-              ? showDirectPayCard || showPayOnDeliveryCard
-                ? 'md:grid-cols-3'
-                : 'md:grid-cols-2'
-              : 'max-w-xl'
-          } gap-5 items-stretch`}
-        >
-          {/* 1. SAFE PAY CHECKOUT */}
-          {showSafePayOption && (
-            <Card
-              onClick={() => handleSelectType('safe_pay')}
-              className={`p-5 flex flex-col justify-between gap-5 cursor-pointer transition-all border-2 border-[#D4AF37] ${
-                selectedType === 'safe_pay'
-                  ? 'ring-2 ring-[#D4AF37] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
-                  : ''
-              }`}
-            >
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    Pay Safely via EGO OLE
-                  </h3>
-                  {selectedType === 'safe_pay' && (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#16A34A] text-[#FFFFFF] shrink-0">
-                      <Check className="h-3.5 w-3.5" />
-                    </span>
-                  )}
-                </div>
-
-                <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
-                  Buyer pays &rarr; Money held in Escrow &rarr; Vendor delivers &rarr; Buyer confirms &rarr; Money released to Vendor.
-                </p>
-
-                <p className="text-xs font-semibold text-[#15803D] dark:text-[#4ADE80]">
-                  3% Safe Pay Protection Fee · Secured by {paymentSettings.bankName || 'Partner Bank'}
-                </p>
-              </div>
-
-              <Button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleSelectType('safe_pay');
-                }}
-                className="w-full bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold whitespace-nowrap"
-              >
-                Pay Safely via EGO OLE
-              </Button>
-            </Card>
-          )}
-
-          {/* 2. I'M INTERESTED (WHATSAPP) */}
-          {showWhatsAppOption && (
-            <Card className="p-5 flex flex-col justify-between gap-5 border-2 border-[#25D366]/60 bg-[#FFFFFF] dark:bg-[#111111]">
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    I&apos;m Interested (WhatsApp)
-                  </h3>
-                  <span className="px-2 py-0.5 rounded bg-[#0A0A0A] text-[#D4AF37] text-[10px] font-extrabold">
-                    LOCKED PRICE
-                  </span>
-                </div>
-
-                <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
-                  Opens vendor WhatsApp with your exact locked price, size, and Order ID ({displayOrderCode}) pre-filled.
-                </p>
-
-                <p className="text-xs font-semibold text-[#333333] dark:text-[#F5F5F5]">
-                  Price locked at {isPriceLocked ? formatNaira(productPrice) : 'selected size'} — no account number bypass.
-                </p>
-              </div>
-
-              {isPriceLocked ? (
-                isOnline ? (
-                  <a
-                    href={whatsappVendorInterestedUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={handleWhatsAppInterestedClick}
-                    className="inline-flex w-full items-center justify-center gap-2 h-10 px-4 rounded-lg bg-[#25D366] hover:bg-[#25D366]/90 text-[#FFFFFF] text-sm font-extrabold transition-colors"
-                  >
-                    <MessageCircle className="h-4 w-4" />
-                    I&apos;m Interested
-                  </a>
-                ) : (
-                  <Button
-                    type="button"
-                    disabled
-                    className="w-full h-10 bg-[#333333] text-[#FFFFFF] opacity-75"
-                  >
-                    <WifiOff className="h-4 w-4" />
-                    Internet Needed for Chat
-                  </Button>
-                )
-              ) : (
-                <Button type="button" disabled className="w-full opacity-50">
-                  Pick Size First
-                </Button>
-              )}
-            </Card>
-          )}
-
-          {/* Optional Direct / POD Cards ONLY when Admin explicitly turns Allow Direct Pay ON */}
-          {showPayOnDeliveryCard && (
-            <Card
-              onClick={() => handleSelectType('pay_on_delivery')}
-              className={`p-5 flex flex-col justify-between gap-5 cursor-pointer transition-all ${
-                selectedType === 'pay_on_delivery'
-                  ? 'border-2 border-[#D4AF37] ring-2 ring-[#D4AF37] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
-                  : 'border border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]'
-              }`}
-            >
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    PAY ON DELIVERY + WEIGH
-                  </h3>
-                  {selectedType === 'pay_on_delivery' && (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] shrink-0">
-                      <Check className="h-3.5 w-3.5" />
-                    </span>
-                  )}
-                </div>
-                <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
-                  Pay when goods arrive and are weighed together using the exact locked price.
-                </p>
-              </div>
-              <Button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleSelectType('pay_on_delivery');
-                }}
-                className="w-full"
-              >
-                Choose Pay On Delivery
-              </Button>
-            </Card>
-          )}
-
-          {showDirectPayCard && (
-            <Card
-              onClick={() => {
-                if (!vendorDirectBank) return;
-                handleSelectType('direct');
-              }}
-              className={`p-5 flex flex-col justify-between gap-5 transition-all ${
-                !vendorDirectBank
-                  ? 'opacity-75 border border-[#DC2626]/40 cursor-not-allowed'
-                  : selectedType === 'direct'
-                    ? 'cursor-pointer border-2 border-[#D4AF37] ring-2 ring-[#D4AF37] ring-offset-2 ring-offset-[#FFFFFF] dark:ring-offset-[#0A0A0A]'
-                    : 'cursor-pointer border border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]'
-              }`}
-            >
-              <div className="space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className="text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    Pay Vendor Directly
-                  </h3>
-                  {selectedType === 'direct' && vendorDirectBank && (
-                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] shrink-0">
-                      <Check className="h-3.5 w-3.5" />
-                    </span>
-                  )}
-                </div>
-                <p className="text-sm text-[#333333] dark:text-[#F5F5F5] leading-relaxed">
-                  Transfer directly to vendor&apos;s own bank account (money does NOT enter EGO OLE). EGOLE ID: {displayOrderCode}.
-                </p>
-                {!vendorDirectBank && (
-                  <p className="text-xs font-extrabold text-[#DC2626] dark:text-[#FCA5A5]">
-                    {VENDOR_MISSING_BANK_MSG}
-                  </p>
-                )}
-              </div>
-              <Button
-                type="button"
-                disabled={!vendorDirectBank}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  if (!vendorDirectBank) return;
-                  handleSelectType('direct');
-                }}
-                className="w-full"
-              >
-                {vendorDirectBank ? 'Pay Vendor Directly' : 'Direct Pay Unavailable'}
-              </Button>
-            </Card>
-          )}
+      {/* Locked Chosen Payment Method Summary (No Multi-Method Duplication) */}
+      <section className="space-y-2">
+        <div className="rounded-xl border-2 border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <p className="text-xs font-extrabold uppercase tracking-wider text-[#15803D] dark:text-[#4ADE80]">
+              {selectedType === 'safe_pay'
+                ? 'Locked Payment Method: EGO OLE SafePay'
+                : 'Locked Payment Method: Pay Direct to Vendor'}
+            </p>
+            <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/85">
+              {selectedType === 'safe_pay'
+                ? 'Escrow protected — transfer via any bank app, Opay, Moniepoint or USSD. Money is held safely until you confirm delivery.'
+                : 'Transfer directly to the vendor bank account shown below. EGO OLE does not hold this money.'}
+            </p>
+          </div>
+          <span className="font-mono text-xs font-extrabold px-2.5 py-1 rounded bg-[#0A0A0A] text-[#D4AF37]">
+            {selectedType === 'safe_pay' ? 'SAFEPAY ONLY' : 'DIRECT PAY ONLY'}
+          </span>
         </div>
       </section>
 
@@ -1305,32 +1019,24 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                       <div className="flex items-center justify-between rounded-lg bg-[#FFFFFF] dark:bg-[#0A0A0A] border border-[#D4AF37]/50 px-3 py-2">
                         <div>
                           <span className="text-[10px] text-[#666666] dark:text-[#AAAAAA] block">
-                            Account Number {liveSavedOrder ? '(Unlocked for Order)' : '(Place order to reveal full number)'}
+                            Account Number
                           </span>
                           <span className="font-mono text-base font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                            {liveSavedOrder
-                              ? vendorDirectBank.accountNumber
-                              : maskAccountNumber(vendorDirectBank.accountNumber)}
+                            {vendorDirectBank.accountNumber}
                           </span>
                         </div>
-                        {liveSavedOrder ? (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void navigator.clipboard?.writeText(vendorDirectBank.accountNumber).catch(() => {});
-                              setCopiedPayAcct(true);
-                              window.setTimeout(() => setCopiedPayAcct(false), 1800);
-                            }}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#D4AF37] text-[#0A0A0A] text-xs font-extrabold cursor-pointer"
-                          >
-                            {copiedPayAcct ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                            {copiedPayAcct ? 'Copied' : 'Copy Account'}
-                          </button>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#F5F5F5] dark:bg-[#1F1F1F] text-[10px] font-bold text-[#666666] dark:text-[#CCCCCC]">
-                            <Lock className="h-3 w-3" /> Protected
-                          </span>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void navigator.clipboard?.writeText(vendorDirectBank.accountNumber).catch(() => {});
+                            setCopiedPayAcct(true);
+                            window.setTimeout(() => setCopiedPayAcct(false), 1800);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-[#D4AF37] text-[#0A0A0A] text-xs font-extrabold cursor-pointer"
+                        >
+                          {copiedPayAcct ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                          {copiedPayAcct ? 'Copied' : 'Copy Account Number'}
+                        </button>
                       </div>
                       <div className="grid grid-cols-2 gap-2 text-xs">
                         <div>
@@ -1435,15 +1141,6 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                       <p className="text-xs text-[#7F1D1D] dark:text-[#FECACA]">
                         Direct Pay is blocked until this vendor adds their own bank account details.
                       </p>
-                      {showSafePayOption && (
-                        <Button
-                          type="button"
-                          onClick={() => handleSelectType('safe_pay')}
-                          className="bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] font-extrabold"
-                        >
-                          Switch to EGO OLE SafePay
-                        </Button>
-                      )}
                     </div>
                   )}
                 </div>
@@ -2074,18 +1771,6 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     >
                       <MessageCircle className="h-4 w-4" />
                       Send Direct Pay Receipt to EGO OLE ({EGO_OLE_SUPPORT_PHONE_DISPLAY})
-                    </a>
-                  )}
-                  {paymentMessagesEnabled && (
-                    <a
-                      href={whatsappVendorInterestedUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={handleWhatsAppInterestedClick}
-                      className="inline-flex w-full sm:w-auto items-center justify-center gap-2 rounded-lg bg-[#0A0A0A] px-4 py-2.5 text-xs sm:text-sm font-bold text-[#FFFFFF] hover:bg-[#1F1F1F] transition-colors"
-                    >
-                      <MessageCircle className="h-4 w-4" />
-                      Send Locked Order to {stall.vendorName} on WhatsApp
                     </a>
                   )}
                 </div>

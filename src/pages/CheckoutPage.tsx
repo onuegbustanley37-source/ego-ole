@@ -19,6 +19,13 @@ export const CheckoutPage: React.FC = () => {
   const itemIdParam = searchParams.get('itemId');
   const qtyParam = Math.max(1, Number(searchParams.get('qty')) || 1);
   const variantParam = searchParams.get('variant') || undefined;
+  const rawMethodParam = searchParams.get('method');
+  const lockedMethod =
+    rawMethodParam === 'direct'
+      ? ('direct' as const)
+      : rawMethodParam === 'safe_pay'
+        ? ('safe_pay' as const)
+        : undefined;
 
   const activeItems = useMemo(
     () =>
@@ -79,7 +86,9 @@ export const CheckoutPage: React.FC = () => {
             Back to {selectedStall.stallName}
           </Link>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF]">
-            Checkout
+            {lockedMethod === 'direct'
+              ? 'Pay Direct to Vendor'
+              : 'EGO OLE SafePay Checkout'}
           </h1>
         </div>
 
@@ -97,7 +106,11 @@ export const CheckoutPage: React.FC = () => {
               onChange={(e) => {
                 const next = activeItems.find((it) => it.id === e.target.value);
                 if (next) {
-                  setSearchParams({ stallId: next.stallId, itemId: next.id });
+                  setSearchParams({
+                    stallId: next.stallId,
+                    itemId: next.id,
+                    ...(lockedMethod ? { method: lockedMethod } : {}),
+                  });
                 }
               }}
               className="h-8 max-w-[220px] rounded-md border border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] focus:border-[#D4AF37] focus:outline-none"
@@ -120,6 +133,7 @@ export const CheckoutPage: React.FC = () => {
         stall={selectedStall}
         initialQuantity={qtyParam}
         initialVariantLabel={variantParam}
+        lockedMethod={lockedMethod}
       />
     </div>
   );

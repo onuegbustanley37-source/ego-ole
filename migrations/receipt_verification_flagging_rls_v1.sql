@@ -120,6 +120,10 @@ BEGIN
                 OR coalesce(buyer_id::text, '') LIKE 'phone\_%%' ESCAPE '\'
                 OR coalesce(buyer_id::text, '') LIKE 'usr\_%%' ESCAPE '\'
                 OR coalesce(buyer_id::text, '') LIKE 'buyer\_%%' ESCAPE '\'
+                OR coalesce(buyer_id::text, '') LIKE 'vnd\_%%' ESCAPE '\'
+                OR coalesce(buyer_id::text, '') LIKE 'adm\_%%' ESCAPE '\'
+                OR coalesce(buyer_id::text, '') LIKE 'sub\_%%' ESCAPE '\'
+                OR coalesce(buyer_id::text, '') LIKE 'guest\_%%' ESCAPE '\'
                 OR coalesce(buyer_id::text, '') = 'guest'
                 OR coalesce(buyer_id::text, '') = ''
               )
@@ -149,6 +153,10 @@ BEGIN
                 OR coalesce(buyer_id::text, '') LIKE 'phone\_%%' ESCAPE '\'
                 OR coalesce(buyer_id::text, '') LIKE 'usr\_%%' ESCAPE '\'
                 OR coalesce(buyer_id::text, '') LIKE 'buyer\_%%' ESCAPE '\'
+                OR coalesce(buyer_id::text, '') LIKE 'vnd\_%%' ESCAPE '\'
+                OR coalesce(buyer_id::text, '') LIKE 'adm\_%%' ESCAPE '\'
+                OR coalesce(buyer_id::text, '') LIKE 'sub\_%%' ESCAPE '\'
+                OR coalesce(buyer_id::text, '') LIKE 'guest\_%%' ESCAPE '\'
                 OR coalesce(buyer_id::text, '') = 'guest'
                 OR coalesce(buyer_id::text, '') = ''
               )

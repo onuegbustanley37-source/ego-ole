@@ -1,7 +1,8 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   FileCheck2,
   ImagePlus,
@@ -17,6 +18,7 @@ import {
 import { useMarket } from '../context/MarketContext';
 import {
   getAvailableDeliveryOptions,
+  getEffectiveVendorTown,
   SOUTH_EAST_STATES,
 } from '../lib/deliveryUtils';
 import {
@@ -122,20 +124,31 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
     currentBuyer,
     user,
     vendors,
+    activeActorId,
   } = useMarket();
   const deliveryOptions = useMemo(() => getAvailableDeliveryOptions(stall), [stall]);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
+  const prevModalItemKeyRef = useRef<string>(`${stall.id}::${item.id}`);
+
+  const accountBuyerName = (
+    currentBuyer?.name ||
+    currentVendor?.brandName ||
+    user?.displayName ||
+    ''
+  ).trim();
+  const accountBuyerPhone = (
+    currentBuyer?.phone ||
+    currentVendor?.phone ||
+    user?.phone ||
+    ''
+  ).trim();
 
   const [qty, setQty] = useState(Math.max(1, initialQty));
   const [deliveryType, setDeliveryType] = useState<OrderDeliveryType>(
     () => deliveryOptions[0]?.type || 'pickup'
   );
-  const [buyerName, setBuyerName] = useState(
-    () => currentBuyer?.name || currentVendor?.brandName || user?.displayName || ''
-  );
-  const [buyerPhone, setBuyerPhone] = useState(
-    () => currentBuyer?.phone || currentVendor?.phone || user?.phone || ''
-  );
+  const [buyerName, setBuyerName] = useState(() => accountBuyerName);
+  const [buyerPhone, setBuyerPhone] = useState(() => accountBuyerPhone);
   const [buyerState, setBuyerState] = useState<SEState>(stall.state || 'Anambra');
   const [buyerTown, setBuyerTown] = useState('');
   const [buyerAddress, setBuyerAddress] = useState('');
@@ -143,6 +156,8 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   const [revealed, setRevealed] = useState(false);
   const [receiptDataUrl, setReceiptDataUrl] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'failed' | 'offline'>('idle');
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [paidSubmitted, setPaidSubmitted] = useState(false);
   const [receiptModalOpen, setReceiptModalOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -151,6 +166,38 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
   const [copiedAcct, setCopiedAcct] = useState(false);
   const [copiedAll, setCopiedAll] = useState(false);
   const [createdOrder, setCreatedOrder] = useState<Order | null>(null);
+
+  // Prefill buyer name and phone cleanly from logged-in account whenever modal opens or auth updates
+  useEffect(() => {
+    if (!open) return;
+    if (accountBuyerName) {
+      setBuyerName((prev) => prev || accountBuyerName);
+    }
+    if (accountBuyerPhone) {
+      setBuyerPhone((prev) => prev || accountBuyerPhone);
+    }
+  }, [open, accountBuyerName, accountBuyerPhone]);
+
+  // Reset only when switching to a different product/stall; never regenerate Order ID on qty/edit/retry
+  useEffect(() => {
+    const key = `${stall.id}::${item.id}`;
+    if (prevModalItemKeyRef.current !== key) {
+      prevModalItemKeyRef.current = key;
+      setQty(Math.max(1, initialQty));
+      setBuyerState(stall.state || 'Anambra');
+      setCreatedOrder(null);
+      setRevealed(false);
+      setPaidSubmitted(false);
+      setReceiptDataUrl('');
+      setSaveStatus('idle');
+      setSaveError(null);
+      setError(null);
+      setCanRetry(false);
+      setOrderCode(generateEgoOrderId());
+    } else if (open && !revealed) {
+      setQty(Math.max(1, initialQty));
+    }
+  }, [open, revealed, stall.id, stall.state, item.id, initialQty]);
 
   const unitPrice = selectedVariant ? selectedVariant.price : item.price;
   const activeDelivery =
@@ -257,7 +304,53 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
     reader.readAsDataURL(file);
   };
 
-  const handleRevealAccount = async () => {
+  const runBackgroundSave = async (targetOrder: Order): Promise<Order | null> => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setSaveStatus('offline');
+      setSaveError('You appear offline. Account details shown below — reconnect and tap Retry to save order.');
+      return null;
+    }
+
+    setSaveStatus('saving');
+    setSaveError(null);
+    try {
+      const effectiveItem: StallItem = selectedVariant
+        ? { ...item, price: selectedVariant.price, unit: selectedVariant.label }
+        : item;
+      const saved = await createOrder({
+        stall,
+        item: effectiveItem,
+        productImageUrl: item.photo || item.extraPhotos?.[0] || '',
+        quantity: targetOrder.quantity,
+        paymentType: 'direct',
+        buyerName: targetOrder.buyerName,
+        buyerPhone: targetOrder.buyerPhone,
+        deliveryType: targetOrder.deliveryType,
+        deliveryFee: targetOrder.deliveryFee,
+        deliveryOption: targetOrder.deliveryOption,
+        buyerState: targetOrder.buyerState as SEState | undefined,
+        buyerTown: targetOrder.buyerTown,
+        buyerAddress: targetOrder.buyerAddress,
+        orderCode: targetOrder.orderCode,
+        variantLabel: targetOrder.variantLabel,
+        priceStatus: 'confirmed',
+        directPayStatus: 'awaiting_transfer',
+        snapshotTimestamp: targetOrder.snapshotTimestamp,
+      });
+      setCreatedOrder(saved);
+      setSaveStatus('saved');
+      setSaveError(null);
+      return saved;
+    } catch (err) {
+      setSaveStatus(
+        typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'failed'
+      );
+      setSaveError(toFriendlySaveError(err));
+      return null;
+    }
+  };
+
+  const handleRevealAccount = () => {
     setError(null);
     setCanRetry(false);
     if (!showVendorAccountToBuyer) {
@@ -280,49 +373,76 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
       return;
     }
 
-    setSubmitting(true);
-    try {
-      const effectiveItem: StallItem = selectedVariant
-        ? { ...item, price: selectedVariant.price, unit: selectedVariant.label }
-        : item;
-      const saved = await createOrder({
-        stall,
-        item: effectiveItem,
-        productImageUrl: item.photo || item.extraPhotos?.[0] || '',
-        quantity: qty,
-        paymentType: 'direct',
-        buyerName: buyerName.trim(),
-        buyerPhone: normalizedBuyerPhone,
-        deliveryType,
-        deliveryFee,
-        deliveryOption: activeDelivery?.shortLabel || 'Pickup FREE',
-        buyerState: deliveryType === 'pickup' ? stall.state : buyerState,
-        buyerTown: buyerTown.trim() || undefined,
-        buyerAddress: buyerAddress.trim() || undefined,
-        orderCode,
-        variantLabel: selectedVariant?.label,
-        priceStatus: 'confirmed',
-        directPayStatus: 'awaiting_transfer',
-      });
-      setCreatedOrder(saved);
-      setRevealed(true);
-    } catch (err) {
-      setCreatedOrder(null);
-      setRevealed(false);
-      setCanRetry(true);
-      setError(toFriendlySaveError(err));
-    } finally {
-      setSubmitting(false);
-    }
+    // Build order immediately with the single locked orderCode and reveal vendor bank details instantly
+    const nowMs = Date.now();
+    const resolvedProdImg = (item.photo || item.extraPhotos?.[0] || '').trim() || undefined;
+    const optimisticOrder: Order = {
+      id: `ord_${orderCode}`,
+      orderCode,
+      stallId: stall.id,
+      stallName: stall.stallName,
+      vendorName: stall.vendorName,
+      vendorPhone: stall.phone || ownerVendor?.phone || '',
+      vendorOwnerId: stall.ownerId,
+      vendorState: stall.state,
+      vendorTown: getEffectiveVendorTown(stall),
+      stallItemId: item.id,
+      itemId: item.itemId,
+      itemName: item.itemName,
+      productImageUrl: resolvedProdImg,
+      unit: selectedVariant ? selectedVariant.label : item.unit,
+      variantLabel: selectedVariant?.label,
+      quantity: qty,
+      unitPrice,
+      productPrice: subtotal,
+      deliveryType,
+      deliveryFee,
+      safePayFee: 0,
+      totalAmount,
+      paymentType: 'direct',
+      buyerName: buyerName.trim(),
+      buyerPhone: normalizedBuyerPhone,
+      ...(accountBuyerPhone ? { buyerAccountPhone: normalizePhone(accountBuyerPhone) } : {}),
+      buyerState: deliveryType === 'pickup' ? stall.state : buyerState,
+      buyerTown: buyerTown.trim() || undefined,
+      buyerAddress: buyerAddress.trim() || undefined,
+      deliveryNote: '',
+      buyerOwnerId: activeActorId || 'guest',
+      status: 'pending',
+      priceStatus: 'confirmed',
+      deliveryOption: activeDelivery?.shortLabel || 'Pickup FREE',
+      deliveryStatus: 'preparing',
+      escrowStatus: 'not_applicable',
+      snapshotTimestamp: nowMs,
+      directPayStatus: 'awaiting_transfer',
+    };
+
+    setCreatedOrder(optimisticOrder);
+    setRevealed(true);
+    void runBackgroundSave(optimisticOrder);
   };
 
   const handleConfirmBuyerPaid = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!createdOrder) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setCanRetry(true);
+      setError('You appear offline. Reconnect and tap Retry.');
+      return;
+    }
+
     setSubmitting(true);
     setError(null);
     setCanRetry(false);
     try {
+      if (saveStatus !== 'saved') {
+        const saved = await runBackgroundSave(createdOrder);
+        if (!saved) {
+          setCanRetry(true);
+          setError(SAVE_FAILED_RETRY_MSG);
+          return;
+        }
+      }
       const updated = await uploadDirectPayReceipt({
         orderCode: createdOrder.orderCode,
         receiptImageUrl: receiptDataUrl || undefined,
@@ -347,6 +467,8 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
       setPaidSubmitted(false);
       setReceiptModalOpen(false);
       setReceiptDataUrl('');
+      setSaveStatus('idle');
+      setSaveError(null);
       setOrderCode(generateEgoOrderId());
       setError(null);
       setCanRetry(false);
@@ -410,31 +532,58 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
               </div>
             ) : createdOrder && revealed ? (
               <div className="space-y-2">
-                {/* Order Generated & Saved Strip */}
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-[#16A34A] bg-[#FFFFFF] px-2.5 py-1.5">
+                {/* Honest Order Save Status Strip (Only shows Saved! after Supabase persists) */}
+                <div
+                  className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 ${
+                    saveStatus === 'saved'
+                      ? 'border-[#16A34A] bg-[#FFFFFF]'
+                      : saveStatus === 'failed' || saveStatus === 'offline'
+                        ? 'border-[#DC2626]/60 bg-[#FEF2F2]'
+                        : 'border-[#EAB308] bg-[#FEFCE8]'
+                  }`}
+                >
                   <div className="flex items-center gap-2 min-w-0">
-                    <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0" />
+                    {saveStatus === 'saved' ? (
+                      <CheckCircle2 className="h-4 w-4 text-[#16A34A] shrink-0" />
+                    ) : (
+                      <Clock className="h-4 w-4 text-[#B45309] shrink-0" />
+                    )}
                     <div className="min-w-0">
                       <p className="text-xs font-extrabold text-[#0A0A0A] leading-tight">
-                        Order Generated &amp; Saved!
+                        {saveStatus === 'saved'
+                          ? 'Order Generated & Saved!'
+                          : saveStatus === 'failed' || saveStatus === 'offline'
+                            ? saveError || SAVE_FAILED_RETRY_MSG
+                            : 'Order ID Generated · Saving order...'}
                       </p>
                       <p className="text-[10px] text-[#4B5563] leading-tight truncate">
                         Pay directly to {vendorDisplayName}
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyText(createdOrder.orderCode, 'id')}
-                    className="shrink-0 inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#F9FAFB] border border-[#D4AF37] font-mono text-xs font-extrabold text-[#0A0A0A] cursor-pointer"
-                  >
-                    <span>{createdOrder.orderCode}</span>
-                    {copiedId ? (
-                      <Check className="h-3.5 w-3.5 text-[#16A34A]" />
-                    ) : (
-                      <Copy className="h-3.5 w-3.5 text-[#14532D]" />
-                    )}
-                  </button>
+                  {saveStatus === 'failed' || saveStatus === 'offline' ? (
+                    <button
+                      type="button"
+                      onClick={() => void runBackgroundSave(createdOrder)}
+                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#16A34A] text-[#FFFFFF] text-[11px] font-extrabold cursor-pointer"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      Retry
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyText(createdOrder.orderCode, 'id')}
+                      className="shrink-0 inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-[#F9FAFB] border border-[#D4AF37] font-mono text-xs font-extrabold text-[#0A0A0A] cursor-pointer"
+                    >
+                      <span>{createdOrder.orderCode}</span>
+                      {copiedId ? (
+                        <Check className="h-3.5 w-3.5 text-[#16A34A]" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5 text-[#14532D]" />
+                      )}
+                    </button>
+                  )}
                 </div>
 
                 {/* Clean White Vendor Bank Details Card */}
@@ -803,7 +952,7 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                 >
                   {submitting ? 'Saving Payment...' : 'I Have Paid'}
                 </button>
-                {(showWhatsAppOrder || sendReceiptToWhatsApp) && (
+                {paidSubmitted && sendReceiptToWhatsApp && (
                   <a
                     href={whatsAppHref}
                     target="_blank"
@@ -811,34 +960,19 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                     className="w-full inline-flex items-center justify-center gap-1.5 h-8 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-[#FFFFFF] text-[11px] font-extrabold"
                   >
                     <MessageCircle className="h-3.5 w-3.5" />
-                    Send Order ID on WhatsApp
+                    Send Receipt Notice on WhatsApp
                   </a>
                 )}
               </>
             ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => void handleRevealAccount()}
-                  disabled={submitting}
-                  className="w-full h-10 rounded-lg bg-[#16A34A] hover:bg-[#15803D] border-b-2 border-[#D4AF37] text-[#FFFFFF] text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-50"
-                >
-                  {submitting
-                    ? 'Saving Order & Revealing...'
-                    : 'Generate Order ID & Reveal Vendor Account'}
-                </button>
-                {showWhatsAppOrder && (
-                  <a
-                    href={lockedWaText ? formatWhatsAppUrl(stall.phone, lockedWaText) : '#'}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-1.5 h-8 rounded-lg bg-[#25D366] hover:bg-[#20BD5A] text-[#FFFFFF] text-[11px] font-extrabold"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5" />
-                    ORDER VIA WHATSAPP
-                  </a>
-                )}
-              </>
+              <button
+                type="button"
+                onClick={handleRevealAccount}
+                disabled={submitting}
+                className="w-full h-10 rounded-lg bg-[#16A34A] hover:bg-[#15803D] border-b-2 border-[#D4AF37] text-[#FFFFFF] text-xs sm:text-sm font-extrabold cursor-pointer disabled:opacity-50"
+              >
+                Generate Order ID &amp; Reveal Vendor Account
+              </button>
             )}
           </div>
         </DialogContent>
