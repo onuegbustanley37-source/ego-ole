@@ -21,6 +21,7 @@ import {
   Store,
   Trash2,
   User,
+  X,
 } from 'lucide-react';
 import {
   getMarketsForStateAndLga,
@@ -72,6 +73,8 @@ interface VendorOnboardingCardProps {
   compact?: boolean;
   mode?: 'vendor' | 'admin';
   defaultOpen?: boolean;
+  isOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
   hideIntroHeader?: boolean;
   onAdminComplete?: (result: SubmitVendorOnboardingResult) => void;
   onCancel?: () => void;
@@ -99,6 +102,8 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   compact = false,
   mode = 'vendor',
   defaultOpen = false,
+  isOpen,
+  onOpenChange,
   hideIntroHeader = false,
   onAdminComplete,
   onCancel,
@@ -146,19 +151,33 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   const initialLga: string = STATE_LGAS[initialState]?.[0] || 'Awka South';
 
   const location = useLocation();
-  const [formOpen, setFormOpen] = useState(Boolean(defaultOpen || isAdminMode));
+  const isControlledOpen = typeof isOpen === 'boolean';
+  const [internalFormOpen, setInternalFormOpen] = useState(Boolean(defaultOpen || isAdminMode));
+  const formOpen = isControlledOpen ? Boolean(isOpen) : internalFormOpen;
+
+  const setFormOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const resolved = typeof next === 'function' ? next(formOpen) : next;
+    if (!isControlledOpen) {
+      setInternalFormOpen(resolved);
+    }
+    onOpenChange?.(resolved);
+  };
 
   useEffect(() => {
     if (isAdminMode) return undefined;
     if (location.hash === '#become-a-vendor') {
-      setFormOpen(true);
+      if (!isControlledOpen) {
+        setInternalFormOpen(true);
+      }
+      onOpenChange?.(true);
       const timer = window.setTimeout(() => {
         document.getElementById('become-a-vendor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 100);
       return () => window.clearTimeout(timer);
     }
     return undefined;
-  }, [location.hash, isAdminMode]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [location.hash, isAdminMode, isControlledOpen]);
   const [step, setStep] = useState<FormStep>(1);
 
   // Step 1: Full Name + Phone (+ optional PIN)
@@ -740,7 +759,13 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         onCropped={(file) => void handleCropComplete(file)}
       />
 
-      <div className="rounded-2xl border-2 border-[#D4AF37] bg-[#FFFFFF] text-[#0A0A0A] overflow-hidden shadow-md">
+      <div
+        className={
+          hideIntroHeader && !isExpanded
+            ? 'rounded-2xl overflow-hidden bg-transparent text-[#0A0A0A] border-0 shadow-none'
+            : 'rounded-2xl border-2 border-[#D4AF37] bg-[#FFFFFF] text-[#0A0A0A] overflow-hidden shadow-md'
+        }
+      >
         {/* Compact Black #0A0A0A Header: Public Apply Button OR Admin Mode Header (hidden on Home when opened directly from first card) */}
         {!hideIntroHeader && (
         <div
@@ -1062,8 +1087,8 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                   className="space-y-5"
                 >
                   {/* Top Bar & 4-Step Progress */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
                       <h3 className="text-base sm:text-lg font-extrabold text-[#0A0A0A]">
                         {isAdminMode
                           ? `Create Stall for Vendor (Admin Mode) — Step ${step} of 4`
@@ -1077,22 +1102,44 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                     </div>
                     {isAdminMode ? (
                       onCancel && (
-                        <button
-                          type="button"
-                          onClick={onCancel}
-                          className="text-xs font-bold text-[#555555] hover:text-[#0A0A0A] underline underline-offset-2 cursor-pointer"
-                        >
-                          Cancel
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            onClick={onCancel}
+                            className="text-xs font-bold text-[#555555] hover:text-[#0A0A0A] underline underline-offset-2 cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                          <button
+                            type="button"
+                            onClick={onCancel}
+                            aria-label="Close form"
+                            title="Close form"
+                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#D4D4D4] bg-[#F5F5F5] text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-[#FFFFFF] transition-colors cursor-pointer"
+                          >
+                            <X className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        </div>
                       )
                     ) : (
-                      <button
-                        type="button"
-                        onClick={() => setFormOpen(false)}
-                        className="text-xs font-bold text-[#555555] hover:text-[#0A0A0A] underline underline-offset-2 cursor-pointer"
-                      >
-                        Hide form
-                      </button>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setFormOpen(false)}
+                          className="text-xs font-bold text-[#555555] hover:text-[#0A0A0A] underline underline-offset-2 whitespace-nowrap cursor-pointer"
+                        >
+                          Hide form
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setFormOpen(false)}
+                          aria-label="Close vendor application form"
+                          title="Close form"
+                          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#D4D4D4] bg-[#F5F5F5] text-[#0A0A0A] hover:bg-[#0A0A0A] hover:text-[#FFFFFF] active:scale-95 transition-colors cursor-pointer"
+                        >
+                          <X className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
                     )}
                   </div>
 

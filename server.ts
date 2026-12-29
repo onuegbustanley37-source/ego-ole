@@ -720,6 +720,19 @@ function matchSubscriberTarget(
   return matchSubscriberAudience(sub, audience);
 }
 
+function normalizePushTitle(raw?: string | null): string {
+  const cleaned = String(raw || '')
+    .replace(/EGO OLE\?/gi, 'EGO OLE')
+    .trim();
+  return cleaned || 'EGO OLE';
+}
+
+function normalizePushMessage(raw?: string | null): string {
+  return String(raw || '')
+    .replace(/EGO OLE\?/gi, 'EGO OLE')
+    .trim();
+}
+
 async function dispatchPushToAudience(params: {
   title: string;
   message: string;
@@ -741,6 +754,8 @@ async function dispatchPushToAudience(params: {
   let webPushFailed = 0;
   let dispatchError: string | undefined;
 
+  const cleanTitle = normalizePushTitle(params.title);
+  const cleanMessage = normalizePushMessage(params.message);
   const relPath = sanitizeRelativeAppUrl(params.url || '/');
   const targetUrl = buildPublicPushUrl(relPath);
   const tag = params.tag || `ego_ole_push_${Date.now().toString(36)}`;
@@ -757,8 +772,8 @@ async function dispatchPushToAudience(params: {
     try {
       const osBody: Record<string, unknown> = {
         app_id: osAppId,
-        headings: { en: params.title },
-        contents: { en: params.message },
+        headings: { en: cleanTitle },
+        contents: { en: cleanMessage },
         large_icon: `${PUBLIC_APP_URL}/icon-512.png`,
         chrome_web_icon: `${PUBLIC_APP_URL}/icon-512.png`,
         chrome_web_badge: `${PUBLIC_APP_URL}/icon-512.png`,
@@ -839,8 +854,8 @@ async function dispatchPushToAudience(params: {
 
   if (webPushClient && runtimeVapidKeys.publicKey && matchingWebSubs.length > 0) {
     const webPushPayload = JSON.stringify({
-      title: params.title,
-      body: params.message,
+      title: cleanTitle,
+      body: cleanMessage,
       icon: '/icon-512.png',
       badge: '/icon-512.png',
       image: params.imageUrl,
@@ -1958,17 +1973,18 @@ async function startServer() {
       }
 
       const body = (req.body || {}) as Record<string, unknown>;
-      const title =
+      const title = normalizePushTitle(
         typeof body.title === 'string' && body.title.trim()
           ? body.title.trim().slice(0, 140)
-          : 'EGO OLE? Market Alert';
+          : 'EGO OLE'
+      );
       const rawMsg =
         typeof body.message === 'string' && body.message.trim()
           ? body.message.trim()
           : typeof body.body === 'string' && body.body.trim()
           ? body.body.trim()
           : '';
-      const message = rawMsg ? rawMsg.slice(0, 500) : '';
+      const message = rawMsg ? normalizePushMessage(rawMsg).slice(0, 500) : '';
       if (!message) {
         res.status(400).json({ error: 'Notification body message is required.' });
         return;
@@ -2117,10 +2133,11 @@ async function startServer() {
   app.post('/api/send-push', async (req: Request, res: Response) => {
     try {
       const body = (req.body || {}) as Record<string, unknown>;
-      const title =
+      const title = normalizePushTitle(
         typeof body.title === 'string' && body.title.trim()
           ? body.title.trim().slice(0, 140)
-          : 'EGO OLE Market Alert';
+          : 'EGO OLE'
+      );
       const messageRaw =
         typeof body.message === 'string' && body.message.trim()
           ? body.message.trim()
@@ -2132,7 +2149,7 @@ async function startServer() {
         return;
       }
 
-      const message = messageRaw.slice(0, 500);
+      const message = normalizePushMessage(messageRaw).slice(0, 500);
       const relPath = resolvePushTargetPath(body.targetUrl ?? body.url, undefined, title);
       const targetUrl = buildPublicPushUrl(relPath);
       const audience =

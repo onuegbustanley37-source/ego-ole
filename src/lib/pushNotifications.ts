@@ -990,9 +990,10 @@ export async function showServiceWorkerNotificationPreview(params: {
     data: { url: canonicalUrl },
   };
 
+  const cleanTitle = (params.title || 'EGO OLE').replace(/EGO OLE\?/gi, 'EGO OLE').trim() || 'EGO OLE';
   if (reg && 'showNotification' in reg) {
     try {
-      await reg.showNotification(params.title, options);
+      await reg.showNotification(cleanTitle, options);
       return true;
     } catch {
       // Fallback below
@@ -1000,7 +1001,7 @@ export async function showServiceWorkerNotificationPreview(params: {
   }
 
   try {
-    const n = new Notification(params.title, options);
+    const n = new Notification(cleanTitle, options);
     n.onclick = () => {
       try {
         window.focus();
@@ -1279,7 +1280,7 @@ function normalizePushLogRow(row: Record<string, unknown>, index: number): PushL
   return {
     id: cleanStr(row.id) || `log_${index}_${Date.now()}`,
     templateId: cleanStr(row.template_id ?? payload.template_id ?? row.message_id) || undefined,
-    title: cleanStr(row.title ?? payload.title) || 'EGO OLE? - Push Alert',
+    title: (cleanStr(row.title ?? payload.title) || 'EGO OLE').replace(/EGO OLE\?/gi, 'EGO OLE'),
     message: cleanStr(row.message ?? row.body ?? payload.message) || '',
     audience,
     targetState,
@@ -1398,7 +1399,7 @@ async function ensurePushMessageExists(
     number: 0,
     category: 'services_system',
     categoryLabel: 'D. SERVICES & SYSTEM',
-    title: fallback.title || 'EGO OLE? - Push Alert',
+    title: (fallback.title || 'EGO OLE').replace(/EGO OLE\?/gi, 'EGO OLE'),
     message: fallback.message || '',
     defaultAudience: fallback.audience || 'all',
     triggerType: 'manual',

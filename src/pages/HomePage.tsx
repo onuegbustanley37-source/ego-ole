@@ -12,6 +12,7 @@ import {
   Search,
   ShieldCheck,
   Store,
+  X,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { SEHighlightsCarousel } from '../components/SEHighlightsCarousel';
@@ -564,12 +565,17 @@ export const HomePage: React.FC = () => {
   };
 
   const handleOpenStallClick = () => {
-    setShowOnboardingForm(true);
-    window.setTimeout(() => {
-      document
-        .getElementById('become-a-vendor-wrapper')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }, 80);
+    setShowOnboardingForm((prev) => {
+      const next = !prev;
+      if (next) {
+        window.setTimeout(() => {
+          document
+            .getElementById('become-a-vendor-wrapper')
+            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 80);
+      }
+      return next;
+    });
   };
 
   const currentMarket = marketsSellingTodayInfo.featuredMarket;
@@ -1140,7 +1146,7 @@ export const HomePage: React.FC = () => {
       />
 
       {/* 11. Become a Vendor */}
-      <section aria-label="Become a Vendor" className="mx-auto max-w-7xl px-4 sm:px-6 space-y-3">
+      <section aria-label="Become a Vendor" className="mx-auto max-w-7xl px-4 sm:px-6">
         <div className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/50 bg-[#121212]">
           <img
             src={BECOME_VENDOR_IMG}
@@ -1170,11 +1176,26 @@ export const HomePage: React.FC = () => {
             <div className="pt-1 flex flex-col items-start gap-2.5">
               <button
                 type="button"
+                aria-expanded={showOnboardingForm}
+                aria-controls="become-a-vendor-wrapper"
                 onClick={handleOpenStallClick}
-                className="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-sm font-bold transition-colors cursor-pointer"
+                className={`inline-flex items-center justify-center gap-2 h-11 px-6 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
+                  showOnboardingForm
+                    ? 'bg-[#1A1A1A] hover:bg-[#262626] text-[#F5D77A] border-2 border-[#D4AF37]'
+                    : 'bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A]'
+                }`}
               >
-                <Store className="h-4 w-4" aria-hidden="true" />
-                <span>Apply Here</span>
+                {showOnboardingForm ? (
+                  <>
+                    <X className="h-4 w-4" aria-hidden="true" />
+                    <span>Close Form</span>
+                  </>
+                ) : (
+                  <>
+                    <Store className="h-4 w-4" aria-hidden="true" />
+                    <span>Apply Here</span>
+                  </>
+                )}
               </button>
 
               <a
@@ -1190,11 +1211,23 @@ export const HomePage: React.FC = () => {
           </div>
         </div>
 
-        {showOnboardingForm && (
-          <div id="become-a-vendor-wrapper">
-            <VendorOnboardingCard defaultOpen hideIntroHeader />
+        <div
+          id="become-a-vendor-wrapper"
+          className={`grid transition-[grid-template-rows,opacity,margin] duration-300 ease-out ${
+            showOnboardingForm
+              ? 'grid-rows-[1fr] opacity-100 visible mt-3'
+              : 'grid-rows-[0fr] opacity-0 invisible pointer-events-none mt-0'
+          }`}
+          aria-hidden={!showOnboardingForm}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <VendorOnboardingCard
+              isOpen={showOnboardingForm}
+              onOpenChange={setShowOnboardingForm}
+              hideIntroHeader
+            />
           </div>
-        )}
+        </div>
       </section>
     </div>
   );

@@ -1,4 +1,18 @@
-/* EGO OLE? Service Worker Push Notification Handler */
+/* EGO OLE Service Worker Push Notification Handler */
+
+function normalizePushTitle(rawTitle) {
+  const cleaned = String(rawTitle || '')
+    .replace(/EGO OLE\?/gi, 'EGO OLE')
+    .trim();
+  return cleaned || 'EGO OLE';
+}
+
+function normalizePushBody(rawBody) {
+  const cleaned = String(rawBody || '')
+    .replace(/EGO OLE\?/gi, 'EGO OLE')
+    .trim();
+  return cleaned || 'Fresh market prices just updated on EGO OLE. Tap to view.';
+}
 
 function urlBase64ToUint8ArraySw(base64String) {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -41,7 +55,7 @@ self.addEventListener('push', function (event) {
       payload = event.data.json();
     } catch (_err) {
       payload = {
-        title: 'EGO OLE Market Alert',
+        title: 'EGO OLE',
         body: event.data.text(),
       };
     }
@@ -52,28 +66,23 @@ self.addEventListener('push', function (event) {
   const dataObj = payload.data || {};
   const customObj = payload.custom || {};
 
-  const title =
+  const title = normalizePushTitle(
     payload.title ||
-    notificationObj.title ||
-    payload.heading ||
-    'EGO OLE? Market Alert';
+      notificationObj.title ||
+      payload.heading ||
+      'EGO OLE'
+  );
 
-  const body =
+  const body = normalizePushBody(
     payload.body ||
-    payload.message ||
-    notificationObj.body ||
-    payload.alert ||
-    'Fresh market prices just updated on EGO OLE?. Tap to view.';
+      payload.message ||
+      notificationObj.body ||
+      payload.alert ||
+      'Fresh market prices just updated on EGO OLE. Tap to view.'
+  );
 
-  const icon =
-    payload.icon ||
-    notificationObj.icon ||
-    '/icon-512.png';
-
-  const badge =
-    payload.badge ||
-    notificationObj.badge ||
-    '/icon-512.png';
+  const icon = '/icon-512.png';
+  const badge = '/icon-512.png';
 
   const image =
     payload.image ||

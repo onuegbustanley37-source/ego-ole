@@ -299,7 +299,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
     setStatusMessage(null);
     try {
       const res = await sendCustomPushNotification({
-        title: 'EGO OLE? - Push Connection Verified!',
+        title: 'EGO OLE',
         message: 'Live push test delivered via OneSignal. Your Auto Push and Broadcast alerts are active.',
         audience: 'all',
         url: '/markets',
@@ -1023,7 +1023,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
       )}
 
       {/* =========================================================================
-          PART 5: EGO OLE? AUTO PUSH CONTROL (MASTER + 6 EVENTS + TIME-BASED 24/7)
+          PART 5: EGO OLE AUTO PUSH CONTROL (MASTER + 6 EVENTS + TIME-BASED 24/7)
           ========================================================================= */}
       <Card
         id="card-auto-push-control"
@@ -1050,7 +1050,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
               </span>
             </div>
             <h2 className="text-xl font-black text-[#0A0A0A] dark:text-[#FFFFFF]">
-              EGO OLE? Auto Push Control
+              EGO OLE Auto Push Control
             </h2>
             <p className="text-xs text-[#555555] dark:text-[#CCCCCC] mt-0.5">
               Master switch, event auto pushes (15s check), and Morning / Afternoon / Night time-based pushes (1-min check). Online stalls target All South East; Physical markets target their state.
@@ -1264,7 +1264,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
               Send Custom Push To All Users
             </h2>
             <p className="text-xs text-[#555555] dark:text-[#CCCCCC] mt-0.5">
-              All templates start with <strong>&ldquo;EGO OLE? -&rdquo;</strong>, support dynamic <code>{'{{state}}'}</code>, <code>{'{{vendor_name}}'}</code> (Brand Name ONLY), and <code>{'{{product_name}}'}</code>.
+              All templates use title <strong>&ldquo;EGO OLE&rdquo;</strong>, support dynamic <code>{'{{state}}'}</code>, <code>{'{{vendor_name}}'}</code> (Brand Name ONLY), and <code>{'{{product_name}}'}</code>.
             </p>
           </div>
 
@@ -1422,7 +1422,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 maxLength={140}
-                placeholder="EGO OLE? - Market Don Open For {{state}}!"
+                placeholder="EGO OLE"
                 className="text-xs font-bold"
               />
             </div>
@@ -1447,7 +1447,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                 onChange={(e) => setMessage(e.target.value)}
                 maxLength={500}
                 rows={4}
-                placeholder="Good morning {{state}}! EGO OLE? market don open. Know Before You Buy!"
+                placeholder="Good morning {{state}}! EGO OLE market don open. Know Before You Buy!"
                 className="w-full p-3 rounded-lg border border-[#E5E5E5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#121212] text-xs text-[#0A0A0A] dark:text-[#FFFFFF] focus:outline-none focus:ring-2 focus:ring-[#D4AF37] resize-y"
               />
             </div>
@@ -1568,18 +1568,18 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                 <div className="rounded-2xl bg-[#1F1F1F]/90 backdrop-blur-md border border-[#333333] p-3 shadow-lg space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
-                      <div className="h-5 w-5 rounded-full border border-[#D4AF37] bg-[#0A0A0A] flex items-center justify-center p-0.5">
+                      <div className="h-5 w-5 rounded-full overflow-hidden border border-[#D4AF37] bg-[#0A0A0A] flex items-center justify-center">
                         <img
-                          src="/my-uploaded-logo.png"
-                          alt="Logo"
-                          className="h-full w-full object-contain"
+                          src="/icon-512.png"
+                          alt="EGO OLE"
+                          className="h-full w-full object-cover"
                           onError={(e) => {
                             (e.currentTarget as HTMLElement).style.display = 'none';
                           }}
                         />
                       </div>
                       <span className="text-[11px] font-black tracking-tight text-[#D4AF37]">
-                        EGO OLE?
+                        EGO OLE
                       </span>
                       <span className="text-[9px] text-[#888888]">• now</span>
                     </div>
@@ -1590,7 +1590,7 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
 
                   <div className="space-y-1">
                     <p className="text-xs font-black text-[#FFFFFF] leading-snug">
-                      {renderedManualTitle || 'EGO OLE? - Notification Title'}
+                      {renderedManualTitle || 'EGO OLE'}
                     </p>
                     <p className="text-[11px] text-[#CCCCCC] leading-relaxed">
                       {renderedManualMessage ||
