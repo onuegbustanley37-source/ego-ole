@@ -617,7 +617,7 @@ export const HomePage: React.FC = () => {
 
           <div className="relative z-10 flex flex-row items-center gap-4 sm:gap-8 p-4 sm:p-8 lg:p-10">
             {/* Official Black EGO OLE Logo on the LEFT (exact file, never redrawn or respelled) */}
-            <div className="shrink-0 flex items-center justify-center">
+            <div className="shrink-0 flex flex-col items-center justify-center gap-1.5 sm:gap-2">
               {logoIdx < OFFICIAL_LOGO_CHAIN.length ? (
                 <img
                   src={OFFICIAL_LOGO_CHAIN[logoIdx]}
@@ -634,23 +634,32 @@ export const HomePage: React.FC = () => {
                   EGO OLE
                 </div>
               )}
+              <p className="font-lora text-center font-bold italic text-[#D4AF37] text-[11px] sm:text-sm lg:text-[15px] leading-tight whitespace-nowrap">
+                Know Before You Buy!
+              </p>
             </div>
 
-            {/* Right Side Headline + 2 Trust Badges (No separate "Know Before You Buy") */}
-            <div className="flex-1 min-w-0 space-y-3">
-              <h1 className="font-display text-lg sm:text-3xl lg:text-4xl font-bold leading-tight text-[#FFFFFF] text-balance">
+            {/* Right Side Headline + 2 Trust Badges */}
+            <div className="flex-1 min-w-0 space-y-2.5 sm:space-y-3">
+              <h1 className="font-display text-[15px] sm:text-xl lg:text-2xl font-bold leading-snug text-[#FFFFFF] text-balance">
                 Live Market Prices Across All Markets in South East
               </h1>
 
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/50 bg-[#0A0A0A]/80 px-2.5 py-1 text-[11px] sm:text-xs font-semibold text-[#D4AF37]">
+                <Link
+                  to="/refund-policy"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4AF37]/50 bg-[#0A0A0A]/80 px-2.5 py-1 text-[11px] sm:text-xs font-semibold text-[#D4AF37] cursor-pointer hover:bg-[#D4AF37]/15 hover:border-[#D4AF37] active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                >
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>SafePay Escrow</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#4ADE80]/45 bg-[#0A0A0A]/80 px-2.5 py-1 text-[11px] sm:text-xs font-semibold text-[#4ADE80]">
+                </Link>
+                <Link
+                  to="/stalls"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#4ADE80]/45 bg-[#0A0A0A]/80 px-2.5 py-1 text-[11px] sm:text-xs font-semibold text-[#4ADE80] cursor-pointer hover:bg-[#4ADE80]/15 hover:border-[#4ADE80] active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4ADE80]"
+                >
                   <BadgeCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span>Verified Traders</span>
-                </span>
+                </Link>
               </div>
             </div>
           </div>
@@ -713,16 +722,14 @@ export const HomePage: React.FC = () => {
                 }`;
 
                 if (slide.kind === 'advert') {
-                  // Clean advert artwork ONLY — ZERO overlay, object-contain, no crop, no squeeze
+                  // Clean advert artwork ONLY — ZERO overlay, fills full banner width and rounded corners cleanly
                   const artwork = (
-                    <div className="h-full w-full bg-[#0A0A0A] flex items-center justify-center">
-                      <img
-                        src={slide.imageUrl}
-                        alt={slide.imageAlt}
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-contain"
-                      />
-                    </div>
+                    <img
+                      src={slide.imageUrl}
+                      alt={slide.imageAlt}
+                      referrerPolicy="no-referrer"
+                      className="block h-full w-full object-cover object-center"
+                    />
                   );
 
                   if (slide.externalHref) {
@@ -760,7 +767,7 @@ export const HomePage: React.FC = () => {
                   );
                 }
 
-                // Product Drop / New Product slide: clean 2-zone 16:9 layout so artwork is uncropped and unobscured
+                // Product Drop / New Product slide: clean 2-zone 16:9 layout with edge-to-edge image filling rounded corners
                 return (
                   <Link
                     key={slide.id}
@@ -770,19 +777,19 @@ export const HomePage: React.FC = () => {
                     onClick={(e) => {
                       if (bannerDraggedRef.current) e.preventDefault();
                     }}
-                    className={`${slideClasses} grid grid-cols-12 items-center bg-[#111111] p-3 sm:p-6 gap-3 sm:gap-6`}
+                    className={`${slideClasses} grid grid-cols-12 items-stretch bg-[#111111]`}
                   >
-                    <div className="col-span-6 h-full w-full bg-[#0A0A0A] rounded-xl p-2 flex items-center justify-center overflow-hidden">
+                    <div className="col-span-6 h-full w-full bg-[#0E0E0E] overflow-hidden">
                       <MarketImage
                         src={slide.imageUrl}
                         fallbackSrc={slide.fallbackImg}
                         alt={slide.title}
                         fallbackLabel={slide.title}
-                        className="h-full w-full object-contain"
+                        className="h-full w-full object-cover object-center"
                       />
                     </div>
 
-                    <div className="col-span-6 flex flex-col justify-center gap-1.5 sm:gap-2.5 min-w-0">
+                    <div className="col-span-6 flex flex-col justify-center gap-1.5 sm:gap-2.5 p-3 sm:p-6 min-w-0">
                       <p className="text-[11px] sm:text-xs font-semibold text-[#D4AF37]">
                         {slide.label}
                       </p>
@@ -893,7 +900,10 @@ export const HomePage: React.FC = () => {
                 to={`/market/${currentMarket.id}`}
                 className="sm:col-span-5 relative aspect-[16/10] sm:aspect-auto sm:min-h-[190px] bg-[#0A0A0A] overflow-hidden block"
               >
-                <MarketCoverVisual market={currentMarket} />
+                <MarketCoverVisual
+                  market={currentMarket}
+                  className="h-full w-full object-cover object-center"
+                />
               </Link>
 
               <div className="sm:col-span-7 p-4 sm:p-6 flex flex-col justify-between gap-3">
@@ -992,7 +1002,17 @@ export const HomePage: React.FC = () => {
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3 sm:gap-4">
+            <div
+              className={`grid w-full gap-3 sm:gap-4 ${
+                displayedPrices.length === 1
+                  ? 'grid-cols-1'
+                  : displayedPrices.length === 2
+                    ? 'grid-cols-2'
+                    : displayedPrices.length === 3
+                      ? 'grid-cols-2 md:grid-cols-3'
+                      : 'grid-cols-2 md:grid-cols-3 lg:grid-cols-4'
+              }`}
+            >
               {displayedPrices.map((prod) => (
                 <article
                   key={prod.id}
@@ -1002,13 +1022,13 @@ export const HomePage: React.FC = () => {
                     to={prod.buyLink}
                     className="flex-1 flex flex-col min-w-0"
                   >
-                    <div className="w-full aspect-square bg-[#0E0E0E] p-2.5 flex items-center justify-center overflow-hidden">
+                    <div className="w-full aspect-square bg-[#0E0E0E] overflow-hidden">
                       <MarketImage
                         src={prod.photo}
                         fallbackSrc={getDefaultCategoryImage(prod.category)}
                         alt={prod.name}
                         fallbackLabel={prod.name}
-                        className="w-full h-full object-contain"
+                        className="w-full h-full object-cover object-center"
                       />
                     </div>
 
@@ -1106,7 +1126,7 @@ export const HomePage: React.FC = () => {
 
           <div className="relative z-10 p-6 sm:p-10 max-w-xl space-y-3">
             <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#FFFFFF] leading-tight">
-              Become a Vendor
+              Become a Vendor on EGO OLE
             </h2>
             <p className="text-sm sm:text-base text-[#E5E5E5] leading-relaxed">
               Reach thousands of buyers across South East markets. Open your stall today.
@@ -1118,7 +1138,7 @@ export const HomePage: React.FC = () => {
                 className="inline-flex items-center justify-center gap-2 h-11 px-6 rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-sm font-bold transition-colors cursor-pointer"
               >
                 <Store className="h-4 w-4" aria-hidden="true" />
-                <span>Open Stall</span>
+                <span>Apply Here</span>
               </button>
             </div>
           </div>

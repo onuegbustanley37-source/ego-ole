@@ -62,18 +62,18 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
   const draggedRef = useRef(false);
 
   const [visibleCount, setVisibleCount] = useState(() => {
-    if (typeof window === 'undefined') return 1;
-    if (window.innerWidth >= 1024) return 3;
-    if (window.innerWidth >= 640) return 2;
-    return 1;
+    if (typeof window === 'undefined') return 2;
+    if (window.innerWidth >= 1024) return 4;
+    if (window.innerWidth >= 640) return 3;
+    return 2;
   });
 
   useEffect(() => {
     const onResize = () => {
       const w = window.innerWidth;
-      if (w >= 1024) setVisibleCount(3);
-      else if (w >= 640) setVisibleCount(2);
-      else setVisibleCount(1);
+      if (w >= 1024) setVisibleCount(4);
+      else if (w >= 640) setVisibleCount(3);
+      else setVisibleCount(2);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -117,20 +117,21 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
     return map;
   }, [stallItems]);
 
-  const maxIndex = Math.max(0, filteredStalls.length - visibleCount);
+  const effectiveCols = Math.max(1, Math.min(visibleCount, filteredStalls.length));
+  const maxIndex = Math.max(0, filteredStalls.length - effectiveCols);
 
   useEffect(() => {
     setActiveIndex(0);
-  }, [activeLocation, filteredStalls.length, visibleCount]);
+  }, [activeLocation, filteredStalls.length, effectiveCols]);
 
   // Auto-rotate every 5 seconds
   useEffect(() => {
-    if (paused || filteredStalls.length <= visibleCount) return;
+    if (paused || filteredStalls.length <= effectiveCols) return;
     const timer = window.setInterval(() => {
       setActiveIndex((prev) => (prev >= maxIndex ? 0 : prev + 1));
     }, 5000);
     return () => window.clearInterval(timer);
-  }, [paused, filteredStalls.length, visibleCount, maxIndex]);
+  }, [paused, filteredStalls.length, effectiveCols, maxIndex]);
 
   const goPrev = () => setActiveIndex((prev) => (prev <= 0 ? maxIndex : prev - 1));
   const goNext = () => setActiveIndex((prev) => (prev >= maxIndex ? 0 : prev + 1));
@@ -149,7 +150,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
     const endX = e.changedTouches[0]?.clientX;
     if (typeof endX !== 'number') return;
     const diff = endX - startX;
-    if (Math.abs(diff) >= 35 && filteredStalls.length > visibleCount) {
+    if (Math.abs(diff) >= 35 && filteredStalls.length > effectiveCols) {
       draggedRef.current = true;
       if (diff < 0) goNext();
       else goPrev();
@@ -161,7 +162,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
 
   const totalDots = Math.min(maxIndex + 1, 8);
   const dotActive = activeIndex % Math.max(1, totalDots);
-  const cardWidthPercent = 100 / visibleCount;
+  const cardWidthPercent = 100 / effectiveCols;
 
   const getWhatTheySell = (stall: Stall): string => {
     const items = itemsByStall.get(stall.id) || [];
@@ -271,14 +272,14 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                         onClick={(e) => {
                           if (draggedRef.current) e.preventDefault();
                         }}
-                        className="block w-full aspect-[4/3] bg-[#0E0E0E] p-2 flex items-center justify-center overflow-hidden"
+                        className="block w-full aspect-[4/3] bg-[#0E0E0E] overflow-hidden"
                       >
                         <MarketImage
                           src={safeCover}
                           fallbackSrc={fallbackImg}
                           alt={storeDisp.mainName}
                           fallbackLabel={storeDisp.mainName}
-                          className="w-full h-full object-contain"
+                          className="w-full h-full object-cover object-center"
                         />
                       </Link>
 
@@ -334,7 +335,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
             </div>
           </div>
 
-          {filteredStalls.length > visibleCount && (
+          {filteredStalls.length > effectiveCols && (
             <>
               <button
                 type="button"
@@ -355,7 +356,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
             </>
           )}
 
-          {filteredStalls.length > visibleCount && (
+          {filteredStalls.length > effectiveCols && (
             <div
               className="flex items-center justify-center gap-1.5 pt-3"
               role="tablist"

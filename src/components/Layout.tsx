@@ -653,102 +653,72 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       <main className="flex-1 w-full overflow-x-hidden">{children}</main>
 
       {/* Footer */}
-      {isHomePage ? (
-        <footer className="border-t border-[#262626] bg-[#0A0A0A] text-[#FFFFFF] py-7 mt-8">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col items-center gap-4 text-center">
-            <nav
-              aria-label="Footer"
-              className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2.5 text-sm font-medium text-[#E5E5E5]"
-            >
-              <Link to="/prices" className="hover:text-[#D4AF37] transition-colors whitespace-nowrap">
-                Prices
-              </Link>
-              <Link to="/stalls" className="hover:text-[#D4AF37] transition-colors whitespace-nowrap">
-                Stalls
-              </Link>
-              <Link to="/markets" className="hover:text-[#D4AF37] transition-colors whitespace-nowrap">
-                Markets
-              </Link>
-              <Link to="/partners" className="hover:text-[#D4AF37] transition-colors whitespace-nowrap">
-                Banking Partners
-              </Link>
-              <Link to="/terms" className="hover:text-[#D4AF37] transition-colors whitespace-nowrap">
-                Terms
-              </Link>
-              <Link to="/privacy-policy" className="hover:text-[#D4AF37] transition-colors whitespace-nowrap">
-                Privacy
-              </Link>
-            </nav>
-            <p className="text-xs text-[#8C8C8C]">
-              © {new Date().getFullYear()} EGO OLE
+      <footer className="border-t border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] py-6 mt-6">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col items-center justify-center gap-3 text-center">
+          <div className="flex flex-col items-center justify-center gap-1.5 text-center">
+            <Link to="/" aria-label="EGO OLE Home" className="rounded-full">
+              <BrandLogo sizeClass="w-12 h-12" />
+            </Link>
+            <p className="market-cycle-text text-[10px] text-[#D4AF37]">
+              EKE • ORIE • AFOR • NKWO
             </p>
           </div>
-        </footer>
-      ) : (
-        <footer className="border-t border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] py-6 mt-6">
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col items-center justify-center gap-3 text-center">
-            <div className="flex flex-col items-center justify-center gap-1.5 text-center">
-              <Link to="/" aria-label="EGO OLE Home" className="rounded-full">
-                <BrandLogo sizeClass="w-12 h-12" />
-              </Link>
-              <p className="market-cycle-text text-[10px] text-[#D4AF37]">
-                EKE • ORIE • AFOR • NKWO
-              </p>
-            </div>
 
-            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-[#F5F5F5]">
-              <Link to="/prices" className="hover:text-[#D4AF37] transition-colors">
-                Prices
-              </Link>
-              <Link to="/stalls" className="hover:text-[#D4AF37] transition-colors">
-                Stalls
-              </Link>
-              <Link to="/markets" className="hover:text-[#D4AF37] transition-colors">
-                Markets
-              </Link>
-              <Link to="/partners" className="hover:text-[#4ADE80] transition-colors font-semibold text-[#4ADE80]">
-                Banking Partners
-              </Link>
-              <Link to="/advertise" className="hover:text-[#D4AF37] transition-colors font-semibold text-[#D4AF37]">
-                Advertise With Us
-              </Link>
-              <Link to="/notifications" className="hover:text-[#D4AF37] transition-colors">
-                Notifications
-              </Link>
-              <Link to="/profile" className="hover:text-[#D4AF37] transition-colors">
-                Profile
-              </Link>
-              <Link to="/vendor/dashboard" className="hover:text-[#D4AF37] transition-colors">
-                My Stall
-              </Link>
-            </div>
-
-            <div className="text-xs text-[#9CA3AF] pt-2 border-t border-[#222222] w-full max-w-md mx-auto space-y-1">
-              <p>
-                <a
-                  href="mailto:info@egooleapp.com.ng"
-                  className="text-[#D4AF37] hover:underline font-semibold"
-                >
-                  info@egooleapp.com.ng
-                </a>
-              </p>
-              <p className="flex items-center justify-center gap-2">
-                <Link to="/terms" className="hover:text-[#FFFFFF] transition-colors">
-                  Terms
-                </Link>
-                <span>•</span>
-                <Link to="/privacy-policy" className="hover:text-[#FFFFFF] transition-colors">
-                  Privacy
-                </Link>
-                <span>•</span>
-                <Link to="/refund-policy" className="hover:text-[#FFFFFF] transition-colors">
-                  Refund Policy
-                </Link>
-              </p>
-            </div>
+          <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-xs text-[#F5F5F5]">
+            <Link to="/prices" className="hover:text-[#D4AF37] transition-colors">
+              Prices
+            </Link>
+            <Link to="/stalls" className="hover:text-[#D4AF37] transition-colors">
+              Stalls
+            </Link>
+            <Link to="/markets" className="hover:text-[#D4AF37] transition-colors">
+              Markets
+            </Link>
+            <Link to="/partners" className="hover:text-[#4ADE80] transition-colors font-semibold text-[#4ADE80]">
+              Banking Partners
+            </Link>
+            <Link to="/advertise" className="hover:text-[#D4AF37] transition-colors font-semibold text-[#D4AF37]">
+              Advertise With Us
+            </Link>
+            <Link to="/notifications" className="hover:text-[#D4AF37] transition-colors">
+              Notifications
+            </Link>
+            <Link to="/profile" className="hover:text-[#D4AF37] transition-colors">
+              Profile
+            </Link>
+            <Link to="/vendor/dashboard" className="hover:text-[#D4AF37] transition-colors">
+              My Stall
+            </Link>
           </div>
-        </footer>
-      )}
+
+          <div className="text-xs text-[#9CA3AF] pt-2 border-t border-[#222222] w-full max-w-md mx-auto space-y-1">
+            <p>
+              <a
+                href="mailto:info@egooleapp.com.ng"
+                className="text-[#D4AF37] hover:underline font-semibold"
+              >
+                info@egooleapp.com.ng
+              </a>
+            </p>
+            <p className="flex items-center justify-center gap-2">
+              <Link to="/terms" className="hover:text-[#FFFFFF] transition-colors">
+                Terms
+              </Link>
+              <span>•</span>
+              <Link to="/privacy-policy" className="hover:text-[#FFFFFF] transition-colors">
+                Privacy
+              </Link>
+              <span>•</span>
+              <Link to="/refund-policy" className="hover:text-[#FFFFFF] transition-colors">
+                Refund Policy
+              </Link>
+            </p>
+            <p className="text-[11px] text-[#737373] pt-1">
+              © {new Date().getFullYear()} EGO OLE. All rights reserved.
+            </p>
+          </div>
+        </div>
+      </footer>
 
       {/* Always-Visible Mobile/Tablet Bottom Navigation Bar (5 Tabs) */}
       <nav

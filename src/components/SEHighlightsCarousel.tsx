@@ -76,18 +76,18 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
   const draggedRef = useRef(false);
 
   const [visibleCount, setVisibleCount] = useState(() => {
-    if (typeof window === 'undefined') return 1;
-    if (window.innerWidth >= 1024) return 3;
-    if (window.innerWidth >= 640) return 2;
-    return 1;
+    if (typeof window === 'undefined') return 2;
+    if (window.innerWidth >= 1024) return 4;
+    if (window.innerWidth >= 640) return 3;
+    return 2;
   });
 
   useEffect(() => {
     const onResize = () => {
       const w = window.innerWidth;
-      if (w >= 1024) setVisibleCount(3);
-      else if (w >= 640) setVisibleCount(2);
-      else setVisibleCount(1);
+      if (w >= 1024) setVisibleCount(4);
+      else if (w >= 640) setVisibleCount(3);
+      else setVisibleCount(2);
     };
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
@@ -185,19 +185,20 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
     return out;
   }, [stalls, stallItems, vendors]);
 
-  const maxIndex = Math.max(0, slides.length - visibleCount);
+  const effectiveCols = Math.max(1, Math.min(visibleCount, slides.length));
+  const maxIndex = Math.max(0, slides.length - effectiveCols);
 
   useEffect(() => {
     if (activeIndex > maxIndex) setActiveIndex(0);
   }, [activeIndex, maxIndex]);
 
   useEffect(() => {
-    if (paused || slides.length <= visibleCount) return;
+    if (paused || slides.length <= effectiveCols) return;
     const timer = window.setInterval(() => {
       setActiveIndex((prev) => (prev >= maxIndex ? 0 : prev + 1));
     }, 5500);
     return () => window.clearInterval(timer);
-  }, [paused, slides.length, visibleCount, maxIndex]);
+  }, [paused, slides.length, effectiveCols, maxIndex]);
 
   if (slides.length === 0) return null;
 
@@ -218,7 +219,7 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
     const endX = e.changedTouches[0]?.clientX;
     if (typeof endX !== 'number') return;
     const diff = endX - startX;
-    if (Math.abs(diff) >= 35 && slides.length > visibleCount) {
+    if (Math.abs(diff) >= 35 && slides.length > effectiveCols) {
       draggedRef.current = true;
       if (diff < 0) goNext();
       else goPrev();
@@ -230,7 +231,7 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
 
   const totalDots = Math.min(maxIndex + 1, 8);
   const dotActive = activeIndex % Math.max(1, totalDots);
-  const cardWidthPercent = 100 / visibleCount;
+  const cardWidthPercent = 100 / effectiveCols;
 
   return (
     <section
@@ -280,14 +281,14 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
                     onClick={(e) => {
                       if (draggedRef.current) e.preventDefault();
                     }}
-                    className="block w-full aspect-[4/3] bg-[#0E0E0E] p-2 flex items-center justify-center overflow-hidden"
+                    className="block w-full aspect-[4/3] bg-[#0E0E0E] overflow-hidden"
                   >
                     <MarketImage
                       src={store.photo}
                       fallbackSrc={store.fallbackPhoto}
                       alt={store.name}
                       fallbackLabel={store.name}
-                      className="w-full h-full object-contain"
+                      className="w-full h-full object-cover object-center"
                     />
                   </Link>
 
@@ -337,7 +338,7 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
           </div>
         </div>
 
-        {slides.length > visibleCount && (
+        {slides.length > effectiveCols && (
           <>
             <button
               type="button"
@@ -358,7 +359,7 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
           </>
         )}
 
-        {slides.length > visibleCount && (
+        {slides.length > effectiveCols && (
           <div
             className="flex items-center justify-center gap-1.5 pt-3"
             role="tablist"
