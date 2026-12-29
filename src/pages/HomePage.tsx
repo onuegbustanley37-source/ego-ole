@@ -576,7 +576,7 @@ export const HomePage: React.FC = () => {
     : '';
 
   return (
-    <div className="w-full max-w-full overflow-x-hidden bg-[#0A0A0A] text-[#FFFFFF] space-y-6 sm:space-y-8 pt-3 pb-10">
+    <div className="w-full max-w-full overflow-x-hidden bg-[#0A0A0A] text-[#FFFFFF] space-y-6 sm:space-y-8 pt-3 pb-0">
       {/* 3. Search Bar */}
       <section aria-label="Search market prices and stalls" className="mx-auto max-w-7xl px-4 sm:px-6">
         <form onSubmit={handleSearchSubmit} className="relative flex items-center">
@@ -689,17 +689,19 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* 6. Sponsored: Header Row ABOVE & OUTSIDE Artwork + Full-Width 16:9 Banner */}
-      <section aria-label="Sponsored adverts, new products and price drops" className="mx-auto max-w-7xl px-4 sm:px-6 space-y-2">
-        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-1 px-0.5">
-          <p className="text-xs sm:text-sm font-semibold text-[#E5E5E5]">
-            Sponsored <span className="text-[#737373]">•</span> New Product &amp; Price Drops
+      <section aria-label="Sponsored adverts, new products and price drops" className="mx-auto max-w-7xl px-4 sm:px-6 space-y-2 mb-3! sm:mb-4!">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+          <p className="inline-flex items-center rounded-full border border-[#D4AF37]/70 bg-[#141414]/85 px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold text-[#FFFFFF]">
+            <span className="text-[#D4AF37]">Sponsored</span>
+            <span className="mx-1.5 text-[#D4AF37]/60">•</span>
+            <span>New Product &amp; Price Drops</span>
           </p>
           <Link
             to="/advertise"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-[#D4AF37] hover:text-[#F0CF65] hover:underline transition-colors"
+            className="inline-flex items-center gap-1 rounded-full border border-[#D4AF37]/80 bg-[#141414]/85 hover:bg-[#D4AF37]/15 hover:border-[#D4AF37] px-2.5 sm:px-3 py-1 text-[11px] sm:text-xs font-semibold text-[#D4AF37] hover:text-[#F0CF65] transition-colors active:scale-[0.98]"
           >
             <span>Book a space to advertise here on EGO OLE</span>
-            <ArrowDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <ArrowDown className="h-3 w-3 shrink-0" aria-hidden="true" />
           </Link>
         </div>
 
@@ -879,10 +881,10 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
-      {/* 7. Markets Selling Today */}
-      <section aria-label="Markets Selling Today" className="mx-auto max-w-7xl px-4 sm:px-6 space-y-3">
+      {/* 7. Markets Selling Today (Compact horizontal card so Live Prices appears sooner) */}
+      <section aria-label="Markets Selling Today" className="mx-auto max-w-7xl px-4 sm:px-6 space-y-2 mb-4! sm:mb-5!">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-[#FFFFFF]">
+          <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[#FFFFFF]">
             Markets Selling Today
           </h2>
           <Link
@@ -894,11 +896,11 @@ export const HomePage: React.FC = () => {
         </div>
 
         {currentMarket && currentMarketSchedule?.isOpenToday ? (
-          <article className="overflow-hidden rounded-2xl border border-[#D4AF37]/40 bg-[#121212]">
-            <div className="grid grid-cols-1 sm:grid-cols-12 items-stretch">
+          <article className="overflow-hidden rounded-xl border border-[#D4AF37]/40 bg-[#121212] h-[116px] sm:h-[148px]">
+            <div className="flex flex-row h-full items-stretch">
               <Link
                 to={`/market/${currentMarket.id}`}
-                className="sm:col-span-5 relative aspect-[16/10] sm:aspect-auto sm:min-h-[190px] bg-[#0A0A0A] overflow-hidden block"
+                className="relative w-[116px] sm:w-[200px] md:w-[228px] h-full shrink-0 bg-[#0A0A0A] overflow-hidden block"
               >
                 <MarketCoverVisual
                   market={currentMarket}
@@ -906,15 +908,15 @@ export const HomePage: React.FC = () => {
                 />
               </Link>
 
-              <div className="sm:col-span-7 p-4 sm:p-6 flex flex-col justify-between gap-3">
-                <div className="space-y-1.5">
-                  <h3 className="font-display text-lg sm:text-2xl font-bold text-[#FFFFFF] leading-snug">
+              <div className="flex-1 min-w-0 p-2.5 sm:px-5 sm:py-3.5 flex flex-col justify-between gap-1.5">
+                <div className="space-y-1 min-w-0">
+                  <h3 className="font-display text-sm sm:text-lg font-bold text-[#FFFFFF] leading-tight line-clamp-1">
                     {currentMarket.name} -{' '}
                     <span className="text-[#4ADE80]">Open Now</span>
                   </h3>
-                  <p className="text-xs sm:text-sm text-[#A3A3A3] flex items-center gap-1.5">
-                    <MapPin className="h-4 w-4 text-[#D4AF37] shrink-0" aria-hidden="true" />
-                    <span>
+                  <p className="text-[11px] sm:text-xs text-[#A3A3A3] flex items-center gap-1 min-w-0">
+                    <MapPin className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" aria-hidden="true" />
+                    <span className="truncate">
                       {currentMarketTown}, {currentMarket.lga} · {currentMarket.state}
                     </span>
                   </p>
@@ -923,18 +925,18 @@ export const HomePage: React.FC = () => {
                 <div>
                   <Link
                     to={`/market/${currentMarket.id}`}
-                    className="inline-flex items-center justify-center gap-1.5 h-10 px-5 rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-sm font-bold transition-colors"
+                    className="inline-flex items-center justify-center gap-1 h-8 sm:h-9 px-3.5 sm:px-4 rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-xs font-bold transition-colors w-fit"
                   >
                     <span>Shop Now</span>
-                    <ArrowRight className="h-4 w-4" aria-hidden="true" />
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
                 </div>
               </div>
             </div>
           </article>
         ) : (
-          <div className="rounded-xl border border-[#262626] bg-[#121212] p-5 text-center space-y-2">
-            <p className="text-sm font-semibold text-[#FFFFFF]">
+          <div className="rounded-xl border border-[#262626] bg-[#121212] p-3.5 text-center space-y-1.5">
+            <p className="text-xs sm:text-sm font-semibold text-[#FFFFFF]">
               No market scheduled for {todayMarketDay} day right now.
             </p>
             <Link
@@ -948,7 +950,7 @@ export const HomePage: React.FC = () => {
         )}
 
         {marketsSellingTodayInfo.honestNote && (
-          <p className="text-xs sm:text-sm text-[#D4D4D4] px-1">
+          <p className="text-[11px] sm:text-xs text-[#D4D4D4] px-0.5 leading-snug">
             {marketsSellingTodayInfo.honestNote}
           </p>
         )}
