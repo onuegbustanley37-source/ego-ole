@@ -1607,6 +1607,63 @@ export const StallDetailPage: React.FC = () => {
                         </div>
                       )}
 
+                      {priceDisplay.hasValidPrice &&
+                        ((isInStock && (showSafePay || showDirectPay)) || showWhatsApp) && (
+                          <p className="text-[11px] font-extrabold text-[#0A0A0A] pt-0.5">
+                            Tap how you want to pay:
+                          </p>
+                        )}
+
+                      {showSafePay && isInStock && priceDisplay.hasValidPrice && (
+                        cardRequiresPick ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openProductDetail(item);
+                            }}
+                            className="w-full inline-flex flex-col items-center justify-center py-2 px-2.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] shadow-sm transition-colors cursor-pointer"
+                          >
+                            <span className="text-[10px] sm:text-xs font-extrabold leading-tight text-center">
+                              🛡️ TAP TO PAY WITH EGO OLE SAFEPAY
+                            </span>
+                            <span className="text-[9px] text-[#FFFFFF]/95 leading-tight mt-0.5 text-center">
+                              Recommended for extra protection. We hold your money safely until you confirm delivery.
+                            </span>
+                          </button>
+                        ) : isOnline ? (
+                          <Link
+                            to={`/checkout?stallId=${stall.id}&itemId=${item.id}&method=safe_pay${
+                              cardSelectedVariant
+                                ? `&variant=${encodeURIComponent(cardSelectedVariant.label)}`
+                                : ''
+                            }`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="w-full inline-flex flex-col items-center justify-center py-2 px-2.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] shadow-sm transition-colors"
+                          >
+                            <span className="text-[10px] sm:text-xs font-extrabold leading-tight text-center">
+                              🛡️ TAP TO PAY WITH EGO OLE SAFEPAY
+                            </span>
+                            <span className="text-[9px] text-[#FFFFFF]/95 leading-tight mt-0.5 text-center">
+                              Recommended for extra protection. We hold your money safely until you confirm delivery.
+                            </span>
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setOfflineActionNotice(true);
+                              window.setTimeout(() => setOfflineActionNotice(false), 3000);
+                            }}
+                            className="w-full inline-flex items-center justify-center gap-1 h-8 sm:h-9 px-2 sm:px-3 rounded-lg bg-[#333333] text-[#FFFFFF]/85 text-[10px] sm:text-xs font-extrabold whitespace-nowrap cursor-pointer"
+                          >
+                            <WifiOff className="h-3 w-3 text-[#D4AF37]" />
+                            <span>Order (Online Only)</span>
+                          </button>
+                        )
+                      )}
+
                       {showDirectPay && isInStock && priceDisplay.hasValidPrice && (
                         <button
                           type="button"
@@ -1623,17 +1680,17 @@ export const StallDetailPage: React.FC = () => {
                               variant: cardSelectedVariant || null,
                             });
                           }}
-                          className="w-full inline-flex flex-col items-center justify-center py-1.5 px-2 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] transition-colors cursor-pointer"
+                          className="w-full inline-flex flex-col items-center justify-center py-2 px-2.5 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] shadow-sm transition-colors cursor-pointer"
                         >
-                          <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-extrabold leading-tight">
-                            <Landmark className="h-3.5 w-3.5 shrink-0" />
-                            PAY DIRECT TO VENDOR
+                          <span className="text-[10px] sm:text-xs font-extrabold leading-tight text-center">
+                            🏦 TAP TO PAY VENDOR DIRECTLY
                           </span>
                           <span className="text-[9px] text-[#0A0A0A]/85 leading-tight mt-0.5 text-center">
-                            Pay vendor directly / Chat vendor on WhatsApp
+                            Pay our verified vendor directly and arrange delivery with them.
                           </span>
                         </button>
                       )}
+
                       {showWhatsApp && priceDisplay.hasValidPrice && (
                         cardRequiresPick ? (
                           <button
@@ -1642,10 +1699,10 @@ export const StallDetailPage: React.FC = () => {
                               e.stopPropagation();
                               openProductDetail(item);
                             }}
-                            className="w-full inline-flex items-center justify-center gap-1 h-7 sm:h-8 px-2 rounded-lg border border-[#25D366] text-[#15803D] dark:text-[#25D366] hover:bg-[#25D366]/10 text-[10px] font-extrabold transition-colors cursor-pointer"
+                            className="w-full inline-flex items-center justify-center gap-1 py-1 text-[11px] font-bold text-[#15803D] underline underline-offset-2 hover:text-[#16A34A] transition-colors cursor-pointer"
                           >
                             <MessageCircle className="h-3 w-3 shrink-0" />
-                            <span className="truncate">Pick Size to Order</span>
+                            <span>Chat vendor on WhatsApp</span>
                           </button>
                         ) : (
                           <a
@@ -1702,64 +1759,13 @@ export const StallDetailPage: React.FC = () => {
                                 ownerName: stall.vendorName || stall.stallName,
                               });
                             }}
-                            className="w-full inline-flex items-center justify-center gap-1 h-7 sm:h-8 px-2 rounded-lg border border-[#25D366] text-[#15803D] dark:text-[#25D366] hover:bg-[#25D366]/10 text-[10px] font-extrabold transition-colors"
+                            className="w-full inline-flex items-center justify-center gap-1 py-1 text-[11px] font-bold text-[#15803D] underline underline-offset-2 hover:text-[#16A34A] transition-colors"
                           >
                             <MessageCircle className="h-3 w-3 shrink-0" />
-                            <span className="truncate">
-                              {isOnline ? 'ORDER VIA WHATSAPP' : 'Chat (Online Only)'}
+                            <span>
+                              {isOnline ? 'Chat vendor on WhatsApp' : 'Chat (Online Only)'}
                             </span>
                           </a>
-                        )
-                      )}
-                      {showSafePay && isInStock && priceDisplay.hasValidPrice && (
-                        cardRequiresPick ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openProductDetail(item);
-                            }}
-                            className="w-full inline-flex flex-col items-center justify-center py-1.5 px-2 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] transition-colors cursor-pointer"
-                          >
-                            <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-extrabold leading-tight">
-                              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                              PAY VIA EGO OLE? — Safe Pay
-                            </span>
-                            <span className="text-[9px] text-[#FFFFFF]/90 leading-tight mt-0.5 text-center">
-                              Pay inside app, money is safe until you confirm delivery
-                            </span>
-                          </button>
-                        ) : isOnline ? (
-                          <Link
-                            to={`/checkout?stallId=${stall.id}&itemId=${item.id}&method=safe_pay${
-                              cardSelectedVariant
-                                ? `&variant=${encodeURIComponent(cardSelectedVariant.label)}`
-                                : ''
-                            }`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="w-full inline-flex flex-col items-center justify-center py-1.5 px-2 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] transition-colors"
-                          >
-                            <span className="inline-flex items-center gap-1 text-[10px] sm:text-xs font-extrabold leading-tight">
-                              <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                              PAY VIA EGO OLE? — Safe Pay
-                            </span>
-                            <span className="text-[9px] text-[#FFFFFF]/90 leading-tight mt-0.5 text-center">
-                              Pay inside app, money is safe until you confirm delivery
-                            </span>
-                          </Link>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setOfflineActionNotice(true);
-                              window.setTimeout(() => setOfflineActionNotice(false), 3000);
-                            }}
-                            className="w-full inline-flex items-center justify-center gap-1 h-7 sm:h-9 px-2 sm:px-3 rounded-lg bg-[#333333] text-[#FFFFFF]/85 text-[10px] sm:text-xs font-extrabold whitespace-nowrap cursor-pointer"
-                          >
-                            <WifiOff className="h-3 w-3 text-[#D4AF37]" />
-                            <span>Order (Online Only)</span>
-                          </button>
                         )
                       )}
                     </div>
@@ -2157,120 +2163,130 @@ export const StallDetailPage: React.FC = () => {
                       </button>
                     )}
 
-                    {showSafePay && isDetailInStock && detailIsPriceLocked && (
-                      isOnline ? (
-                        <Link
-                          to={`/checkout?stallId=${stall.id}&itemId=${selectedProduct.id}&qty=${detailQty}&method=safe_pay${
-                            activeVariant
-                              ? `&variant=${encodeURIComponent(activeVariant.label)}`
-                              : ''
-                          }`}
-                          className="inline-flex items-center justify-center h-12 px-5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] text-sm font-extrabold whitespace-nowrap transition-colors"
-                        >
-                          Pay Safely via EGO OLE
-                        </Link>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled
-                          className="inline-flex items-center justify-center gap-1.5 h-12 px-5 rounded-lg bg-[#333333] text-[#FFFFFF]/80 text-sm font-extrabold whitespace-nowrap opacity-75 cursor-not-allowed"
-                        >
-                          <WifiOff className="h-4 w-4 text-[#D4AF37]" />
-                          Order Needs Internet
-                        </button>
-                      )
-                    )}
+                    {detailIsPriceLocked &&
+                      ((isDetailInStock && (showSafePay || showDirectPay)) || showWhatsApp) && (
+                        <div className="w-full space-y-2.5 pt-1">
+                          <p className="text-xs sm:text-sm font-extrabold text-[#0A0A0A]">
+                            Tap how you want to pay:
+                          </p>
 
-                    {showDirectPay && isDetailInStock && detailIsPriceLocked && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!isOnline) return;
-                          setDirectPayTarget({
-                            item: selectedProduct,
-                            qty: detailQty,
-                            variant: activeVariant || null,
-                          });
-                        }}
-                        className="inline-flex flex-col items-center justify-center py-2 px-4 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] cursor-pointer transition-colors"
-                      >
-                        <span className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-extrabold">
-                          <Landmark className="h-4 w-4" />
-                          PAY DIRECT TO VENDOR
-                        </span>
-                        <span className="text-[10px] text-[#0A0A0A]/85">
-                          Pay vendor directly / Chat vendor on WhatsApp
-                        </span>
-                      </button>
-                    )}
-
-                    {showWhatsApp && detailIsPriceLocked && (
-                      isOnline ? (
-                        <a
-                          href={formatWhatsAppUrl(
-                            stall.phone,
-                            `Hello ${stall.vendorName || stall.stallName}, I want to order ${selectedProduct.itemName} for ${formatNaira(
-                              detailTotalPrice
-                            )} from EGO OLE? (Order ID: ${detailOrderCode})`
+                          {showSafePay && isDetailInStock && (
+                            isOnline ? (
+                              <Link
+                                to={`/checkout?stallId=${stall.id}&itemId=${selectedProduct.id}&qty=${detailQty}&method=safe_pay${
+                                  activeVariant
+                                    ? `&variant=${encodeURIComponent(activeVariant.label)}`
+                                    : ''
+                                }`}
+                                className="w-full inline-flex flex-col items-center justify-center py-3 px-4 rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF] shadow-sm transition-colors text-center"
+                              >
+                                <span className="text-xs sm:text-sm font-extrabold leading-tight">
+                                  🛡️ TAP TO PAY WITH EGO OLE SAFEPAY
+                                </span>
+                                <span className="text-[11px] text-[#FFFFFF]/95 leading-snug mt-1">
+                                  Recommended for extra protection. We hold your money safely until you confirm delivery.
+                                </span>
+                              </Link>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled
+                                className="w-full inline-flex items-center justify-center gap-1.5 h-12 px-5 rounded-xl bg-[#333333] text-[#FFFFFF]/80 text-sm font-extrabold whitespace-nowrap opacity-75 cursor-not-allowed"
+                              >
+                                <WifiOff className="h-4 w-4 text-[#D4AF37]" />
+                                Order Needs Internet
+                              </button>
+                            )
                           )}
-                          target="_blank"
-                          rel="noreferrer"
-                          onClick={() => {
-                          createAndSavePriceSnapshot({
-                            orderId: detailOrderCode,
-                            stallId: stall.id,
-                            stallName: stall.stallName,
-                            itemId: selectedProduct.id,
-                            itemName: selectedProduct.itemName,
-                            sizeLabel: detailLockedUnit,
-                            lockedUnitPrice: activeUnitPrice,
-                            qty: detailQty,
-                            timestampMs: detailTimestampMs,
-                          });
-                          void recordWhatsAppInquiryOrder({
-                            orderCode: detailOrderCode,
-                            stallId: stall.id,
-                            stallName: stall.stallName,
-                            vendorName: stall.vendorName,
-                            vendorPhone: stall.phone,
-                            vendorOwnerId: stall.ownerId || stall.vendorId,
-                            vendorState: stall.state,
-                            vendorTown: getEffectiveVendorTown(stall),
-                            stallItemId: selectedProduct.id,
-                            itemId: selectedProduct.itemId || selectedProduct.id,
-                            itemName: selectedProduct.itemName,
-                            sizeLabel: detailLockedUnit,
-                            unitPrice: activeUnitPrice,
-                            quantity: detailQty,
-                            timestampMs: detailTimestampMs,
-                          });
-                          recordAnalyticsEvent({
-                            type: 'whatsapp_click',
-                            title: selectedProduct.itemName,
-                            marketName: stall.marketName,
-                            marketDay: stall.marketDay,
-                            price: detailTotalPrice,
-                            ownerName: stall.vendorName || stall.stallName,
-                          });
-                        }}
-                        className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg border-2 border-[#25D366] text-[#15803D] dark:text-[#25D366] hover:bg-[#25D366]/10 text-xs font-extrabold transition-colors"
-                      >
-                        <MessageCircle className="h-4 w-4" />
-                        ORDER VIA WHATSAPP
-                      </a>
-                      ) : (
-                        <button
-                          type="button"
-                          disabled
-                          className={`${
-                            !showSafePay ? 'flex-1 ' : ''
-                          }inline-flex items-center justify-center gap-1.5 h-12 px-5 rounded-lg bg-[#333333] text-[#FFFFFF]/80 text-sm font-extrabold opacity-75 cursor-not-allowed`}
-                        >
-                          <WifiOff className="h-4 w-4 text-[#D4AF37]" />
-                          Chat Needs Internet
-                        </button>
-                      )
-                    )}
+
+                          {showDirectPay && isDetailInStock && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!isOnline) return;
+                                setDirectPayTarget({
+                                  item: selectedProduct,
+                                  qty: detailQty,
+                                  variant: activeVariant || null,
+                                });
+                              }}
+                              className="w-full inline-flex flex-col items-center justify-center py-3 px-4 rounded-xl bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] shadow-sm cursor-pointer transition-colors text-center"
+                            >
+                              <span className="text-xs sm:text-sm font-extrabold leading-tight">
+                                🏦 TAP TO PAY VENDOR DIRECTLY
+                              </span>
+                              <span className="text-[11px] text-[#0A0A0A]/85 leading-snug mt-1">
+                                Pay our verified vendor directly and arrange delivery with them.
+                              </span>
+                            </button>
+                          )}
+
+                          {showWhatsApp && (
+                            isOnline ? (
+                              <div className="pt-0.5 text-center">
+                                <a
+                                  href={formatWhatsAppUrl(
+                                    stall.phone,
+                                    `Hello ${stall.vendorName || stall.stallName}, I want to order ${selectedProduct.itemName} for ${formatNaira(
+                                      detailTotalPrice
+                                    )} from EGO OLE? (Order ID: ${detailOrderCode})`
+                                  )}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  onClick={() => {
+                                    createAndSavePriceSnapshot({
+                                      orderId: detailOrderCode,
+                                      stallId: stall.id,
+                                      stallName: stall.stallName,
+                                      itemId: selectedProduct.id,
+                                      itemName: selectedProduct.itemName,
+                                      sizeLabel: detailLockedUnit,
+                                      lockedUnitPrice: activeUnitPrice,
+                                      qty: detailQty,
+                                      timestampMs: detailTimestampMs,
+                                    });
+                                    void recordWhatsAppInquiryOrder({
+                                      orderCode: detailOrderCode,
+                                      stallId: stall.id,
+                                      stallName: stall.stallName,
+                                      vendorName: stall.vendorName,
+                                      vendorPhone: stall.phone,
+                                      vendorOwnerId: stall.ownerId || stall.vendorId,
+                                      vendorState: stall.state,
+                                      vendorTown: getEffectiveVendorTown(stall),
+                                      stallItemId: selectedProduct.id,
+                                      itemId: selectedProduct.itemId || selectedProduct.id,
+                                      itemName: selectedProduct.itemName,
+                                      sizeLabel: detailLockedUnit,
+                                      unitPrice: activeUnitPrice,
+                                      quantity: detailQty,
+                                      timestampMs: detailTimestampMs,
+                                    });
+                                    recordAnalyticsEvent({
+                                      type: 'whatsapp_click',
+                                      title: selectedProduct.itemName,
+                                      marketName: stall.marketName,
+                                      marketDay: stall.marketDay,
+                                      price: detailTotalPrice,
+                                      ownerName: stall.vendorName || stall.stallName,
+                                    });
+                                  }}
+                                  className="inline-flex items-center justify-center gap-1.5 text-xs font-bold text-[#15803D] underline underline-offset-2 hover:text-[#16A34A] transition-colors"
+                                >
+                                  <MessageCircle className="h-3.5 w-3.5" />
+                                  Chat vendor on WhatsApp
+                                </a>
+                              </div>
+                            ) : (
+                              <p className="text-center text-xs font-semibold text-[#666666] inline-flex w-full items-center justify-center gap-1">
+                                <WifiOff className="h-3.5 w-3.5 text-[#D4AF37]" />
+                                Chat Needs Internet
+                              </p>
+                            )
+                          )}
+                        </div>
+                      )}
+
                     {showWhatsApp && !showSafePay && !detailIsPriceLocked && (
                       <button
                         type="button"

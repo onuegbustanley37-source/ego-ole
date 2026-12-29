@@ -427,17 +427,12 @@ export const AdminMarketsManager: React.FC = () => {
     [draftDays, draftIsDaily]
   );
 
+  if (!isAdmin) {
+    return null;
+  }
+
   return (
     <Card className="p-4 sm:p-6 space-y-4">
-      {!isAdmin && (
-        <div
-          role="alert"
-          className="rounded-xl border-2 border-[#DC2626] bg-[#DC2626]/10 px-4 py-3 text-xs sm:text-sm font-extrabold text-[#DC2626] flex items-center gap-2"
-        >
-          <Lock className="h-4 w-4 shrink-0" />
-          <span>{ONLY_ADMIN_CAN_CHANGE_MSG}</span>
-        </div>
-      )}
       {/* Hidden shared file input for Phone Gallery / Camera */}
       <input
         ref={fileInputRef}

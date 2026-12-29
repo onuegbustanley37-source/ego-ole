@@ -936,10 +936,10 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                   href={formatWhatsAppUrl(stall.phone, lockedWaText)}
                   target="_blank"
                   rel="noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-1.5 h-9 rounded-lg bg-[#25D366] text-[#FFFFFF] text-xs font-extrabold"
+                  className="w-full inline-flex items-center justify-center gap-1 py-1 text-xs font-bold text-[#15803D] underline underline-offset-2 hover:text-[#16A34A]"
                 >
-                  <MessageCircle className="h-4 w-4" />
-                  ORDER VIA WHATSAPP
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  Chat vendor on WhatsApp
                 </a>
               ) : null
             ) : createdOrder && revealed ? (

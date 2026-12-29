@@ -7,7 +7,6 @@ import {
   CalendarDays,
   Camera,
   Images,
-  Lock,
   MapPin,
   PlusCircle,
   Store,
@@ -17,7 +16,6 @@ import {
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
 import { stallOffersDelivery } from '../lib/deliveryUtils';
-import { ONLY_ADMIN_CAN_CHANGE_MSG } from '../lib/picturePermissions';
 import { SECityFilter } from '../types/market';
 import { resolveMarketCity, resolveMarketTown, SE_CITIES } from '../data/igboMarkets';
 import {
@@ -64,16 +62,11 @@ export const MarketDetailPage: React.FC = () => {
 
   const [now, setNow] = useState(() => new Date());
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
-  const [coverLockMsg, setCoverLockMsg] = useState<string | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 30000);
     return () => window.clearInterval(id);
   }, []);
-
-  useEffect(() => {
-    setCoverLockMsg(null);
-  }, [id]);
 
   const pageTown = market ? (market.town || resolveMarketTown(market)) : '';
   const pageLga = market?.lga || '';
@@ -342,11 +335,11 @@ export const MarketDetailPage: React.FC = () => {
       >
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="flex flex-col sm:flex-row sm:items-center gap-5 min-w-0 flex-1">
-            {/* Market Cover Picture / Admin-Only Lock */}
+            {/* Market Cover Picture (Edit Cover button visible to Admin only) */}
             <div className="w-full sm:w-52 lg:w-64 shrink-0 space-y-2">
               <div className="relative w-full aspect-[4/3] rounded-xl overflow-hidden border-2 border-[#D4AF37]/50">
                 <MarketCoverVisual market={market} />
-                {isAdmin ? (
+                {isAdmin && (
                   <Link
                     to="/ego-ole-owner-2026?tab=markets"
                     className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-[#D4AF37] px-2.5 py-1 text-[10px] font-extrabold text-[#0A0A0A] shadow hover:bg-[#D4AF37]/90"
@@ -354,27 +347,8 @@ export const MarketDetailPage: React.FC = () => {
                     <Camera className="h-3 w-3" />
                     Edit Cover
                   </Link>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setCoverLockMsg(ONLY_ADMIN_CAN_CHANGE_MSG)}
-                    title={ONLY_ADMIN_CAN_CHANGE_MSG}
-                    className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-[#0A0A0A]/85 border border-[#D4AF37]/60 px-2 py-1 text-[10px] font-extrabold text-[#D4AF37] hover:bg-[#0A0A0A] cursor-pointer"
-                  >
-                    <Lock className="h-3 w-3" />
-                    Change Cover
-                  </button>
                 )}
               </div>
-              {coverLockMsg && !isAdmin && (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-[#DC2626] bg-[#DC2626]/20 px-2.5 py-1.5 text-[11px] font-extrabold text-[#FFFFFF] flex items-center gap-1.5"
-                >
-                  <Lock className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
-                  <span>{coverLockMsg}</span>
-                </div>
-              )}
             </div>
 
             <div className="space-y-2.5 min-w-0">

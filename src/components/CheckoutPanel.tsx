@@ -743,8 +743,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
             </p>
             <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/85">
               {selectedType === 'safe_pay'
-                ? 'Escrow protected — transfer via any bank app, Opay, Moniepoint or USSD. Money is held safely until you confirm delivery.'
-                : 'Transfer directly to the vendor bank account shown below. EGO OLE does not hold this money.'}
+                ? 'Recommended for extra protection. We hold your money safely until you confirm delivery.'
+                : 'Pay our verified vendor directly and arrange delivery with them.'}
             </p>
           </div>
           <span className="font-mono text-xs font-extrabold px-2.5 py-1 rounded bg-[#0A0A0A] text-[#D4AF37]">

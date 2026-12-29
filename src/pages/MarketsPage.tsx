@@ -1,8 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Bell, CalendarDays, Camera, Check, Lock, MapPin, Search } from 'lucide-react';
+import { Bell, CalendarDays, Camera, Check, MapPin, Search } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
-import { ONLY_ADMIN_CAN_CHANGE_MSG } from '../lib/picturePermissions';
 import { resolveMarketCity, resolveMarketTown, SE_CITY_FILTERS } from '../data/igboMarkets';
 import {
   getLagosTodayParts,
@@ -51,7 +50,6 @@ export const MarketsPage: React.FC = () => {
   const [queryText, setQueryText] = useState('');
   const [showFullCalendar, setShowFullCalendar] = useState(false);
   const [showAllMarkets, setShowAllMarkets] = useState(false);
-  const [lockedMarketNoticeId, setLockedMarketNoticeId] = useState<string | null>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 30000);
@@ -441,7 +439,7 @@ export const MarketsPage: React.FC = () => {
                             </Link>
                           )}
                           <div className="flex items-center gap-2">
-                            {isAdmin ? (
+                            {isAdmin && (
                               <Link
                                 to="/ego-ole-owner-2026?tab=markets"
                                 title="Edit Market Cover (Admin)"
@@ -450,17 +448,6 @@ export const MarketsPage: React.FC = () => {
                                 <Camera className="h-3 w-3" />
                                 Cover
                               </Link>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => setLockedMarketNoticeId(mkt.id)}
-                                title={ONLY_ADMIN_CAN_CHANGE_MSG}
-                                aria-label={`Market cover lock for ${mkt.name}`}
-                                className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-[#333333]/25 dark:border-[#333333] text-[10px] font-bold text-[#666666] dark:text-[#F5F5F5]/75 hover:border-[#D4AF37] cursor-pointer"
-                              >
-                                <Lock className="h-3 w-3 text-[#D4AF37]" />
-                                Cover
-                              </button>
                             )}
                             {!sched.isOpenToday && (
                               <Link
@@ -472,15 +459,6 @@ export const MarketsPage: React.FC = () => {
                             )}
                           </div>
                         </div>
-                        {lockedMarketNoticeId === mkt.id && !isAdmin && (
-                          <p
-                            role="alert"
-                            className="rounded-md border border-[#DC2626]/60 bg-[#DC2626]/10 px-2.5 py-1 text-[11px] font-extrabold text-[#DC2626] dark:text-[#F87171] flex items-center gap-1.5"
-                          >
-                            <Lock className="h-3 w-3 shrink-0" />
-                            <span>{ONLY_ADMIN_CAN_CHANGE_MSG}</span>
-                          </p>
-                        )}
                       </div>
                     </div>
                   </Card>
