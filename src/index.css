@@ -48,6 +48,57 @@
   animation: rotateFadeIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes heroLogoEntrance {
+  0% {
+    opacity: 0;
+    transform: translateX(-22px) scale(0.86);
+    box-shadow: 0 0 0 rgba(212, 175, 55, 0);
+  }
+  55% {
+    opacity: 1;
+    transform: translateX(4px) scale(1.04);
+    box-shadow: 0 0 36px rgba(212, 175, 55, 0.72), 0 8px 28px rgba(0, 0, 0, 0.65);
+  }
+  100% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.65);
+  }
+}
+
+.animate-hero-logo {
+  animation: heroLogoEntrance 0.9s cubic-bezier(0.22, 1, 0.36, 1) 1 forwards;
+}
+
+@keyframes sloganLoop {
+  0% {
+    opacity: 0;
+    transform: translateX(-10px) scale(0.84) rotate(-2deg);
+  }
+  16% {
+    opacity: 1;
+    transform: translateX(0) scale(1) rotate(0deg);
+  }
+  68% {
+    opacity: 1;
+    transform: translateX(4px) scale(1.02) rotate(0deg);
+  }
+  88% {
+    opacity: 0;
+    transform: translateX(14px) scale(0.95) rotate(1.5deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-10px) scale(0.84) rotate(-2deg);
+  }
+}
+
+.animate-slogan-loop {
+  display: inline-block;
+  animation: sloganLoop 4.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
@@ -55,4 +106,3 @@
     transition-duration: 0.01ms !important;
   }
 }
-

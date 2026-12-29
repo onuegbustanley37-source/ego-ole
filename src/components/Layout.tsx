@@ -653,7 +653,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       <main className="flex-1 w-full overflow-x-hidden">{children}</main>
 
       {/* Footer */}
-      <footer className="border-t border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] py-5 mt-2 sm:mt-3">
+      <footer className="border-t border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] py-4 mt-1.5 sm:mt-2">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col items-center justify-center gap-3 text-center">
           <div className="flex flex-col items-center justify-center gap-1.5 text-center">
             <Link to="/" aria-label="EGO OLE Home" className="rounded-full">
@@ -695,7 +695,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
             <p>
               <a
                 href="mailto:info@egooleapp.com.ng"
-                className="text-[#D4AF37] hover:underline font-semibold"
+                className="text-[#4ADE80] hover:text-[#86EFAC] hover:underline font-semibold transition-colors"
               >
                 info@egooleapp.com.ng
               </a>

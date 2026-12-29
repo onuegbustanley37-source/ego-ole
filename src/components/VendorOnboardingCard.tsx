@@ -72,6 +72,7 @@ interface VendorOnboardingCardProps {
   compact?: boolean;
   mode?: 'vendor' | 'admin';
   defaultOpen?: boolean;
+  hideIntroHeader?: boolean;
   onAdminComplete?: (result: SubmitVendorOnboardingResult) => void;
   onCancel?: () => void;
   collectedByAdminName?: string;
@@ -98,6 +99,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   compact = false,
   mode = 'vendor',
   defaultOpen = false,
+  hideIntroHeader = false,
   onAdminComplete,
   onCancel,
   collectedByAdminName,
@@ -739,7 +741,8 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
       />
 
       <div className="rounded-2xl border-2 border-[#D4AF37] bg-[#FFFFFF] text-[#0A0A0A] overflow-hidden shadow-md">
-        {/* Compact Black #0A0A0A Header: Public Apply Button OR Admin Mode Header */}
+        {/* Compact Black #0A0A0A Header: Public Apply Button OR Admin Mode Header (hidden on Home when opened directly from first card) */}
+        {!hideIntroHeader && (
         <div
           className={`bg-[#0A0A0A] text-[#FFFFFF] ${isExpanded ? 'border-b-2 border-[#D4AF37]' : ''} ${
             compact || isAdminMode
@@ -814,6 +817,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
             </div>
           )}
         </div>
+        )}
 
         {/* Expandable Inside-App Multi-Step Form */}
         <div

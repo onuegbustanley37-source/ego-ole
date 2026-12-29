@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   MapPin,
+  MessageCircle,
   Search,
   ShieldCheck,
   Store,
@@ -40,7 +41,12 @@ import { isValidAdvertRow, normalizeAdvertRow, supabase } from '../lib/supabase'
 import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, isVendorUploadedPhoto } from '../lib/trendingMedia';
 import { getVendorTrustSummary } from '../lib/trustAndWallet';
-import { type Advert, type SECityFilter, type Stall } from '../types/market';
+import {
+  type Advert,
+  type SECityFilter,
+  type Stall,
+  VENDOR_WHATSAPP_ONBOARDING_URL,
+} from '../types/market';
 
 const HERO_MARKET_BG = '/src/assets/images/hero_se_market_dark_1798554403759.jpg';
 const BECOME_VENDOR_IMG = '/src/assets/images/become_vendor_woman_stall_1798554404248.jpg';
@@ -614,9 +620,9 @@ export const HomePage: React.FC = () => {
             className="absolute inset-0 bg-gradient-to-r from-[#0A0A0A]/88 via-[#0A0A0A]/65 to-[#0A0A0A]/50"
           />
 
-          <div className="relative z-10 flex flex-col gap-2 p-3.5 sm:p-6 lg:p-7">
-            <div className="flex flex-row items-center gap-3.5 sm:gap-7">
-              {/* Official Black EGO OLE Logo on the LEFT (exact file, never redrawn or respelled) */}
+          <div className="relative z-10 flex flex-col gap-2.5 p-3.5 sm:p-6 lg:p-8">
+            <div className="flex flex-row items-center gap-3 sm:gap-6 lg:gap-8">
+              {/* Official Black EGO OLE Logo on the LEFT — Centerpiece with one-time flash/slide entrance */}
               <div className="shrink-0 flex flex-col items-center justify-center gap-1.5">
                 {logoIdx < OFFICIAL_LOGO_CHAIN.length ? (
                   <img
@@ -624,34 +630,36 @@ export const HomePage: React.FC = () => {
                     alt="EGO OLE"
                     onClick={handleLogoTap}
                     onError={() => setLogoIdx((i) => i + 1)}
-                    className="h-32 w-32 sm:h-44 sm:w-44 lg:h-52 lg:w-52 rounded-full object-contain bg-[#000000] cursor-pointer select-none shadow-[0_8px_28px_rgba(0,0,0,0.65)]"
+                    className="h-36 w-36 sm:h-52 sm:w-52 lg:h-60 lg:w-60 rounded-full object-contain bg-[#000000] cursor-pointer select-none animate-hero-logo"
                   />
                 ) : (
                   <div
                     onClick={handleLogoTap}
-                    className="h-32 w-32 sm:h-44 sm:w-44 lg:h-52 lg:w-52 rounded-full bg-[#0A0A0A] border-2 border-[#D4AF37] flex items-center justify-center text-[#D4AF37] font-display font-extrabold text-xl cursor-pointer"
+                    className="h-36 w-36 sm:h-52 sm:w-52 lg:h-60 lg:w-60 rounded-full bg-[#0A0A0A] border-2 border-[#D4AF37] flex items-center justify-center text-[#D4AF37] font-display font-extrabold text-2xl cursor-pointer animate-hero-logo"
                   >
                     EGO OLE
                   </div>
                 )}
-                <p className="font-lora text-center font-bold italic text-[#D4AF37] text-[11px] sm:text-sm lg:text-[15px] leading-tight whitespace-nowrap">
-                  Know Before You Buy!
-                </p>
+                <div className="overflow-hidden px-1">
+                  <p className="font-lora text-center font-bold italic text-[#D4AF37] text-[11px] sm:text-sm lg:text-[15px] leading-tight whitespace-nowrap animate-slogan-loop">
+                    Know Before You Buy!
+                  </p>
+                </div>
               </div>
 
-              {/* Right Side Headline (clearly smaller than the logo) */}
-              <div className="flex-1 min-w-0">
+              {/* Right Side Headline (same size, nudged slightly right for breathing room) */}
+              <div className="flex-1 min-w-0 pl-2 sm:pl-6 lg:pl-10">
                 <h1 className="font-display text-[13px] sm:text-lg lg:text-xl font-bold leading-snug text-[#FFFFFF] text-balance">
                   Live Market Prices Across All Markets in South East
                 </h1>
               </div>
             </div>
 
-            {/* Bottom-right Trust Badges inside Hero */}
-            <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+            {/* Trust Badges positioned on the LEFT directly under Know Before You Buy! */}
+            <div className="flex flex-wrap items-center justify-start gap-1.5 sm:gap-2">
               <Link
                 to="/refund-policy"
-                className="inline-flex items-center gap-1 rounded-full border border-[#D4AF37]/65 bg-[#0A0A0A]/85 px-2.5 py-0.5 sm:py-1 text-[10px] sm:text-xs font-semibold text-[#D4AF37] cursor-pointer hover:bg-[#D4AF37]/15 hover:border-[#D4AF37] active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37]"
+                className="inline-flex items-center gap-1 rounded-full border border-[#4ADE80]/70 bg-[#052E16]/85 px-2.5 py-0.5 sm:py-1 text-[10px] sm:text-xs font-semibold text-[#4ADE80] cursor-pointer hover:bg-[#16A34A]/25 hover:border-[#4ADE80] active:scale-[0.98] transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#4ADE80]"
               >
                 <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
                 <span>SafePay Escrow</span>
@@ -668,7 +676,7 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* 5. Market Day: Slim Compact Strip + View Calendar */}
+      {/* 5. Market Day: Slim Compact Strip + Green View Calendar */}
       <section aria-label="Today's Igbo Market Day" className="mx-auto max-w-7xl px-4 sm:px-6 mb-2! sm:mb-2.5!">
         <div className="flex items-center justify-between gap-2 rounded-lg border border-[#D4AF37]/40 bg-[#121212] px-3 py-1.5 sm:px-4 sm:py-2">
           <div className="flex items-center gap-2 min-w-0">
@@ -682,7 +690,7 @@ export const HomePage: React.FC = () => {
 
           <Link
             to="/markets"
-            className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[#4ADE80] hover:text-[#86EFAC] hover:underline whitespace-nowrap shrink-0 transition-colors"
           >
             <span>View Calendar</span>
             <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -773,7 +781,7 @@ export const HomePage: React.FC = () => {
                   );
                 }
 
-                // Product Drop / New Product slide: clean 2-zone 16:9 layout with edge-to-edge image filling rounded corners
+                // Product Drop / New Product slide: FULL edge-to-edge image with high-contrast scrim & overlay text
                 return (
                   <Link
                     key={slide.id}
@@ -783,39 +791,42 @@ export const HomePage: React.FC = () => {
                     onClick={(e) => {
                       if (bannerDraggedRef.current) e.preventDefault();
                     }}
-                    className={`${slideClasses} grid grid-cols-12 items-stretch bg-[#111111]`}
+                    className={`${slideClasses} block bg-[#0E0E0E]`}
                   >
-                    <div className="col-span-6 h-full w-full bg-[#0E0E0E] overflow-hidden">
-                      <MarketImage
-                        src={slide.imageUrl}
-                        fallbackSrc={slide.fallbackImg}
-                        alt={slide.title}
-                        fallbackLabel={slide.title}
-                        className="h-full w-full object-cover object-center"
-                      />
-                    </div>
+                    <MarketImage
+                      src={slide.imageUrl}
+                      fallbackSrc={slide.fallbackImg}
+                      alt={slide.title}
+                      fallbackLabel={slide.title}
+                      className="absolute inset-0 h-full w-full object-cover object-center"
+                    />
+                    {/* Contrast scrim ensures text stays crisp over bright or dark product photos */}
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-gradient-to-t from-[#000000]/92 via-[#000000]/55 to-[#000000]/20 sm:bg-gradient-to-r sm:from-[#000000]/90 sm:via-[#000000]/52 sm:to-[#000000]/15"
+                    />
 
-                    <div className="col-span-6 flex flex-col justify-center gap-1 sm:gap-2 p-3 sm:p-6 min-w-0">
+                    <div className="relative z-10 flex h-full w-full flex-col justify-end sm:justify-center gap-1 sm:gap-2 p-3.5 sm:p-7 sm:pl-14 max-w-full sm:max-w-[74%]">
                       {slide.kind === 'drop' && slide.dropPct ? (
-                        <p className="text-[11px] sm:text-xs font-semibold text-[#4ADE80]">
+                        <p className="text-[11px] sm:text-xs font-extrabold text-[#4ADE80] drop-shadow-sm">
                           -{slide.dropPct}% Off
                         </p>
                       ) : null}
-                      <h3 className="font-display text-base sm:text-2xl lg:text-3xl font-bold text-[#FFFFFF] leading-tight line-clamp-2">
+                      <h3 className="font-display text-base sm:text-2xl lg:text-3xl font-bold text-[#FFFFFF] leading-tight line-clamp-2 drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
                         {slide.title}
                       </h3>
-                      <p className="font-mono tabular-nums text-base sm:text-2xl font-bold text-[#D4AF37]">
+                      <p className="font-mono tabular-nums text-base sm:text-2xl font-extrabold text-[#FACC15] drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
                         {slide.priceText}
                         {slide.unit && (
-                          <span className="font-sans text-xs sm:text-sm font-normal text-[#A3A3A3]">
+                          <span className="font-sans text-xs sm:text-sm font-medium text-[#F5F5F5]">
                             {' '}/ {slide.unit}
                           </span>
                         )}
                       </p>
-                      <p className="text-xs sm:text-sm text-[#D4D4D4] truncate">
-                        {slide.vendorName} <span className="text-[#737373]">·</span> {slide.marketName}
+                      <p className="text-[11px] sm:text-sm font-medium text-[#F5F5F5] truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
+                        {slide.vendorName} <span className="text-[#D4AF37]">·</span> {slide.marketName}
                       </p>
-                      <span className="mt-1 inline-flex w-fit items-center gap-1 rounded-lg bg-[#D4AF37] px-3 py-1.5 text-xs font-bold text-[#0A0A0A]">
+                      <span className="mt-1 inline-flex w-fit items-center gap-1 rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] px-3 py-1.5 text-xs font-bold text-[#0A0A0A] shadow-md transition-colors">
                         View Deal
                         <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
                       </span>
@@ -889,10 +900,10 @@ export const HomePage: React.FC = () => {
         <div className="flex justify-center pt-0.5">
           <Link
             to="/advertise"
-            className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-full border border-[#D4AF37]/80 bg-[#141414]/85 hover:bg-[#D4AF37]/15 hover:border-[#D4AF37] px-4 py-1.5 text-[11px] sm:text-xs font-semibold text-[#D4AF37] hover:text-[#F0CF65] transition-colors active:scale-[0.98]"
+            className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-full border border-[#FDBA74] bg-[#F97316] hover:bg-[#EA580C] px-4 py-1.5 text-[11px] sm:text-xs font-extrabold text-[#FFFFFF] shadow-md transition-colors active:scale-[0.98]"
           >
             <span>Book a space to advertise here on EGO OLE</span>
-            <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           </Link>
         </div>
       </section>
@@ -1075,7 +1086,7 @@ export const HomePage: React.FC = () => {
                           )}
                           <span className="truncate">{prod.vendorName}</span>
                         </p>
-                        <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#D4AF37]">
+                        <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#4ADE80]">
                           <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                           <span>SafePay</span>
                         </p>
@@ -1129,7 +1140,7 @@ export const HomePage: React.FC = () => {
       />
 
       {/* 11. Become a Vendor */}
-      <section aria-label="Become a Vendor" className="mx-auto max-w-7xl px-4 sm:px-6 space-y-4">
+      <section aria-label="Become a Vendor" className="mx-auto max-w-7xl px-4 sm:px-6 space-y-3">
         <div className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/50 bg-[#121212]">
           <img
             src={BECOME_VENDOR_IMG}
@@ -1142,14 +1153,21 @@ export const HomePage: React.FC = () => {
             className="absolute inset-0 bg-gradient-to-r from-[#0A0A0A]/95 via-[#0A0A0A]/80 to-[#0A0A0A]/25"
           />
 
-          <div className="relative z-10 p-6 sm:p-10 max-w-xl space-y-3">
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#FFFFFF] leading-tight">
+          {/* Small EGO OLE logo in corner for branding */}
+          <img
+            src={OFFICIAL_LOGO_CHAIN[Math.min(logoIdx, OFFICIAL_LOGO_CHAIN.length - 1)]}
+            alt="EGO OLE"
+            className="absolute top-3 right-3 sm:top-4 sm:right-4 z-10 h-10 w-10 sm:h-12 sm:w-12 rounded-full object-contain bg-[#000000] border border-[#D4AF37]/70 shadow-md"
+          />
+
+          <div className="relative z-10 p-5 sm:p-9 max-w-xl space-y-3">
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#FFFFFF] leading-tight pr-12 sm:pr-0">
               Become a Vendor on EGO OLE
             </h2>
             <p className="text-sm sm:text-base text-[#E5E5E5] leading-relaxed">
               Reach thousands of buyers across South East markets. Open your stall today.
             </p>
-            <div className="pt-1">
+            <div className="pt-1 flex flex-col items-start gap-2.5">
               <button
                 type="button"
                 onClick={handleOpenStallClick}
@@ -1158,13 +1176,23 @@ export const HomePage: React.FC = () => {
                 <Store className="h-4 w-4" aria-hidden="true" />
                 <span>Apply Here</span>
               </button>
+
+              <a
+                href={VENDOR_WHATSAPP_ONBOARDING_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E5E5E5] hover:text-[#4ADE80] underline underline-offset-2 transition-colors"
+              >
+                <MessageCircle className="h-4 w-4 text-[#25D366] shrink-0" aria-hidden="true" />
+                <span>Need help to apply? Chat with us on WhatsApp</span>
+              </a>
             </div>
           </div>
         </div>
 
         {showOnboardingForm && (
           <div id="become-a-vendor-wrapper">
-            <VendorOnboardingCard defaultOpen />
+            <VendorOnboardingCard defaultOpen hideIntroHeader />
           </div>
         )}
       </section>

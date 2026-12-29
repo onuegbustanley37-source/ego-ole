@@ -734,7 +734,11 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
 
       {/* Locked Chosen Payment Method Summary (No Multi-Method Duplication) */}
       <section className="space-y-2">
-        <div className="rounded-xl border-2 border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+        <div
+          className={`rounded-xl border-2 bg-[#FFFFFF] dark:bg-[#111111] px-4 py-3 flex flex-wrap items-center justify-between gap-2 ${
+            selectedType === 'safe_pay' ? 'border-[#16A34A]' : 'border-[#D4AF37]'
+          }`}
+        >
           <div className="space-y-0.5">
             <p className="text-xs font-extrabold uppercase tracking-wider text-[#15803D] dark:text-[#4ADE80]">
               {selectedType === 'safe_pay'
@@ -747,7 +751,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 : 'Pay our verified vendor directly and arrange delivery with them.'}
             </p>
           </div>
-          <span className="font-mono text-xs font-extrabold px-2.5 py-1 rounded bg-[#0A0A0A] text-[#D4AF37]">
+          <span
+            className={`font-mono text-xs font-extrabold px-2.5 py-1 rounded ${
+              selectedType === 'safe_pay'
+                ? 'bg-[#16A34A] text-[#FFFFFF]'
+                : 'bg-[#0A0A0A] text-[#D4AF37]'
+            }`}
+          >
             {selectedType === 'safe_pay' ? 'SAFEPAY ONLY' : 'DIRECT PAY ONLY'}
           </span>
         </div>
@@ -788,7 +798,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 {selectedType === 'safe_pay' ? (
                   <div className="flex items-center justify-between text-sm text-[#333333] dark:text-[#F5F5F5]">
                     <span>3% Safe Pay Escrow Fee</span>
-                    <span className="font-mono font-semibold text-[#D4AF37]">
+                    <span className="font-mono font-semibold text-[#15803D] dark:text-[#4ADE80]">
                       {formatNaira(safePayFee)}
                     </span>
                   </div>
@@ -814,7 +824,13 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                       {formatNaira(finalTotal)}
                     </p>
                   </div>
-                  <span className="font-mono text-2xl font-extrabold text-[#D4AF37] shrink-0">
+                  <span
+                    className={`font-mono text-2xl font-extrabold shrink-0 ${
+                      selectedType === 'safe_pay'
+                        ? 'text-[#15803D] dark:text-[#4ADE80]'
+                        : 'text-[#D4AF37]'
+                    }`}
+                  >
                     {formatNaira(finalTotal)}
                   </span>
                 </div>
@@ -1369,7 +1385,11 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               (selectedType === 'direct' && !vendorDirectBank)
             }
             onClick={handlePay}
-            className="w-full"
+            className={`w-full ${
+              selectedType === 'safe_pay'
+                ? 'bg-[#16A34A] hover:bg-[#15803D] text-[#FFFFFF]'
+                : ''
+            }`}
           >
             {savingOrder ? (
               <Loader2 className="h-4 w-4 animate-spin" />

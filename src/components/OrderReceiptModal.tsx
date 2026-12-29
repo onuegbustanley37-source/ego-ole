@@ -268,7 +268,7 @@ export const OrderReceiptModal: React.FC<OrderReceiptModalProps> = ({
               className={`rounded-lg border px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wide ${
                 paymentState.isDirectPay
                   ? 'border-[#60A5FA]/70 bg-[#1E3A8A]/70 text-[#DBEAFE]'
-                  : 'border-[#D4AF37]/70 bg-[#14532D]/70 text-[#FDE68A]'
+                  : 'border-[#4ADE80]/80 bg-[#14532D] text-[#DCFCE7]'
               }`}
             >
               {paymentState.receiptNotice}
