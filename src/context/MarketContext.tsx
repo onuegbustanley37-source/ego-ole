@@ -85,6 +85,7 @@ import {
   serializeVendorRequestRow,
   serializeVendorRow,
   supabase,
+  type SupabaseTableName,
   syncNotificationReadsToSupabase,
   syncProfileToSupabase,
   toDeterministicUuid,
@@ -1798,6 +1799,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     return getMarketDayForDate(new Date());
   }, [lagosDateKey]);
   const seedAttemptedRef = useRef(false);
+  const refreshAllInFlightRef = useRef<Promise<void> | null>(null);
+  const refreshNotifsInFlightRef = useRef<Promise<void> | null>(null);
+  const lastFullSyncMsRef = useRef<number>(lastSyncedAtMs || 0);
+  const realtimeSubscribedRef = useRef(false);
 
   // Automatically roll over Igbo Market Day at every Africa/Lagos midnight (and on wake/focus)
   useEffect(() => {
@@ -2346,10 +2351,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   }, []);
 
   // 2. Load Supabase Data & Auto-Seed When Empty + Realtime Subscriptions
-  const refreshAllSupabaseTables = useCallback(async (allowSeed = false) => {
+  const refreshAllSupabaseTables = useCallback(async (allowSeed = false): Promise<void> => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       return;
     }
+    if (refreshAllInFlightRef.current) {
+      return refreshAllInFlightRef.current;
+    }
+
+    const run = (async () => {
     await flushPendingOfflineQueue();
 
     const [
@@ -2366,7 +2376,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       planPaymentsRes,
       vendorRequestsRes,
       vendorKycRes,
-      notificationsRes,
       transactionsRes,
     ] = await Promise.all([
       fetchTableRows('markets'),
@@ -2382,7 +2391,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       fetchTableRows('plan_payments'),
       fetchTableRows('vendor_requests'),
       fetchTableRows('vendor_kyc'),
-      fetchTableRows('notifications'),
       fetchTableRows('transactions'),
     ]);
 
@@ -3250,26 +3258,6 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      if (notificationsRes.missingTable) missingFinancialTables.push('notifications');
-      else if (notificationsRes.error) financialErrors.push(`notifications: ${notificationsRes.error}`);
-      else {
-        const remoteNotifs = notificationsRes.rows
-          .map(normalizeNotificationRow)
-          .filter((n) => Boolean(n.id) && !deletedNotifIdsRef.current.has(n.id));
-        setLocalNotifications((prev) =>
-          dedupeNotifications([
-            ...remoteNotifs,
-            ...prev.filter((p) =>
-              deletedNotifIdsRef.current.has(p.id)
-                ? false
-                : remoteNotifs.some((r) => r.id === p.id)
-                  ? false
-                  : p.createdAtMs > Date.now() - 15000
-            ),
-          ]).slice(0, 150)
-        );
-      }
-
       if (transactionsRes.missingTable) missingFinancialTables.push('transactions');
       else if (transactionsRes.error) financialErrors.push(`transactions: ${transactionsRes.error}`);
       else {
@@ -3294,6 +3282,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
 
     const syncedNow = Date.now();
+    lastFullSyncMsRef.current = syncedNow;
     setLastSyncedAtMs(syncedNow);
     writeLocalJson(LOCAL_LAST_SYNC_KEY, syncedNow);
 
@@ -3307,104 +3296,326 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       writeLocalJson(VENDOR_SESSION_KEY, matched);
       return matched;
     });
+    })();
+
+    refreshAllInFlightRef.current = run;
+    try {
+      await run;
+    } finally {
+      if (refreshAllInFlightRef.current === run) {
+        refreshAllInFlightRef.current = null;
+      }
+    }
   }, [flushPendingOfflineQueue, normalizeFetchedMarketList, mergeFetchedStalls, mergeFetchedProducts, isAdmin]);
 
   const refreshLiveData = useCallback(async () => {
     await refreshAllSupabaseTables(false);
   }, [refreshAllSupabaseTables]);
 
-  // Lightweight live notification & read-receipt sync (works across PC, Phone, Tablet & PWA)
+  // Lightweight live notification & read-receipt sync (single fetch per cycle, limit 30)
   const refreshNotificationsLive = useCallback(async () => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-    await flushPendingOfflineQueue();
+    if (refreshNotifsInFlightRef.current) {
+      return refreshNotifsInFlightRef.current;
+    }
 
-    const primaryReadKey = isAdmin || isAppOwner
-      ? 'role:admin'
-      : currentVendor?.id
-        ? `vendor:${currentVendor.id}`
-        : currentBuyer?.phone
-          ? `phone:${normalizePhone(currentBuyer.phone)}`
-          : activeActorId
-            ? `actor:${activeActorId}`
-            : '';
+    const run = (async () => {
+      await flushPendingOfflineQueue();
 
-    const [supaNotifsRes, readsTableRes, serverListRes] = await Promise.all([
-      fetchTableRows('notifications'),
-      fetchTableRows('notification_reads').catch(() => ({ rows: [], missingTable: true, error: undefined })),
-      fetch(
-        `/api/notifications/list${primaryReadKey ? `?userKey=${encodeURIComponent(primaryReadKey)}` : ''}`,
+      const primaryReadKey = isAdmin || isAppOwner
+        ? 'role:admin'
+        : currentVendor?.id
+          ? `vendor:${currentVendor.id}`
+          : currentBuyer?.phone
+            ? `phone:${normalizePhone(currentBuyer.phone)}`
+            : activeActorId
+              ? `actor:${activeActorId}`
+              : '';
+
+      const serverListRes = await fetch(
+        `/api/notifications/list?limit=30${primaryReadKey ? `&userKey=${encodeURIComponent(primaryReadKey)}` : ''}`,
         { cache: 'no-store' }
       )
         .then((r) => (r.ok ? r.json() : null))
-        .catch(() => null),
-    ]);
+        .catch(() => null);
 
-    const mergedRows: AppNotification[] = [];
-    if (!supaNotifsRes.missingTable && !supaNotifsRes.error) {
-      mergedRows.push(
-        ...supaNotifsRes.rows.map(normalizeNotificationRow).filter((n) => Boolean(n.id))
-      );
-    }
-    if (
-      serverListRes &&
-      Array.isArray((serverListRes as { notifications?: unknown[] }).notifications)
-    ) {
-      mergedRows.push(
-        ...((serverListRes as { notifications: Record<string, unknown>[] }).notifications)
-          .map(normalizeNotificationRow)
-          .filter((n) => Boolean(n.id))
-      );
-    }
+      const mergedRows: AppNotification[] = [];
+      const readIdsFromRemote = new Set<string>();
 
-    if (mergedRows.length > 0) {
-      const filteredMerged = mergedRows.filter((n) => !deletedNotifIdsRef.current.has(n.id));
-      setLocalNotifications((prev) =>
-        dedupeNotifications([
-          ...filteredMerged,
-          ...prev.filter(
-            (p) => !deletedNotifIdsRef.current.has(p.id) && p.createdAtMs > Date.now() - 10000
-          ),
-        ]).slice(0, 150)
-      );
-    }
-
-    const activeUserKeys = new Set<string>();
-    if (isAdmin || isAppOwner) activeUserKeys.add('role:admin');
-    if (currentVendor?.id) activeUserKeys.add(`vendor:${currentVendor.id}`);
-    if (currentVendor?.phone) activeUserKeys.add(`phone:${normalizePhone(currentVendor.phone)}`);
-    if (currentBuyer?.phone) activeUserKeys.add(`phone:${normalizePhone(currentBuyer.phone)}`);
-    if (activeActorId) activeUserKeys.add(`actor:${activeActorId}`);
-    if (user?.uid) activeUserKeys.add(`actor:${user.uid}`);
-
-    const readIdsFromRemote = new Set<string>();
-    if (!readsTableRes.missingTable && !readsTableRes.error && Array.isArray(readsTableRes.rows)) {
-      for (const r of readsTableRes.rows) {
-        const uk = String(r.user_key || '').trim();
-        const nid = String(r.notification_id || '').trim();
-        if (nid && r.is_read !== false && activeUserKeys.has(uk)) {
-          readIdsFromRemote.add(nid);
+      if (
+        serverListRes &&
+        Array.isArray((serverListRes as { notifications?: unknown[] }).notifications)
+      ) {
+        mergedRows.push(
+          ...((serverListRes as { notifications: Record<string, unknown>[] }).notifications)
+            .map(normalizeNotificationRow)
+            .filter((n) => Boolean(n.id))
+        );
+        if (Array.isArray((serverListRes as { readIds?: unknown[] }).readIds)) {
+          for (const rid of (serverListRes as { readIds: unknown[] }).readIds) {
+            if (typeof rid === 'string' && rid.trim()) {
+              readIdsFromRemote.add(rid.trim());
+            }
+          }
+        }
+      } else {
+        // Fallback ONLY if API route is unavailable (direct single query, limit 30)
+        const supaNotifsRes = await fetchTableRows('notifications', { limit: 30 });
+        if (!supaNotifsRes.missingTable && !supaNotifsRes.error) {
+          mergedRows.push(
+            ...supaNotifsRes.rows.map(normalizeNotificationRow).filter((n) => Boolean(n.id))
+          );
         }
       }
-    }
-    if (serverListRes && Array.isArray((serverListRes as { readIds?: unknown[] }).readIds)) {
-      for (const rid of (serverListRes as { readIds: unknown[] }).readIds) {
-        if (typeof rid === 'string' && rid.trim()) {
-          readIdsFromRemote.add(rid.trim());
-        }
+
+      if (mergedRows.length > 0) {
+        const filteredMerged = mergedRows.filter((n) => !deletedNotifIdsRef.current.has(n.id));
+        setLocalNotifications((prev) =>
+          dedupeNotifications([
+            ...filteredMerged,
+            ...prev.filter(
+              (p) => !deletedNotifIdsRef.current.has(p.id) && p.createdAtMs > Date.now() - 10000
+            ),
+          ]).slice(0, 150)
+        );
+      }
+
+      if (readIdsFromRemote.size > 0) {
+        setServerReadNotifIds((prev) =>
+          Array.from(new Set([...prev, ...Array.from(readIdsFromRemote)])).slice(-300)
+        );
+      }
+    })();
+
+    refreshNotifsInFlightRef.current = run;
+    try {
+      await run;
+    } finally {
+      if (refreshNotifsInFlightRef.current === run) {
+        refreshNotifsInFlightRef.current = null;
       }
     }
-    if (readIdsFromRemote.size > 0) {
-      setServerReadNotifIds((prev) =>
-        Array.from(new Set([...prev, ...Array.from(readIdsFromRemote)])).slice(-300)
-      );
-    }
-  }, [flushPendingOfflineQueue, isAdmin, isAppOwner, currentVendor?.id, currentVendor?.phone, currentBuyer?.phone, activeActorId, user?.uid]);
+  }, [flushPendingOfflineQueue, isAdmin, isAppOwner, currentVendor?.id, currentVendor?.phone, currentBuyer?.phone, activeActorId]);
 
   const refreshAppInstallsRef = useRef<(() => Promise<void>) | null>(null);
   const refreshNotificationsLiveRef = useRef(refreshNotificationsLive);
   useEffect(() => {
     refreshNotificationsLiveRef.current = refreshNotificationsLive;
   }, [refreshNotificationsLive]);
+
+  const fsStallsRef = useRef<Stall[]>(fsStalls);
+  useEffect(() => {
+    fsStallsRef.current = fsStalls;
+  }, [fsStalls]);
+
+  const refreshSingleTable = useCallback(
+    async (table: SupabaseTableName) => {
+      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+      try {
+        switch (table) {
+          case 'markets': {
+            const res = await fetchTableRows('markets');
+            if (!res.missingTable && !res.error && res.rows.length > 0) {
+              const next = normalizeFetchedMarketList(res.rows);
+              setFsMarkets(next);
+              writeLocalJson(LOCAL_MARKETS_KEY, next);
+            }
+            break;
+          }
+          case 'stalls': {
+            const res = await fetchTableRows('stalls');
+            if (!res.missingTable && !res.error) {
+              const next = res.rows.length > 0 ? mergeFetchedStalls(res.rows) : [];
+              setFsStalls(next);
+              writeLocalJson(LOCAL_STALLS_KEY, next);
+            }
+            break;
+          }
+          case 'products': {
+            const res = await fetchTableRows('products');
+            if (!res.missingTable && !res.error) {
+              const cachedStalls =
+                fsStallsRef.current.length > 0
+                  ? fsStallsRef.current
+                  : readLocalJson<Stall[]>(LOCAL_STALLS_KEY, []);
+              const next =
+                res.rows.length > 0 ? mergeFetchedProducts(res.rows, cachedStalls) : [];
+              setFsStallItems(next);
+              writeLocalJson(LOCAL_STALL_ITEMS_KEY, next);
+            }
+            break;
+          }
+          case 'adverts': {
+            const res = await fetchTableRows('adverts');
+            if (!res.missingTable && !res.error) {
+              setFsAdverts(res.rows.filter(isValidAdvertRow).map(normalizeAdvertRow));
+            }
+            break;
+          }
+          case 'deliveries':
+          case 'orders': {
+            const res = await fetchTableRows(table);
+            if (!res.missingTable && !res.error && res.rows.length > 0) {
+              const incoming = res.rows.map(normalizeDeliveryRow);
+              setFsOrders((prev) => {
+                const map = new Map<string, Order>();
+                for (const o of prev) map.set(o.id, o);
+                for (const o of incoming) map.set(o.id, o);
+                const next = Array.from(map.values());
+                writeLocalJson(LOCAL_FS_ORDERS_KEY, next);
+                return next;
+              });
+            }
+            break;
+          }
+          case 'plan_payments': {
+            const res = await fetchTableRows('plan_payments');
+            if (!res.missingTable && !res.error) {
+              setPlanPayments(
+                res.rows
+                  .map(normalizePlanPaymentRow)
+                  .filter((p) => Boolean(p.id))
+                  .sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0))
+              );
+            }
+            break;
+          }
+          case 'vendor_requests': {
+            const res = await fetchTableRows('vendor_requests');
+            if (!res.missingTable && !res.error) {
+              setVendorRequests(
+                res.rows.map(normalizeVendorRequestRow).filter((r) => Boolean(r.id))
+              );
+            }
+            break;
+          }
+          case 'vendor_kyc': {
+            const res = await fetchTableRows('vendor_kyc');
+            if (!res.missingTable && !res.error) {
+              const kycMap: Record<string, VendorKycSubmission> = {};
+              for (const row of res.rows) {
+                const parsed = normalizeVendorKycRow(row);
+                if (parsed.vendorId) kycMap[parsed.vendorId] = parsed;
+              }
+              setVendorKycRecords(kycMap);
+            }
+            break;
+          }
+          case 'transactions': {
+            const res = await fetchTableRows('transactions');
+            if (!res.missingTable && !res.error) {
+              setTransactions(
+                res.rows
+                  .map(normalizeTransactionRow)
+                  .filter((t) => Boolean(t.id))
+                  .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+              );
+            }
+            break;
+          }
+          case 'app_settings': {
+            const res = await fetchTableRows('app_settings');
+            if (!res.missingTable && !res.error && res.rows.length > 0) {
+              const remotePayment = parsePaymentSettingsFromRows(res.rows);
+              if (remotePayment && paymentSettingsSaveInFlightRef.current === 0) {
+                setPaymentSettings((prev) => {
+                  const prevVer = Number(prev.version || 0);
+                  const remoteVer = Number(remotePayment.version || 0);
+                  if ((prevVer === 0 && remoteVer === 0) || (remoteVer > 0 && remoteVer >= prevVer)) {
+                    paymentSettingsRef.current = remotePayment;
+                    return remotePayment;
+                  }
+                  return prev;
+                });
+              }
+              const remotePlans = parseVendorPlansFromRows(res.rows);
+              if (remotePlans) {
+                setVendorPlansVersion((prev) => (remotePlans.version >= prev ? remotePlans.version : prev));
+              }
+              const remoteMod = parseProductModerationSettingsFromRows(res.rows);
+              if (remoteMod) {
+                setProductModerationSettings((prev) => {
+                  if (Number(remoteMod.version || 0) >= Number(prev.version || 0)) {
+                    productModerationSettingsRef.current = remoteMod;
+                    writeLocalJson(LOCAL_PRODUCT_MOD_SETTINGS_KEY, remoteMod);
+                    return remoteMod;
+                  }
+                  return prev;
+                });
+              }
+            }
+            break;
+          }
+          case 'site_settings': {
+            const res = await fetchTableRows('site_settings');
+            if (!res.missingTable && !res.error && res.rows.length > 0) {
+              for (const row of res.rows) {
+                if (row.key === 'trending_hero' && typeof row.value === 'string') {
+                  try {
+                    const parsed = JSON.parse(row.value) as TrendingHeroConfig;
+                    if (parsed && typeof parsed === 'object') {
+                      setTrendingHero(parsed);
+                      writeLocalJson(LOCAL_TRENDING_HERO_KEY, parsed);
+                    }
+                  } catch {
+                    // ignore
+                  }
+                }
+              }
+            }
+            break;
+          }
+          case 'vendors': {
+            const res = await fetchTableRows('vendors');
+            if (!res.missingTable && !res.error && res.rows.length > 0) {
+              const remoteVendors = res.rows.map(normalizeVendorRow);
+              setVendors((prev) => {
+                const map = new Map<string, VendorAccount>();
+                for (const v of prev) map.set(v.id, v);
+                for (const v of remoteVendors) map.set(v.id, { ...(map.get(v.id) || {}), ...v });
+                const next = Array.from(map.values());
+                writeLocalJson(LOCAL_VENDORS_KEY, next);
+                return next;
+              });
+            }
+            break;
+          }
+          case 'admins': {
+            const res = await fetchTableRows('admins');
+            if (!res.missingTable && !res.error && res.rows.length > 0) {
+              const remoteAdmins: VendorAccount[] = res.rows
+                .filter((row) => String(row.role || '').toLowerCase().trim() !== 'invite')
+                .map((row) => ({
+                  id: String(row.id || makeVendorDocId(String(row.phone || ''))),
+                  brandName: String(row.fullName ?? row.full_name ?? row.name ?? 'Admin'),
+                  phone: normalizeVendorPhone(String(row.phone ?? '')),
+                  role: 'admin' as const,
+                  status: 'active' as const,
+                  ownerId: 'admin',
+                }));
+              setVendors((prev) => {
+                const map = new Map<string, VendorAccount>();
+                for (const v of prev) map.set(v.id, v);
+                for (const a of remoteAdmins) map.set(a.id, { ...(map.get(a.id) || {}), ...a });
+                return Array.from(map.values());
+              });
+            }
+            break;
+          }
+          default:
+            break;
+        }
+      } catch (err) {
+        console.warn(`[Realtime refreshSingleTable] ${table} failed:`, err);
+      }
+    },
+    [normalizeFetchedMarketList, mergeFetchedStalls, mergeFetchedProducts]
+  );
+
+  const refreshSingleTableRef = useRef(refreshSingleTable);
+  useEffect(() => {
+    refreshSingleTableRef.current = refreshSingleTable;
+  }, [refreshSingleTable]);
 
   useEffect(() => {
     if (!authReady) return;
@@ -3413,32 +3624,45 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     void refreshAllSupabaseTables(shouldSeed);
     void refreshNotificationsLiveRef.current();
 
-    let realtimeDebounceTimer: number | undefined;
-    const scheduleRealtimeRefresh = () => {
-      if (realtimeDebounceTimer !== undefined) {
-        window.clearTimeout(realtimeDebounceTimer);
+    const perTableTimers = new Map<string, number>();
+    const scheduleTableRefresh = (table: SupabaseTableName) => {
+      const existingTimer = perTableTimers.get(table);
+      if (existingTimer !== undefined) {
+        window.clearTimeout(existingTimer);
       }
-      realtimeDebounceTimer = window.setTimeout(() => {
-        realtimeDebounceTimer = undefined;
-        void refreshAllSupabaseTables(false);
-      }, 150);
+      const timerId = window.setTimeout(() => {
+        perTableTimers.delete(table);
+        void refreshSingleTableRef.current(table);
+      }, 1000);
+      perTableTimers.set(table, timerId);
+    };
+
+    let notifDebounceTimer: number | undefined;
+    const scheduleNotifRefresh = () => {
+      if (notifDebounceTimer !== undefined) {
+        window.clearTimeout(notifDebounceTimer);
+      }
+      notifDebounceTimer = window.setTimeout(() => {
+        notifDebounceTimer = undefined;
+        void refreshNotificationsLiveRef.current();
+      }, 1000);
     };
 
     const channel = supabase
       .channel('ego-ole-live-sync')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'markets' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vendors' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'stalls' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'deliveries' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'adverts' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'admins' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'site_settings' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_payments' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vendor_requests' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'vendor_kyc' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'markets' }, () => scheduleTableRefresh('markets'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vendors' }, () => scheduleTableRefresh('vendors'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'stalls' }, () => scheduleTableRefresh('stalls'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => scheduleTableRefresh('products'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'deliveries' }, () => scheduleTableRefresh('deliveries'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => scheduleTableRefresh('orders'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'adverts' }, () => scheduleTableRefresh('adverts'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'admins' }, () => scheduleTableRefresh('admins'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'app_settings' }, () => scheduleTableRefresh('app_settings'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'site_settings' }, () => scheduleTableRefresh('site_settings'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'plan_payments' }, () => scheduleTableRefresh('plan_payments'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vendor_requests' }, () => scheduleTableRefresh('vendor_requests'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'vendor_kyc' }, () => scheduleTableRefresh('vendor_kyc'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, (payload) => {
         if (payload?.new && typeof payload.new === 'object') {
           const incoming = normalizeNotificationRow(payload.new as Record<string, unknown>);
@@ -3448,13 +3672,15 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             );
           }
         }
-        void refreshNotificationsLiveRef.current();
+        scheduleNotifRefresh();
       })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'notification_reads' }, () => {
-        void refreshNotificationsLiveRef.current();
+        scheduleNotifRefresh();
       })
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, scheduleRealtimeRefresh)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'payouts' }, scheduleRealtimeRefresh)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'transactions' }, () => scheduleTableRefresh('transactions'))
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'payouts' }, () => {
+        // payouts updated — no full-catalog refetch needed
+      })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'app_installs' }, () => {
         void refreshAppInstallsRef.current?.();
       })
@@ -3463,90 +3689,65 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
-          void refreshAllSupabaseTables(false);
-          void refreshNotificationsLiveRef.current();
+          realtimeSubscribedRef.current = true;
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          realtimeSubscribedRef.current = false;
         }
       });
 
+    const STALE_MS = 5 * 60 * 1000; // 5 minutes
     const handleVisibilityRefresh = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
-        void refreshNotificationsLiveRef.current();
-        void refreshAllSupabaseTables(false);
+        const isStale = Date.now() - lastFullSyncMsRef.current > STALE_MS;
+        if (isStale) {
+          void refreshAllSupabaseTables(false);
+          void refreshNotificationsLiveRef.current();
+        }
       }
     };
-    const handleFocusRefresh = () => {
-      void refreshNotificationsLiveRef.current();
-      void refreshAllSupabaseTables(false);
-    };
     const handleOnlineRefresh = () => {
+      const isStale = Date.now() - lastFullSyncMsRef.current > STALE_MS;
+      if (isStale) {
+        void refreshAllSupabaseTables(false);
+      }
       void refreshNotificationsLiveRef.current();
-      void refreshAllSupabaseTables(false);
     };
 
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibilityRefresh);
     }
     if (typeof window !== 'undefined') {
-      window.addEventListener('focus', handleFocusRefresh);
-      window.addEventListener('pageshow', handleFocusRefresh);
       window.addEventListener('online', handleOnlineRefresh);
     }
 
-    // Fast 20s fallback notification poll for mobile / locked PWA browsers
+    // Fallback notification poll every 120s ONLY when Realtime is disconnected
     const notifPollIntervalId = window.setInterval(() => {
       if (
+        !realtimeSubscribedRef.current &&
         (typeof navigator === 'undefined' || navigator.onLine) &&
         (typeof document === 'undefined' || document.visibilityState === 'visible')
       ) {
         void refreshNotificationsLiveRef.current();
       }
-    }, 20000);
-
-    // Periodic visible-tab safety poll (60s) for catalog tables
-    const pollIntervalId = window.setInterval(() => {
-      if (
-        (typeof navigator === 'undefined' || navigator.onLine) &&
-        (typeof document === 'undefined' || document.visibilityState === 'visible')
-      ) {
-        void refreshAllSupabaseTables(false);
-      }
-    }, 60000);
+    }, 120000);
 
     return () => {
-      if (realtimeDebounceTimer !== undefined) {
-        window.clearTimeout(realtimeDebounceTimer);
+      realtimeSubscribedRef.current = false;
+      perTableTimers.forEach((tid) => window.clearTimeout(tid));
+      perTableTimers.clear();
+      if (notifDebounceTimer !== undefined) {
+        window.clearTimeout(notifDebounceTimer);
       }
       window.clearInterval(notifPollIntervalId);
-      window.clearInterval(pollIntervalId);
       void supabase.removeChannel(channel);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityRefresh);
       }
       if (typeof window !== 'undefined') {
-        window.removeEventListener('focus', handleFocusRefresh);
-        window.removeEventListener('pageshow', handleFocusRefresh);
         window.removeEventListener('online', handleOnlineRefresh);
       }
     };
   }, [authReady, refreshAllSupabaseTables]);
-
-  // Fast background sync (10s) for Adverts from Supabase when an Admin is signed in
-  useEffect(() => {
-    if (!authReady || !isAdmin) return;
-    const syncAdvertsOnly = async () => {
-      if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
-      const res = await fetchTableRows('adverts');
-      if (!res.missingTable && !res.error) {
-        setFsAdverts(res.rows.filter(isValidAdvertRow).map(normalizeAdvertRow));
-      }
-    };
-    void syncAdvertsOnly();
-    const id = window.setInterval(() => {
-      void syncAdvertsOnly();
-    }, 60000);
-    return () => window.clearInterval(id);
-  }, [authReady, isAdmin]);
 
   // Periodic vendor expiry check tick
   useEffect(() => {

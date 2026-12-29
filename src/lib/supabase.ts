@@ -710,7 +710,7 @@ export async function uploadImageToSupabaseBucket(
   const uploadRes = await withTimeout(
     supabase.storage.from(bucket).upload(storagePath, blob, {
       contentType: blob.type || 'image/jpeg',
-      cacheControl: '60',
+      cacheControl: '31536000',
       upsert: false,
     }),
     25000,
@@ -816,7 +816,7 @@ export async function uploadReceiptImageToStorage(
       const uploadRes = await withTimeout(
         supabase.storage.from(bucket).upload(storagePath, fileOrBlob, {
           contentType: fileOrBlob.type || 'image/jpeg',
-          cacheControl: '60',
+          cacheControl: '31536000',
           upsert: true,
         }),
         25000,
@@ -850,11 +850,13 @@ export async function uploadReceiptImageToStorage(
 }
 
 export async function fetchTableRows(
-  table: SupabaseTableName
+  table: SupabaseTableName,
+  options?: { limit?: number }
 ): Promise<{ rows: Record<string, unknown>[]; missingTable: boolean; error?: string }> {
   try {
+    const rowLimit = Math.max(1, Math.min(1000, options?.limit ?? 1000));
     const { data, error } = await withTimeout(
-      supabase.from(table).select('*').limit(1000),
+      supabase.from(table).select('*').limit(rowLimit),
       15000,
       `Timed out loading ${table} from Supabase.`
     );

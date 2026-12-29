@@ -38,12 +38,10 @@ import {
   isStallPubliclyVisible,
 } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
-import { isValidAdvertRow, normalizeAdvertRow, supabase } from '../lib/supabase';
 import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
 import { getDefaultCategoryImage, isVendorUploadedPhoto } from '../lib/trendingMedia';
 import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import {
-  type Advert,
   type SECityFilter,
   type Stall,
   VENDOR_WHATSAPP_ONBOARDING_URL,
@@ -164,8 +162,6 @@ export const HomePage: React.FC = () => {
   };
 
   // Sponsored banner state
-  const [supabaseApprovedAdverts, setSupabaseApprovedAdverts] = useState<Advert[]>([]);
-  const [approvedFetchDone, setApprovedFetchDone] = useState(false);
   const [activeSlide, setActiveSlide] = useState(0);
   const [isBannerPaused, setIsBannerPaused] = useState(false);
   const bannerTouchStartRef = useRef<number | null>(null);
@@ -176,34 +172,11 @@ export const HomePage: React.FC = () => {
     return () => window.clearInterval(id);
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    const fetchApprovedAdverts = async () => {
-      try {
-        const { data, error } = await supabase
-          .from('adverts')
-          .select('*')
-          .eq('status', 'approved')
-          .order('created_at', { ascending: false });
-        if (error || !active) return;
-        const rows = Array.isArray(data) ? (data as Record<string, unknown>[]) : [];
-        setSupabaseApprovedAdverts(rows.filter(isValidAdvertRow).map(normalizeAdvertRow));
-        setApprovedFetchDone(true);
-      } catch {
-        // Fallback to context adverts
-      }
-    };
-    void fetchApprovedAdverts();
-    return () => {
-      active = false;
-    };
-  }, [adverts]);
-
   const todayYmd = getLocalYmdDate(now);
-  const activeHeroAdverts = useMemo(() => {
-    const source = approvedFetchDone ? supabaseApprovedAdverts : adverts;
-    return source.filter((ad) => isAdvertCurrentlyActive(ad, todayYmd));
-  }, [approvedFetchDone, supabaseApprovedAdverts, adverts, todayYmd]);
+  const activeHeroAdverts = useMemo(
+    () => adverts.filter((ad) => isAdvertCurrentlyActive(ad, todayYmd)),
+    [adverts, todayYmd]
+  );
 
   // Live Lagos date + Igbo market day (e.g. "Today: AFOR - Tue 29 Dec")
   const lagosToday = useMemo(() => getLagosTodayParts(now), [now]);

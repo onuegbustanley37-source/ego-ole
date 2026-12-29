@@ -2532,19 +2532,24 @@ async function startServer() {
         return;
       }
 
+      const requestedLimit = Number(req.query.limit || 30);
+      const safeLimit = Number.isFinite(requestedLimit)
+        ? Math.max(1, Math.min(30, Math.floor(requestedLimit)))
+        : 30;
+
       const [notifRes, readsRes] = await Promise.all([
         sb
           .from('notifications')
           .select('*')
           .order('created_at_ms', { ascending: false })
-          .limit(150),
+          .limit(safeLimit),
         userKey
           ? sb
               .from('notification_reads')
               .select('notification_id')
               .eq('user_key', userKey)
               .eq('is_read', true)
-              .limit(300)
+              .limit(100)
           : Promise.resolve({ data: [], error: null }),
       ]);
 
