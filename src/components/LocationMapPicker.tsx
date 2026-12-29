@@ -38,7 +38,7 @@ export const StallMapPreview: React.FC<StallMapPreviewProps> = ({
   longitude,
   showExactLocation = true,
   stallId,
-  heightClass = 'h-44 sm:h-48',
+  heightClass = 'h-[160px] max-h-[160px] sm:h-[176px] sm:max-h-[176px]',
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -108,8 +108,8 @@ export const StallMapPreview: React.FC<StallMapPreviewProps> = ({
   }
 
   return (
-    <div className={`relative w-full rounded-xl overflow-hidden border border-[#F5F5F5] dark:border-[#333333] bg-[#0A0A0A] ${heightClass}`}>
-      <div ref={containerRef} className="w-full h-full z-0" />
+    <div className={`relative w-full max-h-[180px] rounded-xl overflow-hidden border border-[#F5F5F5] dark:border-[#333333] bg-[#0A0A0A] ${heightClass}`}>
+      <div ref={containerRef} className="w-full h-full z-0" style={{ height: '100%', width: '100%' }} />
       {tileError && (
         <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#0A0A0A] text-center p-4 space-y-1.5">
           <MapPin className="h-6 w-6 text-[#D4AF37]" />

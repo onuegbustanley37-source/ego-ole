@@ -871,7 +871,7 @@ export const StallDetailPage: React.FC = () => {
                 })()}
 
                 {/* Map Preview & Directions */}
-                <div className="pt-2 space-y-3">
+                <div className="pt-1 space-y-2">
                   <StallMapPreview
                     stallId={stall.id}
                     areaName={displayArea}
@@ -879,14 +879,14 @@ export const StallDetailPage: React.FC = () => {
                     latitude={rawLat}
                     longitude={rawLng}
                     showExactLocation={stall.showExactLocation}
-                    heightClass="h-36"
+                    heightClass="h-[160px] max-h-[160px] sm:h-[176px] sm:max-h-[176px]"
                   />
-                  <div className="flex flex-wrap items-center gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
                     <a
                       href={viewOnMapUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-xs font-bold transition-colors"
+                      className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#D4AF37] hover:bg-[#D4AF37]/90 text-[#0A0A0A] text-xs font-bold transition-colors"
                     >
                       <MapPin className="h-3.5 w-3.5" />
                       View on Map
@@ -895,7 +895,7 @@ export const StallDetailPage: React.FC = () => {
                       href={directionsUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center justify-center gap-1.5 h-10 px-4 rounded-lg bg-[#FFFFFF] hover:bg-[#F5F5F5] text-[#0A0A0A] text-xs font-bold transition-colors"
+                      className="inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-lg bg-[#FFFFFF] hover:bg-[#F5F5F5] text-[#0A0A0A] text-xs font-bold transition-colors"
                     >
                       <Navigation className="h-3.5 w-3.5" />
                       Get Directions

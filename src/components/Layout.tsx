@@ -653,7 +653,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       <main className="flex-1 w-full overflow-x-hidden">{children}</main>
 
       {/* Footer */}
-      <footer className="border-t border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] py-6 mt-6">
+      <footer className="border-t border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] py-5 mt-2 sm:mt-3">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col items-center justify-center gap-3 text-center">
           <div className="flex flex-col items-center justify-center gap-1.5 text-center">
             <Link to="/" aria-label="EGO OLE Home" className="rounded-full">
