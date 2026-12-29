@@ -149,11 +149,10 @@
       })();
     </script>
 
-    <!-- Early capture of browser PWA install prompt -->
+    <!-- Allow native browser PWA install banner when installable -->
     <script>
       window.__egoOleDeferredPrompt = null;
       window.addEventListener('beforeinstallprompt', function (e) {
-        e.preventDefault();
         window.__egoOleDeferredPrompt = e;
       });
     </script>

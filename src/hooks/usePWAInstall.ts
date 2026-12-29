@@ -58,7 +58,6 @@ export function usePWAInstall() {
     };
 
     const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
       const promptEvent = e as BeforeInstallPromptEvent;
       window.__egoOleDeferredPrompt = promptEvent;
       setDeferredPrompt(promptEvent);

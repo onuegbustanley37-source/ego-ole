@@ -1,29 +1,51 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, MapPin, Sparkles, Store } from 'lucide-react';
-import { Stall, StallItem } from '../types/market';
-import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/pricingUtils';
-import { getDefaultCategoryImage, isVendorUploadedPhoto } from '../lib/trendingMedia';
-import { getStoreDisplayInfo, isStallPubliclyVisible } from '../lib/utils';
+import { BadgeCheck, ChevronLeft, ChevronRight, MapPin } from 'lucide-react';
+import { Stall, StallItem, VendorAccount } from '../types/market';
+import { stallOffersDelivery } from '../lib/deliveryUtils';
+import { resolveMarketCity } from '../data/igboMarkets';
+import { getDefaultCategoryImage } from '../lib/trendingMedia';
+import {
+  getStallDisplayLocation,
+  getStoreDisplayInfo,
+  isOnlineStall,
+  isStallPubliclyVisible,
+} from '../lib/utils';
 import { MarketImage } from './MarketImage';
 
 interface SEHighlightsCarouselProps {
   stalls: Stall[];
-  stallItems: StallItem[];
+  stallItems?: StallItem[];
+  vendors?: VendorAccount[];
 }
 
-interface HighlightSlide {
+interface HighlightStoreSlide {
   id: string;
-  productId: string;
-  productName: string;
-  priceLabel: string;
-  unit: string;
-  photo: string;
-  category: string;
-  vendorBrandName: string;
+  name: string;
+  cityLabel: string;
   state: string;
-  marketName: string;
+  whatTheySell: string;
+  photo: string;
+  fallbackPhoto: string;
+  verified: boolean;
+  delivers: boolean;
   stallLink: string;
+}
+
+function getStallPlanRank(stall: Stall, vendors: VendorAccount[]): number {
+  const ownerVendor = vendors.find((v) => v.id === (stall.vendorId || stall.ownerId));
+  const raw = String(
+    ownerVendor?.plan ??
+      ownerVendor?.currentPlan ??
+      (stall as { plan?: string }).plan ??
+      ''
+  )
+    .toLowerCase()
+    .trim();
+  if (raw.includes('platinum')) return 4;
+  if (raw.includes('gold')) return 3;
+  if (raw.includes('silver')) return 2;
+  return 1;
 }
 
 const SE_STATES_ORDER = ['Anambra', 'Imo', 'Enugu', 'Abia', 'Ebonyi'] as const;
@@ -38,199 +60,154 @@ function normalizeStateKey(state?: string): string {
   return state?.trim() || 'South East';
 }
 
-function deterministicShuffle<T>(arr: T[], seed: number): T[] {
-  const out = [...arr];
-  let s = seed;
-  for (let i = out.length - 1; i > 0; i--) {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    const j = s % (i + 1);
-    const tmp = out[i];
-    out[i] = out[j];
-    out[j] = tmp;
-  }
-  return out;
-}
-
 /**
- * SE Highlights — Products From All South East
- * Rotates vendor products fairly across ALL 5 South East states
- * (Anambra, Imo, Enugu, Abia, Ebonyi) regardless of active location filter.
- * Displays FULL uncropped product images with object-contain.
+ * South East Highlight Stores
+ * Highlights VERIFIED STORES (NOT products) rotating fairly across
+ * Anambra, Imo, Enugu, Abia & Ebonyi regardless of the active location filter.
  */
 export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
   stalls,
-  stallItems,
+  stallItems = [],
+  vendors = [],
 }) => {
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
-  const touchStartXRef = React.useRef<number | null>(null);
-  const mouseStartXRef = React.useRef<number | null>(null);
-  const draggedRef = React.useRef(false);
-  const lastWheelAtRef = React.useRef(0);
+  const touchStartXRef = useRef<number | null>(null);
+  const draggedRef = useRef(false);
 
-  // Build fair round-robin rotation across ALL 5 SE states & vendors
-  const slides = useMemo<HighlightSlide[]>(() => {
-    const stallMap = new Map<string, Stall>();
-    for (const s of stalls) {
-      if (s && s.id && isStallPubliclyVisible(s)) stallMap.set(s.id, s);
-    }
+  const [visibleCount, setVisibleCount] = useState(() => {
+    if (typeof window === 'undefined') return 1;
+    if (window.innerWidth >= 1024) return 3;
+    if (window.innerWidth >= 640) return 2;
+    return 1;
+  });
 
-    // Group active, non-sponsored products by state -> vendor so every state/vendor gets a fair turn
-    const byState = new Map<string, Map<string, HighlightSlide[]>>();
-    for (const st of SE_STATES_ORDER) {
-      byState.set(st, new Map());
-    }
+  useEffect(() => {
+    const onResize = () => {
+      const w = window.innerWidth;
+      if (w >= 1024) setVisibleCount(3);
+      else if (w >= 640) setVisibleCount(2);
+      else setVisibleCount(1);
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
-    const sessionSeed = Math.floor(Date.now() / (1000 * 60 * 10)); // re-mix gently every 10 min
-
+  const slides = useMemo<HighlightStoreSlide[]>(() => {
+    const itemsByStall = new Map<string, StallItem[]>();
     for (const item of stallItems) {
-      if (!item || item.status !== 'active' || item.hiddenByAdmin || item.inStock === false) {
-        continue;
-      }
-      const isSponsoredTag = Boolean(
-        item.tags?.some((t) => /\b(sponsored|advert|ad)\b/i.test(t)) ||
-          /sponsored|advert/i.test(item.category) ||
-          /^\[?sponsored\b/i.test((item.itemName || '').trim())
-      );
-      if (isSponsoredTag) continue;
+      if (!item || item.status !== 'active' || item.hiddenByAdmin) continue;
+      const arr = itemsByStall.get(item.stallId) || [];
+      arr.push(item);
+      itemsByStall.set(item.stallId, arr);
+    }
 
-      const stall = stallMap.get(item.stallId);
-      if (!stall) continue;
+    const byState = new Map<string, HighlightStoreSlide[]>();
+    for (const st of SE_STATES_ORDER) byState.set(st, []);
 
-      const bounds = getEffectivePriceBounds(item);
-      if (!bounds.hasValidPrice) continue;
+    const publicStalls = stalls.filter((s) => s && s.id && isStallPubliclyVisible(s));
 
-      const photo =
-        (isVendorUploadedPhoto(item.photo) ? item.photo : '') ||
-        item.photo ||
-        item.extraPhotos?.[0] ||
-        getDefaultCategoryImage(item.category);
+    // Preserve paid plan priority, then verified stores and uploaded photos
+    const ordered = [...publicStalls].sort((a, b) => {
+      const planDiff = getStallPlanRank(b, vendors) - getStallPlanRank(a, vendors);
+      if (planDiff !== 0) return planDiff;
+      const vDiff = (b.kycVerified ? 1 : 0) - (a.kycVerified ? 1 : 0);
+      if (vDiff !== 0) return vDiff;
+      const imgDiff = (b.image && !b.pictureHidden ? 1 : 0) - (a.image && !a.pictureHidden ? 1 : 0);
+      if (imgDiff !== 0) return imgDiff;
+      return (b.salesCount || 0) - (a.salesCount || 0);
+    });
 
-      const priceDisplay = formatProductPriceDisplay({
-        price: bounds.minPrice,
-        previousPrice: item.previousPrice,
-        pricingMode: item.pricingMode,
-        minPrice: bounds.minPrice,
-        maxPrice: bounds.maxPrice,
-        priceRangeNote: item.priceRangeNote,
-        priceVariants: item.priceVariants,
-        priceVaries: item.priceVaries,
-        unit: item.unit,
+    for (const stall of ordered) {
+      const stateKey = normalizeStateKey(stall.state);
+      const city = resolveMarketCity({
+        id: stall.marketId,
+        marketName: stall.marketName,
+        lga: stall.lga,
+        state: stall.state,
+        areaName: stall.areaName,
+        landmark: stall.landmark,
       });
 
-      const stateKey = normalizeStateKey(stall.state);
-      const isOnline = stall.stallLocationType === 'online';
-      const marketLabel = isOnline
-        ? 'Online Stall'
-        : item.marketName || stall.marketName || `${stateKey} Market`;
+      const stallProducts = itemsByStall.get(stall.id) || [];
+      const whatTheySell =
+        stallProducts
+          .slice(0, 3)
+          .map((i) => i.itemName.split(' (')[0].trim())
+          .filter(Boolean)
+          .join(', ') ||
+        stall.description?.trim() ||
+        stall.categories?.slice(0, 3).join(', ') ||
+        'Market goods & essentials';
 
-      const slide: HighlightSlide = {
-        id: `se-hl-${item.id}`,
-        productId: item.id,
-        productName: (item.itemName || 'Product').split(' (')[0],
-        priceLabel: priceDisplay.headline,
-        unit: item.unit || '',
-        photo,
-        category: item.category || 'Market Item',
-        vendorBrandName: getStoreDisplayInfo({
-          realName: stall.vendorName,
-          brandName: stall.brandName || stall.stallName,
-          stallName: stall.stallName,
-        }).mainName,
+      const storeDisp = getStoreDisplayInfo({
+        realName: stall.vendorName,
+        brandName: stall.brandName || stall.stallName,
+        stallName: stall.stallName,
+      });
+
+      const cityLabel = isOnlineStall(stall)
+        ? `${getStallDisplayLocation(stall)} · ${stateKey}`
+        : `${city || stall.town || stall.marketName || stateKey} · ${stateKey}`;
+
+      const slide: HighlightStoreSlide = {
+        id: `se-store-${stall.id}`,
+        name: storeDisp.mainName,
+        cityLabel,
         state: stateKey,
-        marketName: marketLabel,
+        whatTheySell,
+        photo: stall.pictureHidden ? '' : stall.image || '',
+        fallbackPhoto: getDefaultCategoryImage(stall.categories?.[0]),
+        verified: Boolean(stall.kycVerified),
+        delivers: stallOffersDelivery(stall),
         stallLink: `/stall/${stall.slug || stall.id}`,
       };
 
-      if (!byState.has(stateKey)) byState.set(stateKey, new Map());
-      const vendorBucket = byState.get(stateKey)!;
-      const list = vendorBucket.get(stall.id) || [];
-      list.push(slide);
-      vendorBucket.set(stall.id, list);
+      if (!byState.has(stateKey)) byState.set(stateKey, []);
+      byState.get(stateKey)!.push(slide);
     }
 
-    // Interleave vendors per state, then interleave states round-robin
-    const stateQueues: HighlightSlide[][] = [];
-    for (const [, vendorMap] of byState.entries()) {
-      if (vendorMap.size === 0) continue;
-      const vendorLists = deterministicShuffle(Array.from(vendorMap.values()), sessionSeed).map((list) =>
-        deterministicShuffle(list, sessionSeed + 7)
-      );
-      const interleaved: HighlightSlide[] = [];
-      let round = 0;
-      let added = true;
-      while (added) {
-        added = false;
-        for (const list of vendorLists) {
-          if (round < list.length) {
-            interleaved.push(list[round]);
-            added = true;
-          }
-        }
-        round += 1;
-      }
-      if (interleaved.length > 0) stateQueues.push(interleaved);
-    }
-
-    const combined: HighlightSlide[] = [];
-    let sRound = 0;
-    let sAdded = true;
-    while (sAdded && combined.length < 24) {
-      sAdded = false;
-      for (const q of stateQueues) {
-        if (sRound < q.length && combined.length < 24) {
-          combined.push(q[sRound]);
-          sAdded = true;
+    // Interleave round-robin across states so all South East states are represented
+    const queues = Array.from(byState.values()).filter((q) => q.length > 0);
+    const out: HighlightStoreSlide[] = [];
+    let round = 0;
+    let added = true;
+    while (added && out.length < 18) {
+      added = false;
+      for (const q of queues) {
+        if (round < q.length && out.length < 18) {
+          out.push(q[round]);
+          added = true;
         }
       }
-      sRound += 1;
+      round += 1;
     }
+    return out;
+  }, [stalls, stallItems, vendors]);
 
-    return combined;
-  }, [stalls, stallItems]);
+  const maxIndex = Math.max(0, slides.length - visibleCount);
 
   useEffect(() => {
-    if (activeIndex >= slides.length && slides.length > 0) {
-      setActiveIndex(0);
-    }
-  }, [slides.length, activeIndex]);
+    if (activeIndex > maxIndex) setActiveIndex(0);
+  }, [activeIndex, maxIndex]);
 
-  // Auto-rotate every 4.5 seconds
   useEffect(() => {
-    if (paused || slides.length <= 1) return;
+    if (paused || slides.length <= visibleCount) return;
     const timer = window.setInterval(() => {
-      setActiveIndex((prev) => (prev + 1) % slides.length);
-    }, 4500);
+      setActiveIndex((prev) => (prev >= maxIndex ? 0 : prev + 1));
+    }, 5500);
     return () => window.clearInterval(timer);
-  }, [paused, slides.length]);
+  }, [paused, slides.length, visibleCount, maxIndex]);
 
   if (slides.length === 0) return null;
 
-  const active = slides[activeIndex % slides.length];
-
-  const goPrev = () => {
-    setActiveIndex((prev) => (prev - 1 + slides.length) % slides.length);
-  };
-
-  const goNext = () => {
-    setActiveIndex((prev) => (prev + 1) % slides.length);
-  };
-
-  const handlePrev = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    goPrev();
-  };
-
-  const handleNext = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    goNext();
-  };
+  const goPrev = () => setActiveIndex((prev) => (prev <= 0 ? maxIndex : prev - 1));
+  const goNext = () => setActiveIndex((prev) => (prev >= maxIndex ? 0 : prev + 1));
 
   const handleTouchStart = (e: React.TouchEvent) => {
     setPaused(true);
     touchStartXRef.current = e.touches[0]?.clientX ?? null;
+    draggedRef.current = false;
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
@@ -241,23 +218,7 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
     const endX = e.changedTouches[0]?.clientX;
     if (typeof endX !== 'number') return;
     const diff = endX - startX;
-    if (Math.abs(diff) >= 35 && slides.length > 1) {
-      if (diff < 0) goNext();
-      else goPrev();
-    }
-  };
-
-  const handleMouseDown = (e: React.MouseEvent) => {
-    mouseStartXRef.current = e.clientX;
-    draggedRef.current = false;
-  };
-
-  const handleMouseUp = (e: React.MouseEvent) => {
-    const startX = mouseStartXRef.current;
-    mouseStartXRef.current = null;
-    if (startX === null) return;
-    const diff = e.clientX - startX;
-    if (Math.abs(diff) >= 45 && slides.length > 1) {
+    if (Math.abs(diff) >= 35 && slides.length > visibleCount) {
       draggedRef.current = true;
       if (diff < 0) goNext();
       else goPrev();
@@ -267,175 +228,163 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
     }
   };
 
-  const handleWheel = (e: React.WheelEvent) => {
-    if (slides.length <= 1) return;
-    if (Math.abs(e.deltaX) > 20 && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-      const now = Date.now();
-      if (now - lastWheelAtRef.current < 350) return;
-      lastWheelAtRef.current = now;
-      if (e.deltaX > 0) goNext();
-      else goPrev();
-    }
-  };
-
-  const maxDots = Math.min(slides.length, 10);
-  const dotIndex = activeIndex % maxDots;
+  const totalDots = Math.min(maxIndex + 1, 8);
+  const dotActive = activeIndex % Math.max(1, totalDots);
+  const cardWidthPercent = 100 / visibleCount;
 
   return (
     <section
-      aria-label="SE Highlights — Products From All South East"
-      className="mx-auto w-full max-w-7xl px-3 sm:px-6 space-y-2.5 overflow-x-hidden box-border"
+      aria-label="South East Highlight Stores"
+      className="mx-auto w-full max-w-7xl px-4 sm:px-6 space-y-3"
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 space-y-0.5">
-          <h2 className="text-base sm:text-xl font-extrabold tracking-tight text-[#0A0A0A] dark:text-[#FFFFFF] flex items-center gap-1.5">
-            <Sparkles className="h-4 w-4 sm:h-5 sm:w-5 text-[#D4AF37] shrink-0" />
-            <span className="truncate">SE Highlights — Products From All South East</span>
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-[#FFFFFF]">
+            South East Highlight Stores
           </h2>
-          <p className="text-xs sm:text-sm font-bold text-[#8A6213] dark:text-[#D4AF37]">
-            👉 Swipe left / right to see more products from other stalls
-          </p>
-          <p className="text-[11px] sm:text-xs text-[#444444] dark:text-[#CCCCCC]">
-            Rotating fairly across Anambra, Imo, Enugu, Abia &amp; Ebonyi vendors
+          <p className="text-xs text-[#A3A3A3]">
+            Verified stores across Anambra, Enugu, Imo, Abia &amp; Ebonyi
           </p>
         </div>
-        <div className="flex items-center gap-1.5 shrink-0 pt-0.5">
-          <span className="inline-flex items-center rounded bg-[#0A0A0A] border border-[#D4AF37] px-2 py-0.5 text-[11px] font-extrabold text-[#D4AF37] whitespace-nowrap">
-            Scroll →
-          </span>
-          <span className="hidden sm:inline-flex items-center rounded bg-[#D4AF37]/15 border border-[#D4AF37]/40 px-2 py-0.5 text-[10px] font-extrabold text-[#8A6213] dark:text-[#D4AF37] whitespace-nowrap">
-            {activeIndex + 1} / {slides.length}
-          </span>
-        </div>
+        <Link
+          to="/stalls"
+          className="text-xs sm:text-sm font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
+        >
+          Explore Stores
+        </Link>
       </div>
 
       <div
-        className="relative w-full rounded-2xl border-2 border-[#D4AF37]/60 bg-[#FFFFFF] dark:bg-[#111111] shadow-md overflow-hidden select-none"
+        className="relative"
         onMouseEnter={() => setPaused(true)}
-        onMouseLeave={() => {
-          setPaused(false);
-          mouseStartXRef.current = null;
-        }}
+        onMouseLeave={() => setPaused(false)}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        onMouseDown={handleMouseDown}
-        onMouseUp={handleMouseUp}
-        onWheel={handleWheel}
       >
-        <Link
-          to={active.stallLink}
-          onClick={(e) => {
-            if (draggedRef.current) e.preventDefault();
-          }}
-          className="grid grid-cols-1 sm:grid-cols-12 items-stretch group w-full"
-        >
-          {/* Full-Width 3:4 Product Image (White Background, No Black Bars) */}
-          <div className="relative sm:col-span-5 w-full aspect-[3/4] sm:max-h-[360px] bg-[#FFFFFF] flex items-center justify-center overflow-hidden">
-            <MarketImage
-              key={active.id}
-              src={active.photo}
-              fallbackSrc={getDefaultCategoryImage(active.category)}
-              alt={active.productName}
-              fallbackLabel={active.category}
-              className="w-full h-full object-cover object-top transition-opacity duration-500"
-            />
-          </div>
+        <div className="overflow-hidden -mx-1.5">
+          <div
+            className="flex transition-transform duration-500 ease-out motion-reduce:transition-none"
+            style={{
+              transform: `translateX(-${activeIndex * cardWidthPercent}%)`,
+            }}
+          >
+            {slides.map((store) => (
+              <div
+                key={store.id}
+                className="shrink-0 px-1.5"
+                style={{ width: `${cardWidthPercent}%` }}
+              >
+                <article className="h-full rounded-xl border border-[#D4AF37]/30 hover:border-[#D4AF37] bg-[#121212] overflow-hidden flex flex-col transition-colors">
+                  <Link
+                    to={store.stallLink}
+                    onClick={(e) => {
+                      if (draggedRef.current) e.preventDefault();
+                    }}
+                    className="block w-full aspect-[4/3] bg-[#0E0E0E] p-2 flex items-center justify-center overflow-hidden"
+                  >
+                    <MarketImage
+                      src={store.photo}
+                      fallbackSrc={store.fallbackPhoto}
+                      alt={store.name}
+                      fallbackLabel={store.name}
+                      className="w-full h-full object-contain"
+                    />
+                  </Link>
 
-          {/* Product & Vendor Details */}
-          <div className="sm:col-span-7 p-4 sm:p-6 pr-14 sm:pr-16 pl-4 sm:pl-6 flex flex-col justify-between gap-3 min-w-0">
-            <div className="space-y-2 min-w-0">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="inline-flex items-center gap-1 rounded bg-[#D4AF37] px-2 py-0.5 text-[10px] font-black text-[#0A0A0A]">
-                  <MapPin className="h-3 w-3" />
-                  {active.state}
-                </span>
-                <span className="text-[11px] font-semibold text-[#555555] dark:text-[#CCCCCC] truncate">
-                  {active.marketName}
-                </span>
+                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-3 min-w-0">
+                    <div className="space-y-1.5 min-w-0">
+                      <div className="flex items-start justify-between gap-1.5">
+                        <Link
+                          to={store.stallLink}
+                          className="font-display text-sm sm:text-base font-bold text-[#FFFFFF] hover:text-[#D4AF37] leading-snug line-clamp-1 transition-colors"
+                        >
+                          {store.name}
+                        </Link>
+                        {store.verified && (
+                          <BadgeCheck
+                            className="h-4 w-4 text-[#4ADE80] shrink-0 mt-0.5"
+                            aria-label="Verified Store"
+                          />
+                        )}
+                      </div>
+
+                      <p className="text-xs text-[#D4AF37] flex items-center gap-1 min-w-0">
+                        <MapPin className="h-3.5 w-3.5 shrink-0" />
+                        <span className="truncate">{store.cityLabel}</span>
+                      </p>
+
+                      <p className="text-xs text-[#A3A3A3] line-clamp-1">
+                        {store.whatTheySell}
+                        {store.delivers ? (
+                          <>
+                            <span aria-hidden="true"> · </span>
+                            <span className="text-[#4ADE80] font-semibold">Delivers</span>
+                          </>
+                        ) : null}
+                      </p>
+                    </div>
+
+                    <Link
+                      to={store.stallLink}
+                      className="inline-flex items-center justify-center h-9 w-full rounded-lg border border-[#D4AF37] bg-[#0A0A0A] hover:bg-[#D4AF37] text-[#D4AF37] hover:text-[#0A0A0A] text-xs font-bold transition-colors"
+                    >
+                      Visit Stall
+                    </Link>
+                  </div>
+                </article>
               </div>
-
-              <h3 className="text-lg sm:text-2xl font-black text-[#0A0A0A] dark:text-[#FFFFFF] leading-tight line-clamp-2 group-hover:text-[#D4AF37] transition-colors">
-                {active.productName}
-              </h3>
-
-              <div className="flex flex-wrap items-baseline gap-2">
-                <span className="font-mono tabular-nums text-xl sm:text-2xl font-black text-[#D4AF37]">
-                  {active.priceLabel}
-                </span>
-                {active.unit && (
-                  <span className="text-xs font-semibold text-[#555555] dark:text-[#CCCCCC]">
-                    / {active.unit}
-                  </span>
-                )}
-              </div>
-
-              <p className="text-xs sm:text-sm font-bold text-[#333333] dark:text-[#E5E5E5] flex items-center gap-1.5 truncate">
-                <Store className="h-4 w-4 text-[#D4AF37] shrink-0" />
-                <span className="truncate">{active.vendorBrandName}</span>
-              </p>
-            </div>
-
-            <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E5E5E5] dark:border-[#262626]">
-              <span className="inline-flex items-center h-9 px-4 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-extrabold group-hover:bg-[#D4AF37]/90 transition-colors">
-                Visit Stall →
-              </span>
-              <span className="text-[11px] font-extrabold text-[#555555] dark:text-[#CCCCCC] sm:hidden">
-                {activeIndex + 1} / {slides.length}
-              </span>
-            </div>
+            ))}
           </div>
-        </Link>
+        </div>
 
-        {/* BIG, Always-Visible Prev / Next Arrows on Both Sides */}
-        {slides.length > 1 && (
+        {slides.length > visibleCount && (
           <>
             <button
               type="button"
-              aria-label="Previous product"
-              onClick={handlePrev}
-              className="absolute left-2 top-1/2 -translate-y-1/2 h-11 w-11 sm:h-12 sm:w-12 rounded-full bg-[#0A0A0A] hover:bg-[#1F1F1F] text-[#D4AF37] flex items-center justify-center border-2 border-[#D4AF37] shadow-lg cursor-pointer z-20"
+              aria-label="Previous highlight store"
+              onClick={goPrev}
+              className="hidden sm:flex absolute left-2 top-[34%] -translate-y-1/2 h-9 w-9 rounded-full bg-[#0A0A0A]/90 border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer z-10"
             >
-              <ChevronLeft className="h-7 w-7 stroke-[2.75]" />
+              <ChevronLeft className="h-4.5 w-4.5" />
             </button>
             <button
               type="button"
-              aria-label="Next product"
-              onClick={handleNext}
-              className="absolute right-2 top-1/2 -translate-y-1/2 h-11 w-11 sm:h-12 sm:w-12 rounded-full bg-[#0A0A0A] hover:bg-[#1F1F1F] text-[#D4AF37] flex items-center justify-center border-2 border-[#D4AF37] shadow-lg cursor-pointer z-20"
+              aria-label="Next highlight store"
+              onClick={goNext}
+              className="hidden sm:flex absolute right-2 top-[34%] -translate-y-1/2 h-9 w-9 rounded-full bg-[#0A0A0A]/90 border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer z-10"
             >
-              <ChevronRight className="h-7 w-7 stroke-[2.75]" />
+              <ChevronRight className="h-4.5 w-4.5" />
             </button>
           </>
         )}
-      </div>
 
-      {/* Dots Below Card (● ○ ○ ○) — Click to Jump */}
-      {slides.length > 1 && (
-        <div
-          className="flex items-center justify-center gap-2 pt-1"
-          role="tablist"
-          aria-label="More SE Highlights products"
-        >
-          {Array.from({ length: maxDots }).map((_, idx) => {
-            const isActive = idx === dotIndex;
-            return (
-              <button
-                key={idx}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                aria-label={`Show product ${idx + 1}`}
-                onClick={() => setActiveIndex(idx)}
-                className={`rounded-full transition-all cursor-pointer ${
-                  isActive
-                    ? 'h-3 w-7 bg-[#D4AF37] border border-[#0A0A0A]/20'
-                    : 'h-3 w-3 bg-[#D4D4D4] dark:bg-[#444444] hover:bg-[#D4AF37]/70'
-                }`}
-              />
-            );
-          })}
-        </div>
-      )}
+        {slides.length > visibleCount && (
+          <div
+            className="flex items-center justify-center gap-1.5 pt-3"
+            role="tablist"
+            aria-label="Highlight stores carousel pages"
+          >
+            {Array.from({ length: totalDots }).map((_, idx) => {
+              const isActive = idx === dotActive;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-label={`Show store group ${idx + 1}`}
+                  onClick={() => setActiveIndex(Math.min(idx, maxIndex))}
+                  className={`rounded-full transition-all cursor-pointer ${
+                    isActive
+                      ? 'h-2 w-6 bg-[#D4AF37]'
+                      : 'h-2 w-2 bg-[#404040] hover:bg-[#D4AF37]/60'
+                  }`}
+                />
+              );
+            })}
+          </div>
+        )}
+      </div>
     </section>
   );
 };
