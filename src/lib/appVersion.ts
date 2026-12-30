@@ -1,10 +1,10 @@
 export const APP_VERSION: string =
-  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.8';
+  typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '1.2.9';
 
 export const APP_BUILD_ID: string =
-  typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : '1.2.8-dev';
+  typeof __APP_BUILD_ID__ !== 'undefined' ? __APP_BUILD_ID__ : '1.2.9-dev';
 
-const VERSION_STORAGE_KEY = 'ego_ole_app_version_v1';
+const VERSION_STORAGE_KEY = 'ego_ole_app_version_v2';
 
 let registeredUpdateSW: ((reloadPage?: boolean) => Promise<void>) | null = null;
 let updateCheckInFlight: Promise<{ updateAvailable: boolean; version: string }> | null = null;

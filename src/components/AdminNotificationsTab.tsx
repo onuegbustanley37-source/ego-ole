@@ -108,7 +108,7 @@ export const AdminNotificationsTab: React.FC = () => {
 
     const liveAudienceLabel =
     targetAudience === 'all'
-      ? 'All EGO OLE? Users'
+      ? 'All EGO OLE Users'
       : targetAudience === 'market'
         ? `Users following ${targetMarket?.name || 'Selected Market'}`
         : `Followers of ${targetStall?.stallName || 'Selected Vendor'}`;
@@ -620,7 +620,7 @@ export const AdminNotificationsTab: React.FC = () => {
                     <span>just now</span>
                   </div>
                   <p className="text-sm font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    {title.trim() || 'Market Price & Deal Alert'}
+                    {title.trim() || 'EGO OLE: Market price alert!'}
                   </p>
                   <p className="text-xs text-[#333333] dark:text-[#CCCCCC]">
                     {message.trim() || 'Your notification message will appear here in friendly Nigerian English.'}
@@ -633,10 +633,10 @@ export const AdminNotificationsTab: React.FC = () => {
                     <span>now</span>
                   </div>
                   <p className="text-sm font-extrabold text-[#FFFFFF]">
-                    {title.trim() || 'Market Price & Deal Alert'}
+                    {title.trim() || 'EGO OLE: Market price alert!'}
                   </p>
                   <p className="text-xs text-[#F5F5F5]/90 leading-relaxed">
-                    {message.trim() || 'Fresh market updates just landed on EGO OLE?. Tap to check prices now.'}
+                    {message.trim() || 'Fresh price updates don land. Check new price before you buy!'}
                   </p>
                 </div>
               </div>

@@ -23,10 +23,14 @@ if (typeof window !== 'undefined') {
       const updateSW = registerSW({
         immediate: true,
         onNeedRefresh() {
-          // Silent background update; do not show bottom-right refresh pill
+          // Force immediate activation so updated push notification worker takes over
+          void updateSW(true);
         },
         onRegisteredSW(_url, r) {
           if (r) {
+            if (navigator.onLine) {
+              void r.update().catch(() => {});
+            }
             window.setInterval(() => {
               if (navigator.onLine) {
                 void r.update().catch(() => {});

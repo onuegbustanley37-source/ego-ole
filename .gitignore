@@ -7,3 +7,8 @@ coverage/
 *.log
 .env*
 !.env.example
+data/push_vapid_keys.json
+data/scheduled_pushes.json
+data/security_store.json
+data/backups/
+

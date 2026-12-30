@@ -206,7 +206,7 @@ export const InstallAppSection: React.FC<InstallAppSectionProps> = ({ variant = 
         <div className="p-4 sm:p-6 bg-gradient-to-br from-[#0B1D3A] via-[#0E2447] to-[#0A0A0A] border-b border-[#D4AF37]/30 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <img
-              src="/my-uploaded-logo.png"
+              src="/logo.png"
               alt="EGO OLE Basket Logo"
               className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl border-2 border-[#D4AF37] bg-[#0A0A0A] object-contain shrink-0 shadow-md"
             />

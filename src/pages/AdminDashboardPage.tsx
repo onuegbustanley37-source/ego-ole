@@ -141,6 +141,8 @@ import {
   getPaymentModeLabel,
   getPlanFromCatalog,
   inferBillingTypeFromPlan,
+  isMeaningfulPlanId,
+  resolveBestVendorPlan,
   sanitizePlanId,
   type VendorPlanBillingType,
   type VendorPlanDefinition,
@@ -529,6 +531,10 @@ export const AdminDashboardPage: React.FC = () => {
   const [showCreateStallForm, setShowCreateStallForm] = useState(false);
   const [editingStallId, setEditingStallId] = useState<string | null>(null);
   const [selectedVendorPlanId, setSelectedVendorPlanId] = useState<string>('');
+  const [originalEditingPlanId, setOriginalEditingPlanId] = useState<string>('');
+  const [originalEditingPlanName, setOriginalEditingPlanName] = useState<string>('');
+  const [originalEditingPlanStartedAt, setOriginalEditingPlanStartedAt] = useState<number | undefined>(undefined);
+  const [originalEditingPlanExpiresAt, setOriginalEditingPlanExpiresAt] = useState<number | undefined>(undefined);
   const [stallFormName, setStallFormName] = useState('');
   const [stallFormVendorName, setStallFormVendorName] = useState('');
   const [stallFormPhone, setStallFormPhone] = useState('');
@@ -957,18 +963,80 @@ export const AdminDashboardPage: React.FC = () => {
   }, [selectedStall, vendors]);
 
   const selectedStallPlanStatus = useMemo(() => {
-    const vendorPlanSub = selectedStallVendor
-      ? vendorPlans.find(
-          (vp) => vp.ownerId === selectedStallVendor.id || vp.id === selectedStallVendor.id
-        ) || null
-      : null;
+    const ownerIds = new Set(
+      [selectedStallVendor?.id, selectedStall?.vendorId, selectedStall?.ownerId].filter(
+        (id): id is string => Boolean(id)
+      )
+    );
+    const vendorPlanSub =
+      vendorPlans.find((vp) => ownerIds.has(vp.ownerId) || ownerIds.has(vp.id)) || null;
+    const toTs = (val: unknown): number => {
+      if (typeof val === 'number' && Number.isFinite(val)) return val;
+      if (typeof val === 'string') {
+        const parsed = Date.parse(val);
+        return Number.isFinite(parsed) ? parsed : 0;
+      }
+      return 0;
+    };
+    const latestApprovedPayment =
+      planPayments
+        .filter((p) => p.status === 'approved' && ownerIds.has(p.vendorId))
+        .sort((a, b) => toTs(b.createdAt) - toTs(a.createdAt))[0] || null;
+    const latestVendorRequest =
+      vendorRequests
+        .filter(
+          (r) =>
+            (selectedStall && r.linkedStallId === selectedStall.id) ||
+            (r.vendorId && ownerIds.has(r.vendorId))
+        )
+        .sort((a, b) => toTs(b.createdAt) - toTs(a.createdAt))[0] || null;
+    const paymentExpiryMs =
+      latestApprovedPayment && latestApprovedPayment.durationHours > 0
+        ? (toTs(latestApprovedPayment.createdAt) || Date.now()) +
+          latestApprovedPayment.durationHours * 3600000
+        : undefined;
+    const fallbackStallPlan = {
+      plan: selectedStall?.plan,
+      planId: selectedStall?.planId,
+      planName: selectedStall?.planName,
+      planStartedAt: selectedStall?.planStartedAt,
+      planExpiresAt: selectedStall?.planExpiresAt,
+    };
+    const resolvedFallbackId = isMeaningfulPlanId(fallbackStallPlan.planId)
+      ? fallbackStallPlan.planId
+      : isMeaningfulPlanId(fallbackStallPlan.plan)
+        ? fallbackStallPlan.plan
+        : isMeaningfulPlanId(latestApprovedPayment?.planId)
+          ? latestApprovedPayment?.planId
+          : isMeaningfulPlanId(latestVendorRequest?.planId)
+            ? latestVendorRequest?.planId
+            : undefined;
+    const resolvedFallbackName =
+      fallbackStallPlan.planName ||
+      latestApprovedPayment?.planName ||
+      latestVendorRequest?.planName ||
+      undefined;
     return computeVendorPlanStatus(
       selectedStallVendor,
       vendorPlanSub,
       Date.now(),
-      vendorPlanDefinitions
+      vendorPlanDefinitions,
+      {
+        plan: resolvedFallbackId,
+        planId: resolvedFallbackId,
+        planName: resolvedFallbackName,
+        planStartedAt: fallbackStallPlan.planStartedAt,
+        planExpiresAt: fallbackStallPlan.planExpiresAt || paymentExpiryMs,
+      }
     );
-  }, [selectedStallVendor, vendorPlans, vendorPlanDefinitions]);
+  }, [
+    selectedStall,
+    selectedStallVendor,
+    vendorPlans,
+    planPayments,
+    vendorRequests,
+    vendorPlanDefinitions,
+  ]);
 
   const selectedStallPlanCounter = useMemo(() => {
     const count = selectedStallProducts.length;
@@ -2534,6 +2602,10 @@ export const AdminDashboardPage: React.FC = () => {
     setStallFormCustomLocation('');
     setStallFormDescription('');
     setSelectedVendorPlanId('');
+    setOriginalEditingPlanId('');
+    setOriginalEditingPlanName('');
+    setOriginalEditingPlanStartedAt(undefined);
+    setOriginalEditingPlanExpiresAt(undefined);
     setStallFormCoverImage('');
     setStallFormProfileImage('');
     setStallFormBankName('');
@@ -2590,9 +2662,48 @@ export const AdminDashboardPage: React.FC = () => {
     const matchedVendor = vendors.find(
       (v) => v.role !== 'admin' && (v.id === stall.vendorId || v.id === stall.ownerId)
     );
-    const resolvedPlan = sanitizePlanId(
-      stall.plan || matchedVendor?.currentPlan || matchedVendor?.plan || 'starter'
+    const ownerIds = new Set(
+      [matchedVendor?.id, stall.vendorId, stall.ownerId].filter((id): id is string => Boolean(id))
     );
+    const matchedVendorSub =
+      vendorPlans.find((vp) => ownerIds.has(vp.ownerId) && vp.status === 'active') ||
+      vendorPlans.find((vp) => ownerIds.has(vp.ownerId));
+    const toTs = (val: unknown): number => {
+      if (typeof val === 'number' && Number.isFinite(val)) return val;
+      if (typeof val === 'string') {
+        const parsed = Date.parse(val);
+        return Number.isFinite(parsed) ? parsed : 0;
+      }
+      return 0;
+    };
+    const latestApprovedPayment =
+      planPayments
+        .filter((p) => p.status === 'approved' && ownerIds.has(p.vendorId))
+        .sort((a, b) => toTs(b.createdAt) - toTs(a.createdAt))[0] || null;
+    const latestVendorRequest =
+      vendorRequests
+        .filter(
+          (r) =>
+            r.linkedStallId === stall.id || (r.vendorId && ownerIds.has(r.vendorId))
+        )
+        .sort((a, b) => toTs(b.createdAt) - toTs(a.createdAt))[0] || null;
+    const resolvedBest = resolveBestVendorPlan({
+      vendor: matchedVendor,
+      vendorPlan: matchedVendorSub,
+      stall,
+      fallbackPlanId: latestApprovedPayment?.planId || latestVendorRequest?.planId,
+      fallbackPlanName: latestApprovedPayment?.planName || latestVendorRequest?.planName,
+      fallbackPlanExpiresAt:
+        latestApprovedPayment && latestApprovedPayment.durationHours > 0
+          ? (toTs(latestApprovedPayment.createdAt) || Date.now()) +
+            latestApprovedPayment.durationHours * 3600000
+          : undefined,
+      plansCatalog: vendorPlanDefinitions,
+    });
+    const resolvedPlan = resolvedBest.planId;
+    const resolvedPlanName = resolvedBest.plan.name;
+    const resolvedPlanStartedAt = resolvedBest.startedAt || stall.planStartedAt || undefined;
+    const resolvedPlanExpiresAt = resolvedBest.expiresAt || undefined;
 
     const safeAcct = cleanAccountDigits(stall.accountNumber);
     const hasOwnBank = Boolean(
@@ -2636,6 +2747,10 @@ export const AdminDashboardPage: React.FC = () => {
     setStallFormOpeningHours(stall.openingHours || '');
     setStallFormDescription(stall.description || '');
     setSelectedVendorPlanId(resolvedPlan);
+    setOriginalEditingPlanId(resolvedPlan);
+    setOriginalEditingPlanName(resolvedPlanName);
+    setOriginalEditingPlanStartedAt(resolvedPlanStartedAt);
+    setOriginalEditingPlanExpiresAt(resolvedPlanExpiresAt);
     setStallFormCoverImage(stall.image || '');
     setStallFormProfileImage(stall.profileImage || '');
     setStallFormBankName(hasOwnBank ? stall.bankName || '' : '');
@@ -2733,7 +2848,7 @@ export const AdminDashboardPage: React.FC = () => {
       setStallFormError(PHONE_VALIDATION_ERROR);
       return;
     }
-    if (!cleanCategory) {
+    if (!isEditing && !cleanCategory) {
       setStallFormError('Please select a Business Category.');
       return;
     }
@@ -2762,6 +2877,7 @@ export const AdminDashboardPage: React.FC = () => {
       return;
     }
     if (
+      !isEditing &&
       stallFormDeliveryConfig.offersDelivery &&
       !stallFormDeliveryConfig.deliveryInMarketEnabled &&
       !stallFormDeliveryConfig.deliveryInTownEnabled &&
@@ -2769,12 +2885,25 @@ export const AdminDashboardPage: React.FC = () => {
       !stallFormDeliveryConfig.deliveryInStateEnabled &&
       !stallFormDeliveryConfig.deliveryOtherSEEnabled
     ) {
-      setStallFormError('Please enable at least one Delivery Coverage option and set its Delivery Fee.');
+      setStallFormError('Please enable at least one Delivery Coverage option.');
       return;
     }
-    const effectivePlanId =
-      selectedVendorPlanId.trim() || (isEditing ? editingTargetStall?.plan || 'starter' : '');
-    if (!effectivePlanId) {
+    const existingEditingPlanId = (
+      originalEditingPlanId ||
+      editingTargetStall?.planId ||
+      editingTargetStall?.plan ||
+      ''
+    ).trim();
+    const chosenPlanTrimmed = selectedVendorPlanId.trim();
+    const didChangePlan = isEditing
+      ? Boolean(chosenPlanTrimmed && chosenPlanTrimmed !== existingEditingPlanId)
+      : Boolean(chosenPlanTrimmed);
+    const effectivePlanId = isEditing
+      ? didChangePlan
+        ? chosenPlanTrimmed
+        : ''
+      : chosenPlanTrimmed;
+    if (!isEditing && !effectivePlanId) {
       setStallFormError('Please select a Vendor Plan.');
       return;
     }
@@ -2984,8 +3113,13 @@ export const AdminDashboardPage: React.FC = () => {
           (isOnlineStallSelection
             ? `${cleanStallName} — Online Stall (${cleanCustomLocation}).`
             : `Fresh goods from ${cleanStallName} in ${effectiveTown}, ${chosenState}.`),
-        categories: [cleanCategory],
-        planId: effectivePlanId,
+        categories: cleanCategory
+          ? [cleanCategory]
+          : isEditing
+            ? editingTargetStall?.categories || []
+            : [],
+        planId: effectivePlanId || undefined,
+        changePlan: isEditing ? didChangePlan : undefined,
         bankName: cleanBankName,
         accountNumber: cleanAcctNum,
         accountName: cleanAcctName,
@@ -3029,6 +3163,10 @@ export const AdminDashboardPage: React.FC = () => {
       setStallFormCustomLocation('');
       setStallFormDescription('');
       setSelectedVendorPlanId('');
+      setOriginalEditingPlanId('');
+      setOriginalEditingPlanName('');
+      setOriginalEditingPlanStartedAt(undefined);
+      setOriginalEditingPlanExpiresAt(undefined);
       setStallFormCoverImage('');
       setStallFormProfileImage('');
       setStallFormBankName('');
@@ -6753,11 +6891,11 @@ export const AdminDashboardPage: React.FC = () => {
                         htmlFor="admin-create-stall-category"
                         className="text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]"
                       >
-                        Business Category *
+                        Business Category {editingStallId ? '(Optional)' : '*'}
                       </label>
                       <select
                         id="admin-create-stall-category"
-                        required
+                        required={!editingStallId}
                         value={stallFormCategory}
                         onChange={(e) => setStallFormCategory(e.target.value)}
                         className="w-full h-11 rounded-lg border border-[#333333]/30 dark:border-[#FFFFFF]/20 bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 text-sm text-[#0A0A0A] dark:text-[#FFFFFF]"
@@ -7010,11 +7148,14 @@ export const AdminDashboardPage: React.FC = () => {
                     </div>
                     <div className="space-y-2 sm:col-span-2">
                       <label className="text-xs font-bold text-[#0A0A0A] dark:text-[#FFFFFF] block">
-                        Assign / Change Vendor Plan * (Select plan card below)
+                        {editingStallId && originalEditingPlanId
+                          ? 'Current Vendor Plan (Preserved — Click a Different Plan Only to Change It)'
+                          : 'Assign / Change Vendor Plan * (Select plan card below)'}
                       </label>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                         {vendorPlanDefinitions.filter((p) => p.isActive !== false).map((p) => {
                           const isSelected = selectedVendorPlanId === p.id;
+                          const isCurrentSaved = Boolean(editingStallId && originalEditingPlanId === p.id);
                           const days = p.durationHours >= 24 ? `${Math.round(p.durationHours / 24)} ${Math.round(p.durationHours / 24) === 1 ? 'day' : 'days'}` : `${p.durationHours} hours`;
                           const prodLimit = p.productLimit < 0 ? 'Unlimited total' : `${p.productLimit} total`;
                           const dailyLimit = (p.dailyUploadLimit ?? 10) < 0 ? 'Unlimited/day' : `${p.dailyUploadLimit ?? 10}/day upload`;
@@ -7034,11 +7175,15 @@ export const AdminDashboardPage: React.FC = () => {
                                   <span className="text-xs font-extrabold text-[#0A0A0A] dark:text-[#FFFFFF]">
                                     {p.name}
                                   </span>
-                                  {p.badge && (
+                                  {isCurrentSaved ? (
+                                    <span className="rounded bg-[#16A34A] text-[#FFFFFF] text-[9px] font-extrabold px-1.5 py-0.5 shrink-0">
+                                      Current Plan
+                                    </span>
+                                  ) : p.badge ? (
                                     <span className="rounded bg-[#D4AF37] text-[#0A0A0A] text-[9px] font-extrabold px-1.5 py-0.5 shrink-0">
                                       {p.badge}
                                     </span>
-                                  )}
+                                  ) : null}
                                 </div>
                                 <div className="flex items-baseline gap-1">
                                   <span className="font-mono text-base font-extrabold text-[#D4AF37]">
@@ -7056,35 +7201,64 @@ export const AdminDashboardPage: React.FC = () => {
                               </div>
                               {isSelected && (
                                 <div className="pt-1.5 border-t border-[#D4AF37]/30 text-[10px] font-extrabold text-[#D4AF37] flex items-center gap-1">
-                                  <Check className="h-3 w-3" /> Selected · Auto Expiry
+                                  <Check className="h-3 w-3" />{' '}
+                                  {isCurrentSaved
+                                    ? 'Active · Unchanged on Save'
+                                    : 'New Plan Selected'}
                                 </div>
                               )}
                             </button>
                           );
                         })}
                       </div>
-                      {!selectedVendorPlanId && (
+                      {!selectedVendorPlanId && !originalEditingPlanId && (
                         <p className="text-xs font-bold text-[#DC2626] dark:text-[#F87171] mt-1">
                           ⚠️ Please select a vendor plan above before saving.
                         </p>
                       )}
-                      {selectedVendorPlanId && (() => {
-                        const p = getPlanFromCatalog(vendorPlanDefinitions, selectedVendorPlanId);
-                        const startDateStr = new Date().toLocaleDateString('en-NG', { dateStyle: 'medium' });
-                        const expiryDateMs = Date.now() + p.durationHours * 3600000;
-                        const expiryDateStr = new Date(expiryDateMs).toLocaleDateString('en-NG', { dateStyle: 'medium' });
+                      {(selectedVendorPlanId || originalEditingPlanId) && (() => {
+                        const effectivePreviewId = selectedVendorPlanId || originalEditingPlanId;
+                        const isKeepingExistingPlan = Boolean(
+                          editingStallId &&
+                            originalEditingPlanId &&
+                            effectivePreviewId === originalEditingPlanId
+                        );
+                        const p = getPlanFromCatalog(vendorPlanDefinitions, effectivePreviewId);
+                        const displayName =
+                          isKeepingExistingPlan && originalEditingPlanName
+                            ? originalEditingPlanName
+                            : p.name;
+                        const startDateStr = isKeepingExistingPlan
+                          ? originalEditingPlanStartedAt
+                            ? new Date(originalEditingPlanStartedAt).toLocaleDateString('en-NG', { dateStyle: 'medium' })
+                            : 'Existing start date'
+                          : new Date().toLocaleDateString('en-NG', { dateStyle: 'medium' });
+                        const expiryDateStr = isKeepingExistingPlan
+                          ? originalEditingPlanExpiresAt
+                            ? new Date(originalEditingPlanExpiresAt).toLocaleDateString('en-NG', { dateStyle: 'medium' })
+                            : 'Preserved (unchanged)'
+                          : new Date(Date.now() + p.durationHours * 3600000).toLocaleDateString('en-NG', { dateStyle: 'medium' });
                         const prodLimitText = p.productLimit < 0 ? 'Unlimited products' : `${p.productLimit} products total`;
                         const dailyLimitText = (p.dailyUploadLimit ?? 10) < 0 ? 'Unlimited/day' : `${p.dailyUploadLimit ?? 10}/day`;
                         return (
-                          <div className="mt-2 p-3 rounded-lg bg-[#D4AF37]/10 border border-[#D4AF37]/40 text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] space-y-1">
-                            <p className="font-extrabold text-[#D4AF37]">
-                              Selected Plan: {p.name} ({p.priceDisplay})
+                          <div
+                            className={`mt-2 p-3 rounded-lg border text-xs font-semibold text-[#0A0A0A] dark:text-[#FFFFFF] space-y-1 ${
+                              isKeepingExistingPlan
+                                ? 'bg-[#16A34A]/10 border-[#16A34A]/40'
+                                : 'bg-[#D4AF37]/10 border-[#D4AF37]/40'
+                            }`}
+                          >
+                            <p className={`font-extrabold ${isKeepingExistingPlan ? 'text-[#16A34A]' : 'text-[#D4AF37]'}`}>
+                              {isKeepingExistingPlan
+                                ? `Keeping Existing Plan: ${displayName} (${p.priceDisplay}) — Will Not Reset`
+                                : `Changing Plan To: ${displayName} (${p.priceDisplay})`}
                             </p>
                             <p>
                               • Limits: <strong className="font-mono">{prodLimitText}</strong> · <strong className="font-mono">{dailyLimitText}</strong> · {p.maxPhotosPerProduct} photos/product
                             </p>
                             <p>
-                              • Subscription: Start <strong className="text-[#D4AF37]">{startDateStr}</strong> → Expiry <strong className="text-[#D4AF37]">{expiryDateStr}</strong> (+ {p.graceDays ?? 3} days grace &amp; Push/In-App reminder)
+                              • Subscription: Start <strong className="text-[#D4AF37]">{startDateStr}</strong> → Expiry <strong className="text-[#D4AF37]">{expiryDateStr}</strong>
+                              {!isKeepingExistingPlan && ` (+ ${p.graceDays ?? 3} days grace & Push/In-App reminder)`}
                             </p>
                           </div>
                         );
@@ -9502,12 +9676,17 @@ export const AdminDashboardPage: React.FC = () => {
                     (s) => s.ownerId === v.id || s.vendorId === v.id
                   );
                   const activePlan = vendorPlans.find((vp) => vp.ownerId === v.id);
-                  const activePlanLabel = activePlan
-                    ? activePlan.planName
-                    : v.currentPlan
-                      ? getPlanFromCatalog(vendorPlanDefinitions, v.currentPlan).name
+                  const bestVendorPlan = resolveBestVendorPlan({
+                    vendor: v,
+                    vendorPlan: activePlan,
+                    stall: vendorStalls[0] || null,
+                    plansCatalog: vendorPlanDefinitions,
+                  });
+                  const activePlanLabel =
+                    activePlan || vendorStalls[0]?.planId || vendorStalls[0]?.plan || isMeaningfulPlanId(v.currentPlan || v.plan)
+                      ? bestVendorPlan.plan.name
                       : null;
-                  const currentPlanTier = ((v.plan || v.currentPlan || activePlan?.planName || 'free') as string).toLowerCase().trim();
+                  const currentPlanTier = (bestVendorPlan.plan.name || bestVendorPlan.planId || 'free').toLowerCase().trim();
                   const normalizedTier: 'platinum' | 'gold' | 'silver' | 'free' = currentPlanTier.includes('platinum')
                     ? 'platinum'
                     : currentPlanTier.includes('gold')

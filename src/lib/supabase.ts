@@ -1544,7 +1544,19 @@ export async function saveMarketRecordToSupabase(market: Market): Promise<Market
 export function normalizeVendorRow(row: Record<string, unknown>): VendorAccount {
   const rawRole = str(row.role, 'vendor').toLowerCase();
   const rawStatus = str(row.status, 'active').toLowerCase();
-  const rawPlan = str(row.plan ?? row.currentPlan ?? row.current_plan, 'free').toLowerCase();
+  const planCandidates = [
+    row.plan_id,
+    row.planId,
+    row.current_plan,
+    row.currentPlan,
+    row.plan,
+  ]
+    .map((v) => str(v).trim().toLowerCase())
+    .filter(Boolean);
+  const rawPlan =
+    planCandidates.find((p) => p !== 'free' && p !== 'none') ||
+    planCandidates[0] ||
+    'starter';
   const rawKyc = str(row.kycStatus ?? row.kyc_status, '').toLowerCase();
   const kycStatus: VendorAccount['kycStatus'] =
     rawKyc === 'verified' || rawKyc === 'pending' || rawKyc === 'rejected'
@@ -1633,7 +1645,10 @@ export function normalizeVendorRow(row: Record<string, unknown>): VendorAccount 
     pinResetCount: num(row.pinResetCount ?? row.pin_reset_count, 0),
     currentPlan: rawPlan,
     plan: rawPlan,
-    planExpiresAt: row.planExpiresAt != null || row.plan_expires_at != null ? num(row.planExpiresAt ?? row.plan_expires_at) : undefined,
+    planExpiresAt:
+      row.planExpiresAt != null || row.plan_expires_at != null
+        ? parseTimestampMs(row.planExpiresAt ?? row.plan_expires_at) || undefined
+        : undefined,
     productLimit: row.productLimit != null || row.product_limit != null ? num(row.productLimit ?? row.product_limit) : undefined,
     kycStatus,
     kycVerified: kycStatus === 'verified' || bool(row.kycVerified ?? row.kyc_verified, false),
@@ -1650,7 +1665,14 @@ export function normalizeVendorRow(row: Record<string, unknown>): VendorAccount 
 export function serializeVendorRow(
   v: VendorAccount & { pinSalt?: string; pinHash?: string; email?: string; addedBy?: string; stallId?: string }
 ): Record<string, unknown> {
-  const planVal = (v.plan || v.currentPlan || 'starter').toLowerCase();
+  const currentPlanClean = (v.currentPlan || '').trim().toLowerCase();
+  const planClean = (v.plan || '').trim().toLowerCase();
+  const planVal =
+    (currentPlanClean && currentPlanClean !== 'free' && currentPlanClean !== 'none'
+      ? currentPlanClean
+      : planClean && planClean !== 'free' && planClean !== 'none'
+        ? planClean
+        : currentPlanClean || planClean || 'starter');
   const base: Record<string, unknown> = {
     id: v.id,
     phone: v.phone,
@@ -1677,12 +1699,15 @@ export function serializeVendorRow(
     ownerId: v.ownerId || v.id,
     owner_id: v.ownerId || v.id,
     plan: planVal,
+    planId: planVal,
     currentPlan: planVal,
     current_plan: planVal,
     pinResetCount: v.pinResetCount ?? 0,
     pin_reset_count: v.pinResetCount ?? 0,
     ...(v.planExpiresAt ? { planExpiresAt: v.planExpiresAt, plan_expires_at: v.planExpiresAt } : {}),
-    ...(v.productLimit ? { productLimit: v.productLimit, product_limit: v.productLimit } : {}),
+    ...(v.productLimit !== undefined && v.productLimit !== null
+      ? { productLimit: v.productLimit, product_limit: v.productLimit }
+      : {}),
     ...(v.pinSalt ? { pinSalt: v.pinSalt, pin_salt: v.pinSalt } : {}),
     ...(v.pinHash ? { pinHash: v.pinHash, pin_hash: v.pinHash } : {}),
     ...(v.email ? { email: v.email } : {}),
@@ -2392,7 +2417,13 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     ...(s.bankName !== undefined ? { bankName: s.bankName, bank_name: s.bankName } : {}),
     ...(s.accountNumber !== undefined ? { accountNumber: s.accountNumber, account_number: s.accountNumber } : {}),
     ...(s.accountName !== undefined ? { accountName: s.accountName, account_name: s.accountName } : {}),
-    ...(s.planId ? { plan: s.planId, planId: s.planId, plan_id: s.planId } : {}),
+    ...((s.planId || s.plan)
+      ? {
+          plan: s.planId || s.plan,
+          planId: s.planId || s.plan,
+          plan_id: s.planId || s.plan,
+        }
+      : {}),
     ...(s.planName ? { planName: s.planName, plan_name: s.planName } : {}),
     ...(s.planStartedAt ? { planStartedAt: s.planStartedAt, plan_started_at: s.planStartedAt } : {}),
     ...(s.planExpiresAt ? { planExpiresAt: s.planExpiresAt, plan_expires_at: s.planExpiresAt } : {}),

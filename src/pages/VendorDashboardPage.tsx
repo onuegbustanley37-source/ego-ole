@@ -270,9 +270,10 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
         stallOwnerVendor || currentVendor,
         stallOwnerPlanSub,
         Date.now(),
-        vendorPlanDefinitions
+        vendorPlanDefinitions,
+        myStall
       ),
-    [stallOwnerVendor, currentVendor, stallOwnerPlanSub, vendorPlanDefinitions]
+    [stallOwnerVendor, currentVendor, stallOwnerPlanSub, vendorPlanDefinitions, myStall]
   );
 
   const topPhotoPlan = useMemo(
@@ -546,14 +547,14 @@ export const VendorDashboardPage: React.FC<VendorDashboardPageProps> = ({
       const isConfirmed = ord.directPayStatus === 'paid' || Boolean(ord.paymentConfirmedByVendor);
       const hasReceipt = ord.directPayStatus === 'receipt_uploaded' || Boolean(ord.receiptImageUrl);
 
-      let alertTitle = `EGO OLE? - New Order (${ord.orderCode})`;
+      let alertTitle = `EGO OLE: New Order (${ord.orderCode})`;
       let alertMsg = `New order ${ord.orderCode} created for ${ord.itemName}. Awaiting payment. Do not release goods.`;
 
       if (isConfirmed) {
-        alertTitle = `EGO OLE? - Payment Confirmed (${ord.orderCode})`;
+        alertTitle = `EGO OLE: Payment Confirmed (${ord.orderCode})`;
         alertMsg = `Payment confirmed for ${ord.orderCode}, ${ord.itemName} (₦${Math.round(ord.totalAmount).toLocaleString('en-NG')}). Order is ready for fulfillment.`;
       } else if (hasReceipt) {
-        alertTitle = `EGO OLE? - Receipt Uploaded (${ord.orderCode})`;
+        alertTitle = `EGO OLE: Receipt Uploaded (${ord.orderCode})`;
         alertMsg = `Receipt uploaded for ${ord.orderCode}, ${ord.itemName}, ₦${Math.round(ord.totalAmount).toLocaleString('en-NG')}. Verify bank alert before releasing goods.`;
       }
 

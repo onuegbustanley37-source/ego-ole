@@ -284,6 +284,7 @@ import {
   getPlanFromCatalog,
   getVendorExpiryBannerState,
   getVendorNameCode,
+  isMeaningfulPlanId,
   normalizeVendorPlan,
   normalizeVendorPlansArray,
   parseVendorPlansCatalogJson,
@@ -320,6 +321,8 @@ export interface SubmitVendorOnboardingPayload {
   whatTheySell: string;
   categories?: ItemCategory[];
   stallImage?: string;
+  coverImage?: string;
+  profileImage?: string;
   targetAudienceArea?: DeliveryCoverageLevel;
   offersDelivery?: boolean;
   deliveryFee?: number | null;
@@ -623,6 +626,7 @@ interface MarketContextValue {
     description: string;
     categories: ItemCategory[];
     planId?: string;
+    changePlan?: boolean;
     bankName?: string;
     accountNumber?: string;
     accountName?: string;
@@ -4801,8 +4805,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       throw new Error('Only administrators can send push notifications.');
     }
     await sendServerPushNotification({
-      title: 'EGO OLE? Live Market Test',
-      body: 'Live Southeast market prices and notifications are active.',
+      title: 'EGO OLE: Live market alert test!',
+      body: 'Live Southeast market prices and alerts are active. Know price before you buy!',
       url: '/',
       tag: 'ego_ole_test_push',
       isTestPush: true,
@@ -5040,7 +5044,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         title: cleanTitle,
         message: cleanMsg,
         vendorId: st?.vendorId || st?.ownerId || '',
-        vendorName: st?.stallName || 'EGO OLE? Admin',
+        vendorName: st?.stallName || 'EGO OLE Admin',
         vendorPhoto: st?.profileImage || st?.image || '',
         vendorPhone: st?.phone || '',
         stallId: st?.id || '',
@@ -6434,6 +6438,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ownerId: initialVendorId,
         pinResetCount: existingVendor?.pinResetCount ?? 0,
         currentPlan: planDef.id,
+        plan: planDef.id,
         planExpiresAt: nextExpiresAt,
         productLimit: planDef.productLimit,
       };
@@ -6475,6 +6480,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         status: 'active',
         ownerId: confirmedVendorId,
         currentPlan: planDef.id,
+        plan: planDef.id,
         planExpiresAt: nextExpiresAt,
         productLimit: planDef.productLimit,
       };
@@ -6983,6 +6989,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       description: string;
       categories: ItemCategory[];
       planId?: string;
+      changePlan?: boolean;
       bankName?: string;
       accountNumber?: string;
       accountName?: string;
@@ -7152,12 +7159,45 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         }
       }
 
-      if (payload.planId) {
-        const planDef = getPlanFromCatalog(vendorPlanDefinitions, payload.planId);
-        const nextExpiresAt = Date.now() + planDef.durationHours * 3600000;
+      // Only update vendor plan / restart expiry when creating a new stall OR when admin deliberately changes the plan.
+      const existingPlanCandidates = [
+        existing?.planId,
+        existing?.plan,
+        matchedVendorObj?.currentPlan,
+        matchedVendorObj?.plan,
+      ]
+        .map((c) => (typeof c === 'string' ? c.trim() : ''))
+        .filter((c) => isMeaningfulPlanId(c));
+      const existingPlanIdForStall = existingPlanCandidates[0] || '';
+      const requestedPlanId = (payload.planId || '').trim();
+      const shouldApplyPlanChange = Boolean(
+        requestedPlanId &&
+          (!existing || (payload.changePlan === true && requestedPlanId !== existingPlanIdForStall))
+      );
+      let appliedPlanMeta: {
+        plan: string;
+        planId: string;
+        planName: string;
+        planStartedAt: number;
+        planExpiresAt: number;
+      } | null = null;
+      if (shouldApplyPlanChange) {
+        const planDef = getPlanFromCatalog(vendorPlanDefinitions, requestedPlanId);
+        const startedAtMs = Date.now();
+        const nextExpiresAt = startedAtMs + planDef.durationHours * 3600000;
+        appliedPlanMeta = {
+          plan: planDef.id,
+          planId: planDef.id,
+          planName: planDef.name,
+          planStartedAt: startedAtMs,
+          planExpiresAt: nextExpiresAt,
+        };
         await updateResilient('vendors', confirmedVendorDbId, {
           currentPlan: planDef.id,
           current_plan: planDef.id,
+          plan: planDef.id,
+          planId: planDef.id,
+          plan_id: planDef.id,
           planExpiresAt: nextExpiresAt,
           plan_expires_at: nextExpiresAt,
           productLimit: planDef.productLimit,
@@ -7178,7 +7218,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         setVendors((prev) =>
           prev.map((v) =>
             v.id === confirmedVendorDbId
-              ? { ...v, currentPlan: planDef.id, planExpiresAt: nextExpiresAt, productLimit: planDef.productLimit }
+              ? {
+                  ...v,
+                  currentPlan: planDef.id,
+                  plan: planDef.id,
+                  planExpiresAt: nextExpiresAt,
+                  productLimit: planDef.productLimit,
+                }
               : v
           )
         );
@@ -7470,6 +7516,21 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           : !existing || existing.approvalStatus === 'rejected'
             ? false
             : existing.approvalStatus === 'approved' && existing.status === 'active' && existing.isActive !== false,
+        // Preserve existing plan/subscription & verification metadata unless deliberately changed
+        ...(appliedPlanMeta
+          ? appliedPlanMeta
+          : {
+              ...(existing?.plan ? { plan: existing.plan } : {}),
+              ...(existing?.planId ? { planId: existing.planId } : {}),
+              ...(existing?.planName ? { planName: existing.planName } : {}),
+              ...(existing?.planStartedAt ? { planStartedAt: existing.planStartedAt } : {}),
+              ...(existing?.planExpiresAt ? { planExpiresAt: existing.planExpiresAt } : {}),
+            }),
+        ...(existing?.kycStatus ? { kycStatus: existing.kycStatus } : {}),
+        ...(existing?.kycVerified !== undefined ? { kycVerified: existing.kycVerified } : {}),
+        ...(existing?.ninLast4 ? { ninLast4: existing.ninLast4 } : {}),
+        ...(existing?.shopPhotoUrl ? { shopPhotoUrl: existing.shopPhotoUrl } : {}),
+        ...(existing?.phoneVerified !== undefined ? { phoneVerified: existing.phoneVerified } : {}),
         ownerId: safeOwnerId,
         updatedAtMs: nowMs,
       };
@@ -7522,6 +7583,18 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         deliveryOtherSEEnabled: cleanStall.deliveryOtherSEEnabled,
         deliveryOtherSEFee: cleanStall.deliveryOtherSEFee,
         marketDay: cleanStall.marketDay,
+        status: cleanStall.status,
+        isActive: cleanStall.isActive,
+        approvalStatus: cleanStall.approvalStatus,
+        plan: appliedPlanMeta ? appliedPlanMeta.plan : existing?.plan || normalizedSaved.plan,
+        planId: appliedPlanMeta ? appliedPlanMeta.planId : existing?.planId || normalizedSaved.planId,
+        planName: appliedPlanMeta ? appliedPlanMeta.planName : existing?.planName || normalizedSaved.planName,
+        planStartedAt: appliedPlanMeta
+          ? appliedPlanMeta.planStartedAt
+          : existing?.planStartedAt || normalizedSaved.planStartedAt,
+        planExpiresAt: appliedPlanMeta
+          ? appliedPlanMeta.planExpiresAt
+          : existing?.planExpiresAt || normalizedSaved.planExpiresAt,
         ownerId: safeOwnerId,
         updatedAtMs: nowMs,
       };
@@ -8042,7 +8115,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           ownerVendorObj,
           ownerSub,
           Date.now(),
-          vendorPlanDefinitionsRef.current
+          vendorPlanDefinitionsRef.current,
+          targetStall
         );
 
         if (!existing && liveStatus.productLimit >= 0) {
@@ -9440,20 +9514,30 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         ...(mode === 'admin' && chosenPlanDef
           ? {
               currentPlan: chosenPlanDef.id,
+              plan: chosenPlanDef.id,
               planExpiresAt,
               productLimit: chosenPlanDef.productLimit,
             }
-          : existingVendor?.currentPlan
-            ? {}
+          : existingVendor && isMeaningfulPlanId(existingVendor.currentPlan || existingVendor.plan)
+            ? {
+                currentPlan: isMeaningfulPlanId(existingVendor.currentPlan)
+                  ? existingVendor.currentPlan
+                  : existingVendor.plan,
+                plan: isMeaningfulPlanId(existingVendor.currentPlan)
+                  ? existingVendor.currentPlan
+                  : existingVendor.plan,
+              }
             : chosenPlanDef
               ? {
                   currentPlan: chosenPlanDef.id,
+                  plan: chosenPlanDef.id,
                   planExpiresAt,
                   productLimit: chosenPlanDef.productLimit,
                 }
               : {}),
       };
 
+      await ensureTableColumnsLoaded('vendors');
       const serializedVendorPayload: Record<string, unknown> = serializeVendorRow({
         ...vendor,
         ...(shouldUpdatePin ? { pinSalt, pinHash } : {}),
@@ -9469,6 +9553,20 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         vendor,
         ...prev.filter((v) => v.id !== vendorId && normalizeVendorPhone(v.phone) !== cleanPhone),
       ]);
+      if (chosenPlanDef && (mode === 'admin' || !isMeaningfulPlanId(existingVendor?.currentPlan || existingVendor?.plan))) {
+        const createdPlanSub: VendorPlanSubscription = {
+          id: `sub_${vendorId}_${chosenPlanDef.id}`,
+          planId: chosenPlanDef.id,
+          planName: chosenPlanDef.name,
+          planPrice: chosenPlanDef.priceDisplay,
+          brandName: cleanStallName,
+          status: 'active',
+          planExpiresAt,
+          productLimit: chosenPlanDef.productLimit,
+          ownerId: vendorId,
+        };
+        setVendorPlans((prev) => [createdPlanSub, ...prev.filter((p) => p.ownerId !== vendorId)]);
+      }
 
       // CRITICAL: Never sign Admin out / overwrite their vendor preview session when creating in Admin Mode
       if (mode === 'vendor') {
@@ -9538,7 +9636,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         locationType: isOnlineOnboarding ? 'online_only' : isHomeOnboarding ? 'home_shop' : 'in_market',
         stallLocationType: isOnlineOnboarding ? 'online' : isUnlistedOnboarding ? 'other' : 'physical',
         isHomeBased: isHomeOnboarding,
-        image: payload.stallImage || '/src/assets/images/stall_foodstuff_grains_1796057905689.jpg',
+        image:
+          (payload.coverImage || payload.stallImage || '').trim() ||
+          '/src/assets/images/stall_foodstuff_grains_1796057905689.jpg',
+        profileImage: (payload.profileImage || '').trim() || undefined,
         description: cleanWhat,
         categories: Array.isArray(payload.categories)
           ? payload.categories.map((c) => String(c).trim()).filter(Boolean)
@@ -9607,6 +9708,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       };
 
       writeLocalStallCoverageMeta(stall);
+      await ensureTableColumnsLoaded('stalls');
       const savedOnboardingStallRows = await upsertResilient('stalls', serializeStallRow(stall));
       const confirmedStall: Stall =
         savedOnboardingStallRows.length > 0
@@ -9631,6 +9733,13 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               approvalStatus: stall.approvalStatus,
               status: stall.status,
               isActive: stall.isActive,
+              image: stall.image,
+              profileImage: stall.profileImage,
+              plan: stall.plan,
+              planId: stall.planId,
+              planName: stall.planName,
+              planStartedAt: stall.planStartedAt,
+              ...(stall.planExpiresAt ? { planExpiresAt: stall.planExpiresAt } : {}),
               ...(stall.bankName ? { bankName: stall.bankName } : {}),
               ...(stall.accountNumber ? { accountNumber: stall.accountNumber } : {}),
               ...(stall.accountName ? { accountName: stall.accountName } : {}),
@@ -10524,7 +10633,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: `EGO OLE - ${notifTitle}`,
+          title: `EGO OLE: ${notifTitle}`,
           message: receiptMsg,
           audience: 'vendors',
           targetVendorId,
@@ -10540,8 +10649,8 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: updatedOrder.tellerSuspect
-            ? `EGO OLE - SUSPECT TELLER (${target.orderCode})`
-            : `EGO OLE - ${notifTitle}`,
+            ? `EGO OLE: Suspect Teller (${target.orderCode})`
+            : `EGO OLE: ${notifTitle}`,
           message: adminReceiptMsg,
           audience: 'admins',
           targetRole: 'admin',
@@ -10855,7 +10964,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: `EGO OLE - ${vendorTitle}`,
+          title: `EGO OLE: ${vendorTitle}`,
           message: vendorOrderMsg,
           audience: 'vendors',
           targetVendorId,
@@ -10870,7 +10979,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: `EGO OLE - ${adminTitle}`,
+          title: `EGO OLE: ${adminTitle}`,
           message: adminOrderMsg,
           audience: 'admins',
           targetRole: 'admin',
@@ -11178,7 +11287,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: `EGO OLE - PAID (${updatedOrder.orderCode})`,
+          title: `EGO OLE: Paid (${updatedOrder.orderCode})`,
           message: confirmedVendorMsg,
           audience: 'vendors',
           targetVendorId,
@@ -11193,7 +11302,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: `EGO OLE - ${confirmedBuyerMsg}`,
+          title: `EGO OLE: ${confirmedBuyerMsg}`,
           message: `${confirmedBuyerMsg} for ${confirmedProductLabel} (₦${confirmedAmountFormatted}). Receipt is now PAID - HELD BY EGO OLE.`,
           audience: 'buyers',
           targetUserId: updatedOrder.buyerOwnerId,
@@ -11387,7 +11496,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       emitAppNotification({
         id: `notif_direct_ok_${target.orderCode}`,
         type: 'order_confirmed',
-        title: `EGO OLE? - Payment Confirmed (${target.orderCode})`,
+        title: `EGO OLE: Payment Confirmed (${target.orderCode})`,
         message: buyerConfirmMsg,
         vendorId: target.vendorOwnerId,
         vendorName: target.stallName,
@@ -11404,7 +11513,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: `EGO OLE? - Payment Confirmed (${target.orderCode})`,
+          title: `EGO OLE: Payment Confirmed (${target.orderCode})`,
           message: buyerConfirmMsg,
           audience: 'buyers',
           targetOwnerId: target.buyerOwnerId,
@@ -11826,7 +11935,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          title: 'EGO OLE Security Alert',
+          title: 'EGO OLE: Security Alert',
           message: BANK_CHANGED_ALERT_MESSAGE,
           audience: 'vendors',
           targetVendorId,
@@ -12240,6 +12349,7 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         const updatedVendor: VendorAccount = {
           ...currentVendor,
           currentPlan: planDef.id,
+          plan: planDef.id,
           planExpiresAt: nextExpiresAt,
           productLimit: planDef.productLimit,
         };
@@ -12249,6 +12359,9 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         await updateResilient('vendors', updatedVendor.id, {
           currentPlan: planDef.id,
           current_plan: planDef.id,
+          plan: planDef.id,
+          planId: planDef.id,
+          plan_id: planDef.id,
           planExpiresAt: nextExpiresAt,
           plan_expires_at: nextExpiresAt,
           productLimit: planDef.productLimit,
@@ -12864,13 +12977,22 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       setVendors((prev) =>
         prev.map((v) =>
           v.id === pData.vendorId
-            ? { ...v, currentPlan: planDef.id, planExpiresAt: nextExpiresAt, productLimit: planDef.productLimit }
+            ? {
+                ...v,
+                currentPlan: planDef.id,
+                plan: planDef.id,
+                planExpiresAt: nextExpiresAt,
+                productLimit: planDef.productLimit,
+              }
             : v
         )
       );
       await updateResilient('vendors', pData.vendorId, {
         currentPlan: planDef.id,
         current_plan: planDef.id,
+        plan: planDef.id,
+        planId: planDef.id,
+        plan_id: planDef.id,
         planExpiresAt: nextExpiresAt,
         plan_expires_at: nextExpiresAt,
         productLimit: planDef.productLimit,

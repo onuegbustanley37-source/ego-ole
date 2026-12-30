@@ -121,6 +121,69 @@ export const PUSH_REPEAT_OPTIONS: Array<{ id: PushRepeatFrequency; label: string
   { id: 'weekly', label: 'Weekly' },
 ];
 
+export function stripRedundantPushBranding(raw?: string | null): string {
+  return String(raw || '')
+    .replace(/\b(?:on|at|from|in|via|visit|check)?\s*(?:https?:\/\/)?(?:www\.)?egooleapp\.com\.ng(?:\/[^\s.,!?;:]*)?/gi, '')
+    .replace(/EGO OLE\?/gi, 'EGO OLE')
+    .replace(/\bjust joined\s+(?:the\s+)?EGO OLE(?:\s+app)?\b/gi, 'just joined')
+    .replace(/\bjoined\s+(?:the\s+)?EGO OLE(?:\s+app)?\b/gi, 'joined')
+    .replace(/\b(?:on|from|at|in)\s+(?:the\s+)?EGO OLE\s+app\b/gi, '')
+    .replace(/\bEGO OLE\s+app\b/gi, '')
+    .replace(/\bcompare real prices and buy now(?:\s+on\s+EGO OLE(?:\s+app)?)?!?/gi, '')
+    .replace(/\s+([,!.?;:])/g, '$1')
+    .replace(/([.!?])\s*([.!?])+/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+export function formatPushNotificationTitle(raw?: string | null): string {
+  let cleaned = stripRedundantPushBranding(raw);
+  // Strip any leading repeated "EGO OLE:" / "EGO OLE -" / "EGO OLE" prefixes
+  cleaned = cleaned.replace(/^(?:EGO\s*OLE\s*[:\-–—]?\s*)+/i, '').trim();
+  // Remove stray leading punctuation left behind
+  cleaned = cleaned.replace(/^[:\-–—•|,;.\s]+/, '').trim();
+  if (!cleaned) {
+    return `EGO OLE: ${getLagosGreeting()}, market don open!`;
+  }
+  const full = `EGO OLE: ${cleaned}`;
+  return full.length > 72 ? `${full.slice(0, 69).trimEnd()}...` : full;
+}
+
+export function formatPushNotificationBody(raw?: string | null): string {
+  let cleaned = stripRedundantPushBranding(raw);
+  // Collapse leading greeting sentence when it duplicates the title pattern
+  cleaned = cleaned
+    .replace(/^(?:Good\s+(?:morning|afternoon|evening)[^.!?]*[.!?]\s*)?(?:Market don open[.!?]\s*)/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[,.\-–—\s]+/, '')
+    .trim();
+  if (!cleaned) {
+    return 'Check new price before you buy!';
+  }
+  // Keep body concise so mobile notification banners do not cut it off
+  if (cleaned.length > 120) {
+    const clipped = cleaned.slice(0, 117);
+    const lastSpace = clipped.lastIndexOf(' ');
+    cleaned = `${(lastSpace > 70 ? clipped.slice(0, lastSpace) : clipped).trimEnd()}...`;
+  }
+  return cleaned;
+}
+
+export function isLegacyPushTemplateCopy(title?: string | null, message?: string | null): boolean {
+  const t = String(title || '').trim();
+  const m = String(message || '').trim();
+  if (!t || !/^EGO OLE:\s+/i.test(t)) return true;
+  const combined = `${t} ${m}`;
+  return (
+    /EGO OLE\?/i.test(combined) ||
+    /EGO OLE app/i.test(combined) ||
+    /egooleapp\.com\.ng/i.test(combined) ||
+    /market dey close|market don close|before e close|buy before e close/i.test(combined) ||
+    /compare real prices and buy now/i.test(combined) ||
+    /just joined EGO OLE/i.test(combined)
+  );
+}
+
 export function audienceToStateLabel(audience?: string | null): string {
   const clean = (audience || 'all').trim().toLowerCase();
   if (clean === 'anambra') return 'Anambra';
@@ -270,33 +333,33 @@ export const TIME_BASED_PUSH_TEMPLATES: Record<
 > = {
   morning: {
     id: 'time_morning',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Check fresh farm produce and breakfast deliveries from {{vendor_name}} for {{market_name}}. Compare real prices and buy now on EGO OLE app!',
-    fallbackMessage: '{{greeting}} {{state}}! Market don open on EGO OLE app. Check fresh farm produce and breakfast deliveries. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: {{greeting}}, {{state}} market don open!',
+    message: 'Fresh produce from {{vendor_name}} at {{market_name}}. Know price before you buy!',
+    fallbackMessage: 'Fresh farm produce ready today. Know price before you buy!',
     defaultTime: '07:00',
     tagsLabel: 'Morning / Fresh / Breakfast / Farm Produce',
   },
   afternoon: {
     id: 'time_afternoon',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Enjoy fast delivery and lunch deals for {{product_name}} from {{vendor_name}}. Compare real prices and buy now on EGO OLE app!',
-    fallbackMessage: '{{greeting}} {{state}}! Market don open on EGO OLE app. Enjoy fast delivery, promos and price drops. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: {{greeting}}, {{state}} lunch deals!',
+    message: '{{product_name}} from {{vendor_name}} is live. Know price before you buy!',
+    fallbackMessage: 'Lunch deals and fast delivery live now. Know price before you buy!',
     defaultTime: '13:00',
     tagsLabel: 'Lunch / Delivery / Promo / Price Drop',
   },
   night: {
     id: 'time_night',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Order {{product_name}} tonight from {{vendor_name}} for morning delivery. Compare real prices and buy now on EGO OLE app!',
-    fallbackMessage: '{{greeting}} {{state}}! Market don open on EGO OLE app. Order tonight from trusted vendors for morning delivery. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: {{greeting}}, {{state}} market don open!',
+    message: 'Order {{product_name}} from {{vendor_name}} tonight. Know price before you buy!',
+    fallbackMessage: 'Order tonight for morning delivery. Know price before you buy!',
     defaultTime: '19:00',
     tagsLabel: 'Dinner / Night Food / Night Order / Evening',
   },
 };
 
 export const NIGHT_ORDER_VENDOR_TEMPLATE = {
-  title: 'EGO OLE',
-  message: '{{greeting}} {{state}}! Market don open on EGO OLE app. New order received for {{product_name}}. Confirm and prepare for morning delivery on EGO OLE app!',
+  title: 'EGO OLE: New order don enter!',
+  message: 'Customer wan buy {{product_name}}. Tap to confirm.',
 };
 
 const TIME_PERIOD_KEYWORDS: Record<TimeBasedPushPeriod, string[]> = {
@@ -390,17 +453,18 @@ export function matchesTimePeriodCategory(
   return TIME_PERIOD_KEYWORDS[period].some((kw) => hay.includes(kw));
 }
 
-// All 31 templates rewritten according to prompt instructions:
-// Title = "EGO OLE" for all.
-// Body pattern: {{greeting}} [State/Area]! Market don open on EGO OLE app. [one benefit]. [call to action to buy/order/check prices on EGO OLE app]!
+// All 31 templates follow:
+// Title: "EGO OLE: [greeting/news]" (prefix once only)
+// Body: short, mentions vendor/product, ends with benefit like "Know price before you buy!"
+// No "on EGO OLE app", "just joined EGO OLE app", or website URLs.
 export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
   {
     id: 'tpl_01',
     number: 1,
     category: 'launch_daily',
     categoryLabel: 'A. LAUNCH / DAILY',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Check real prices before you buy today. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: {{greeting}}, {{state}} market don open!',
+    message: 'Check today’s real market prices. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_schedule',
     triggerLabel: 'Manual / Daily Schedule',
@@ -412,8 +476,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 2,
     category: 'launch_daily',
     categoryLabel: 'A. LAUNCH / DAILY',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Shop anytime from {{vendor_name}} for morning delivery. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: {{greeting}}, order anytime!',
+    message: '{{vendor_name}} is open for morning delivery. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Manual / Reminder',
@@ -425,8 +489,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 3,
     category: 'products_prices',
     categoryLabel: 'B. PRODUCTS & PRICES',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. {{vendor_name}} just added {{product_name}} for ₦{{price}}. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: {{greeting}}, new item in {{state}}!',
+    message: '{{vendor_name}} added {{product_name}} (₦{{price}}). Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_event',
     triggerLabel: 'Auto: New Product Added',
@@ -438,8 +502,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 4,
     category: 'products_prices',
     categoryLabel: 'B. PRODUCTS & PRICES',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. {{product_name}} price dropped to ₦{{price}} at {{vendor_name}} for {{market_name}}. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Price don drop!',
+    message: '{{product_name}} is now ₦{{price}} at {{vendor_name}}. Check new price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_event',
     triggerLabel: 'Auto: Price Drop',
@@ -451,8 +515,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 5,
     category: 'products_prices',
     categoryLabel: 'B. PRODUCTS & PRICES',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. {{vendor_name}} opened a new stall at {{market_name}}. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: New stall open in {{state}}!',
+    message: '{{vendor_name}} opened at {{market_name}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_event',
     triggerLabel: 'Auto: New Stall Opened',
@@ -464,8 +528,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 6,
     category: 'products_prices',
     categoryLabel: 'B. PRODUCTS & PRICES',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Today is traditional market day at {{market_name}}. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Today na market day!',
+    message: '{{market_name}} don open for {{state}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_schedule',
     triggerLabel: 'Auto: Market Day',
@@ -477,8 +541,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 7,
     category: 'products_prices',
     categoryLabel: 'B. PRODUCTS & PRICES',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Discover fresh weekend specials and deals from trusted vendors. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Weekend deals don land!',
+    message: 'Fresh weekend specials live in {{state}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_schedule',
     triggerLabel: 'Auto: Weekend Special',
@@ -490,8 +554,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 8,
     category: 'products_prices',
     categoryLabel: 'B. PRODUCTS & PRICES',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. {{product_name}} from {{vendor_name}} is running low in stock. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Low stock alert!',
+    message: '{{product_name}} at {{vendor_name}} dey finish. Check price before you buy!',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Manual / Stock Alert',
@@ -503,8 +567,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 9,
     category: 'products_prices',
     categoryLabel: 'B. PRODUCTS & PRICES',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. {{vendor_name}} launched a vendor promo for {{product_name}}. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Promo live now!',
+    message: '{{vendor_name}} has a deal on {{product_name}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_event',
     triggerLabel: 'Auto: Vendor Promo',
@@ -516,8 +580,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 10,
     category: 'products_prices',
     categoryLabel: 'B. PRODUCTS & PRICES',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Fresh seasonal {{product_name}} arrived from {{vendor_name}}. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Fresh harvest don enter!',
+    message: 'Fresh {{product_name}} from {{vendor_name}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Manual / Seasonal',
@@ -529,8 +593,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 11,
     category: 'products_prices',
     categoryLabel: 'B. PRODUCTS & PRICES',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Grab fast flash sale discounts on {{product_name}} from {{vendor_name}}. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Flash sale live!',
+    message: 'Price cut on {{product_name}} from {{vendor_name}}. Check new price before you buy!',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Manual / Flash Sale',
@@ -542,8 +606,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 12,
     category: 'products_prices',
     categoryLabel: 'B. PRODUCTS & PRICES',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. {{vendor_name}} joined EGO OLE app. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: {{greeting}}, {{state}} market don open!',
+    message: '{{vendor_name}} just joined for {{state}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_event',
     triggerLabel: 'Auto: New Vendor Joined',
@@ -555,8 +619,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 13,
     category: 'delivery_orders',
     categoryLabel: 'C. DELIVERY & ORDERS',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Fast home delivery is now active for {{vendor_name}} at {{market_name}}. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Fast delivery active!',
+    message: '{{vendor_name}} now delivers from {{market_name}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Manual / Delivery',
@@ -568,8 +632,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 14,
     category: 'delivery_orders',
     categoryLabel: 'C. DELIVERY & ORDERS',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Your delivery from {{vendor_name}} has a minor update. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Delivery update!',
+    message: 'Your order from {{vendor_name}} has a new update. Tap to view.',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Manual / Order Update',
@@ -581,8 +645,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 15,
     category: 'delivery_orders',
     categoryLabel: 'C. DELIVERY & ORDERS',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Your order for {{product_name}} with {{vendor_name}} is confirmed. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Order confirmed!',
+    message: '{{vendor_name}} confirmed {{product_name}}. Tap to view.',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Manual / Order Confirmed',
@@ -594,8 +658,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 16,
     category: 'delivery_orders',
     categoryLabel: 'C. DELIVERY & ORDERS',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Your order from {{vendor_name}} is ready for dispatch. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Order ready for dispatch!',
+    message: '{{vendor_name}} is dispatching your order. Tap to track.',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Manual / Order Ready',
@@ -607,8 +671,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 17,
     category: 'delivery_orders',
     categoryLabel: 'C. DELIVERY & ORDERS',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Your order for {{product_name}} has been successfully delivered. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Order delivered!',
+    message: 'Your order for {{product_name}} has arrived. Tap to confirm.',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Manual / Order Delivered',
@@ -620,8 +684,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 18,
     category: 'delivery_orders',
     categoryLabel: 'C. DELIVERY & ORDERS',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Payment confirmed for {{product_name}} from {{vendor_name}}. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Payment confirmed!',
+    message: 'Payment received for {{product_name}} from {{vendor_name}}. Tap to view.',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Manual / Payment',
@@ -633,8 +697,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 19,
     category: 'services_system',
     categoryLabel: 'D. SERVICES & SYSTEM',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. {{vendor_name}} added a new professional service for booking. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: New service in {{state}}!',
+    message: '{{vendor_name}} listed a new service. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_event',
     triggerLabel: 'Auto: New Service',
@@ -646,8 +710,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 20,
     category: 'services_system',
     categoryLabel: 'D. SERVICES & SYSTEM',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Happy festive celebration across all South East states. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Season greetings, {{state}}!',
+    message: 'Check festive deals near you. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Manual / Holiday',
@@ -659,8 +723,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 21,
     category: 'services_system',
     categoryLabel: 'D. SERVICES & SYSTEM',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Connect with verified vendors across Anambra, Imo, Enugu, Abia, and Ebonyi. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Welcome to live market prices!',
+    message: 'Browse verified stalls across {{state}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Manual / Welcome',
@@ -672,8 +736,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 22,
     category: 'christmas_seasonal',
     categoryLabel: 'E. CHRISTMAS & SEASONAL',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Check Christmas food prices and supplies from trusted vendors. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Christmas Eve market open!',
+    message: 'Festive food prices updated in {{state}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_schedule',
     triggerLabel: 'Seasonal: Christmas Eve',
@@ -685,8 +749,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 23,
     category: 'christmas_seasonal',
     categoryLabel: 'E. CHRISTMAS & SEASONAL',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Wishing everyone a wonderful Christmas celebration. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Merry Christmas, {{state}}!',
+    message: 'Warm wishes and festive deals live today. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_schedule',
     triggerLabel: 'Seasonal: Christmas Day',
@@ -698,8 +762,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 24,
     category: 'christmas_seasonal',
     categoryLabel: 'E. CHRISTMAS & SEASONAL',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Boxing Day price drop deals are live now. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Boxing Day price drop!',
+    message: 'Holiday discounts live in {{state}}. Check new price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_schedule',
     triggerLabel: 'Seasonal: Boxing Day',
@@ -711,8 +775,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 25,
     category: 'christmas_seasonal',
     categoryLabel: 'E. CHRISTMAS & SEASONAL',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Welcome the New Year with verified vendor price lists. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: New Year Eve market deals!',
+    message: 'Fresh prices from verified vendors in {{state}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_schedule',
     triggerLabel: 'Seasonal: New Year Eve',
@@ -724,8 +788,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 26,
     category: 'christmas_seasonal',
     categoryLabel: 'E. CHRISTMAS & SEASONAL',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Happy New Year from EGO OLE app. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Happy New Year, {{state}}!',
+    message: 'Start the year smart. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'auto_schedule',
     triggerLabel: 'Seasonal: New Year Day',
@@ -737,8 +801,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 27,
     category: 'christmas_seasonal',
     categoryLabel: 'E. CHRISTMAS & SEASONAL',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Check Easter food prices and market deals today. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Easter market deals!',
+    message: 'Fresh food prices live in {{state}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Seasonal: Easter',
@@ -750,8 +814,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 28,
     category: 'christmas_seasonal',
     categoryLabel: 'E. CHRISTMAS & SEASONAL',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Fresh harvest produce arrived from local farmers. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Harvest season deals!',
+    message: 'Fresh farm produce in {{state}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Seasonal: Harvest Season',
@@ -763,8 +827,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 29,
     category: 'christmas_seasonal',
     categoryLabel: 'E. CHRISTMAS & SEASONAL',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Back to school foodstuffs and provision deals are available. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Back to school deals!',
+    message: 'Provisions and food prices live in {{state}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Seasonal: Back To School',
@@ -776,8 +840,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 30,
     category: 'christmas_seasonal',
     categoryLabel: 'E. CHRISTMAS & SEASONAL',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Month-end household restocking market deals are live. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Month-end restock deals!',
+    message: 'Compare household prices in {{state}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Seasonal: Month End',
@@ -789,8 +853,8 @@ export const PRELOADED_PUSH_TEMPLATES: PushNotificationTemplate[] = [
     number: 31,
     category: 'christmas_seasonal',
     categoryLabel: 'E. CHRISTMAS & SEASONAL',
-    title: 'EGO OLE',
-    message: '{{greeting}} {{state}}! Market don open on EGO OLE app. Special Sallah food prices and supplies are listed. Compare real prices and buy now on EGO OLE app!',
+    title: 'EGO OLE: Sallah market specials!',
+    message: 'Festive food prices live in {{state}}. Know price before you buy!',
     defaultAudience: 'all',
     triggerType: 'manual',
     triggerLabel: 'Seasonal: Sallah / Ramadan',
@@ -822,15 +886,9 @@ export function buildVendorJoinPushCopy(params: {
   };
   const real = cleanUnsafe(params.realName);
   const rawBrand = cleanUnsafe(params.brandName) || cleanUnsafe(params.stallName);
-  const hasDistinctBrand = Boolean(
-    rawBrand && real && rawBrand.toLowerCase() !== real.toLowerCase()
-  );
-
-  const who = hasDistinctBrand
-    ? `${rawBrand} by ${real}`
-    : real || rawBrand || 'New Vendor';
-  const title = 'EGO OLE';
-  const message = `${getLagosGreeting()} ${loc}! Market don open on EGO OLE app. ${who} just joined EGO OLE app for ${loc}. Compare real prices and buy now on EGO OLE app!`;
+  const who = rawBrand || real || 'New Vendor';
+  const title = formatPushNotificationTitle(`${getLagosGreeting()}, ${loc} market don open!`);
+  const message = formatPushNotificationBody(`${who} just joined for ${loc}. Know price before you buy!`);
   return { title, message };
 }
 
@@ -861,7 +919,9 @@ export function buildNewProductPushCopy(params: {
     'Trusted Vendor';
   const product = (params.productName || '').trim() || 'Fresh Item';
   const priceText = formatPushPrice(params.price);
-  const title = 'EGO OLE';
-  const message = `${getLagosGreeting()} ${loc}! Market don open on EGO OLE app. ${vendorDisp} added ${product} for ₦${priceText}. Compare real prices and buy now on EGO OLE app!`;
+  const title = formatPushNotificationTitle(`${getLagosGreeting()}, new item in ${loc}!`);
+  const message = formatPushNotificationBody(
+    `${vendorDisp} added ${product} (₦${priceText}). Know price before you buy!`
+  );
   return { title, message };
 }

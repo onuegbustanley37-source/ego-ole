@@ -568,16 +568,113 @@ export function parseVendorPlansSnapshotJson(
   }
 }
 
+export function isMeaningfulPlanId(planId?: string | null): boolean {
+  const clean = (planId || '').trim().toLowerCase();
+  return Boolean(clean && clean !== 'free' && clean !== 'none' && clean !== 'null' && clean !== 'undefined');
+}
+
+export interface VendorPlanFallbackSource {
+  plan?: string | null;
+  planId?: string | null;
+  planName?: string | null;
+  planStartedAt?: number | null;
+  planExpiresAt?: number | null;
+}
+
+function findPlanMatch(
+  plans: VendorPlanDefinition[],
+  rawCandidate?: string | null
+): VendorPlanDefinition | undefined {
+  const raw = (rawCandidate || '').trim();
+  if (!raw) return undefined;
+  const rawLower = raw.toLowerCase();
+  const sanitized = sanitizePlanId(raw);
+  return plans.find((p) => {
+    const pid = (p.id || '').trim().toLowerCase();
+    if (pid === rawLower) return true;
+    if (sanitized && sanitizePlanId(p.id) === sanitized) return true;
+    if ((p.name || '').trim().toLowerCase() === rawLower) return true;
+    return false;
+  });
+}
+
 export function getPlanFromCatalog(
   plans: VendorPlanDefinition[] | null | undefined,
   planId?: VendorPlanId | string | null
 ): VendorPlanDefinition {
   const list = plans && plans.length > 0 ? plans : EGO_OLE_PLANS;
-  const matched = list.find((p) => p.id === planId);
+  const matched = findPlanMatch(list, planId);
   if (matched) return matched;
-  const fallbackBuiltIn = EGO_OLE_PLANS.find((p) => p.id === planId);
+  const fallbackBuiltIn = findPlanMatch(EGO_OLE_PLANS, planId);
   if (fallbackBuiltIn) return normalizeVendorPlan(fallbackBuiltIn, fallbackBuiltIn);
   return list[0];
+}
+
+export function resolveBestVendorPlan(options: {
+  vendor?: VendorAccount | null;
+  vendorPlan?: VendorPlanSubscription | null;
+  stall?: VendorPlanFallbackSource | null;
+  fallbackPlanId?: string | null;
+  fallbackPlanName?: string | null;
+  fallbackPlanExpiresAt?: number | null;
+  plansCatalog?: VendorPlanDefinition[] | null;
+}): {
+  planId: VendorPlanId;
+  plan: VendorPlanDefinition;
+  expiresAt: number | null;
+  startedAt: number | null;
+} {
+  const { vendor, vendorPlan, stall, fallbackPlanId, fallbackPlanName, fallbackPlanExpiresAt, plansCatalog } = options;
+  const list = plansCatalog && plansCatalog.length > 0 ? plansCatalog : EGO_OLE_PLANS;
+  const candidates = [
+    vendorPlan?.planId,
+    stall?.planId,
+    stall?.plan,
+    vendor?.currentPlan,
+    vendor?.plan,
+    fallbackPlanId,
+    vendorPlan?.planName,
+    stall?.planName,
+    fallbackPlanName,
+  ]
+    .map((c) => (typeof c === 'string' ? c.trim() : ''))
+    .filter((c) => isMeaningfulPlanId(c));
+
+  let matchedPlan: VendorPlanDefinition | undefined;
+  let chosenId = '';
+  // Prefer an exact/name match on a non-starter plan if any higher-priority candidate matches;
+  // check strictly in priority order so an explicit admin change to 'starter' still wins when saved everywhere.
+  for (const candidate of candidates) {
+    const m = findPlanMatch(list, candidate) || findPlanMatch(EGO_OLE_PLANS, candidate);
+    if (m) {
+      matchedPlan = m;
+      chosenId = m.id;
+      break;
+    }
+  }
+
+  const finalPlan = matchedPlan
+    ? normalizeVendorPlan(matchedPlan, findPlanMatch(EGO_OLE_PLANS, matchedPlan.id) || matchedPlan)
+    : getPlanFromCatalog(list, chosenId || 'starter');
+
+  const validTs = (val: unknown): number | null =>
+    typeof val === 'number' && Number.isFinite(val) && val > 0 ? val : null;
+
+  const expiresAt =
+    validTs(vendorPlan?.planExpiresAt) ||
+    validTs(stall?.planExpiresAt) ||
+    validTs(vendor?.planExpiresAt) ||
+    validTs(fallbackPlanExpiresAt) ||
+    null;
+
+  const startedAt = validTs(stall?.planStartedAt) || null;
+
+  return {
+    planId: finalPlan.id,
+    plan: finalPlan,
+    expiresAt,
+    startedAt,
+  };
 }
 
 export function resolvePlans(overrides?: Partial<PlanPricingOverrides> | null): VendorPlanDefinition[] {
@@ -676,16 +773,17 @@ export function computeVendorPlanStatus(
   vendor: VendorAccount | null | undefined,
   vendorPlan?: VendorPlanSubscription | null,
   nowMs = Date.now(),
-  plansCatalog?: VendorPlanDefinition[] | null
+  plansCatalog?: VendorPlanDefinition[] | null,
+  stallOrFallback?: VendorPlanFallbackSource | null
 ): ComputedVendorPlanStatus {
-  const planId: VendorPlanId = vendor?.currentPlan || vendorPlan?.planId || 'starter';
-  const plan = getPlanFromCatalog(plansCatalog, planId);
-  const rawExpires =
-    typeof vendor?.planExpiresAt === 'number' && vendor.planExpiresAt > 0
-      ? vendor.planExpiresAt
-      : typeof vendorPlan?.planExpiresAt === 'number' && vendorPlan.planExpiresAt > 0
-        ? vendorPlan.planExpiresAt
-        : null;
+  const resolved = resolveBestVendorPlan({
+    vendor,
+    vendorPlan,
+    stall: stallOrFallback,
+    plansCatalog,
+  });
+  const plan = resolved.plan;
+  const rawExpires = resolved.expiresAt;
 
   const graceDays =
     typeof plan.graceDays === 'number' && Number.isFinite(plan.graceDays) && plan.graceDays >= 0

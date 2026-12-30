@@ -1,17 +1,86 @@
 /* EGO OLE Service Worker Push Notification Handler */
+const SW_PUSH_VERSION = 'ego-ole-push-v1.2.9-20261230';
+
+self.addEventListener('install', function () {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', function (event) {
+  event.waitUntil(
+    (async function () {
+      try {
+        if (self.caches && self.caches.keys) {
+          const keys = await self.caches.keys();
+          await Promise.all(
+            keys
+              .filter(function (k) {
+                return k.startsWith('ego-ole-push-') && k !== SW_PUSH_VERSION;
+              })
+              .map(function (k) {
+                return self.caches.delete(k);
+              })
+          );
+        }
+      } catch (_err) {
+        // ignore cache cleanup errors
+      }
+      if (self.clients && self.clients.claim) {
+        await self.clients.claim();
+      }
+    })()
+  );
+});
+
+function getLagosGreetingSw() {
+  const now = new Date();
+  const lagosHour = (now.getUTCHours() + 1) % 24;
+  if (lagosHour >= 5 && lagosHour < 12) return 'Good morning';
+  if (lagosHour >= 12 && lagosHour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function stripRedundantBrandingSw(raw) {
+  return String(raw || '')
+    .replace(/\b(?:on|at|from|in|via|visit|check)?\s*(?:https?:\/\/)?(?:www\.)?egooleapp\.com\.ng(?:\/[^\s.,!?;:]*)?/gi, '')
+    .replace(/EGO OLE\?/gi, 'EGO OLE')
+    .replace(/\bjust joined\s+(?:the\s+)?EGO OLE(?:\s+app)?\b/gi, 'just joined')
+    .replace(/\bjoined\s+(?:the\s+)?EGO OLE(?:\s+app)?\b/gi, 'joined')
+    .replace(/\b(?:on|from|at|in)\s+(?:the\s+)?EGO OLE\s+app\b/gi, '')
+    .replace(/\bEGO OLE\s+app\b/gi, '')
+    .replace(/\bcompare real prices and buy now(?:\s+on\s+EGO OLE(?:\s+app)?)?!?/gi, '')
+    .replace(/\s+([,!.?;:])/g, '$1')
+    .replace(/([.!?])\s*([.!?])+/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 
 function normalizePushTitle(rawTitle) {
-  const cleaned = String(rawTitle || '')
-    .replace(/EGO OLE\?/gi, 'EGO OLE')
-    .trim();
-  return cleaned || 'EGO OLE';
+  let cleaned = stripRedundantBrandingSw(rawTitle);
+  cleaned = cleaned.replace(/^(?:EGO\s*OLE\s*[:\-–—]?\s*)+/i, '').trim();
+  cleaned = cleaned.replace(/^[:\-–—•|,;.\s]+/, '').trim();
+  if (!cleaned) {
+    return 'EGO OLE: ' + getLagosGreetingSw() + ', market don open!';
+  }
+  const full = 'EGO OLE: ' + cleaned;
+  return full.length > 72 ? full.slice(0, 69).trimEnd() + '...' : full;
 }
 
 function normalizePushBody(rawBody) {
-  const cleaned = String(rawBody || '')
-    .replace(/EGO OLE\?/gi, 'EGO OLE')
+  let cleaned = stripRedundantBrandingSw(rawBody);
+  cleaned = cleaned
+    .replace(/^(?:Good\s+(?:morning|afternoon|evening)[^.!?]*[.!?]\s*)?(?:Market don open[.!?]\s*)/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .replace(/^[,.\-–—\s]+/, '')
     .trim();
-  return cleaned || 'Fresh market prices just updated on EGO OLE. Tap to view.';
+  if (!cleaned) {
+    return 'Check new price before you buy!';
+  }
+  if (cleaned.length > 120) {
+    const clipped = cleaned.slice(0, 117);
+    const lastSpace = clipped.lastIndexOf(' ');
+    cleaned = (lastSpace > 70 ? clipped.slice(0, lastSpace) : clipped).trimEnd() + '...';
+  }
+  return cleaned;
 }
 
 function urlBase64ToUint8ArraySw(base64String) {
@@ -70,7 +139,7 @@ self.addEventListener('push', function (event) {
     payload.title ||
       notificationObj.title ||
       payload.heading ||
-      'EGO OLE'
+      ''
   );
 
   const body = normalizePushBody(
@@ -78,16 +147,8 @@ self.addEventListener('push', function (event) {
       payload.message ||
       notificationObj.body ||
       payload.alert ||
-      'Fresh market prices just updated on EGO OLE. Tap to view.'
+      ''
   );
-
-  const icon = '/icon-512.png';
-  const badge = '/icon-512.png';
-
-  const image =
-    payload.image ||
-    notificationObj.image ||
-    undefined;
 
   const targetPath =
     payload.path ||
@@ -107,10 +168,10 @@ self.addEventListener('push', function (event) {
     dataObj.tag ||
     'ego-ole-alert';
 
+  // Single small EGO OLE icon on the left ONLY (no image / largeIcon / badge to prevent double logo)
   const options = {
     body: body,
-    icon: icon,
-    badge: badge,
+    icon: '/icon-512.png',
     tag: tag,
     renotify: true,
     vibrate: [200, 100, 200],
@@ -118,12 +179,9 @@ self.addEventListener('push', function (event) {
       path: targetPath,
       url: targetUrl,
       notificationId: payload.notificationId || dataObj.notificationId || '',
+      swVersion: SW_PUSH_VERSION,
     },
   };
-
-  if (image) {
-    options.image = image;
-  }
 
   event.waitUntil(self.registration.showNotification(title, options));
 });

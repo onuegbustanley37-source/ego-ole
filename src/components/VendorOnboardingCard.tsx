@@ -211,12 +211,16 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
     EMPTY_SOUTH_EAST_DELIVERY_VALUE
   );
 
-  // Step 4: Upload Stall Picture + Optional Payout Bank Details
+  // Step 4: Upload Cover Picture + Profile Picture + Optional Payout Bank Details
   const [stallImage, setStallImage] = useState('');
+  const [stallProfileImage, setStallProfileImage] = useState('');
   const [pendingCropFile, setPendingCropFile] = useState<File | null>(null);
+  const [cropTarget, setCropTarget] = useState<'cover' | 'profile'>('cover');
   const [cropModalOpen, setCropModalOpen] = useState(false);
   const [processingImg, setProcessingImg] = useState(false);
+  const [processingTarget, setProcessingTarget] = useState<'cover' | 'profile' | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const profileFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [payoutBankName, setPayoutBankName] = useState('');
   const [payoutAccountNumber, setPayoutAccountNumber] = useState('');
@@ -539,7 +543,10 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
     setOtherCategorySelected(true);
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileChange = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'cover' | 'profile'
+  ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (isPureBuyer) {
@@ -548,11 +555,13 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
     }
     if (!file) return;
     setError(null);
+    setCropTarget(target);
     setPendingCropFile(file);
     setCropModalOpen(true);
   };
 
   const handleCropComplete = async (croppedFile: File) => {
+    const target = cropTarget;
     setCropModalOpen(false);
     setPendingCropFile(null);
     if (isPureBuyer) {
@@ -560,16 +569,25 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
       return;
     }
     setProcessingImg(true);
+    setProcessingTarget(target);
     setError(null);
     try {
-      const compressed = await compressImageForStorageUpload(croppedFile, 'stall-cover');
+      const compressed = await compressImageForStorageUpload(
+        croppedFile,
+        target === 'profile' ? 'stall-profile' : 'stall-cover'
+      );
       const entityKey = (stallName || phone || name || 'onboarding').trim();
-      const publicUrl = await uploadStallImageToStorage(compressed.blob, entityKey, 'cover');
-      setStallImage(publicUrl);
+      const publicUrl = await uploadStallImageToStorage(compressed.blob, entityKey, target);
+      if (target === 'profile') {
+        setStallProfileImage(publicUrl);
+      } else {
+        setStallImage(publicUrl);
+      }
     } catch (err) {
       setError(formatUploadErrorMessage(err));
     } finally {
       setProcessingImg(false);
+      setProcessingTarget(null);
     }
   };
 
@@ -679,6 +697,8 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         whatTheySell: whatTheySell.trim(),
         categories: finalCategories,
         stallImage: stallImage || undefined,
+        coverImage: stallImage || undefined,
+        profileImage: stallProfileImage || undefined,
         targetAudienceArea: deliveryConfig.targetAudienceArea || undefined,
         offersDelivery: deliveryConfig.offersDelivery,
         deliveryFee: primaryFee,
@@ -773,6 +793,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
     setCustomCategory('');
     setDeliveryConfig(EMPTY_SOUTH_EAST_DELIVERY_VALUE);
     setStallImage('');
+    setStallProfileImage('');
     setPayoutBankName('');
     setPayoutAccountNumber('');
     setPayoutAccountName('');
@@ -796,20 +817,27 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
             : 'mx-auto max-w-7xl px-4 sm:px-6'
       }
     >
-      {/* Hidden Gallery / Camera file input */}
+      {/* Hidden Gallery / Camera file inputs for Cover & Profile */}
       <input
         ref={fileInputRef}
         type="file"
         accept="image/*,.heic,.heif"
         className="sr-only"
-        onChange={handleFileChange}
+        onChange={(e) => handleFileChange(e, 'cover')}
+      />
+      <input
+        ref={profileFileInputRef}
+        type="file"
+        accept="image/*,.heic,.heif"
+        className="sr-only"
+        onChange={(e) => handleFileChange(e, 'profile')}
       />
 
       <ImageCropModal
         isOpen={cropModalOpen}
         file={pendingCropFile}
-        title="Crop Your Stall Picture"
-        initialAspect="4:3"
+        title={cropTarget === 'profile' ? 'Crop Profile Picture' : 'Crop Cover Picture'}
+        initialAspect={cropTarget === 'profile' ? '1:1' : '16:9'}
         onCancel={() => {
           setCropModalOpen(false);
           setPendingCropFile(null);
@@ -1645,78 +1673,106 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                         <div>
                           <p className="text-xs font-extrabold text-[#0A0A0A] flex items-center gap-1.5">
                             <Camera className="h-4 w-4 text-[#D4AF37]" />
-                            4. Upload Stall Picture (Gallery or Camera)
+                            4. Upload Cover Picture &amp; Profile Picture (Optional)
                           </p>
                           <p className="text-xs text-[#555555]">
-                            Show buyers your stall or goods. You can also change this anytime inside My Stall.
+                            Add both your stall banner (Cover Picture) and circular shop logo/avatar (Profile Picture) now. You can update them anytime later.
                           </p>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
-                        <div className="sm:col-span-5">
-                          <div className="aspect-[4/3] w-full rounded-xl border-2 border-dashed border-[#D4AF37] bg-[#F5F5F5] overflow-hidden flex items-center justify-center">
-                            {stallImage ? (
+                      {/* Combined live stall header preview */}
+                      <div className="rounded-xl border border-[#E5E5E5] overflow-hidden bg-[#FFFFFF]">
+                        <div className="relative h-28 sm:h-36 w-full bg-[#0A0A0A]">
+                          {stallImage ? (
+                            <img
+                              src={stallImage}
+                              alt={stallName ? `${stallName} cover` : 'Cover preview'}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-r from-[#0A0A0A] via-[#1B1B1B] to-[#0A0A0A] text-[#D4AF37]/80 text-xs font-bold gap-2">
+                              <Camera className="h-4 w-4" />
+                              <span>No Cover Picture Selected</span>
+                            </div>
+                          )}
+                          <div className="absolute -bottom-8 left-4 h-16 w-16 rounded-full border-4 border-[#FFFFFF] bg-[#0A0A0A] overflow-hidden shadow-md flex items-center justify-center">
+                            {stallProfileImage ? (
                               <img
-                                src={stallImage}
-                                alt={stallName || 'Stall preview'}
+                                src={stallProfileImage}
+                                alt={stallName ? `${stallName} profile` : 'Profile preview'}
                                 className="w-full h-full object-cover"
                               />
                             ) : (
-                              <div className="text-center p-4 space-y-1.5">
-                                <Store className="h-8 w-8 mx-auto text-[#D4AF37]" />
-                                <p className="text-xs font-bold text-[#333333]">
-                                  No Stall Picture Selected Yet
-                                </p>
-                                <p className="text-[11px] text-[#666666]">
-                                  Optional — tap button to pick &amp; crop photo
-                                </p>
-                              </div>
+                              <Store className="h-6 w-6 text-[#D4AF37]" />
                             )}
                           </div>
                         </div>
+                        <div className="pt-10 pb-3 px-4 text-xs space-y-0.5">
+                          <p className="font-extrabold text-[#0A0A0A]">{stallName || 'Your Stall'}</p>
+                          <p className="text-[#444444]">
+                            Owner: <span className="font-bold">{name}</span> ({phone})
+                          </p>
+                          <p className="text-[#444444]">
+                            Location:{' '}
+                            <span className="font-bold">
+                              {marketId === '__unlisted_market__'
+                                ? unlistedMarketName
+                                : marketId === '__home_shop__'
+                                  ? 'Home Shop'
+                                  : marketId === '__online_only__'
+                                    ? 'Online Stall'
+                                    : selectedMarketObj?.name || ''}{' '}
+                              · {effectiveTownName || vendorLga}, {vendorLga}, {vendorState}
+                            </span>
+                          </p>
+                          <p className="text-[#444444]">
+                            Items: <span className="font-bold">{whatTheySell}</span>
+                          </p>
+                        </div>
+                      </div>
 
-                        <div className="sm:col-span-7 space-y-3">
-                          <div className="rounded-xl border border-[#E5E5E5] bg-[#FAFAFA] p-3.5 text-xs space-y-1">
-                            <p className="font-extrabold text-[#0A0A0A]">{stallName || 'Your Stall'}</p>
-                            <p className="text-[#444444]">
-                              Owner: <span className="font-bold">{name}</span> ({phone})
-                            </p>
-                            <p className="text-[#444444]">
-                              Location:{' '}
-                              <span className="font-bold">
-                                {marketId === '__unlisted_market__'
-                                  ? unlistedMarketName
-                                  : marketId === '__home_shop__'
-                                    ? 'Home Shop'
-                                    : marketId === '__online_only__'
-                                      ? 'Online Stall'
-                                      : selectedMarketObj?.name || ''}{' '}
-                                · {effectiveTownName || vendorLga}, {vendorLga}, {vendorState}
-                              </span>
-                            </p>
-                            <p className="text-[#444444]">
-                              Items: <span className="font-bold">{whatTheySell}</span>
-                            </p>
+                      {/* Two separate upload boxes: Cover Picture + Profile Picture */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        {/* Cover Picture Card */}
+                        <div className="rounded-xl border-2 border-dashed border-[#D4AF37] bg-[#FAFAFA] p-3.5 space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <div>
+                              <p className="text-xs font-extrabold text-[#0A0A0A]">Cover Picture (Banner)</p>
+                              <p className="text-[11px] text-[#666666]">Wide shop/goods banner (16:9)</p>
+                            </div>
                           </div>
-
+                          <div className="aspect-[16/9] w-full rounded-lg overflow-hidden bg-[#0A0A0A] flex items-center justify-center border border-[#E5E5E5]">
+                            {stallImage ? (
+                              <img
+                                src={stallImage}
+                                alt="Cover preview"
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="text-center p-2 text-[#D4AF37]/90">
+                                <ImagePlus className="h-6 w-6 mx-auto mb-1" />
+                                <p className="text-[11px] font-bold">No cover yet</p>
+                              </div>
+                            )}
+                          </div>
                           <div className="flex flex-wrap items-center gap-2">
                             <Button
                               type="button"
                               variant="outline"
                               disabled={isPureBuyer || processingImg || submitting}
                               onClick={() => fileInputRef.current?.click()}
-                              className="h-11 px-4 border-2 border-[#0A0A0A] text-[#0A0A0A] font-extrabold"
+                              className="h-10 px-3 border-2 border-[#0A0A0A] text-[#0A0A0A] text-xs font-extrabold"
                             >
                               {stallImage ? (
                                 <>
-                                  <RefreshCw className="h-4 w-4" />
-                                  <span>{processingImg ? 'Processing...' : 'Change Stall Picture'}</span>
+                                  <RefreshCw className="h-3.5 w-3.5" />
+                                  <span>{processingTarget === 'cover' ? 'Uploading...' : 'Change Cover'}</span>
                                 </>
                               ) : (
                                 <>
-                                  <ImagePlus className="h-4 w-4" />
-                                  <span>{processingImg ? 'Processing...' : 'Upload Stall Picture'}</span>
+                                  <ImagePlus className="h-3.5 w-3.5" />
+                                  <span>{processingTarget === 'cover' ? 'Uploading...' : 'Upload Cover Picture'}</span>
                                 </>
                               )}
                             </Button>
@@ -1724,7 +1780,61 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setStallImage('')}
-                                className="inline-flex items-center gap-1 h-11 px-3 rounded-lg border border-[#DC2626] text-xs font-bold text-[#DC2626] hover:bg-[#DC2626]/10 cursor-pointer"
+                                className="inline-flex items-center gap-1 h-10 px-2.5 rounded-lg border border-[#DC2626] text-xs font-bold text-[#DC2626] hover:bg-[#DC2626]/10 cursor-pointer"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Profile Picture Card */}
+                        <div className="rounded-xl border-2 border-dashed border-[#D4AF37] bg-[#FAFAFA] p-3.5 space-y-2.5">
+                          <div>
+                            <p className="text-xs font-extrabold text-[#0A0A0A]">Profile Picture (Logo / Photo)</p>
+                            <p className="text-[11px] text-[#666666]">Square/circular shop logo (1:1)</p>
+                          </div>
+                          <div className="aspect-[16/9] w-full rounded-lg bg-[#0A0A0A] flex items-center justify-center border border-[#E5E5E5]">
+                            <div className="h-20 w-20 rounded-full border-2 border-[#D4AF37] overflow-hidden bg-[#1A1A1A] flex items-center justify-center">
+                              {stallProfileImage ? (
+                                <img
+                                  src={stallProfileImage}
+                                  alt="Profile preview"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div className="text-center text-[#D4AF37]/90">
+                                  <Store className="h-6 w-6 mx-auto" />
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              disabled={isPureBuyer || processingImg || submitting}
+                              onClick={() => profileFileInputRef.current?.click()}
+                              className="h-10 px-3 border-2 border-[#0A0A0A] text-[#0A0A0A] text-xs font-extrabold"
+                            >
+                              {stallProfileImage ? (
+                                <>
+                                  <RefreshCw className="h-3.5 w-3.5" />
+                                  <span>{processingTarget === 'profile' ? 'Uploading...' : 'Change Profile'}</span>
+                                </>
+                              ) : (
+                                <>
+                                  <ImagePlus className="h-3.5 w-3.5" />
+                                  <span>{processingTarget === 'profile' ? 'Uploading...' : 'Upload Profile Picture'}</span>
+                                </>
+                              )}
+                            </Button>
+                            {stallProfileImage && (
+                              <button
+                                type="button"
+                                onClick={() => setStallProfileImage('')}
+                                className="inline-flex items-center gap-1 h-10 px-2.5 rounded-lg border border-[#DC2626] text-xs font-bold text-[#DC2626] hover:bg-[#DC2626]/10 cursor-pointer"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                                 Remove

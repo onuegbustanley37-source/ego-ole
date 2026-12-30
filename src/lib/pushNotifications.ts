@@ -15,7 +15,10 @@ import {
   buildNewProductPushCopy,
   buildVendorJoinPushCopy,
   DEFAULT_AUTO_PUSH_SETTINGS,
+  formatPushNotificationBody,
+  formatPushNotificationTitle,
   getPushTemplateByNumber,
+  isLegacyPushTemplateCopy,
   matchesTimePeriodCategory,
   NIGHT_ORDER_VENDOR_TEMPLATE,
   normalizeMarketTypeLabel,
@@ -148,19 +151,22 @@ export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistrati
           activeUrl.includes('OneSignalSDKWorker') ||
           activeUrl.endsWith('/sw.js') ||
           activeUrl.includes('dev-sw.js') ||
-          activeUrl.endsWith('/sw-push.js')
+          activeUrl.includes('/sw-push.js')
         ) {
+          void existing.update().catch(() => {});
           if (existing.active) return existing;
           const readyReg = await waitForServiceWorkerReady(4000);
           return readyReg || existing;
         }
       }
       const reg = await navigator.serviceWorker.register(scriptUrl, { scope: '/' });
+      void reg.update().catch(() => {});
       const readyReg = await waitForServiceWorkerReady(5000);
       return readyReg || reg;
     } catch {
       try {
-        const reg = await navigator.serviceWorker.register('/sw-push.js', { scope: '/' });
+        const reg = await navigator.serviceWorker.register('/sw-push.js?v=1.2.9', { scope: '/' });
+        void reg.update().catch(() => {});
         const readyReg = await waitForServiceWorkerReady(4000);
         return readyReg || reg;
       } catch {
@@ -982,15 +988,16 @@ export async function showServiceWorkerNotificationPreview(params: {
 
   const canonicalUrl = buildPublicAppUrl(params.url || '/');
   const reg = await ensurePushServiceWorker();
+  const cleanTitle = formatPushNotificationTitle(params.title);
+  const cleanBody = formatPushNotificationBody(params.body);
+  // Single small EGO OLE logo on the left ONLY (no image / largeIcon / badge to prevent double logo)
   const options: NotificationOptions = {
-    body: params.body,
+    body: cleanBody,
     icon: '/icon-512.png',
-    badge: '/icon-512.png',
     tag: params.tag || 'ego-ole-alert',
     data: { url: canonicalUrl },
   };
 
-  const cleanTitle = (params.title || 'EGO OLE').replace(/EGO OLE\?/gi, 'EGO OLE').trim() || 'EGO OLE';
   if (reg && 'showNotification' in reg) {
     try {
       await reg.showNotification(cleanTitle, options);
@@ -1156,11 +1163,10 @@ function normalizePushMessageRow(
       cleanStr(row.category_label ?? payload.category_label) ||
       matchedMeta?.categoryLabel ||
       categoryDefaultLabel(category),
-    title: cleanStr(row.title) || matchedMeta?.title || 'EGO OLE Market Alert',
-    message:
-      cleanStr(row.message ?? row.body) ||
-      matchedMeta?.message ||
-      '',
+    title: formatPushNotificationTitle(cleanStr(row.title) || matchedMeta?.title),
+    message: formatPushNotificationBody(
+      cleanStr(row.message ?? row.body) || matchedMeta?.message || ''
+    ),
     defaultAudience: normalizeAudience(
       row.default_audience ?? row.audience ?? payload.default_audience ?? matchedMeta?.defaultAudience
     ),
@@ -1207,7 +1213,7 @@ export async function fetchAndSeedPushMessages(): Promise<PushNotificationTempla
     }
   }
 
-  // Merge strictly onto the 31 new EGO OLE? templates (tpl_01..tpl_31) so legacy rows never crowd UI
+  // Merge strictly onto the 31 new EGO OLE templates (tpl_01..tpl_31) so legacy rows never crowd UI
   const validIds = new Set(PRELOADED_PUSH_TEMPLATES.map((t) => t.id));
   const normalizedRows = rows
     .map((r, i) => normalizePushMessageRow(r, i))
@@ -1218,21 +1224,22 @@ export async function fetchAndSeedPushMessages(): Promise<PushNotificationTempla
   }
 
   const normMap = new Map(normalizedRows.map((t) => [t.id, t]));
-  const hasClosingPhrase = (text?: string) =>
-    /market dey close|market don close|before e close|buy before e close/i.test(text || '');
 
   return PRELOADED_PUSH_TEMPLATES.map((base) => {
     const saved = normMap.get(base.id);
     if (!saved) return base;
-    const staleClosing = hasClosingPhrase(saved.title) || hasClosingPhrase(saved.message);
-    if (staleClosing) {
-      // Automatically upgrade legacy closing text to 24/7 wording
-      void upsertResilient('push_messages', serializeTemplateToPushMessageRow({ ...base, enabled: saved.enabled })).catch(() => undefined);
+    const isStaleCopy = isLegacyPushTemplateCopy(saved.title, saved.message);
+    if (isStaleCopy) {
+      // Automatically upgrade legacy push copy to the clean "EGO OLE:" format
+      void upsertResilient(
+        'push_messages',
+        serializeTemplateToPushMessageRow({ ...base, enabled: saved.enabled })
+      ).catch(() => undefined);
     }
     return {
       ...base,
-      title: staleClosing ? base.title : saved.title || base.title,
-      message: staleClosing ? base.message : saved.message || base.message,
+      title: isStaleCopy ? base.title : formatPushNotificationTitle(saved.title || base.title),
+      message: isStaleCopy ? base.message : formatPushNotificationBody(saved.message || base.message),
       defaultAudience: saved.defaultAudience || base.defaultAudience,
       enabled: typeof saved.enabled === 'boolean' ? saved.enabled : base.enabled,
       imageUrl: saved.imageUrl || base.imageUrl,
@@ -1280,8 +1287,8 @@ function normalizePushLogRow(row: Record<string, unknown>, index: number): PushL
   return {
     id: cleanStr(row.id) || `log_${index}_${Date.now()}`,
     templateId: cleanStr(row.template_id ?? payload.template_id ?? row.message_id) || undefined,
-    title: (cleanStr(row.title ?? payload.title) || 'EGO OLE').replace(/EGO OLE\?/gi, 'EGO OLE'),
-    message: cleanStr(row.message ?? row.body ?? payload.message) || '',
+    title: formatPushNotificationTitle(cleanStr(row.title ?? payload.title)),
+    message: formatPushNotificationBody(cleanStr(row.message ?? row.body ?? payload.message) || ''),
     audience,
     targetState,
     repeat,
@@ -1617,14 +1624,15 @@ async function dispatchViaApiAndLog(params: {
   let errText: string | undefined;
 
   try {
+    const formattedTitle = formatPushNotificationTitle(params.title);
+    const formattedMessage = formatPushNotificationBody(params.message);
     const payloadBody = JSON.stringify({
-      title: params.title,
-      message: params.message,
-      body: params.message,
+      title: formattedTitle,
+      message: formattedMessage,
+      body: formattedMessage,
       audience: params.audience,
       url: targetUrl,
       targetUrl,
-      imageUrl: params.imageUrl,
       templateId: params.templateId,
       subscriptionIds,
     });
@@ -2354,8 +2362,8 @@ export async function updatePushTemplateApi(params: {
       if (target) {
         const nextTemplate: PushNotificationTemplate = {
           ...target,
-          title: params.title?.trim() || target.title,
-          message: params.message?.trim() || target.message,
+          title: params.title?.trim() ? formatPushNotificationTitle(params.title) : target.title,
+          message: params.message?.trim() ? formatPushNotificationBody(params.message) : target.message,
           enabled: typeof params.enabled === 'boolean' ? params.enabled : target.enabled,
           defaultAudience: params.defaultAudience
             ? normalizeAudience(params.defaultAudience)

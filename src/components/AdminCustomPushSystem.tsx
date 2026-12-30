@@ -299,8 +299,8 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
     setStatusMessage(null);
     try {
       const res = await sendCustomPushNotification({
-        title: 'EGO OLE',
-        message: 'Live push test delivered via OneSignal. Your Auto Push and Broadcast alerts are active.',
+        title: 'EGO OLE: Live market alert test!',
+        message: 'Market price alerts are active. Know price before you buy!',
         audience: 'all',
         url: '/markets',
       });
@@ -488,7 +488,6 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
         title: renderedManualTitle,
         message: renderedManualMessage,
         audience,
-        imageUrl: imageUrl.trim() || undefined,
         templateId: selectedTemplateId || undefined,
         url: targetUrl,
       });
@@ -1597,19 +1596,6 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                         'Your rendered notification preview appears here before sending.'}
                     </p>
                   </div>
-
-                  {imageUrl.trim() && (
-                    <div className="rounded-lg overflow-hidden border border-[#333333] max-h-32 bg-[#0A0A0A]">
-                      <img
-                        src={imageUrl.trim()}
-                        alt="Push Attachment"
-                        className="w-full h-28 object-cover"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLElement).style.display = 'none';
-                        }}
-                      />
-                    </div>
-                  )}
 
                   <div className="pt-1 flex items-center justify-between text-[9px] text-[#888888] border-t border-[#2D2D2D]">
                     <span>Tap opens {targetUrl}</span>

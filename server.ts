@@ -10,6 +10,9 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   audienceToStateLabel,
   DEFAULT_AUTO_PUSH_SETTINGS,
+  formatPushNotificationBody,
+  formatPushNotificationTitle,
+  isLegacyPushTemplateCopy,
   normalizeStateToAudience,
   PRELOADED_PUSH_TEMPLATES,
   renderPushTemplateText,
@@ -565,9 +568,9 @@ const pushStore: PushSystemStore = {
     {
       id: 'hist_launch_init',
       templateId: 'launch_01',
-      title: 'EGO OLE Has Arrived! 📱',
+      title: 'EGO OLE: Market don open!',
       message:
-        'The South East Market Don Enter Your Phone! Real prices, compare before you buy, sell 24/7. Download EGO OLE FREE now: www.egooleapp.com.ng — Know Before You Buy!',
+        'Real prices across South East markets. Compare and know price before you buy!',
       audience: 'all',
       status: 'Sent',
       scheduledFor: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
@@ -581,9 +584,9 @@ const pushStore: PushSystemStore = {
     {
       id: 'hist_daily_summary_init',
       templateId: 'price_09',
-      title: "Good Morning! Today's Market Prices ☀️",
+      title: "EGO OLE: Good morning, today's market prices!",
       message:
-        "Good morning! Garri don drop for Onitsha, Rice don rise small for Enugu. Open EGO OLE now to see today's real prices in your state!",
+        "Garri don drop for Onitsha, rice don change for Enugu. Check new price before you buy!",
       audience: 'all',
       status: 'Sent',
       scheduledFor: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
@@ -613,19 +616,22 @@ function loadPushStore() {
           };
         }
         if (Array.isArray(parsed.templates) && parsed.templates.length > 0) {
-          // Keep only the 31 new 24/7 EGO OLE? templates (tpl_01..tpl_31), preserving enabled toggles
+          // Keep only the 31 new 24/7 EGO OLE templates (tpl_01..tpl_31), preserving enabled toggles
           const savedMap = new Map<string, PushTemplateItem>(
             parsed.templates.map((t: PushTemplateItem) => [t.id, t])
           );
-          const hasClosingPhrase = (txt?: string) =>
-            /market dey close|market don close|before e close|buy before e close/i.test(txt || '');
           pushStore.templates = DEFAULT_SERVER_TEMPLATES.map((base) => {
             const saved = savedMap.get(base.id);
             if (!saved) return base;
-            const stale = hasClosingPhrase(saved.title) || hasClosingPhrase(saved.message);
+            const stale = isLegacyPushTemplateCopy(saved.title, saved.message);
             return stale
               ? { ...base, enabled: typeof saved.enabled === 'boolean' ? saved.enabled : base.enabled }
-              : { ...base, ...saved };
+              : {
+                  ...base,
+                  ...saved,
+                  title: formatPushNotificationTitle(saved.title),
+                  message: formatPushNotificationBody(saved.message),
+                };
           });
         }
         if (parsed.autoSettings && typeof parsed.autoSettings === 'object') {
@@ -721,16 +727,11 @@ function matchSubscriberTarget(
 }
 
 function normalizePushTitle(raw?: string | null): string {
-  const cleaned = String(raw || '')
-    .replace(/EGO OLE\?/gi, 'EGO OLE')
-    .trim();
-  return cleaned || 'EGO OLE';
+  return formatPushNotificationTitle(raw);
 }
 
 function normalizePushMessage(raw?: string | null): string {
-  return String(raw || '')
-    .replace(/EGO OLE\?/gi, 'EGO OLE')
-    .trim();
+  return formatPushNotificationBody(raw);
 }
 
 async function dispatchPushToAudience(params: {
@@ -770,20 +771,15 @@ async function dispatchPushToAudience(params: {
     Boolean(osRestKey);
   if (hasOneSignal) {
     try {
+      // Single small EGO OLE icon on the left ONLY (no large_icon / chrome_web_badge / big_picture / chrome_web_image)
       const osBody: Record<string, unknown> = {
         app_id: osAppId,
         headings: { en: cleanTitle },
         contents: { en: cleanMessage },
-        large_icon: `${PUBLIC_APP_URL}/icon-512.png`,
         chrome_web_icon: `${PUBLIC_APP_URL}/icon-512.png`,
-        chrome_web_badge: `${PUBLIC_APP_URL}/icon-512.png`,
         firefox_icon: `${PUBLIC_APP_URL}/icon-512.png`,
         url: targetUrl,
       };
-      if (params.imageUrl && params.imageUrl.trim().startsWith('http')) {
-        osBody.big_picture = params.imageUrl.trim();
-        osBody.chrome_web_image = params.imageUrl.trim();
-      }
 
       if (aud === 'all') {
         osBody.included_segments = ['Subscribed Users', 'Total Subscriptions'];
@@ -853,12 +849,11 @@ async function dispatchPushToAudience(params: {
   const eligibleWebPush = matchingWebSubs.length;
 
   if (webPushClient && runtimeVapidKeys.publicKey && matchingWebSubs.length > 0) {
+    // Single small EGO OLE icon on the left ONLY (no badge / image / largeIcon)
     const webPushPayload = JSON.stringify({
       title: cleanTitle,
       body: cleanMessage,
       icon: '/icon-512.png',
-      badge: '/icon-512.png',
-      image: params.imageUrl,
       path: relPath,
       url: targetUrl,
       tag,
@@ -1495,8 +1490,8 @@ async function startServer() {
             ? 'buyers'
             : 'all';
       void dispatchPushToAudience({
-        title: cleanTitle,
-        message: cleanMessage,
+        title: normalizePushTitle(cleanTitle),
+        message: normalizePushMessage(cleanMessage),
         audience: pushAudience,
         url: linkUrl || '/notifications',
         tag: payloadObj.dedupeKey || payloadObj.id,
@@ -2021,12 +2016,11 @@ async function startServer() {
         return true;
       });
 
+      // Single small EGO OLE icon on the left ONLY (no badge / image / largeIcon)
       const webPushPayload = JSON.stringify({
         title,
         body: message,
         icon: '/icon-512.png',
-        badge: '/icon-512.png',
-        image,
         path: relPath,
         url: targetUrl,
         tag,
@@ -2085,13 +2079,12 @@ async function startServer() {
         const osPlayerIds = targetedSubs
           .filter((s) => s.provider === 'onesignal' && s.token)
           .map((s) => s.token);
+        // Single small EGO OLE icon on the left ONLY (no large_icon / chrome_web_badge / big_picture / chrome_web_image)
         const osBody: Record<string, unknown> = {
           app_id: osAppIdSend,
           headings: { en: title },
           contents: { en: message },
-          large_icon: `${PUBLIC_APP_URL}/icon-512.png`,
           chrome_web_icon: `${PUBLIC_APP_URL}/icon-512.png`,
-          chrome_web_badge: `${PUBLIC_APP_URL}/icon-512.png`,
           firefox_icon: `${PUBLIC_APP_URL}/icon-512.png`,
           url: targetUrl,
         };
@@ -2196,23 +2189,18 @@ async function startServer() {
         return;
       }
 
+      // Single small EGO OLE icon on the left ONLY (no large_icon / chrome_web_badge / big_picture / chrome_web_image)
       const osPayload: Record<string, unknown> = {
         app_id: onesignalAppId,
         target_channel: 'push',
         headings: { en: title },
         contents: { en: message },
-        large_icon: `${PUBLIC_APP_URL}/icon-512.png`,
         chrome_web_icon: `${PUBLIC_APP_URL}/icon-512.png`,
-        chrome_web_badge: `${PUBLIC_APP_URL}/icon-512.png`,
         firefox_icon: `${PUBLIC_APP_URL}/icon-512.png`,
         url: targetUrl,
         priority: 10,
         ttl: 259200,
       };
-      if (imageUrl) {
-        osPayload.big_picture = imageUrl;
-        osPayload.chrome_web_image = imageUrl;
-      }
       if (subscriptionIds.length > 0) {
         osPayload.include_subscription_ids = subscriptionIds;
       } else if (audience === 'buyers') {
@@ -2339,13 +2327,12 @@ async function startServer() {
   app.post('/api/push/custom-send', async (req: Request, res: Response) => {
     try {
       const body = (req.body || {}) as Record<string, unknown>;
-      const title = typeof body.title === 'string' ? body.title.trim().slice(0, 140) : '';
-      const message = typeof body.message === 'string' ? body.message.trim().slice(0, 500) : '';
+      const rawTitle = typeof body.title === 'string' ? body.title.trim().slice(0, 140) : '';
+      const rawMessage = typeof body.message === 'string' ? body.message.trim().slice(0, 500) : '';
+      const title = rawTitle ? normalizePushTitle(rawTitle) : '';
+      const message = rawMessage ? normalizePushMessage(rawMessage) : '';
       const audience = typeof body.audience === 'string' ? body.audience.trim().toLowerCase() : 'all';
-      const imageUrl =
-        typeof body.imageUrl === 'string' && body.imageUrl.trim().startsWith('http')
-          ? body.imageUrl.trim().slice(0, 500)
-          : undefined;
+      const imageUrl = undefined;
       const templateId = typeof body.templateId === 'string' ? body.templateId.trim() : undefined;
       const targetVendorId =
         typeof body.targetVendorId === 'string' && body.targetVendorId.trim()
@@ -4523,8 +4510,8 @@ async function startServer() {
       if (explicitOwnerId || explicitVendorId) {
         try {
           const pushRes = await dispatchPushToAudience({
-            title: 'EGO OLE Security Code',
-            message: `Your one-time login code is ${code}. Expires in 10 minutes. Never share this code with anybody.`,
+            title: 'EGO OLE: Security code',
+            message: `Your one-time login code is ${code}. Expires in 10 minutes. Never share it.`,
             url: role === 'admin' ? '/admin' : '/vendor',
             audience: explicitVendorId ? 'vendor' : 'buyer',
             targetVendorId: explicitVendorId || undefined,
