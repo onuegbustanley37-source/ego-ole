@@ -79,6 +79,10 @@ export const ITEM_CATEGORIES: ItemCategory[] = [
   'Building Materials',
   'Electronics',
   'Livestock',
+  'Furniture',
+  'Home Decor',
+  'Beauty',
+  'Services',
 ];
 
 export const STATE_LGAS: Record<SEState, string[]> = {

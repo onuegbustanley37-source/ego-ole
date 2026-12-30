@@ -322,19 +322,19 @@ export interface SubmitVendorOnboardingPayload {
   stallImage?: string;
   targetAudienceArea?: DeliveryCoverageLevel;
   offersDelivery?: boolean;
-  deliveryFee?: number;
+  deliveryFee?: number | null;
   deliveryAreas?: string;
   estimatedDeliveryTime?: string;
   deliveryInMarketEnabled?: boolean;
-  deliveryInMarketFee?: number;
+  deliveryInMarketFee?: number | null;
   deliveryInTownEnabled?: boolean;
-  deliveryInTownFee?: number;
+  deliveryInTownFee?: number | null;
   deliveryInLgaEnabled?: boolean;
-  deliveryInLgaFee?: number;
+  deliveryInLgaFee?: number | null;
   deliveryInStateEnabled?: boolean;
-  deliveryInStateFee?: number;
+  deliveryInStateFee?: number | null;
   deliveryOtherSEEnabled?: boolean;
-  deliveryOtherSEFee?: number;
+  deliveryOtherSEFee?: number | null;
   deliveryNote?: string;
   mode?: 'vendor' | 'admin';
   allowExistingVendor?: boolean;
@@ -598,19 +598,19 @@ interface MarketContextValue {
     pickupAvailable?: boolean;
     pickupLocation?: string;
     offersDelivery?: boolean;
-    deliveryFee?: number;
+    deliveryFee?: number | null;
     deliveryAreas?: string;
     estimatedDeliveryTime?: string;
     deliveryInMarketEnabled?: boolean;
-    deliveryInMarketFee?: number;
+    deliveryInMarketFee?: number | null;
     deliveryInTownEnabled?: boolean;
-    deliveryInTownFee?: number;
+    deliveryInTownFee?: number | null;
     deliveryInLgaEnabled?: boolean;
-    deliveryInLgaFee?: number;
+    deliveryInLgaFee?: number | null;
     deliveryInStateEnabled?: boolean;
-    deliveryInStateFee?: number;
+    deliveryInStateFee?: number | null;
     deliveryOtherSEEnabled?: boolean;
-    deliveryOtherSEFee?: number;
+    deliveryOtherSEFee?: number | null;
     deliveryNote?: string;
     unlistedMarket?: {
       name: string;
@@ -6958,19 +6958,19 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
       pickupAvailable?: boolean;
       pickupLocation?: string;
       offersDelivery?: boolean;
-      deliveryFee?: number;
+      deliveryFee?: number | null;
       deliveryAreas?: string;
       estimatedDeliveryTime?: string;
       deliveryInMarketEnabled?: boolean;
-      deliveryInMarketFee?: number;
+      deliveryInMarketFee?: number | null;
       deliveryInTownEnabled?: boolean;
-      deliveryInTownFee?: number;
+      deliveryInTownFee?: number | null;
       deliveryInLgaEnabled?: boolean;
-      deliveryInLgaFee?: number;
+      deliveryInLgaFee?: number | null;
       deliveryInStateEnabled?: boolean;
-      deliveryInStateFee?: number;
+      deliveryInStateFee?: number | null;
       deliveryOtherSEEnabled?: boolean;
-      deliveryOtherSEFee?: number;
+      deliveryOtherSEFee?: number | null;
       deliveryNote?: string;
       unlistedMarket?: {
         name: string;
@@ -7378,10 +7378,11 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ? payload.openingHours.trim().slice(0, 120) || undefined
             : existing?.openingHours,
         description: (payload.description || '').trim().slice(0, 500),
-        categories:
-          Array.isArray(payload.categories) && payload.categories.length > 0
-            ? payload.categories.map((c) => categoryDirectory.resolveEffectiveCategory(c))
-            : ['Foodstuff'],
+        categories: Array.isArray(payload.categories)
+          ? payload.categories
+              .map((c) => categoryDirectory.resolveEffectiveCategory(String(c).trim()))
+              .filter(Boolean)
+          : [],
         approvalStatus: isAdminSaving
           ? existing?.approvalStatus || 'approved'
           : existing?.approvalStatus === 'rejected'
@@ -7409,8 +7410,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               ),
         deliveryFee:
           payload.deliveryFee !== undefined
-            ? Math.max(0, Math.round(Number(payload.deliveryFee) || 0))
-            : existing?.deliveryFee,
+            ? payload.deliveryFee === null
+              ? null
+              : Math.max(0, Math.round(Number(payload.deliveryFee) || 0))
+            : existing?.deliveryFee ?? null,
         deliveryAreas:
           payload.deliveryAreas !== undefined
             ? payload.deliveryAreas.trim() || undefined
@@ -7420,7 +7423,10 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
             ? payload.estimatedDeliveryTime.trim() || undefined
             : existing?.estimatedDeliveryTime,
         deliveryInMarketEnabled: Boolean(payload.deliveryInMarketEnabled),
-        deliveryInMarketFee: Math.max(0, Math.round(Number(payload.deliveryInMarketFee) || 0)),
+        deliveryInMarketFee:
+          payload.deliveryInMarketFee === null || payload.deliveryInMarketFee === undefined
+            ? null
+            : Math.max(0, Math.round(Number(payload.deliveryInMarketFee) || 0)),
         deliveryInTownEnabled: Boolean(
           payload.deliveryInTownEnabled ??
             (payload.offersDelivery &&
@@ -7429,13 +7435,28 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
               !payload.deliveryInStateEnabled &&
               !payload.deliveryOtherSEEnabled)
         ),
-        deliveryInTownFee: Math.max(0, Math.round(Number(payload.deliveryInTownFee ?? payload.deliveryFee) || 0)),
+        deliveryInTownFee: (() => {
+          const raw =
+            payload.deliveryInTownFee !== undefined ? payload.deliveryInTownFee : payload.deliveryFee;
+          return raw === null || raw === undefined
+            ? null
+            : Math.max(0, Math.round(Number(raw) || 0));
+        })(),
         deliveryInLgaEnabled: Boolean(payload.deliveryInLgaEnabled),
-        deliveryInLgaFee: Math.max(0, Math.round(Number(payload.deliveryInLgaFee) || 0)),
+        deliveryInLgaFee:
+          payload.deliveryInLgaFee === null || payload.deliveryInLgaFee === undefined
+            ? null
+            : Math.max(0, Math.round(Number(payload.deliveryInLgaFee) || 0)),
         deliveryInStateEnabled: Boolean(payload.deliveryInStateEnabled),
-        deliveryInStateFee: Math.max(0, Math.round(Number(payload.deliveryInStateFee) || 0)),
+        deliveryInStateFee:
+          payload.deliveryInStateFee === null || payload.deliveryInStateFee === undefined
+            ? null
+            : Math.max(0, Math.round(Number(payload.deliveryInStateFee) || 0)),
         deliveryOtherSEEnabled: Boolean(payload.deliveryOtherSEEnabled),
-        deliveryOtherSEFee: Math.max(0, Math.round(Number(payload.deliveryOtherSEFee) || 0)),
+        deliveryOtherSEFee:
+          payload.deliveryOtherSEFee === null || payload.deliveryOtherSEFee === undefined
+            ? null
+            : Math.max(0, Math.round(Number(payload.deliveryOtherSEFee) || 0)),
         deliveryNote: payload.deliveryNote?.trim() || '',
         status: isAdminSaving
           ? existing?.status || 'active'
@@ -9519,27 +9540,47 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         isHomeBased: isHomeOnboarding,
         image: payload.stallImage || '/src/assets/images/stall_foodstuff_grains_1796057905689.jpg',
         description: cleanWhat,
-        categories: payload.categories && payload.categories.length > 0 ? payload.categories : ['Foodstuff'],
+        categories: Array.isArray(payload.categories)
+          ? payload.categories.map((c) => String(c).trim()).filter(Boolean)
+          : [],
         targetAudienceArea: payload.targetAudienceArea,
         pickupAvailable: true,
         pickupLocation: resolvedOnboardingMarketName,
         offersDelivery: onboardingOffersDelivery,
-        deliveryFee:
-          payload.deliveryFee !== undefined
-            ? Math.max(0, Math.round(Number(payload.deliveryFee) || 0))
-            : Math.max(0, Math.round(Number(payload.deliveryInTownFee) || 0)),
+        deliveryFee: (() => {
+          const raw =
+            payload.deliveryFee !== undefined ? payload.deliveryFee : payload.deliveryInTownFee;
+          return raw === null || raw === undefined
+            ? null
+            : Math.max(0, Math.round(Number(raw) || 0));
+        })(),
         deliveryAreas: payload.deliveryAreas?.trim() || undefined,
         estimatedDeliveryTime: payload.estimatedDeliveryTime?.trim() || undefined,
         deliveryInMarketEnabled: Boolean(payload.deliveryInMarketEnabled),
-        deliveryInMarketFee: Math.max(0, Math.round(Number(payload.deliveryInMarketFee) || 0)),
+        deliveryInMarketFee:
+          payload.deliveryInMarketFee === null || payload.deliveryInMarketFee === undefined
+            ? null
+            : Math.max(0, Math.round(Number(payload.deliveryInMarketFee) || 0)),
         deliveryInTownEnabled: Boolean(payload.deliveryInTownEnabled),
-        deliveryInTownFee: Math.max(0, Math.round(Number(payload.deliveryInTownFee) || 0)),
+        deliveryInTownFee:
+          payload.deliveryInTownFee === null || payload.deliveryInTownFee === undefined
+            ? null
+            : Math.max(0, Math.round(Number(payload.deliveryInTownFee) || 0)),
         deliveryInLgaEnabled: Boolean(payload.deliveryInLgaEnabled),
-        deliveryInLgaFee: Math.max(0, Math.round(Number(payload.deliveryInLgaFee) || 0)),
+        deliveryInLgaFee:
+          payload.deliveryInLgaFee === null || payload.deliveryInLgaFee === undefined
+            ? null
+            : Math.max(0, Math.round(Number(payload.deliveryInLgaFee) || 0)),
         deliveryInStateEnabled: Boolean(payload.deliveryInStateEnabled),
-        deliveryInStateFee: Math.max(0, Math.round(Number(payload.deliveryInStateFee) || 0)),
+        deliveryInStateFee:
+          payload.deliveryInStateFee === null || payload.deliveryInStateFee === undefined
+            ? null
+            : Math.max(0, Math.round(Number(payload.deliveryInStateFee) || 0)),
         deliveryOtherSEEnabled: Boolean(payload.deliveryOtherSEEnabled),
-        deliveryOtherSEFee: Math.max(0, Math.round(Number(payload.deliveryOtherSEFee) || 0)),
+        deliveryOtherSEFee:
+          payload.deliveryOtherSEFee === null || payload.deliveryOtherSEFee === undefined
+            ? null
+            : Math.max(0, Math.round(Number(payload.deliveryOtherSEFee) || 0)),
         deliveryNote: payload.deliveryNote?.trim() || '',
         ...(anyBankFieldFilled
           ? {

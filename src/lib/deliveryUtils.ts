@@ -69,18 +69,18 @@ export interface ResolvedStallDeliveryConfig {
   pickupAvailable: boolean;
   pickupLocation: string;
   deliveryInMarketEnabled: boolean;
-  deliveryInMarketFee: number;
+  deliveryInMarketFee: number | null;
   deliveryInTownEnabled: boolean;
-  deliveryInTownFee: number;
+  deliveryInTownFee: number | null;
   deliveryInLgaEnabled: boolean;
-  deliveryInLgaFee: number;
+  deliveryInLgaFee: number | null;
   deliveryInStateEnabled: boolean;
-  deliveryInStateFee: number;
+  deliveryInStateFee: number | null;
   deliveryOtherSEEnabled: boolean;
-  deliveryOtherSEFee: number;
+  deliveryOtherSEFee: number | null;
   deliveryNote: string;
   offersDelivery: boolean;
-  deliveryFee: number;
+  deliveryFee: number | null;
   deliveryAreas: string;
   estimatedDeliveryTime: string;
 }
@@ -113,7 +113,7 @@ export interface DeliveryOptionChoice {
   type: OrderDeliveryType;
   label: string;
   shortLabel: string;
-  fee: number;
+  fee: number | null;
   description: string;
 }
 
@@ -151,19 +151,25 @@ export function resolveStallDeliveryConfig(stall: Stall): ResolvedStallDeliveryC
     vendorTown
   ).trim();
 
+  const toOptionalFee = (raw: unknown): number | null => {
+    if (raw === null || raw === undefined || raw === '') return null;
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || parsed < 0) return null;
+    return Math.round(parsed);
+  };
+
   const deliveryInMarketEnabled = Boolean(stall.deliveryInMarketEnabled);
-  const deliveryInMarketFee = Math.max(0, Math.round(Number(stall.deliveryInMarketFee) || 0));
+  const deliveryInMarketFee = toOptionalFee(stall.deliveryInMarketFee);
   const deliveryInTownEnabled = Boolean(stall.deliveryInTownEnabled);
-  const deliveryInTownFee = Math.max(
-    0,
-    Math.round(Number(stall.deliveryInTownFee ?? stall.deliveryFee) || 0)
+  const deliveryInTownFee = toOptionalFee(
+    stall.deliveryInTownFee !== undefined ? stall.deliveryInTownFee : stall.deliveryFee
   );
   const deliveryInLgaEnabled = Boolean(stall.deliveryInLgaEnabled);
-  const deliveryInLgaFee = Math.max(0, Math.round(Number(stall.deliveryInLgaFee) || 0));
+  const deliveryInLgaFee = toOptionalFee(stall.deliveryInLgaFee);
   const deliveryInStateEnabled = Boolean(stall.deliveryInStateEnabled);
-  const deliveryInStateFee = Math.max(0, Math.round(Number(stall.deliveryInStateFee) || 0));
+  const deliveryInStateFee = toOptionalFee(stall.deliveryInStateFee);
   const deliveryOtherSEEnabled = Boolean(stall.deliveryOtherSEEnabled);
-  const deliveryOtherSEFee = Math.max(0, Math.round(Number(stall.deliveryOtherSEFee) || 0));
+  const deliveryOtherSEFee = toOptionalFee(stall.deliveryOtherSEFee);
 
   const anySpecificTier =
     deliveryInMarketEnabled ||
@@ -182,16 +188,12 @@ export function resolveStallDeliveryConfig(stall: Stall): ResolvedStallDeliveryC
     deliveryInStateEnabled,
     deliveryOtherSEEnabled,
   });
-  const deliveryFee = Math.max(
-    0,
-    Math.round(
-      Number(
-        stall.deliveryFee ??
-          (deliveryInMarketEnabled ? deliveryInMarketFee : undefined) ??
-          stall.deliveryInTownFee
-      ) || 0
-    )
-  );
+  const deliveryFee =
+    stall.deliveryFee !== undefined
+      ? toOptionalFee(stall.deliveryFee)
+      : deliveryInMarketEnabled && deliveryInMarketFee !== null
+        ? deliveryInMarketFee
+        : deliveryInTownFee;
   const deliveryAreas = (stall.deliveryAreas || '').trim();
   const estimatedDeliveryTime = (stall.estimatedDeliveryTime || '').trim();
 
@@ -237,10 +239,13 @@ export function getAvailableDeliveryOptions(stall: Stall): DeliveryOptionChoice[
     });
   }
 
+  const formatFeePart = (fee: number | null): string =>
+    fee === null ? 'Delivery: Discuss with seller' : `₦${fee.toLocaleString()}`;
+
   if (cfg.deliveryInMarketEnabled) {
     options.push({
       type: 'in_market',
-      label: `My Market (${cfg.vendorMarket}): ₦${cfg.deliveryInMarketFee.toLocaleString()}`,
+      label: `My Market (${cfg.vendorMarket}): ${formatFeePart(cfg.deliveryInMarketFee)}`,
       shortLabel: `Inside ${cfg.vendorMarket}`,
       fee: cfg.deliveryInMarketFee,
       description: `Delivery inside ${cfg.vendorMarket}`,
@@ -250,7 +255,7 @@ export function getAvailableDeliveryOptions(stall: Stall): DeliveryOptionChoice[
   if (cfg.deliveryInTownEnabled) {
     options.push({
       type: 'in_town',
-      label: `My Town (${cfg.vendorTown}): ₦${cfg.deliveryInTownFee.toLocaleString()}`,
+      label: `My Town (${cfg.vendorTown}): ${formatFeePart(cfg.deliveryInTownFee)}`,
       shortLabel: `Delivery in ${cfg.vendorTown}`,
       fee: cfg.deliveryInTownFee,
       description: `Local rider delivery inside ${cfg.vendorTown}`,
@@ -260,7 +265,7 @@ export function getAvailableDeliveryOptions(stall: Stall): DeliveryOptionChoice[
   if (cfg.deliveryInLgaEnabled) {
     options.push({
       type: 'in_lga',
-      label: `My LGA (${cfg.vendorLga}): ₦${cfg.deliveryInLgaFee.toLocaleString()}`,
+      label: `My LGA (${cfg.vendorLga}): ${formatFeePart(cfg.deliveryInLgaFee)}`,
       shortLabel: `Delivery in ${cfg.vendorLga} LGA`,
       fee: cfg.deliveryInLgaFee,
       description: `Dispatch delivery across ${cfg.vendorLga} LGA`,
@@ -270,7 +275,7 @@ export function getAvailableDeliveryOptions(stall: Stall): DeliveryOptionChoice[
   if (cfg.deliveryInStateEnabled) {
     options.push({
       type: 'in_state',
-      label: `My State (${cfg.vendorState}): ₦${cfg.deliveryInStateFee.toLocaleString()}`,
+      label: `My State (${cfg.vendorState}): ${formatFeePart(cfg.deliveryInStateFee)}`,
       shortLabel: `Delivery in ${cfg.vendorState}`,
       fee: cfg.deliveryInStateFee,
       description: `Dispatch delivery anywhere inside ${cfg.vendorState} State`,
@@ -280,7 +285,7 @@ export function getAvailableDeliveryOptions(stall: Stall): DeliveryOptionChoice[
   if (cfg.deliveryOtherSEEnabled) {
     options.push({
       type: 'other_se_state',
-      label: `All South East: ₦${cfg.deliveryOtherSEFee.toLocaleString()}`,
+      label: `All South East: ${formatFeePart(cfg.deliveryOtherSEFee)}`,
       shortLabel: 'All South East Delivery',
       fee: cfg.deliveryOtherSEFee,
       description: 'Waybill / dispatch across Anambra, Enugu, Imo, Abia & Ebonyi',
@@ -332,11 +337,11 @@ export function formatDeliveryTypeDisplay(
 export function getLowestDeliveryFeeForStall(stall: Stall): number | null {
   const cfg = resolveStallDeliveryConfig(stall);
   const fees: number[] = [];
-  if (cfg.deliveryInMarketEnabled) fees.push(cfg.deliveryInMarketFee);
-  if (cfg.deliveryInTownEnabled) fees.push(cfg.deliveryInTownFee);
-  if (cfg.deliveryInLgaEnabled) fees.push(cfg.deliveryInLgaFee);
-  if (cfg.deliveryInStateEnabled) fees.push(cfg.deliveryInStateFee);
-  if (cfg.deliveryOtherSEEnabled) fees.push(cfg.deliveryOtherSEFee);
+  if (cfg.deliveryInMarketEnabled && cfg.deliveryInMarketFee !== null) fees.push(cfg.deliveryInMarketFee);
+  if (cfg.deliveryInTownEnabled && cfg.deliveryInTownFee !== null) fees.push(cfg.deliveryInTownFee);
+  if (cfg.deliveryInLgaEnabled && cfg.deliveryInLgaFee !== null) fees.push(cfg.deliveryInLgaFee);
+  if (cfg.deliveryInStateEnabled && cfg.deliveryInStateFee !== null) fees.push(cfg.deliveryInStateFee);
+  if (cfg.deliveryOtherSEEnabled && cfg.deliveryOtherSEFee !== null) fees.push(cfg.deliveryOtherSEFee);
   if (fees.length === 0) return null;
   return Math.min(...fees);
 }

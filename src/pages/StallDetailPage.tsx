@@ -800,9 +800,11 @@ export const StallDetailPage: React.FC = () => {
                   {stall.description}
                 </p>
 
-                <p className="text-xs font-semibold text-[#D4AF37]">
-                  Categories: {displayStallCategories.join(' · ')}
-                </p>
+                {displayStallCategories.length > 0 && (
+                  <p className="text-xs font-semibold text-[#D4AF37]">
+                    Categories: {displayStallCategories.join(' · ')}
+                  </p>
+                )}
 
                 {/* Delivery & Pickup Options Card */}
                 {(() => {

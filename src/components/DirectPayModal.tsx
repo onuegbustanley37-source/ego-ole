@@ -804,7 +804,11 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                           >
                             <span className="block truncate">{opt.shortLabel}</span>
                             <span className="font-mono text-[10px] font-extrabold text-[#14532D]">
-                              {opt.fee > 0 ? formatNaira(opt.fee) : 'FREE'}
+                              {opt.type !== 'pickup' && opt.fee == null
+                                ? 'Delivery: Discuss with seller'
+                                : (opt.fee ?? 0) > 0
+                                  ? formatNaira(opt.fee!)
+                                  : 'FREE'}
                             </span>
                           </button>
                         );
@@ -812,10 +816,17 @@ export const DirectPayModal: React.FC<DirectPayModalProps> = ({
                     </div>
                   </div>
 
-                  <div className="pt-1.5 border-t border-[#E5E7EB] flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#374151]">
-                      Total Amount
-                    </span>
+                  <div className="pt-1.5 border-t border-[#E5E7EB] flex items-center justify-between gap-2">
+                    <div>
+                      <span className="text-xs font-bold text-[#374151] block">
+                        Total Amount
+                      </span>
+                      {activeDelivery && activeDelivery.type !== 'pickup' && activeDelivery.fee == null && (
+                        <span className="text-[10px] font-semibold text-[#14532D] block">
+                          Delivery: Discuss with seller
+                        </span>
+                      )}
+                    </div>
                     <span className="font-mono text-lg font-extrabold text-[#0A0A0A]">
                       {formatNaira(totalAmount)}
                     </span>

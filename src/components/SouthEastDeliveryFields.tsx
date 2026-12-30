@@ -204,7 +204,7 @@ export const SouthEastDeliveryFields: React.FC<SouthEastDeliveryFieldsProps> = (
         {value.offersDelivery ? (
           <div className="space-y-2.5 pt-1">
             <p className="text-[11px] font-semibold text-emerald-900">
-              Select Delivery Coverage Levels &amp; Delivery Fee (₦) for each:
+              Select Delivery Coverage Levels — Delivery Fee (₦) is optional (leave blank to show &ldquo;Delivery: Discuss with seller&rdquo;):
             </p>
             <div className={compact ? 'space-y-2' : 'space-y-2.5'}>
               {COVERAGE_TIERS.map((tier) => {
@@ -244,7 +244,7 @@ export const SouthEastDeliveryFields: React.FC<SouthEastDeliveryFieldsProps> = (
 
                       <div className="flex items-center gap-1.5 sm:w-44 shrink-0">
                         <span className="text-[11px] font-semibold text-slate-600 whitespace-nowrap">
-                          Fee (₦)
+                          Fee (₦) <span className="font-normal text-slate-400">opt.</span>
                         </span>
                         <input
                           type="number"
@@ -259,7 +259,7 @@ export const SouthEastDeliveryFields: React.FC<SouthEastDeliveryFieldsProps> = (
                               [tier.feeField]: raw,
                             });
                           }}
-                          placeholder={tier.placeholder}
+                          placeholder={`Optional (${tier.placeholder})`}
                           className="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-300 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                         />
                       </div>

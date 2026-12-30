@@ -1862,20 +1862,27 @@ export interface LocalStallCoverageMeta {
   profileImage?: string;
   targetAudienceArea?: DeliveryCoverageLevel;
   offersDelivery?: boolean;
-  deliveryFee?: number;
+  deliveryFee?: number | null;
   deliveryAreas?: string;
   estimatedDeliveryTime?: string;
   deliveryInMarketEnabled?: boolean;
-  deliveryInMarketFee?: number;
+  deliveryInMarketFee?: number | null;
   deliveryInTownEnabled?: boolean;
-  deliveryInTownFee?: number;
+  deliveryInTownFee?: number | null;
   deliveryInLgaEnabled?: boolean;
-  deliveryInLgaFee?: number;
+  deliveryInLgaFee?: number | null;
   deliveryInStateEnabled?: boolean;
-  deliveryInStateFee?: number;
+  deliveryInStateFee?: number | null;
   deliveryOtherSEEnabled?: boolean;
-  deliveryOtherSEFee?: number;
+  deliveryOtherSEFee?: number | null;
   updatedAtMs?: number;
+}
+
+function optionalFeeOrNull(val: unknown): number | null {
+  if (val === null || val === undefined || val === '') return null;
+  const parsed = Number(val);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return Math.round(parsed);
 }
 
 function readLocalStallCoverageMeta(): Record<string, LocalStallCoverageMeta> {
@@ -1905,19 +1912,19 @@ export function writeLocalStallCoverageMeta(stall: Stall): void {
       profileImage: stall.profileImage,
       targetAudienceArea: stall.targetAudienceArea,
       offersDelivery: stall.offersDelivery,
-      deliveryFee: stall.deliveryFee,
+      deliveryFee: optionalFeeOrNull(stall.deliveryFee),
       deliveryAreas: stall.deliveryAreas,
       estimatedDeliveryTime: stall.estimatedDeliveryTime,
       deliveryInMarketEnabled: Boolean(stall.deliveryInMarketEnabled),
-      deliveryInMarketFee: Number(stall.deliveryInMarketFee) || 0,
+      deliveryInMarketFee: optionalFeeOrNull(stall.deliveryInMarketFee),
       deliveryInTownEnabled: Boolean(stall.deliveryInTownEnabled),
-      deliveryInTownFee: Number(stall.deliveryInTownFee) || 0,
+      deliveryInTownFee: optionalFeeOrNull(stall.deliveryInTownFee),
       deliveryInLgaEnabled: Boolean(stall.deliveryInLgaEnabled),
-      deliveryInLgaFee: Number(stall.deliveryInLgaFee) || 0,
+      deliveryInLgaFee: optionalFeeOrNull(stall.deliveryInLgaFee),
       deliveryInStateEnabled: Boolean(stall.deliveryInStateEnabled),
-      deliveryInStateFee: Number(stall.deliveryInStateFee) || 0,
+      deliveryInStateFee: optionalFeeOrNull(stall.deliveryInStateFee),
       deliveryOtherSEEnabled: Boolean(stall.deliveryOtherSEEnabled),
-      deliveryOtherSEFee: Number(stall.deliveryOtherSEFee) || 0,
+      deliveryOtherSEFee: optionalFeeOrNull(stall.deliveryOtherSEFee),
       updatedAtMs: stall.updatedAtMs || Date.now(),
     };
     window.localStorage.setItem(LOCAL_STALL_COVERAGE_META_KEY, JSON.stringify(current));
@@ -2079,41 +2086,41 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
       ? bool(row.deliveryInMarketEnabled ?? row.delivery_in_market_enabled, false)
       : Boolean(localCov?.deliveryInMarketEnabled);
   const deliveryInMarketFee =
-    row.deliveryInMarketFee != null || row.delivery_in_market_fee != null
-      ? num(row.deliveryInMarketFee ?? row.delivery_in_market_fee, 0)
-      : Number(localCov?.deliveryInMarketFee || 0);
+    row.deliveryInMarketFee !== undefined || row.delivery_in_market_fee !== undefined
+      ? optionalFeeOrNull(row.deliveryInMarketFee ?? row.delivery_in_market_fee)
+      : optionalFeeOrNull(localCov?.deliveryInMarketFee);
   const deliveryInLgaEnabled =
     row.deliveryInLgaEnabled != null || row.delivery_in_lga_enabled != null
       ? bool(row.deliveryInLgaEnabled ?? row.delivery_in_lga_enabled, false)
       : Boolean(localCov?.deliveryInLgaEnabled);
   const deliveryInLgaFee =
-    row.deliveryInLgaFee != null || row.delivery_in_lga_fee != null
-      ? num(row.deliveryInLgaFee ?? row.delivery_in_lga_fee, 0)
-      : Number(localCov?.deliveryInLgaFee || 0);
+    row.deliveryInLgaFee !== undefined || row.delivery_in_lga_fee !== undefined
+      ? optionalFeeOrNull(row.deliveryInLgaFee ?? row.delivery_in_lga_fee)
+      : optionalFeeOrNull(localCov?.deliveryInLgaFee);
   const deliveryInTownEnabled =
     row.deliveryInTownEnabled != null || row.delivery_in_town_enabled != null
       ? bool(row.deliveryInTownEnabled ?? row.delivery_in_town_enabled, false)
       : Boolean(localCov?.deliveryInTownEnabled);
   const deliveryInTownFee =
-    row.deliveryInTownFee != null || row.delivery_in_town_fee != null
-      ? num(row.deliveryInTownFee ?? row.delivery_in_town_fee, 0)
-      : Number(localCov?.deliveryInTownFee || 0);
+    row.deliveryInTownFee !== undefined || row.delivery_in_town_fee !== undefined
+      ? optionalFeeOrNull(row.deliveryInTownFee ?? row.delivery_in_town_fee)
+      : optionalFeeOrNull(localCov?.deliveryInTownFee);
   const deliveryInStateEnabled =
     row.deliveryInStateEnabled != null || row.delivery_in_state_enabled != null
       ? bool(row.deliveryInStateEnabled ?? row.delivery_in_state_enabled, false)
       : Boolean(localCov?.deliveryInStateEnabled);
   const deliveryInStateFee =
-    row.deliveryInStateFee != null || row.delivery_in_state_fee != null
-      ? num(row.deliveryInStateFee ?? row.delivery_in_state_fee, 0)
-      : Number(localCov?.deliveryInStateFee || 0);
+    row.deliveryInStateFee !== undefined || row.delivery_in_state_fee !== undefined
+      ? optionalFeeOrNull(row.deliveryInStateFee ?? row.delivery_in_state_fee)
+      : optionalFeeOrNull(localCov?.deliveryInStateFee);
   const deliveryOtherSEEnabled =
     row.deliveryOtherSEEnabled != null || row.delivery_other_se_enabled != null
       ? bool(row.deliveryOtherSEEnabled ?? row.delivery_other_se_enabled, false)
       : Boolean(localCov?.deliveryOtherSEEnabled);
   const deliveryOtherSEFee =
-    row.deliveryOtherSEFee != null || row.delivery_other_se_fee != null
-      ? num(row.deliveryOtherSEFee ?? row.delivery_other_se_fee, 0)
-      : Number(localCov?.deliveryOtherSEFee || 0);
+    row.deliveryOtherSEFee !== undefined || row.delivery_other_se_fee !== undefined
+      ? optionalFeeOrNull(row.deliveryOtherSEFee ?? row.delivery_other_se_fee)
+      : optionalFeeOrNull(localCov?.deliveryOtherSEFee);
   const normalizedOffersDelivery =
     row.offersDelivery != null || row.offers_delivery != null
       ? bool(row.offersDelivery ?? row.offers_delivery, false)
@@ -2157,7 +2164,7 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     customLocation: str(row.customLocation ?? row.custom_location) || (detectedOnline || stallLocationType === 'other' ? resolvedLocation : undefined),
     openingHours: str(row.openingHours ?? row.opening_hours) || localCov?.openingHours || undefined,
     description: row.description !== undefined ? str(row.description) : localCov?.description || '',
-    categories: strArray(row.items ?? row.categories, ['Foodstuff']),
+    categories: strArray(row.items ?? row.categories, []),
     approvalStatus,
     pictureHidden: bool(row.pictureHidden ?? row.picture_hidden, false),
     townOrMarket: resolvedLocation || rawTown || undefined,
@@ -2166,11 +2173,11 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
     pickupLocation: str(row.pickupLocation ?? row.pickup_location) || undefined,
     offersDelivery: normalizedOffersDelivery,
     deliveryFee:
-      row.deliveryFee != null || row.delivery_fee != null
-        ? num(row.deliveryFee ?? row.delivery_fee, 0)
+      row.deliveryFee !== undefined || row.delivery_fee !== undefined
+        ? optionalFeeOrNull(row.deliveryFee ?? row.delivery_fee)
         : localCov?.deliveryFee !== undefined
-          ? Number(localCov.deliveryFee)
-          : deliveryInTownFee || undefined,
+          ? optionalFeeOrNull(localCov.deliveryFee)
+          : deliveryInTownFee,
     deliveryAreas:
       str(row.deliveryAreas ?? row.delivery_areas) ||
       localCov?.deliveryAreas ||
@@ -2222,7 +2229,9 @@ export function normalizeStallRow(row: Record<string, unknown>): Stall {
 export function serializeStallRow(s: Stall): Record<string, unknown> {
   const coverUrl = (s.image || '').trim();
   const profileUrl = (s.profileImage || '').trim();
-  const itemsList = Array.isArray(s.categories) && s.categories.length > 0 ? s.categories : ['Foodstuff'];
+  const itemsList = Array.isArray(s.categories)
+    ? s.categories.map((c) => String(c).trim()).filter(Boolean)
+    : [];
 
   const isOnline = s.stallLocationType === 'online' || s.locationType === 'online_only';
   const isOther = s.stallLocationType === 'other';
@@ -2332,30 +2341,42 @@ export function serializeStallRow(s: Stall): Record<string, unknown> {
     pickup_location: s.pickupLocation || '',
     offersDelivery: Boolean(s.offersDelivery),
     offers_delivery: Boolean(s.offersDelivery),
-    deliveryFee: s.deliveryFee ?? s.deliveryInTownFee ?? 0,
-    delivery_fee: s.deliveryFee ?? s.deliveryInTownFee ?? 0,
+    deliveryFee:
+      s.deliveryFee !== undefined
+        ? optionalFeeOrNull(s.deliveryFee)
+        : optionalFeeOrNull(s.deliveryInTownFee),
+    delivery_fee:
+      s.deliveryFee !== undefined
+        ? optionalFeeOrNull(s.deliveryFee)
+        : optionalFeeOrNull(s.deliveryInTownFee),
     ...(s.deliveryAreas ? { deliveryAreas: s.deliveryAreas, delivery_areas: s.deliveryAreas } : {}),
     ...(s.estimatedDeliveryTime ? { estimatedDeliveryTime: s.estimatedDeliveryTime, estimated_delivery_time: s.estimatedDeliveryTime } : {}),
     deliveryInMarketEnabled: Boolean(s.deliveryInMarketEnabled),
     delivery_in_market_enabled: Boolean(s.deliveryInMarketEnabled),
-    deliveryInMarketFee: s.deliveryInMarketFee || 0,
-    delivery_in_market_fee: s.deliveryInMarketFee || 0,
+    deliveryInMarketFee: optionalFeeOrNull(s.deliveryInMarketFee),
+    delivery_in_market_fee: optionalFeeOrNull(s.deliveryInMarketFee),
     deliveryInTownEnabled: Boolean(s.deliveryInTownEnabled),
     delivery_in_town_enabled: Boolean(s.deliveryInTownEnabled),
-    deliveryInTownFee: s.deliveryInTownFee ?? s.deliveryFee ?? 0,
-    delivery_in_town_fee: s.deliveryInTownFee ?? s.deliveryFee ?? 0,
+    deliveryInTownFee:
+      s.deliveryInTownFee !== undefined
+        ? optionalFeeOrNull(s.deliveryInTownFee)
+        : optionalFeeOrNull(s.deliveryFee),
+    delivery_in_town_fee:
+      s.deliveryInTownFee !== undefined
+        ? optionalFeeOrNull(s.deliveryInTownFee)
+        : optionalFeeOrNull(s.deliveryFee),
     deliveryInLgaEnabled: Boolean(s.deliveryInLgaEnabled),
     delivery_in_lga_enabled: Boolean(s.deliveryInLgaEnabled),
-    deliveryInLgaFee: s.deliveryInLgaFee || 0,
-    delivery_in_lga_fee: s.deliveryInLgaFee || 0,
+    deliveryInLgaFee: optionalFeeOrNull(s.deliveryInLgaFee),
+    delivery_in_lga_fee: optionalFeeOrNull(s.deliveryInLgaFee),
     deliveryInStateEnabled: Boolean(s.deliveryInStateEnabled),
     delivery_in_state_enabled: Boolean(s.deliveryInStateEnabled),
-    deliveryInStateFee: s.deliveryInStateFee || 0,
-    delivery_in_state_fee: s.deliveryInStateFee || 0,
+    deliveryInStateFee: optionalFeeOrNull(s.deliveryInStateFee),
+    delivery_in_state_fee: optionalFeeOrNull(s.deliveryInStateFee),
     deliveryOtherSEEnabled: Boolean(s.deliveryOtherSEEnabled),
     delivery_other_se_enabled: Boolean(s.deliveryOtherSEEnabled),
-    deliveryOtherSEFee: s.deliveryOtherSEFee || 0,
-    delivery_other_se_fee: s.deliveryOtherSEFee || 0,
+    deliveryOtherSEFee: optionalFeeOrNull(s.deliveryOtherSEFee),
+    delivery_other_se_fee: optionalFeeOrNull(s.deliveryOtherSEFee),
     deliveryNote: s.deliveryNote || '',
     delivery_note: s.deliveryNote || '',
     ownerId: s.ownerId,

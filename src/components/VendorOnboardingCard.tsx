@@ -96,7 +96,7 @@ const STEP_LABELS: Array<{ step: FormStep; shortLabel: string }> = [
   { step: 4, shortLabel: 'Photo, Plan & Review' },
 ];
 
-const QUICK_CATEGORY_CHIPS: ItemCategory[] = ITEM_CATEGORIES.slice(0, 10);
+const QUICK_CATEGORY_CHIPS: ItemCategory[] = ITEM_CATEGORIES;
 
 export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   compact = false,
@@ -204,7 +204,9 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   // Step 3: Stall Name + What You Sell + Target Audience & Delivery Coverage
   const [stallName, setStallName] = useState('');
   const [whatTheySell, setWhatTheySell] = useState('');
-  const [selectedCategories, setSelectedCategories] = useState<ItemCategory[]>(['Foodstuff']);
+  const [selectedCategories, setSelectedCategories] = useState<ItemCategory[]>([]);
+  const [otherCategorySelected, setOtherCategorySelected] = useState(false);
+  const [customCategory, setCustomCategory] = useState('');
   const [deliveryConfig, setDeliveryConfig] = useState<SouthEastDeliveryFormValue>(
     EMPTY_SOUTH_EAST_DELIVERY_VALUE
   );
@@ -404,6 +406,16 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         setError('Please tell us what you sell (e.g. Yam, Tomatoes, Garri).');
         return false;
       }
+      const customCatTrimmed = customCategory.trim();
+      const totalSelectedCats = selectedCategories.length + (otherCategorySelected ? 1 : 0);
+      if (totalSelectedCats > 3) {
+        setError('You can select up to 3 categories.');
+        return false;
+      }
+      if (otherCategorySelected && !customCatTrimmed) {
+        setError('Please type your category or deselect "Other (Add your own)".');
+        return false;
+      }
       if (!deliveryConfig.targetAudienceArea) {
         setError('Please select your Target Audience Area.');
         return false;
@@ -438,12 +450,17 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         ];
         const enabledOnes = tickedTiers.filter((t) => t.enabled);
         if (enabledOnes.length === 0) {
-          setError('Please select at least one Delivery Coverage level and enter its Delivery Fee.');
+          setError('Please select at least one Delivery Coverage level.');
           return false;
         }
-        const missingFee = enabledOnes.find((t) => t.fee.trim() === '' || Number(t.fee) < 0 || Number.isNaN(Number(t.fee)));
-        if (missingFee) {
-          setError(`Please enter a Delivery Fee (₦) for "${missingFee.label}".`);
+        const invalidFee = enabledOnes.find((t) => {
+          const raw = t.fee.trim();
+          if (raw === '') return false;
+          const n = Number(raw);
+          return !Number.isFinite(n) || n < 0;
+        });
+        if (invalidFee) {
+          setError(`Please enter a valid Delivery Fee (₦) for "${invalidFee.label}" or leave it blank.`);
           return false;
         }
       }
@@ -494,12 +511,32 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   };
 
   const toggleCategory = (cat: ItemCategory) => {
-    setSelectedCategories((prev) => {
-      if (prev.includes(cat)) {
-        return prev.length > 1 ? prev.filter((c) => c !== cat) : prev;
-      }
-      return [...prev, cat].slice(0, 6);
-    });
+    if (selectedCategories.includes(cat)) {
+      setError(null);
+      setSelectedCategories((prev) => prev.filter((c) => c !== cat));
+      return;
+    }
+    const totalSelected = selectedCategories.length + (otherCategorySelected ? 1 : 0);
+    if (totalSelected >= 3) {
+      setError('You can select up to 3 categories. Deselect one first.');
+      return;
+    }
+    setError(null);
+    setSelectedCategories((prev) => [...prev, cat]);
+  };
+
+  const toggleOtherCategory = () => {
+    if (otherCategorySelected) {
+      setError(null);
+      setOtherCategorySelected(false);
+      return;
+    }
+    if (selectedCategories.length >= 3) {
+      setError('You can select up to 3 categories. Deselect one first.');
+      return;
+    }
+    setError(null);
+    setOtherCategorySelected(true);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -562,30 +599,49 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
     setSubmitting(true);
     setError(null);
     try {
-      const feeMarket = deliveryConfig.deliveryInMarketEnabled
-        ? Math.max(0, Math.round(Number(deliveryConfig.deliveryInMarketFee) || 0))
-        : 0;
-      const feeTown = deliveryConfig.deliveryInTownEnabled
-        ? Math.max(0, Math.round(Number(deliveryConfig.deliveryInTownFee) || 0))
-        : 0;
-      const feeLga = deliveryConfig.deliveryInLgaEnabled
-        ? Math.max(0, Math.round(Number(deliveryConfig.deliveryInLgaFee) || 0))
-        : 0;
-      const feeState = deliveryConfig.deliveryInStateEnabled
-        ? Math.max(0, Math.round(Number(deliveryConfig.deliveryInStateFee) || 0))
-        : 0;
-      const feeAllSe = deliveryConfig.deliveryOtherSEEnabled
-        ? Math.max(0, Math.round(Number(deliveryConfig.deliveryOtherSEFee) || 0))
-        : 0;
-      const activeFees = [
-        deliveryConfig.deliveryInMarketEnabled ? feeMarket : null,
-        deliveryConfig.deliveryInTownEnabled ? feeTown : null,
-        deliveryConfig.deliveryInLgaEnabled ? feeLga : null,
-        deliveryConfig.deliveryInStateEnabled ? feeState : null,
-        deliveryConfig.deliveryOtherSEEnabled ? feeAllSe : null,
-      ].filter((f): f is number => f !== null);
+      const parseOptionalFee = (raw: string): number | null => {
+        const trimmed = raw.trim();
+        if (!trimmed) return null;
+        const parsed = Number(trimmed);
+        if (!Number.isFinite(parsed) || parsed < 0) return null;
+        return Math.round(parsed);
+      };
+      const feeMarket = deliveryConfig.offersDelivery && deliveryConfig.deliveryInMarketEnabled
+        ? parseOptionalFee(deliveryConfig.deliveryInMarketFee)
+        : null;
+      const feeTown = deliveryConfig.offersDelivery && deliveryConfig.deliveryInTownEnabled
+        ? parseOptionalFee(deliveryConfig.deliveryInTownFee)
+        : null;
+      const feeLga = deliveryConfig.offersDelivery && deliveryConfig.deliveryInLgaEnabled
+        ? parseOptionalFee(deliveryConfig.deliveryInLgaFee)
+        : null;
+      const feeState = deliveryConfig.offersDelivery && deliveryConfig.deliveryInStateEnabled
+        ? parseOptionalFee(deliveryConfig.deliveryInStateFee)
+        : null;
+      const feeAllSe = deliveryConfig.offersDelivery && deliveryConfig.deliveryOtherSEEnabled
+        ? parseOptionalFee(deliveryConfig.deliveryOtherSEFee)
+        : null;
+      const activeFees = [feeMarket, feeTown, feeLga, feeState, feeAllSe].filter(
+        (f): f is number => f !== null
+      );
       const primaryFee =
-        deliveryConfig.offersDelivery && activeFees.length > 0 ? Math.min(...activeFees) : 0;
+        deliveryConfig.offersDelivery && activeFees.length > 0 ? Math.min(...activeFees) : null;
+
+      const trimmedCustomCategory = otherCategorySelected ? customCategory.trim() : '';
+      const finalCategories: ItemCategory[] = [];
+      const seenCategories = new Set<string>();
+      for (const cat of [
+        ...selectedCategories,
+        ...(trimmedCustomCategory ? [trimmedCustomCategory] : []),
+      ]) {
+        const clean = cat.trim();
+        if (!clean) continue;
+        const key = clean.toLowerCase();
+        if (seenCategories.has(key)) continue;
+        seenCategories.add(key);
+        finalCategories.push(clean);
+        if (finalCategories.length >= 3) break;
+      }
 
       const resolvedMarketName =
         marketId === '__unlisted_market__'
@@ -621,7 +677,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         unlistedMarketName: marketId === '__unlisted_market__' ? unlistedMarketName.trim() : undefined,
         stallName: stallName.trim() || name.trim(),
         whatTheySell: whatTheySell.trim(),
-        categories: selectedCategories,
+        categories: finalCategories,
         stallImage: stallImage || undefined,
         targetAudienceArea: deliveryConfig.targetAudienceArea || undefined,
         offersDelivery: deliveryConfig.offersDelivery,
@@ -712,7 +768,9 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
     setConfirmAddToExistingVendor(false);
     setStallName('');
     setWhatTheySell('');
-    setSelectedCategories(['Foodstuff']);
+    setSelectedCategories([]);
+    setOtherCategorySelected(false);
+    setCustomCategory('');
     setDeliveryConfig(EMPTY_SOUTH_EAST_DELIVERY_VALUE);
     setStallImage('');
     setPayoutBankName('');
@@ -1480,10 +1538,15 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                         </div>
                       </div>
 
-                      <div className="space-y-1.5">
-                        <p className="text-xs font-extrabold text-[#0A0A0A]">
-                          Select Main Categories (Optional):
-                        </p>
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-extrabold text-[#0A0A0A]">
+                            Select Categories (Optional, up to 3):
+                          </p>
+                          <span className="text-[11px] font-bold text-[#555555]">
+                            {selectedCategories.length + (otherCategorySelected ? 1 : 0)}/3 selected
+                          </span>
+                        </div>
                         <div className="flex flex-wrap gap-1.5">
                           {QUICK_CATEGORY_CHIPS.map((cat) => {
                             const selected = selectedCategories.includes(cat);
@@ -1491,6 +1554,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                               <button
                                 key={cat}
                                 type="button"
+                                aria-pressed={selected}
                                 onClick={() => toggleCategory(cat)}
                                 className={`h-8 px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
                                   selected
@@ -1502,7 +1566,40 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                               </button>
                             );
                           })}
+                          <button
+                            type="button"
+                            aria-pressed={otherCategorySelected}
+                            onClick={toggleOtherCategory}
+                            className={`h-8 px-3 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                              otherCategorySelected
+                                ? 'border-[#0A0A0A] bg-[#0A0A0A] text-[#D4AF37]'
+                                : 'border-[#D4AF37]/60 bg-[#FFFDF5] text-[#333333] hover:border-[#0A0A0A]'
+                            }`}
+                          >
+                            Other (Add your own)
+                          </button>
                         </div>
+                        {otherCategorySelected && (
+                          <div className="pt-1 space-y-1">
+                            <label className="text-xs font-bold text-[#0A0A0A]">
+                              Type your category
+                            </label>
+                            <Input
+                              value={customCategory}
+                              onChange={(e) => {
+                                setCustomCategory(e.target.value);
+                                if (error) setError(null);
+                              }}
+                              placeholder="e.g. Furniture & Interiors"
+                              aria-label="Type your category"
+                              maxLength={60}
+                              className="h-10 bg-[#FFFFFF] text-[#0A0A0A] border-2 border-[#D4AF37]/70 focus:border-[#D4AF37]"
+                            />
+                            <p className="text-[11px] text-[#555555]">
+                              Saved for your stall only until admin approves it for the main list.
+                            </p>
+                          </div>
+                        )}
                       </div>
 
                       <SouthEastDeliveryFields

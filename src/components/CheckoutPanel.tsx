@@ -262,7 +262,9 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
     [deliveryOptions, selectedDeliveryType]
   );
   const isDeliveryOrder = activeDeliveryChoice?.type !== 'pickup';
-  const deliveryFee = isPriceLocked && activeDeliveryChoice ? activeDeliveryChoice.fee : 0;
+  const isDiscussDelivery = isDeliveryOrder && activeDeliveryChoice?.fee == null;
+  const deliveryFee =
+    isPriceLocked && activeDeliveryChoice?.fee != null ? activeDeliveryChoice.fee : 0;
 
   const productPrice = isPriceLocked ? effectiveUnitPrice * quantity : 0;
   const safePayFee = selectedType === 'safe_pay' ? Math.round(productPrice * 0.03) : 0;
@@ -791,7 +793,11 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                     Delivery Fee ({activeDeliveryChoice?.shortLabel || 'Pickup FREE'})
                   </span>
                   <span className="font-mono font-semibold text-[#0A0A0A] dark:text-[#FFFFFF]">
-                    {deliveryFee > 0 ? formatNaira(deliveryFee) : 'FREE (₦0)'}
+                    {isDiscussDelivery
+                      ? 'Delivery: Discuss with seller'
+                      : deliveryFee > 0
+                        ? formatNaira(deliveryFee)
+                        : 'FREE (₦0)'}
                   </span>
                 </div>
 
@@ -819,7 +825,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                         : 'Total (Items + Delivery Fee)'}
                     </p>
                     <p className="text-xs text-[#333333] dark:text-[#F5F5F5]">
-                      {formatNaira(productPrice)} + {formatNaira(deliveryFee)}
+                      {formatNaira(productPrice)} +{' '}
+                      {isDiscussDelivery ? 'Delivery: Discuss with seller' : formatNaira(deliveryFee)}
                       {selectedType === 'safe_pay' ? ` + ${formatNaira(safePayFee)}` : ''} ={' '}
                       {formatNaira(finalTotal)}
                     </p>
@@ -1545,7 +1552,12 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
               </p>
               <p className="text-xs text-[#333333] dark:text-[#F5F5F5]/90">
                 Delivery: {activeDeliveryChoice?.shortLabel} (
-                {deliveryFee > 0 ? formatNaira(deliveryFee) : 'FREE'}) · {deliveryAddressSummary}
+                {isDiscussDelivery
+                  ? 'Delivery: Discuss with seller'
+                  : deliveryFee > 0
+                    ? formatNaira(deliveryFee)
+                    : 'FREE'}
+                ) · {deliveryAddressSummary}
               </p>
 
               {selectedType === 'safe_pay' && (
