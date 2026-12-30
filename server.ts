@@ -129,8 +129,22 @@ let runtimeVapidKeys = {
   privateKey: (process.env.VAPID_PRIVATE_KEY || '').trim(),
 };
 
+const IS_PRODUCTION_ENV =
+  process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+
 function loadOrCreatePersistentVapidKeys(webPush: any): { publicKey: string; privateKey: string } {
+  const envPub = (process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY || '').trim();
+  const envPriv = (process.env.VAPID_PRIVATE_KEY || '').trim();
+  if (envPub && envPriv) {
+    runtimeVapidKeys = { publicKey: envPub, privateKey: envPriv };
+    return runtimeVapidKeys;
+  }
   if (runtimeVapidKeys.publicKey && runtimeVapidKeys.privateKey) {
+    return runtimeVapidKeys;
+  }
+  // Never read or write VAPID key files on disk in production/Vercel
+  if (IS_PRODUCTION_ENV) {
+    runtimeVapidKeys = { publicKey: envPub, privateKey: envPriv };
     return runtimeVapidKeys;
   }
   try {
@@ -556,10 +570,10 @@ interface ServerInAppNotification {
 const pushStore: PushSystemStore = {
   config: {
     pushEnabled: true,
-    pushProvider: 'auto',
-    onesignalAppId: (process.env.VITE_ONESIGNAL_APP_ID || '').trim(),
+    pushProvider: IS_PRODUCTION_ENV ? 'onesignal' : 'auto',
+    onesignalAppId: (process.env.ONESIGNAL_APP_ID || process.env.VITE_ONESIGNAL_APP_ID || '').trim(),
     onesignalRestApiKey: (process.env.ONESIGNAL_REST_API_KEY || '').trim(),
-    fcmVapidKey: (process.env.VITE_VAPID_PUBLIC_KEY || process.env.VAPID_PUBLIC_KEY || '').trim(),
+    fcmVapidKey: (process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY || '').trim(),
   },
   templates: [...DEFAULT_SERVER_TEMPLATES],
   scheduled: [],
@@ -654,14 +668,17 @@ function loadPushStore() {
           if (parsed.config.pushProvider) {
             serverPushConfig.pushProvider = parsed.config.pushProvider;
           }
-          if (parsed.config.onesignalAppId) {
-            serverPushConfig.onesignalAppId = parsed.config.onesignalAppId;
-          }
-          if (parsed.config.onesignalRestApiKey) {
-            serverPushConfig.onesignalRestApiKey = parsed.config.onesignalRestApiKey;
-          }
-          if (parsed.config.fcmVapidKey && parsed.config.fcmVapidKey !== 'not-set') {
-            serverPushConfig.fcmVapidKey = parsed.config.fcmVapidKey;
+          // Never read OneSignal or VAPID secrets from data/ files in production
+          if (!IS_PRODUCTION_ENV) {
+            if (parsed.config.onesignalAppId) {
+              serverPushConfig.onesignalAppId = parsed.config.onesignalAppId;
+            }
+            if (parsed.config.onesignalRestApiKey) {
+              serverPushConfig.onesignalRestApiKey = parsed.config.onesignalRestApiKey;
+            }
+            if (parsed.config.fcmVapidKey && parsed.config.fcmVapidKey !== 'not-set') {
+              serverPushConfig.fcmVapidKey = parsed.config.fcmVapidKey;
+            }
           }
         }
       }
@@ -672,6 +689,7 @@ function loadPushStore() {
 }
 
 function savePushStore() {
+  if (IS_PRODUCTION_ENV) return;
   try {
     const dir = path.dirname(PUSH_STORE_PATH);
     if (!fs.existsSync(dir)) {
@@ -1761,28 +1779,61 @@ async function startServer() {
   });
 
   app.get('/api/push/public-config', async (_req: Request, res: Response) => {
-    const enabledSubs = Array.from(pushSubscribers.values()).filter((s) => s.enabled);
-    const activeCount = enabledSubs.length;
-    const webPushSubscriberCount = enabledSubs.filter((s) => Boolean(s.subscription?.endpoint)).length;
-    const verified = await verifyOneSignalServerConnection();
-    const effectiveSubs = Math.max(activeCount, verified.messageablePlayers ?? verified.players ?? 0);
-    res.json({
-      configured: true,
-      appId: verified.onesignalAppId,
-      pushEnabled: serverPushConfig.pushEnabled,
-      pushProvider: serverPushConfig.pushProvider,
-      vapidPublicKey: runtimeVapidKeys.publicKey,
-      onesignalAppId: verified.onesignalAppId,
-      fcmVapidKey: serverPushConfig.fcmVapidKey === 'not-set' ? '' : serverPushConfig.fcmVapidKey,
-      hasOneSignalRestApiKey: verified.hasOneSignalRestApiKey,
-      onesignalKeyVerified: verified.keyVerified,
-      onesignalStatusCode: verified.statusCode,
-      onesignalStatusMessage: verified.statusMessage,
-      onesignalPlayers: verified.messageablePlayers ?? verified.players,
-      registeredCount: effectiveSubs,
-      webPushSubscriberCount,
-      vapidReady: Boolean(webPushClient && runtimeVapidKeys.publicKey),
-    });
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    try {
+      const enabledSubs = Array.from(pushSubscribers.values()).filter((s) => s.enabled);
+      const activeCount = enabledSubs.length;
+      const webPushSubscriberCount = enabledSubs.filter((s) => Boolean(s.subscription?.endpoint)).length;
+      const verified = await verifyOneSignalServerConnection();
+      const effectiveSubs = Math.max(activeCount, verified.messageablePlayers ?? verified.players ?? 0);
+      const vapidPub =
+        (process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY || runtimeVapidKeys.publicKey || '').trim();
+      const vapidPriv = (process.env.VAPID_PRIVATE_KEY || runtimeVapidKeys.privateKey || '').trim();
+      const vapidReady = Boolean(vapidPub && vapidPriv && webPushClient);
+      const onesignalConfigured = Boolean(verified.onesignalAppId && verified.hasOneSignalRestApiKey);
+      res.status(200).json({
+        ok: true,
+        configured: onesignalConfigured,
+        appId: verified.onesignalAppId,
+        pushEnabled: IS_PRODUCTION_ENV ? onesignalConfigured : serverPushConfig.pushEnabled,
+        pushProvider: IS_PRODUCTION_ENV ? 'onesignal' : serverPushConfig.pushProvider,
+        vapidPublicKey: vapidPub || '',
+        onesignalAppId: verified.onesignalAppId,
+        fcmVapidKey: serverPushConfig.fcmVapidKey === 'not-set' ? '' : serverPushConfig.fcmVapidKey,
+        hasOneSignalRestApiKey: verified.hasOneSignalRestApiKey,
+        onesignalKeyVerified: verified.keyVerified,
+        onesignalStatusCode: verified.statusCode,
+        onesignalStatusMessage: verified.statusMessage,
+        onesignalPlayers: verified.messageablePlayers ?? verified.players,
+        registeredCount: effectiveSubs,
+        webPushSubscriberCount,
+        vapidReady,
+        vapidOptional: true,
+        envConfigured: {
+          ONESIGNAL_APP_ID: Boolean(verified.onesignalAppId),
+          ONESIGNAL_REST_API_KEY: verified.hasOneSignalRestApiKey,
+        },
+      });
+    } catch (err) {
+      res.status(500).json({
+        ok: false,
+        configured: false,
+        appId: '',
+        pushEnabled: false,
+        pushProvider: 'onesignal',
+        onesignalAppId: '',
+        vapidPublicKey: '',
+        hasOneSignalRestApiKey: false,
+        onesignalKeyVerified: false,
+        onesignalStatusCode: 'network_error',
+        onesignalStatusMessage:
+          err instanceof Error ? err.message : 'Unexpected error loading push config.',
+        registeredCount: 0,
+        webPushSubscriberCount: 0,
+        vapidReady: false,
+      });
+    }
   });
 
   app.get('/api/push/admin-config', async (_req: Request, res: Response) => {

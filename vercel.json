@@ -5,11 +5,7 @@
       "destination": "/api/push/send"
     },
     {
-      "source": "/api/:path*",
-      "destination": "/api/:path*"
-    },
-    {
-      "source": "/((?!assets/|src/|api/|OneSignalSDKWorker\\.js|.*\\.[a-zA-Z0-9]+$).*)",
+      "source": "/((?!api(?:/|$)|assets/|src/|OneSignalSDKWorker\\.js|sw-push\\.js|manifest\\.json|.*\\.[a-zA-Z0-9]+$).*)",
       "destination": "/index.html"
     }
   ],
@@ -95,10 +91,6 @@
         {
           "key": "Cache-Control",
           "value": "no-cache, no-store, must-revalidate"
-        },
-        {
-          "key": "Content-Type",
-          "value": "application/json; charset=utf-8"
         }
       ]
     }

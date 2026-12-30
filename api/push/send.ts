@@ -70,7 +70,7 @@ export default async function handler(req: ServerlessRequest, res: ServerlessRes
   const title =
     typeof body.title === 'string' && body.title.trim()
       ? body.title.trim().slice(0, 140)
-      : 'EGO OLE? Market Alert';
+      : 'EGO OLE: Market Alert';
   const messageRaw =
     typeof body.message === 'string' && body.message.trim()
       ? body.message.trim()
