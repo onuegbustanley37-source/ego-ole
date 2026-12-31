@@ -61,32 +61,34 @@ export default defineConfig(({ command, mode }) => {
       VitePWA({
         registerType: 'prompt',
         manifest: false,
-        includeAssets: [
-          'icon-512.png',
-          'logo.png',
-          'logo-512.png',
-          'pwa-192x192.png',
-          'pwa-maskable-512x512.png',
-          'apple-touch-icon.png',
-          'sw-push.js',
-          'OneSignalSDKWorker.js',
-        ],
+        includeAssets: [],
         workbox: {
-          cacheId: 'ego-ole-v1.3.0',
+          cacheId: 'ego-ole-v1.3.2',
           importScripts: ['/sw-push.js'],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
           navigateFallback: null,
           globPatterns: ['**/*.{js,css,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
-          globIgnores: ['**/version.json', '**/manifest.json', '**/manifest.webmanifest', '**/*.html'],
+          globIgnores: [
+            '**/version.json',
+            '**/manifest.json',
+            '**/manifest.webmanifest',
+            '**/*.html',
+            '**/sw.js',
+            '**/sw-push.js',
+            '**/OneSignalSDKWorker.js',
+            '**/dev-sw.js',
+            '**/registerSW.js',
+            '**/workbox-*.js',
+          ],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           runtimeCaching: [
             {
               urlPattern: ({ request }) => request.mode === 'navigate',
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'ego-ole-html-v1.3.0',
+                cacheName: 'ego-ole-html-v1.3.2',
                 networkTimeoutSeconds: 3,
                 expiration: {
                   maxEntries: 10,
@@ -98,7 +100,22 @@ export default defineConfig(({ command, mode }) => {
               },
             },
             {
-              urlPattern: /^\/(version\.json|manifest\.json|manifest\.webmanifest|sw\.js|dev-sw\.js|sw-push\.js|OneSignalSDKWorker\.js|registerSW\.js)(\?.*)?$/i,
+              urlPattern: /^\/(manifest\.json|manifest\.webmanifest)(\?.*)?$/i,
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'ego-ole-manifest-v1.3.2',
+                networkTimeoutSeconds: 3,
+                expiration: {
+                  maxEntries: 2,
+                  maxAgeSeconds: 60 * 60,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
+            {
+              urlPattern: /^\/(version\.json|sw\.js|dev-sw\.js|sw-push\.js|OneSignalSDKWorker\.js|registerSW\.js)(\?.*)?$/i,
               handler: 'NetworkOnly',
             },
             {

@@ -24,6 +24,23 @@ function getIsStandalone(): boolean {
   );
 }
 
+function detectIsIOS(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent.toLowerCase();
+  const isIOSUA = /iphone|ipad|ipod/.test(ua);
+  const isIPadOS =
+    window.navigator.platform === 'MacIntel' && (window.navigator.maxTouchPoints || 0) > 1;
+  return isIOSUA || isIPadOS;
+}
+
+function detectNativePromptSupport(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (detectIsIOS()) return false;
+  const ua = window.navigator.userAgent.toLowerCase();
+  const isChromiumFamily = /chrome|crios|edg|samsungbrowser|opr|opera/.test(ua);
+  return 'onbeforeinstallprompt' in window || isChromiumFamily;
+}
+
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(() =>
     typeof window !== 'undefined'
@@ -32,15 +49,14 @@ export function usePWAInstall() {
   );
   const [isInstalled, setIsInstalled] = useState<boolean>(() => getIsStandalone());
   const [justInstalled, setJustInstalled] = useState<boolean>(false);
-  const [isIOS, setIsIOS] = useState<boolean>(() =>
-    typeof window !== 'undefined'
-      ? /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase())
-      : false
-  );
+  const [isIOS, setIsIOS] = useState<boolean>(() => detectIsIOS());
   const [isAndroid, setIsAndroid] = useState<boolean>(() =>
     typeof window !== 'undefined'
       ? /android/.test(window.navigator.userAgent.toLowerCase())
       : false
+  );
+  const [isNativePromptSupported, setIsNativePromptSupported] = useState<boolean>(() =>
+    detectNativePromptSupport()
   );
 
   useEffect(() => {
@@ -48,10 +64,9 @@ export function usePWAInstall() {
     const checkStandalone = () => getIsStandalone();
 
     setIsInstalled(checkStandalone());
-
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    setIsIOS(/iphone|ipad|ipod/.test(userAgent));
-    setIsAndroid(/android/.test(userAgent));
+    setIsIOS(detectIsIOS());
+    setIsAndroid(/android/.test(window.navigator.userAgent.toLowerCase()));
+    setIsNativePromptSupported(detectNativePromptSupport());
 
     const existingEarly = window.deferredInstallPrompt ?? window.__egoOleDeferredPrompt ?? null;
     if (existingEarly) {
@@ -79,18 +94,12 @@ export function usePWAInstall() {
       setDeferredPrompt(promptEvent);
     };
 
-    let confirmTimer: number | undefined;
-
     const handleAppInstalled = () => {
       setIsInstalled(true);
-      setJustInstalled(true);
+      setJustInstalled(false);
       setDeferredPrompt(null);
       window.deferredInstallPrompt = null;
       window.__egoOleDeferredPrompt = null;
-      if (confirmTimer) window.clearTimeout(confirmTimer);
-      confirmTimer = window.setTimeout(() => {
-        setJustInstalled(false);
-      }, 5500);
       if (!isInstallAlreadyTrackedRecently()) {
         void recordAppInstallApi({ source: 'appinstalled' }).then((res) => {
           window.dispatchEvent(
@@ -108,7 +117,6 @@ export function usePWAInstall() {
     window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
-      if (confirmTimer) window.clearTimeout(confirmTimer);
       mediaQuery.removeEventListener?.('change', handleDisplayModeChange);
       window.removeEventListener('ego-ole-prompt-ready', handleEarlyPromptReady);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
@@ -130,10 +138,7 @@ export function usePWAInstall() {
       const { outcome } = await promptToUse.userChoice;
       if (outcome === 'accepted') {
         setIsInstalled(true);
-        setJustInstalled(true);
-        window.setTimeout(() => {
-          setJustInstalled(false);
-        }, 5500);
+        setJustInstalled(false);
         if (!isInstallAlreadyTrackedRecently()) {
           void recordAppInstallApi({ source: 'pwa_prompt' }).then((res) => {
             window.dispatchEvent(
@@ -165,6 +170,7 @@ export function usePWAInstall() {
     justInstalled,
     isIOS,
     isAndroid,
+    isNativePromptSupported,
     install,
     triggerInstallPrompt,
   };

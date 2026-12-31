@@ -1264,6 +1264,9 @@ async function startServer() {
       res.setHeader('Pragma', 'no-cache');
       res.setHeader('Expires', '0');
     }
+    if (p === '/manifest.json' || p === '/manifest.webmanifest') {
+      res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    }
     next();
   });
 
@@ -6558,13 +6561,13 @@ async function startServer() {
     });
   });
 
-  // Ensure OneSignal service worker at site root always sends proper Service-Worker-Allowed headers in both dev & prod
+  // Ensure OneSignal service worker is strictly scoped to /push/onesignal/ so it never claims root PWA scope '/'
   app.get('/OneSignalSDKWorker.js', (_req: Request, res: Response) => {
     const prodWorker = path.resolve(__dirname, 'dist', 'OneSignalSDKWorker.js');
     const pubWorker = path.resolve(__dirname, 'public', 'OneSignalSDKWorker.js');
     const targetWorker = fs.existsSync(prodWorker) ? prodWorker : pubWorker;
     res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
-    res.setHeader('Service-Worker-Allowed', '/');
+    res.setHeader('Service-Worker-Allowed', '/push/onesignal/');
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
     if (fs.existsSync(targetWorker)) {
       res.sendFile(targetWorker);
@@ -6579,12 +6582,23 @@ async function startServer() {
       express.static(distDir, {
         setHeaders(res, filePath) {
           const base = path.basename(filePath).toLowerCase();
+          if (base === 'manifest.json' || base === 'manifest.webmanifest') {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+          }
+          if (base === 'sw.js') {
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+            res.setHeader('Service-Worker-Allowed', '/');
+          }
+          if (base === 'sw-push.js') {
+            res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+          }
           if (
             base === 'index.html' ||
             base === 'version.json' ||
             base === 'manifest.json' ||
             base === 'manifest.webmanifest' ||
             base === 'sw.js' ||
+            base === 'sw-push.js' ||
             base === 'registersw.js' ||
             base.endsWith('.html')
           ) {

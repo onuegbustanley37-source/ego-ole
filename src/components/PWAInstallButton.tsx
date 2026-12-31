@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Download } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useMarket } from '../context/MarketContext';
 import { InstallInstructionsModal } from './InstallAppSection';
@@ -15,43 +15,15 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   variant = 'header',
   className,
 }) => {
-  const { isInstalled, justInstalled, isIOS, triggerInstallPrompt } = usePWAInstall();
+  const {
+    isInstalled,
+    isIOS,
+    isNativePromptSupported,
+    triggerInstallPrompt,
+  } = usePWAInstall();
   const { recordDownloadClick } = useMarket();
   const [showGuide, setShowGuide] = useState(false);
-
-  // Brief confirmation immediately after successful install
-  if (justInstalled) {
-    if (variant === 'banner') {
-      return (
-        <div
-          role="status"
-          data-testid="pwa-install-confirmation"
-          className={cn(
-            'mx-auto max-w-7xl px-3 sm:px-6',
-            className
-          )}
-        >
-          <div className="flex items-center justify-center gap-1.5 rounded-lg border border-[#4ADE80]/50 bg-[#052E16]/85 px-3 py-1.5 text-[11px] sm:text-xs font-bold text-[#4ADE80]">
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span>EGO OLE App installed! Open it anytime from your home screen.</span>
-          </div>
-        </div>
-      );
-    }
-    return (
-      <span
-        role="status"
-        data-testid="pwa-install-confirmation"
-        className={cn(
-          'inline-flex items-center gap-1 h-7 md:h-9 px-2 rounded-lg border border-[#4ADE80]/50 bg-[#052E16]/85 text-[10px] sm:text-xs font-bold text-[#4ADE80] shrink-0 whitespace-nowrap',
-          className
-        )}
-      >
-        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span>Installed</span>
-      </span>
-    );
-  }
+  const [statusNote, setStatusNote] = useState<string | null>(null);
 
   // Never show install button when already installed or running in standalone mode
   if (isInstalled) {
@@ -59,18 +31,33 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   }
 
   const handleClick = async () => {
-    // Call native prompt immediately inside user gesture before any async work or tracking
+    // 1. Always call native browser prompt() synchronously inside the click gesture first
     const result = await triggerInstallPrompt();
-    void recordDownloadClick({ source: isIOS ? 'ios_guide' : result === 'unavailable' ? 'manual' : 'install_button' });
-    if (result === 'unavailable') {
-      setShowGuide(true);
+    if (result === 'installed' || result === 'dismissed') {
+      setStatusNote(null);
+      void recordDownloadClick({ source: 'install_button' });
+      return;
     }
+
+    // 2. Show manual instruction sheet ONLY on iOS Safari or genuinely unsupported browsers
+    if (isIOS || !isNativePromptSupported) {
+      void recordDownloadClick({ source: isIOS ? 'ios_guide' : 'manual' });
+      setShowGuide(true);
+      return;
+    }
+
+    // 3. On Android Chrome / Chromium before prompt event arrives: do NOT hijack with Got It modal
+    void recordDownloadClick({ source: 'manual' });
+    setStatusNote('Install prompt still loading — reload once if Chrome just updated.');
+    window.setTimeout(() => {
+      setStatusNote(null);
+    }, 4500);
   };
 
   if (variant === 'banner') {
     return (
       <>
-        <div className={cn('mx-auto max-w-7xl px-3 sm:px-6', className)}>
+        <div className={cn('mx-auto max-w-7xl px-3 sm:px-6 space-y-1', className)}>
           <div className="flex items-center justify-between gap-2 rounded-lg border border-[#D4AF37]/45 bg-[#121212] px-2.5 py-1 sm:px-3.5 sm:py-1.5">
             <div className="flex items-center gap-2 min-w-0">
               <img
@@ -93,41 +80,61 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               <span>Install App</span>
             </button>
           </div>
+          {statusNote && (
+            <p role="status" className="text-center text-[10.5px] font-medium text-[#E5C251]">
+              {statusNote}
+            </p>
+          )}
         </div>
 
-        <InstallInstructionsModal
-          open={showGuide}
-          onOpenChange={setShowGuide}
-          isIOS={isIOS}
-        />
+        {(isIOS || !isNativePromptSupported) && (
+          <InstallInstructionsModal
+            open={showGuide}
+            onOpenChange={setShowGuide}
+            isIOS={isIOS}
+          />
+        )}
       </>
     );
   }
 
   return (
     <>
-      <Button
-        type="button"
-        onClick={() => void handleClick()}
-        size="sm"
-        aria-label="Install EGO OLE App"
-        data-testid="header-install-app-btn"
-        className={cn(
-          'h-8 md:h-9 px-2 sm:px-2.5 gap-1 rounded-lg text-[10.5px] sm:text-xs font-extrabold shrink-0 whitespace-nowrap bg-[#D4AF37] hover:bg-[#E8C15A] text-[#0A0A0A] shadow-sm cursor-pointer',
-          className
-        )}
-        title="Install EGO OLE App - Add to Home Screen"
-      >
-        <Download className="h-3.5 w-3.5 shrink-0 stroke-[2.4]" aria-hidden="true" />
-        <span className="hidden sm:inline">Install App</span>
-        <span className="sm:hidden">Install</span>
-      </Button>
+      <div className="relative shrink-0">
+        <Button
+          type="button"
+          onClick={() => void handleClick()}
+          size="sm"
+          aria-label="Install EGO OLE App"
+          data-testid="header-install-app-btn"
+          className={cn(
+            'h-8 md:h-9 px-2 sm:px-2.5 gap-1 rounded-lg text-[10.5px] sm:text-xs font-extrabold shrink-0 whitespace-nowrap bg-[#D4AF37] hover:bg-[#E8C15A] text-[#0A0A0A] shadow-sm cursor-pointer',
+            className
+          )}
+          title="Install EGO OLE App - Add to Home Screen"
+        >
+          <Download className="h-3.5 w-3.5 shrink-0 stroke-[2.4]" aria-hidden="true" />
+          <span className="hidden sm:inline">Install App</span>
+          <span className="sm:hidden">Install</span>
+        </Button>
 
-      <InstallInstructionsModal
-        open={showGuide}
-        onOpenChange={setShowGuide}
-        isIOS={isIOS}
-      />
+        {statusNote && (
+          <div
+            role="status"
+            className="absolute right-0 top-full mt-1.5 z-50 w-56 rounded-lg border border-[#D4AF37]/60 bg-[#1B1B1B] px-2.5 py-1.5 text-[10.5px] font-medium text-[#F5F5F5] shadow-lg"
+          >
+            {statusNote}
+          </div>
+        )}
+      </div>
+
+      {(isIOS || !isNativePromptSupported) && (
+        <InstallInstructionsModal
+          open={showGuide}
+          onOpenChange={setShowGuide}
+          isIOS={isIOS}
+        />
+      )}
     </>
   );
 };

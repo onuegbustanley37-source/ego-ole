@@ -16,7 +16,7 @@ if (typeof window !== 'undefined') {
   // Clear obsolete caches silently once per app version bump (never force-reload open tabs)
   try {
     const cacheVerKey = 'ego_ole_sw_cache_ver';
-    const currentVer = '1.3.0';
+    const currentVer = '1.3.2';
     if (window.localStorage.getItem(cacheVerKey) !== currentVer) {
       window.localStorage.setItem(cacheVerKey, currentVer);
       if ('caches' in window && typeof window.caches.keys === 'function') {
@@ -25,7 +25,7 @@ if (typeof window !== 'undefined') {
           .then((keys) =>
             Promise.all(
               keys
-                .filter((k) => !k.includes('v1.3.0'))
+                .filter((k) => !k.includes('v1.3.2'))
                 .map((k) => window.caches.delete(k))
             )
           )
@@ -36,12 +36,7 @@ if (typeof window !== 'undefined') {
     // Non-blocking in restricted storage contexts
   }
 
-  try {
-    void bootstrapOneSignal();
-  } catch {
-    // Non-blocking in preview/offline contexts
-  }
-
+  // Register root PWA service worker FIRST so it owns '/' before OneSignal initializes on '/push/onesignal/'
   if ('serviceWorker' in navigator) {
     if (import.meta.env.PROD) {
       const updateSW = registerSW({
@@ -79,6 +74,14 @@ if (typeof window !== 'undefined') {
         .catch(() => {});
     }
   }
+
+  window.setTimeout(() => {
+    try {
+      void bootstrapOneSignal();
+    } catch {
+      // Non-blocking in preview/offline contexts
+    }
+  }, 500);
 
   // Expose manual check & apply helpers globally (user-triggered only)
   (window as unknown as Record<string, unknown>).__egoOleCheckForUpdate = () =>

@@ -135,12 +135,6 @@ export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistrati
   }
 
   swRegistrationPromise = (async () => {
-    if (window.__egoOleOneSignalInitPromise) {
-      await Promise.race([
-        window.__egoOleOneSignalInitPromise,
-        new Promise<void>((resolve) => window.setTimeout(resolve, 3000)),
-      ]);
-    }
     const scriptUrl = import.meta.env.PROD ? '/sw.js' : '/sw-push.js';
     try {
       const existing = await navigator.serviceWorker.getRegistration('/');

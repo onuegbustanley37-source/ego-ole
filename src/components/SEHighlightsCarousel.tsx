@@ -267,25 +267,26 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
       aria-label="South East Highlight Stores"
       className="mx-auto w-full max-w-7xl px-3 sm:px-6 space-y-2.5"
     >
-      <div className="flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="font-display text-base sm:text-xl font-bold tracking-tight text-[#FFFFFF]">
+      <div className="flex items-center justify-between gap-2 w-full min-w-0">
+        <div className="min-w-0 flex-1">
+          <h2 className="font-display text-[15px] sm:text-xl font-bold tracking-tight text-[#FFFFFF] truncate sm:whitespace-normal">
             South East Highlight Stores
           </h2>
-          <p className="text-[11px] sm:text-xs text-[#A3A3A3]">
+          <p className="text-[10.5px] sm:text-xs text-[#A3A3A3] truncate">
             Verified stores across Anambra, Enugu, Imo, Abia &amp; Ebonyi
           </p>
         </div>
         <Link
           to="/stalls"
-          className="text-xs sm:text-sm font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
+          className="text-[11.5px] sm:text-sm font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
         >
-          Explore Stores
+          <span className="sm:hidden">See All</span>
+          <span className="hidden sm:inline">Explore Stores</span>
         </Link>
       </div>
 
       <div
-        className="relative mx-auto w-full max-w-xl lg:max-w-2xl"
+        className="relative w-full lg:max-w-4xl lg:mx-auto"
         onMouseEnter={() => {
           clearResumeTimer();
           setPaused(true);
@@ -299,9 +300,10 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
       >
         <article
           key={currentStore.id}
-          className="rounded-xl sm:rounded-2xl border border-[#D4AF37]/40 hover:border-[#D4AF37] bg-[#121212] overflow-hidden flex flex-col transition-colors animate-banner-single motion-reduce:animate-none"
+          className="rounded-xl sm:rounded-2xl border border-[#D4AF37]/35 hover:border-[#D4AF37] bg-[#1B1B1B] overflow-hidden flex flex-col transition-colors animate-banner-single motion-reduce:animate-none"
         >
-          <div className="relative w-full aspect-[4/3] max-h-[260px] sm:max-h-[320px] lg:max-h-[360px] bg-[#1B1B1B] overflow-hidden">
+          {/* Full-width ~4:3 cover: complete uncropped image on seamless #1B1B1B with zero overlay */}
+          <div className="w-full aspect-[4/3] max-h-[340px] sm:max-h-[440px] lg:max-h-[500px] bg-[#1B1B1B] overflow-hidden">
             <Link
               to={currentStore.stallLink}
               onClick={(e) => {
@@ -319,37 +321,9 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
                 className="w-full h-full"
               />
             </Link>
-
-            <span
-              data-testid="se-highlight-featured-badge"
-              className="pointer-events-none absolute top-2.5 left-2.5 z-20 inline-flex items-center rounded-full border border-[#D4AF37]/85 bg-[#0A0A0A]/85 px-2.5 py-0.5 text-[10px] sm:text-[11px] font-bold text-[#D4AF37] shadow-sm backdrop-blur-sm"
-            >
-              Featured Store
-            </span>
-
-            {slides.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  aria-label="Previous highlight store"
-                  onClick={goPrev}
-                  className="hidden sm:flex absolute left-2.5 top-1/2 -translate-y-1/2 h-9 w-9 rounded-full bg-[#0A0A0A]/85 border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer z-20"
-                >
-                  <ChevronLeft className="h-4.5 w-4.5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Next highlight store"
-                  onClick={goNext}
-                  className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 h-9 w-9 rounded-full bg-[#0A0A0A]/85 border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer z-20"
-                >
-                  <ChevronRight className="h-4.5 w-4.5" />
-                </button>
-              </>
-            )}
           </div>
 
-          <div className="p-3 sm:p-4 flex flex-col justify-between gap-2.5 min-w-0 min-h-[144px] border-t border-[#D4AF37]/25">
+          <div className="p-3 sm:p-4 flex flex-col justify-between gap-2.5 min-w-0 bg-[#1B1B1B]">
             <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
               <Link
                 to={currentStore.stallLink}
@@ -367,22 +341,31 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
               </Link>
 
               <div className="flex-1 space-y-1 min-w-0">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <Link
-                    to={currentStore.stallLink}
-                    onClick={(e) => {
-                      if (draggedRef.current) e.preventDefault();
-                    }}
-                    className="font-display text-[15px] sm:text-lg font-bold text-[#FFFFFF] hover:text-[#D4AF37] leading-snug truncate transition-colors"
+                <div className="flex items-center justify-between gap-2 min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <Link
+                      to={currentStore.stallLink}
+                      onClick={(e) => {
+                        if (draggedRef.current) e.preventDefault();
+                      }}
+                      className="font-display text-[15px] sm:text-lg font-bold text-[#FFFFFF] hover:text-[#D4AF37] leading-snug truncate transition-colors"
+                    >
+                      {currentStore.name}
+                    </Link>
+                    {currentStore.verified && (
+                      <BadgeCheck
+                        className="h-4 w-4 sm:h-4.5 sm:w-4.5 text-[#4ADE80] shrink-0"
+                        aria-label="Verified Store"
+                      />
+                    )}
+                  </div>
+
+                  <span
+                    data-testid="se-highlight-featured-badge"
+                    className="inline-flex shrink-0 items-center rounded-full border border-[#D4AF37]/70 bg-[#0A0A0A]/80 px-2 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold text-[#D4AF37] whitespace-nowrap"
                   >
-                    {currentStore.name}
-                  </Link>
-                  {currentStore.verified && (
-                    <BadgeCheck
-                      className="h-4 w-4 sm:h-4.5 sm:w-4.5 text-[#4ADE80] shrink-0"
-                      aria-label="Verified Store"
-                    />
-                  )}
+                    Featured Store
+                  </span>
                 </div>
 
                 <p className="text-xs sm:text-[13px] text-[#D4AF37] flex items-center gap-1 min-w-0">
@@ -415,37 +398,57 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
         </article>
 
         {slides.length > 1 && (
-          <div
-            className="flex items-center justify-center gap-1.5 pt-2.5"
-            role="tablist"
-            aria-label="Highlight stores carousel"
-          >
-            {Array.from({ length: totalDots }).map((_, idx) => {
-              const isActive = idx === dotActive;
-              const targetSlide =
-                slides.length <= totalDots
-                  ? idx
-                  : Math.round((idx / Math.max(1, totalDots - 1)) * (slides.length - 1));
-              return (
-                <button
-                  key={idx}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  aria-label={`Show store ${targetSlide + 1} of ${slides.length}`}
-                  onClick={() => {
-                    setPaused(true);
-                    setActiveIndex(targetSlide);
-                    scheduleResume();
-                  }}
-                  className={`rounded-full transition-all cursor-pointer ${
-                    isActive
-                      ? 'h-2 w-6 bg-[#D4AF37]'
-                      : 'h-2 w-2 bg-[#404040] hover:bg-[#D4AF37]/60'
-                  }`}
-                />
-              );
-            })}
+          <div className="flex items-center justify-center gap-2 pt-2.5">
+            <button
+              type="button"
+              aria-label="Previous highlight store"
+              onClick={goPrev}
+              className="hidden sm:inline-flex h-7 w-7 rounded-full bg-[#1B1B1B] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+
+            <div
+              className="flex items-center justify-center gap-1.5"
+              role="tablist"
+              aria-label="Highlight stores carousel"
+            >
+              {Array.from({ length: totalDots }).map((_, idx) => {
+                const isActive = idx === dotActive;
+                const targetSlide =
+                  slides.length <= totalDots
+                    ? idx
+                    : Math.round((idx / Math.max(1, totalDots - 1)) * (slides.length - 1));
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    aria-label={`Show store ${targetSlide + 1} of ${slides.length}`}
+                    onClick={() => {
+                      setPaused(true);
+                      setActiveIndex(targetSlide);
+                      scheduleResume();
+                    }}
+                    className={`rounded-full transition-all cursor-pointer ${
+                      isActive
+                        ? 'h-2 w-6 bg-[#D4AF37]'
+                        : 'h-2 w-2 bg-[#404040] hover:bg-[#D4AF37]/60'
+                    }`}
+                  />
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              aria-label="Next highlight store"
+              onClick={goNext}
+              className="hidden sm:inline-flex h-7 w-7 rounded-full bg-[#1B1B1B] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
           </div>
         )}
       </div>

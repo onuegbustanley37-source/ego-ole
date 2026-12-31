@@ -661,9 +661,11 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       <footer className="border-t border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] py-4 mt-1.5 sm:mt-2">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 flex flex-col items-center justify-center gap-3 text-center">
           <div className="flex flex-col items-center justify-center gap-1.5 text-center">
-            <Link to="/" aria-label="EGO OLE Home" className="rounded-full">
-              <BrandLogo sizeClass="w-12 h-12" />
-            </Link>
+            {!isHomePage && (
+              <Link to="/" aria-label="EGO OLE Home" className="rounded-full">
+                <BrandLogo sizeClass="w-12 h-12" />
+              </Link>
+            )}
             <p className="market-cycle-text text-[10px] text-[#D4AF37]">
               EKE • ORIE • AFOR • NKWO
             </p>

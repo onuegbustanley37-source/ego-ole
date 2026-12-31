@@ -127,44 +127,60 @@ interface InstallAppButtonProps {
 }
 
 export const InstallAppPrimaryButton: React.FC<InstallAppButtonProps> = ({ className = '' }) => {
-  const { isInstalled, isIOS, triggerInstallPrompt } = usePWAInstall();
+  const { isInstalled, isIOS, isNativePromptSupported, triggerInstallPrompt } = usePWAInstall();
   const { recordDownloadClick } = useMarket();
   const [guideOpen, setGuideOpen] = useState(false);
+  const [statusNote, setStatusNote] = useState<string | null>(null);
 
   const handleInstallClick = async () => {
-    void recordDownloadClick({ source: isIOS ? 'ios_guide' : 'install_button' });
     const result = await triggerInstallPrompt();
-    if (result === 'unavailable') {
-      setGuideOpen(true);
+    if (result === 'installed' || result === 'dismissed') {
+      setStatusNote(null);
+      void recordDownloadClick({ source: 'install_button' });
+      return;
     }
+    if (isIOS || !isNativePromptSupported) {
+      void recordDownloadClick({ source: isIOS ? 'ios_guide' : 'manual' });
+      setGuideOpen(true);
+      return;
+    }
+    void recordDownloadClick({ source: 'manual' });
+    setStatusNote('Install prompt still loading — reload once if Chrome just updated.');
+    window.setTimeout(() => {
+      setStatusNote(null);
+    }, 4500);
   };
 
   if (isInstalled) {
-    return (
-      <div className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#25D366]/60 bg-[#25D366]/15 px-5 min-h-[48px] text-sm font-extrabold text-[#25D366]">
-        <CheckCircle2 className="h-4 w-4 shrink-0" />
-        <span>EGO OLE App Installed</span>
-      </div>
-    );
+    return null;
   }
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => void handleInstallClick()}
-        data-testid="install-ego-ole-cta"
-        className={`inline-flex items-center justify-center gap-2.5 min-h-[52px] px-6 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#E8C15A] active:scale-[0.99] text-[#0A0A0A] font-black text-sm sm:text-base tracking-wide shadow-[0_6px_24px_rgba(212,175,55,0.35)] border border-[#E8C15A] transition-all cursor-pointer ${className}`}
-      >
-        <Download className="h-5 w-5 shrink-0 stroke-[2.5]" />
-        <span>INSTALL EGO OLE APP - FREE</span>
-      </button>
+      <div className="flex flex-col items-stretch sm:items-start gap-1.5">
+        <button
+          type="button"
+          onClick={() => void handleInstallClick()}
+          data-testid="install-ego-ole-cta"
+          className={`inline-flex items-center justify-center gap-2.5 min-h-[52px] px-6 py-3 rounded-xl bg-[#D4AF37] hover:bg-[#E8C15A] active:scale-[0.99] text-[#0A0A0A] font-black text-sm sm:text-base tracking-wide shadow-[0_6px_24px_rgba(212,175,55,0.35)] border border-[#E8C15A] transition-all cursor-pointer ${className}`}
+        >
+          <Download className="h-5 w-5 shrink-0 stroke-[2.5]" />
+          <span>INSTALL EGO OLE APP - FREE</span>
+        </button>
+        {statusNote && (
+          <p role="status" className="text-[11px] font-medium text-[#E5C251]">
+            {statusNote}
+          </p>
+        )}
+      </div>
 
-      <InstallInstructionsModal
-        open={guideOpen}
-        onOpenChange={setGuideOpen}
-        isIOS={isIOS}
-      />
+      {(isIOS || !isNativePromptSupported) && (
+        <InstallInstructionsModal
+          open={guideOpen}
+          onOpenChange={setGuideOpen}
+          isIOS={isIOS}
+        />
+      )}
     </>
   );
 };

@@ -196,18 +196,18 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
       className="mx-auto w-full max-w-7xl px-3 sm:px-6 space-y-2"
     >
       {/* Header Row: "Stalls in [Awka ▾]" + "See All Stalls" */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[#FFFFFF] whitespace-nowrap">
+      <div className="flex items-center justify-between gap-2 w-full min-w-0">
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-2 min-w-0 flex-1">
+          <h2 className="font-display text-[15px] sm:text-lg font-bold tracking-tight text-[#FFFFFF] whitespace-nowrap">
             Stalls in
           </h2>
-          <div className="relative inline-flex items-center shrink-0">
+          <div className="relative inline-flex items-center min-w-0 shrink-0">
             <select
               aria-label="Filter stalls by location"
               data-testid="stalls-location-dropdown"
               value={activeLocation}
               onChange={(e) => onLocationChange(e.target.value as SECityFilter)}
-              className="appearance-none h-7 sm:h-8 rounded-lg border border-[#D4AF37]/60 bg-[#141414] pl-2 pr-6 text-[11px] sm:text-xs font-semibold text-[#D4AF37] focus:outline-none focus:border-[#D4AF37] cursor-pointer"
+              className="appearance-none h-7 sm:h-8 max-w-[104px] sm:max-w-none rounded-lg border border-[#D4AF37]/60 bg-[#141414] pl-2 pr-5.5 text-[11px] sm:text-xs font-semibold text-[#D4AF37] focus:outline-none focus:border-[#D4AF37] cursor-pointer truncate"
             >
               {SE_CITY_FILTERS.map((city) => (
                 <option key={city} value={city} className="bg-[#0A0A0A] text-[#FFFFFF]">
@@ -223,7 +223,8 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
           to="/stalls"
           className="text-[11.5px] sm:text-xs font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
         >
-          See All Stalls
+          <span className="sm:hidden">See All</span>
+          <span className="hidden sm:inline">See All Stalls</span>
         </Link>
       </div>
 
@@ -248,7 +249,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
-          <div className="overflow-hidden -mx-1.5">
+          <div className="overflow-hidden -mx-1 sm:-mx-1.5">
             <div
               className="flex transition-transform duration-500 ease-out motion-reduce:transition-none"
               style={{
@@ -274,7 +275,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                     className="shrink-0 px-1 sm:px-1.5"
                     style={{ width: `${cardWidthPercent}%` }}
                   >
-                    <article className="h-full rounded-xl border border-[#262626] hover:border-[#D4AF37]/60 bg-[#121212] overflow-hidden flex flex-col transition-colors">
+                    <article className="h-full rounded-xl border border-[#2C2C2C] hover:border-[#D4AF37]/60 bg-[#1B1B1B] overflow-hidden flex flex-col transition-colors">
                       <Link
                         to={`/stall/${stall.slug || stall.id}`}
                         onClick={(e) => {

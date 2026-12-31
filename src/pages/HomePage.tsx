@@ -47,11 +47,9 @@ import { getVendorTrustSummary } from '../lib/trustAndWallet';
 import {
   type SECityFilter,
   type Stall,
-  VENDOR_WHATSAPP_ONBOARDING_URL,
 } from '../types/market';
 
 const HERO_MARKET_BG = '/src/assets/images/hero_se_market_dark_1798554403759.jpg';
-const BECOME_VENDOR_IMG = '/src/assets/images/become_vendor_woman_stall_1798554404248.jpg';
 
 const OFFICIAL_LOGO_CHAIN = [
   '/assets/aistudio/EGO_OLE__LOGO_2_dd9e0e98.jpeg',
@@ -1063,8 +1061,8 @@ export const HomePage: React.FC = () => {
 
       {/* 7. Markets Selling Today — Horizontal Circular Market Strip */}
       <section aria-label="Markets Selling Today" className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2 mb-2! sm:mb-3!">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-[15px] sm:text-base lg:text-lg font-bold tracking-tight text-[#FFFFFF]">
+        <div className="flex items-center justify-between gap-2 w-full min-w-0">
+          <h2 className="font-display text-[15px] sm:text-base lg:text-lg font-bold tracking-tight text-[#FFFFFF] min-w-0 truncate">
             Markets Selling Today
           </h2>
           <Link
@@ -1165,22 +1163,22 @@ export const HomePage: React.FC = () => {
 
       {/* 8. Live Prices (Green LIVE pill, View All, 2/3/4-5 cols, solid Ego Ole dark colour fill) */}
       <section aria-label={`Live Prices in ${activeLocation}`} className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-            <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[#FFFFFF] whitespace-nowrap">
+        <div className="flex items-center justify-between gap-2 w-full min-w-0">
+          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-2 min-w-0 flex-1">
+            <h2 className="font-display text-[15px] sm:text-lg font-bold tracking-tight text-[#FFFFFF] whitespace-nowrap">
               Live Prices
             </h2>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#14532D]/90 border border-[#4ADE80]/60 px-2 py-0.5 text-[9.5px] sm:text-[10px] font-extrabold tracking-wide text-[#4ADE80] shrink-0">
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#14532D]/90 border border-[#4ADE80]/60 px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] font-extrabold tracking-wide text-[#4ADE80] shrink-0">
               <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80] animate-pulse" aria-hidden="true" />
               LIVE
             </span>
-            <div className="relative inline-flex items-center shrink-0">
+            <div className="relative inline-flex items-center min-w-0 shrink-0">
               <select
                 aria-label="Filter live prices by location"
                 data-testid="live-prices-location-dropdown"
                 value={activeLocation}
                 onChange={(e) => handleLocationChange(e.target.value as SECityFilter)}
-                className="appearance-none h-7 sm:h-7.5 rounded-lg border border-[#D4AF37]/60 bg-[#141414] pl-2 pr-5.5 text-[10.5px] sm:text-xs font-semibold text-[#D4AF37] focus:outline-none focus:border-[#D4AF37] cursor-pointer"
+                className="appearance-none h-7 sm:h-7.5 max-w-[96px] sm:max-w-none rounded-lg border border-[#D4AF37]/60 bg-[#141414] pl-2 pr-5.5 text-[10.5px] sm:text-xs font-semibold text-[#D4AF37] focus:outline-none focus:border-[#D4AF37] cursor-pointer truncate"
               >
                 {SE_CITY_FILTERS.map((city) => (
                   <option key={city} value={city} className="bg-[#0A0A0A] text-[#FFFFFF]">
@@ -1194,7 +1192,7 @@ export const HomePage: React.FC = () => {
 
           <Link
             to="/prices"
-            className="text-[11.5px] sm:text-xs font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
+            className="text-[11.5px] sm:text-xs font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0 self-start sm:self-center pt-1 sm:pt-0"
           >
             View All
           </Link>
@@ -1234,7 +1232,7 @@ export const HomePage: React.FC = () => {
                 return (
                   <article
                     key={prod.id}
-                    className="h-full rounded-xl border border-[#262626] hover:border-[#D4AF37]/60 bg-[#121212] overflow-hidden flex flex-col transition-colors"
+                    className="h-full rounded-xl border border-[#2C2C2C] hover:border-[#D4AF37]/60 bg-[#1B1B1B] overflow-hidden flex flex-col transition-colors"
                   >
                     <Link
                       to={prod.buyLink}
@@ -1289,7 +1287,7 @@ export const HomePage: React.FC = () => {
                           )}
                         </div>
 
-                        <div className="space-y-0.5 pt-1 border-t border-[#222222] min-w-0">
+                        <div className="space-y-0.5 pt-1 border-t border-[#2A2A2A] min-w-0">
                           <p className="text-[10.5px] sm:text-xs text-[#D4D4D4] flex items-center gap-1 min-w-0 leading-tight">
                             {prod.isVerifiedVendor && (
                               <BadgeCheck
@@ -1353,69 +1351,49 @@ export const HomePage: React.FC = () => {
         vendors={vendors}
       />
 
-      {/* 11. Become a Vendor */}
-      <section aria-label="Become a Vendor" className="mx-auto max-w-7xl px-4 sm:px-6">
-        <div className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/50 bg-[#121212]">
-          <img
-            src={BECOME_VENDOR_IMG}
-            alt="Nigerian market woman standing at her stall with fresh foodstuff"
-            referrerPolicy="no-referrer"
-            className="absolute inset-0 h-full w-full object-cover object-[70%_25%] sm:object-right"
-          />
-          <div
-            aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-r from-[#0A0A0A]/95 via-[#0A0A0A]/80 to-[#0A0A0A]/25"
-          />
-
-          {/* Small EGO OLE logo in corner for branding */}
-          <img
-            src={OFFICIAL_LOGO_CHAIN[Math.min(logoIdx, OFFICIAL_LOGO_CHAIN.length - 1)]}
-            alt="EGO OLE"
-            className="absolute top-3 right-3 sm:top-4 sm:right-4 z-10 h-10 w-10 sm:h-12 sm:w-12 rounded-full object-contain bg-[#000000] border border-[#D4AF37]/70 shadow-md"
-          />
-
-          <div className="relative z-10 p-5 sm:p-9 max-w-xl space-y-3">
-            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#FFFFFF] leading-tight pr-12 sm:pr-0">
-              Become a Vendor on EGO OLE
-            </h2>
-            <p className="text-sm sm:text-base text-[#E5E5E5] leading-relaxed">
-              Reach thousands of buyers across South East markets. Open your stall today.
-            </p>
-            <div className="pt-1 flex flex-col items-start gap-2.5">
-              <button
-                type="button"
-                aria-expanded={showOnboardingForm}
-                aria-controls="become-a-vendor-wrapper"
-                onClick={handleOpenStallClick}
-                className={`inline-flex items-center justify-center gap-2 h-11 px-6 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
-                  showOnboardingForm
-                    ? 'bg-[#1A1A1A] hover:bg-[#262626] text-[#F5D77A] border-2 border-[#D4AF37]'
-                    : 'bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A]'
-                }`}
-              >
-                {showOnboardingForm ? (
-                  <>
-                    <X className="h-4 w-4" aria-hidden="true" />
-                    <span>Close Form</span>
-                  </>
-                ) : (
-                  <>
-                    <Store className="h-4 w-4" aria-hidden="true" />
-                    <span>Apply Here</span>
-                  </>
-                )}
-              </button>
-
-              <a
-                href={VENDOR_WHATSAPP_ONBOARDING_URL}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E5E5E5] hover:text-[#4ADE80] underline underline-offset-2 transition-colors"
-              >
-                <MessageCircle className="h-4 w-4 text-[#25D366] shrink-0" aria-hidden="true" />
-                <span>Need help to apply? Chat with us on WhatsApp</span>
-              </a>
+      {/* 11. Become a Vendor (Clean card AFTER South East Highlight Stores: logo on side, short text, button) */}
+      <section aria-label="Become a Vendor" className="mx-auto max-w-7xl px-3 sm:px-6 pb-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-5 rounded-2xl border border-[#D4AF37]/40 bg-[#1B1B1B] p-4 sm:p-6">
+          <div className="flex items-center gap-3.5 sm:gap-5 min-w-0">
+            <img
+              src={OFFICIAL_LOGO_CHAIN[Math.min(logoIdx, OFFICIAL_LOGO_CHAIN.length - 1)]}
+              alt="EGO OLE"
+              className="h-14 w-14 sm:h-16 sm:w-16 rounded-full object-contain bg-[#1B1B1B] shrink-0"
+            />
+            <div className="min-w-0 space-y-0.5 sm:space-y-1">
+              <h2 className="font-display text-base sm:text-xl font-bold text-[#FFFFFF] leading-tight">
+                Become a Vendor
+              </h2>
+              <p className="text-xs sm:text-sm text-[#D4D4D4] leading-snug">
+                Open your stall and reach South East buyers.
+              </p>
             </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              aria-expanded={showOnboardingForm}
+              aria-controls="become-a-vendor-wrapper"
+              onClick={handleOpenStallClick}
+              className={`inline-flex items-center justify-center gap-1.5 h-9 sm:h-10 px-4 sm:px-5 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-colors cursor-pointer ${
+                showOnboardingForm
+                  ? 'bg-[#121212] hover:bg-[#262626] text-[#F5D77A] border border-[#D4AF37]'
+                  : 'bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A]'
+              }`}
+            >
+              {showOnboardingForm ? (
+                <>
+                  <X className="h-4 w-4" aria-hidden="true" />
+                  <span>Close Form</span>
+                </>
+              ) : (
+                <>
+                  <Store className="h-4 w-4" aria-hidden="true" />
+                  <span>Apply Here</span>
+                </>
+              )}
+            </button>
           </div>
         </div>
 
