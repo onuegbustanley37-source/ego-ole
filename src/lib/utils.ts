@@ -20,6 +20,86 @@ export function formatWhatsAppUrl(phone: string, message: string): string {
   return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
 }
 
+/**
+ * Strictly extracts a real advertiser/seller phone number for homepage WhatsApp & Call buttons.
+ * Unlike toWhatsAppPhone/formatWhatsAppUrl, this NEVER falls back to the platform admin number.
+ * Returns null links when no valid phone number is present (or only non-phone URLs exist).
+ */
+export function buildAdvertContactLinks(
+  candidates: Array<string | null | undefined>,
+  title: string
+): {
+  whatsappUrl: string | null;
+  telUrl: string | null;
+  normalizedPhone: string | null;
+} {
+  const extractDigits = (raw?: string | null): string | null => {
+    const trimmed = (raw || '').trim();
+    if (!trimmed) return null;
+
+    const waMatch = /(?:https?:\/\/)?(?:www\.)?wa\.me\/(\d{10,15})(?:[/?#]|$)/i.exec(trimmed);
+    if (waMatch?.[1]) return waMatch[1];
+
+    const apiWaMatch =
+      /(?:https?:\/\/)?api\.whatsapp\.com\/send\?(?:[^#]*&)?phone=(\d{10,15})/i.exec(trimmed);
+    if (apiWaMatch?.[1]) return apiWaMatch[1];
+
+    const withoutTel = trimmed.replace(/^tel:/i, '').trim();
+    if (!withoutTel) return null;
+
+    // Reject arbitrary URLs (e.g. https://example.com) or text labels
+    if (/https?:\/\//i.test(withoutTel) || !/^[+\d\s\-().]+$/.test(withoutTel)) {
+      return null;
+    }
+
+    const digits = withoutTel.replace(/\D/g, '');
+    if (digits.length < 10 || digits.length > 15 || /^0+$/.test(digits)) {
+      return null;
+    }
+    return digits;
+  };
+
+  let pickedDigits: string | null = null;
+  for (const candidate of candidates) {
+    const found = extractDigits(candidate);
+    if (found) {
+      pickedDigits = found;
+      break;
+    }
+  }
+
+  if (!pickedDigits) {
+    return { whatsappUrl: null, telUrl: null, normalizedPhone: null };
+  }
+
+  let waDigits = pickedDigits;
+  let localPhone = `+${pickedDigits}`;
+
+  if (pickedDigits.startsWith('2340') && pickedDigits.length === 14) {
+    waDigits = `234${pickedDigits.slice(4)}`;
+    localPhone = `0${pickedDigits.slice(4)}`;
+  } else if (pickedDigits.startsWith('234') && pickedDigits.length === 13) {
+    waDigits = pickedDigits;
+    localPhone = `0${pickedDigits.slice(3)}`;
+  } else if (pickedDigits.startsWith('0') && pickedDigits.length === 11) {
+    waDigits = `234${pickedDigits.slice(1)}`;
+    localPhone = pickedDigits;
+  } else if (/^[789]\d{9}$/.test(pickedDigits)) {
+    waDigits = `234${pickedDigits}`;
+    localPhone = `0${pickedDigits}`;
+  }
+
+  const cleanTitle = (title || '').trim() || 'this item';
+  const message = `Hello, I saw ${cleanTitle} on Ego Ole and I am interested.`;
+
+  return {
+    whatsappUrl: `https://wa.me/${waDigits}?text=${encodeURIComponent(message)}`,
+    telUrl: `tel:+${waDigits}`,
+    normalizedPhone: localPhone,
+  };
+}
+
+
 export const SUPER_ADMIN_EMAIL =
   (typeof import.meta !== 'undefined' &&
     import.meta.env?.VITE_SUPER_ADMIN_EMAIL?.trim().toLowerCase()) ||

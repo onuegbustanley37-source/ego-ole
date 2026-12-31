@@ -62,7 +62,7 @@ function normalizeStateKey(state?: string): string {
 
 /**
  * South East Highlight Stores
- * Highlights VERIFIED STORES (NOT products) rotating fairly across
+ * Displays ONE featured verified store at a time, rotating fairly across
  * Anambra, Imo, Enugu, Abia & Ebonyi regardless of the active location filter.
  */
 export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
@@ -74,23 +74,19 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
   const [paused, setPaused] = useState(false);
   const touchStartXRef = useRef<number | null>(null);
   const draggedRef = useRef(false);
+  const resumeTimerRef = useRef<number | null>(null);
 
-  const [visibleCount, setVisibleCount] = useState(() => {
-    if (typeof window === 'undefined') return 2;
-    if (window.innerWidth >= 1024) return 4;
-    if (window.innerWidth >= 640) return 3;
-    return 2;
-  });
+  const clearResumeTimer = () => {
+    if (resumeTimerRef.current !== null) {
+      window.clearTimeout(resumeTimerRef.current);
+      resumeTimerRef.current = null;
+    }
+  };
 
   useEffect(() => {
-    const onResize = () => {
-      const w = window.innerWidth;
-      if (w >= 1024) setVisibleCount(4);
-      else if (w >= 640) setVisibleCount(3);
-      else setVisibleCount(2);
+    return () => {
+      clearResumeTimer();
     };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
   }, []);
 
   const slides = useMemo<HighlightStoreSlide[]>(() => {
@@ -185,65 +181,97 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
     return out;
   }, [stalls, stallItems, vendors]);
 
-  const effectiveCols = Math.max(1, Math.min(visibleCount, slides.length));
-  const maxIndex = Math.max(0, slides.length - effectiveCols);
+  useEffect(() => {
+    if (activeIndex >= slides.length && slides.length > 0) setActiveIndex(0);
+  }, [activeIndex, slides.length]);
 
   useEffect(() => {
-    if (activeIndex > maxIndex) setActiveIndex(0);
-  }, [activeIndex, maxIndex]);
-
-  useEffect(() => {
-    if (paused || slides.length <= effectiveCols) return;
+    if (paused || slides.length <= 1) return;
     const timer = window.setInterval(() => {
-      setActiveIndex((prev) => (prev >= maxIndex ? 0 : prev + 1));
+      setActiveIndex((prev) => (prev + 1) % slides.length);
     }, 5500);
     return () => window.clearInterval(timer);
-  }, [paused, slides.length, effectiveCols, maxIndex]);
+  }, [paused, slides.length]);
+
+  // Quietly preload next store cover so transitions never flash
+  useEffect(() => {
+    if (slides.length <= 1) return;
+    const nextStore = slides[(activeIndex + 1) % slides.length];
+    if (!nextStore?.photo) return;
+    const img = new Image();
+    img.src = nextStore.photo;
+  }, [activeIndex, slides]);
 
   if (slides.length === 0) return null;
 
-  const goPrev = () => setActiveIndex((prev) => (prev <= 0 ? maxIndex : prev - 1));
-  const goNext = () => setActiveIndex((prev) => (prev >= maxIndex ? 0 : prev + 1));
+  const safeIndex = activeIndex < slides.length ? activeIndex : 0;
+  const currentStore = slides[safeIndex];
+  const useCoverFit = isCroppedStallCoverUrl(currentStore.photo);
+
+  const scheduleResume = () => {
+    clearResumeTimer();
+    resumeTimerRef.current = window.setTimeout(() => {
+      setPaused(false);
+      resumeTimerRef.current = null;
+    }, 4500);
+  };
+
+  const goPrev = () => {
+    setPaused(true);
+    setActiveIndex((prev) => (prev - 1 + slides.length) % slides.length);
+    scheduleResume();
+  };
+
+  const goNext = () => {
+    setPaused(true);
+    setActiveIndex((prev) => (prev + 1) % slides.length);
+    scheduleResume();
+  };
 
   const handleTouchStart = (e: React.TouchEvent) => {
+    clearResumeTimer();
     setPaused(true);
     touchStartXRef.current = e.touches[0]?.clientX ?? null;
     draggedRef.current = false;
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    setPaused(false);
     const startX = touchStartXRef.current;
     touchStartXRef.current = null;
-    if (startX === null) return;
-    const endX = e.changedTouches[0]?.clientX;
-    if (typeof endX !== 'number') return;
-    const diff = endX - startX;
-    if (Math.abs(diff) >= 35 && slides.length > effectiveCols) {
-      draggedRef.current = true;
-      if (diff < 0) goNext();
-      else goPrev();
-      window.setTimeout(() => {
-        draggedRef.current = false;
-      }, 150);
+    if (startX !== null) {
+      const endX = e.changedTouches[0]?.clientX;
+      if (typeof endX === 'number') {
+        const diff = endX - startX;
+        if (Math.abs(diff) >= 35 && slides.length > 1) {
+          draggedRef.current = true;
+          if (diff < 0) setActiveIndex((prev) => (prev + 1) % slides.length);
+          else setActiveIndex((prev) => (prev - 1 + slides.length) % slides.length);
+          window.setTimeout(() => {
+            draggedRef.current = false;
+          }, 150);
+        }
+      }
     }
+    scheduleResume();
   };
 
-  const totalDots = Math.min(maxIndex + 1, 8);
-  const dotActive = activeIndex % Math.max(1, totalDots);
-  const cardWidthPercent = 100 / effectiveCols;
+  const totalDots = Math.min(slides.length, 10);
+  const dotActive =
+    slides.length <= totalDots
+      ? safeIndex
+      : Math.floor((safeIndex / slides.length) * totalDots);
 
   return (
     <section
       aria-label="South East Highlight Stores"
-      className="mx-auto w-full max-w-7xl px-4 sm:px-6 space-y-3"
+      className="mx-auto w-full max-w-7xl px-3 sm:px-6 space-y-2.5"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-[#FFFFFF]">
+          <h2 className="font-display text-base sm:text-xl font-bold tracking-tight text-[#FFFFFF]">
             South East Highlight Stores
           </h2>
-          <p className="text-xs text-[#A3A3A3]">
+          <p className="text-[11px] sm:text-xs text-[#A3A3A3]">
             Verified stores across Anambra, Enugu, Imo, Abia &amp; Ebonyi
           </p>
         </div>
@@ -256,130 +284,139 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
       </div>
 
       <div
-        className="relative"
-        onMouseEnter={() => setPaused(true)}
-        onMouseLeave={() => setPaused(false)}
+        className="relative mx-auto w-full max-w-xl lg:max-w-2xl"
+        onMouseEnter={() => {
+          clearResumeTimer();
+          setPaused(true);
+        }}
+        onMouseLeave={() => {
+          clearResumeTimer();
+          setPaused(false);
+        }}
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
       >
-        <div className="overflow-hidden -mx-1.5">
-          <div
-            className="flex transition-transform duration-500 ease-out motion-reduce:transition-none"
-            style={{
-              transform: `translateX(-${activeIndex * cardWidthPercent}%)`,
-            }}
-          >
-            {slides.map((store) => (
-              <div
-                key={store.id}
-                className="shrink-0 px-1.5"
-                style={{ width: `${cardWidthPercent}%` }}
-              >
-                <article className="h-full rounded-xl border border-[#D4AF37]/30 hover:border-[#D4AF37] bg-[#121212] overflow-hidden flex flex-col transition-colors">
-                  <Link
-                    to={store.stallLink}
-                    onClick={(e) => {
-                      if (draggedRef.current) e.preventDefault();
-                    }}
-                    className="block w-full aspect-[4/3] bg-[#0A0A0A] overflow-hidden"
-                  >
-                    <MarketImage
-                      src={store.photo}
-                      fallbackSrc={store.fallbackPhoto}
-                      alt={store.name}
-                      fallbackLabel={store.name}
-                      fitMode={isCroppedStallCoverUrl(store.photo) ? 'cover' : 'contain-blur'}
-                      className={
-                        isCroppedStallCoverUrl(store.photo)
-                          ? 'w-full h-full object-cover object-center'
-                          : 'w-full h-full'
-                      }
-                    />
-                  </Link>
+        <article
+          key={currentStore.id}
+          className="rounded-xl sm:rounded-2xl border border-[#D4AF37]/35 hover:border-[#D4AF37] bg-[#121212] overflow-hidden flex flex-col transition-colors animate-banner-single motion-reduce:animate-none"
+        >
+          <div className="relative w-full aspect-[4/3] max-h-[260px] sm:max-h-[320px] lg:max-h-[350px] bg-[#140E08] overflow-hidden">
+            <Link
+              to={currentStore.stallLink}
+              onClick={(e) => {
+                if (draggedRef.current) e.preventDefault();
+              }}
+              className="block h-full w-full"
+              aria-label={`Visit ${currentStore.name}`}
+            >
+              <MarketImage
+                src={currentStore.photo}
+                fallbackSrc={currentStore.fallbackPhoto}
+                alt={currentStore.name}
+                fallbackLabel={currentStore.name}
+                fitMode={useCoverFit ? 'cover' : 'contain-blur'}
+                className={
+                  useCoverFit
+                    ? 'w-full h-full object-cover object-center'
+                    : 'w-full h-full'
+                }
+              />
+            </Link>
 
-                  <div className="p-3.5 flex-1 flex flex-col justify-between gap-3 min-w-0">
-                    <div className="space-y-1.5 min-w-0">
-                      <div className="flex items-start justify-between gap-1.5">
-                        <Link
-                          to={store.stallLink}
-                          className="font-display text-sm sm:text-base font-bold text-[#FFFFFF] hover:text-[#D4AF37] leading-snug line-clamp-1 transition-colors"
-                        >
-                          {store.name}
-                        </Link>
-                        {store.verified && (
-                          <BadgeCheck
-                            className="h-4 w-4 text-[#4ADE80] shrink-0 mt-0.5"
-                            aria-label="Verified Store"
-                          />
-                        )}
-                      </div>
-
-                      <p className="text-xs text-[#D4AF37] flex items-center gap-1 min-w-0">
-                        <MapPin className="h-3.5 w-3.5 shrink-0" />
-                        <span className="truncate">{store.cityLabel}</span>
-                      </p>
-
-                      <p className="text-xs text-[#A3A3A3] line-clamp-1">
-                        {store.whatTheySell}
-                        {store.delivers ? (
-                          <>
-                            <span aria-hidden="true"> · </span>
-                            <span className="text-[#4ADE80] font-semibold">Delivers</span>
-                          </>
-                        ) : null}
-                      </p>
-                    </div>
-
-                    <Link
-                      to={store.stallLink}
-                      className="inline-flex items-center justify-center h-9 w-full rounded-lg border border-[#D4AF37] bg-[#0A0A0A] hover:bg-[#D4AF37] text-[#D4AF37] hover:text-[#0A0A0A] text-xs font-bold transition-colors"
-                    >
-                      Visit Stall
-                    </Link>
-                  </div>
-                </article>
-              </div>
-            ))}
+            {slides.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  aria-label="Previous highlight store"
+                  onClick={goPrev}
+                  className="hidden sm:flex absolute left-2.5 top-1/2 -translate-y-1/2 h-9 w-9 rounded-full bg-[#0A0A0A]/85 border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer z-20"
+                >
+                  <ChevronLeft className="h-4.5 w-4.5" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Next highlight store"
+                  onClick={goNext}
+                  className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 h-9 w-9 rounded-full bg-[#0A0A0A]/85 border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer z-20"
+                >
+                  <ChevronRight className="h-4.5 w-4.5" />
+                </button>
+              </>
+            )}
           </div>
-        </div>
 
-        {slides.length > effectiveCols && (
-          <>
-            <button
-              type="button"
-              aria-label="Previous highlight store"
-              onClick={goPrev}
-              className="hidden sm:flex absolute left-2 top-[34%] -translate-y-1/2 h-9 w-9 rounded-full bg-[#0A0A0A]/90 border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer z-10"
-            >
-              <ChevronLeft className="h-4.5 w-4.5" />
-            </button>
-            <button
-              type="button"
-              aria-label="Next highlight store"
-              onClick={goNext}
-              className="hidden sm:flex absolute right-2 top-[34%] -translate-y-1/2 h-9 w-9 rounded-full bg-[#0A0A0A]/90 border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer z-10"
-            >
-              <ChevronRight className="h-4.5 w-4.5" />
-            </button>
-          </>
-        )}
+          <div className="p-3 sm:p-4 flex flex-col gap-2.5 min-w-0 border-t border-[#D4AF37]/20">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-start justify-between gap-2">
+                <Link
+                  to={currentStore.stallLink}
+                  onClick={(e) => {
+                    if (draggedRef.current) e.preventDefault();
+                  }}
+                  className="font-display text-base sm:text-lg font-bold text-[#FFFFFF] hover:text-[#D4AF37] leading-snug line-clamp-1 transition-colors"
+                >
+                  {currentStore.name}
+                </Link>
+                {currentStore.verified && (
+                  <BadgeCheck
+                    className="h-4.5 w-4.5 text-[#4ADE80] shrink-0 mt-0.5"
+                    aria-label="Verified Store"
+                  />
+                )}
+              </div>
 
-        {slides.length > effectiveCols && (
+              <p className="text-xs sm:text-[13px] text-[#D4AF37] flex items-center gap-1 min-w-0">
+                <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{currentStore.cityLabel}</span>
+              </p>
+
+              <p className="text-xs sm:text-[13px] text-[#B8B0A4] line-clamp-2 leading-snug">
+                {currentStore.whatTheySell}
+                {currentStore.delivers ? (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    <span className="text-[#4ADE80] font-semibold">Delivers</span>
+                  </>
+                ) : null}
+              </p>
+            </div>
+
+            <Link
+              to={currentStore.stallLink}
+              onClick={(e) => {
+                if (draggedRef.current) e.preventDefault();
+              }}
+              className="inline-flex items-center justify-center h-9.5 sm:h-10 w-full rounded-lg border border-[#D4AF37] bg-[#0A0A0A] hover:bg-[#D4AF37] text-[#D4AF37] hover:text-[#0A0A0A] text-xs sm:text-sm font-bold transition-colors"
+            >
+              Visit Stall
+            </Link>
+          </div>
+        </article>
+
+        {slides.length > 1 && (
           <div
-            className="flex items-center justify-center gap-1.5 pt-3"
+            className="flex items-center justify-center gap-1.5 pt-2.5"
             role="tablist"
-            aria-label="Highlight stores carousel pages"
+            aria-label="Highlight stores carousel"
           >
             {Array.from({ length: totalDots }).map((_, idx) => {
               const isActive = idx === dotActive;
+              const targetSlide =
+                slides.length <= totalDots
+                  ? idx
+                  : Math.round((idx / Math.max(1, totalDots - 1)) * (slides.length - 1));
               return (
                 <button
                   key={idx}
                   type="button"
                   role="tab"
                   aria-selected={isActive}
-                  aria-label={`Show store group ${idx + 1}`}
-                  onClick={() => setActiveIndex(Math.min(idx, maxIndex))}
+                  aria-label={`Show store ${targetSlide + 1} of ${slides.length}`}
+                  onClick={() => {
+                    setPaused(true);
+                    setActiveIndex(targetSlide);
+                    scheduleResume();
+                  }}
                   className={`rounded-full transition-all cursor-pointer ${
                     isActive
                       ? 'h-2 w-6 bg-[#D4AF37]'

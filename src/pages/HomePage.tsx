@@ -9,6 +9,7 @@ import {
   ChevronRight,
   MapPin,
   MessageCircle,
+  Phone,
   Search,
   ShieldCheck,
   Store,
@@ -32,6 +33,7 @@ import {
   isMarketOpenOnDay,
 } from '../lib/igboCalendar';
 import {
+  buildAdvertContactLinks,
   formatAdvertHref,
   getLocalYmdDate,
   getStoreDisplayInfo,
@@ -78,6 +80,8 @@ type BannerSlide =
       imageAlt: string;
       externalHref: string | null;
       to: string;
+      whatsappUrl: string | null;
+      telUrl: string | null;
     }
   | {
       id: string;
@@ -92,6 +96,8 @@ type BannerSlide =
       imageUrl: string;
       fallbackImg: string;
       to: string;
+      whatsappUrl: string | null;
+      telUrl: string | null;
     };
 
 export const HomePage: React.FC = () => {
@@ -277,6 +283,8 @@ export const HomePage: React.FC = () => {
     for (const ad of activeHeroAdverts) {
       const cleanImg = (ad.imageUrl || '').trim();
       if (!cleanImg) continue;
+      const adTitle = ad.businessName || ad.advertiserName || 'this advert';
+      const contact = buildAdvertContactLinks([ad.contactPhone, ad.linkOrWhatsapp], adTitle);
       out.push({
         id: `ad-${ad.id}`,
         kind: 'advert',
@@ -284,6 +292,8 @@ export const HomePage: React.FC = () => {
         imageAlt: ad.businessName || ad.advertiserName || 'Sponsored advert on EGO OLE',
         externalHref: formatAdvertHref(ad.linkOrWhatsapp),
         to: '/advertise',
+        whatsappUrl: contact.whatsappUrl,
+        telUrl: contact.telUrl,
       });
     }
 
@@ -302,11 +312,15 @@ export const HomePage: React.FC = () => {
         imageUrl: customHeroImg,
         fallbackImg: HERO_MARKET_BG,
         to: '/prices',
+        whatsappUrl: null,
+        telUrl: null,
       });
     }
 
     const stallMap = new Map<string, Stall>();
     for (const s of visibleStalls) stallMap.set(s.id, s);
+
+    const vendorMap = new Map(vendors.map((v) => [v.id, v]));
 
     const eligibleProducts = stallItems
       .filter((si) => {
@@ -371,11 +385,17 @@ export const HomePage: React.FC = () => {
       .slice(0, 3);
 
     for (const p of priceDrops) {
+      const productTitle = (p.si.itemName || 'Market Item').split(' (')[0];
+      const ownerVendor = vendorMap.get(p.stall.vendorId || p.stall.ownerId);
+      const contact = buildAdvertContactLinks(
+        [p.stall.phone, ownerVendor?.whatsapp, ownerVendor?.phone],
+        productTitle
+      );
       out.push({
         id: `drop-${p.si.id}`,
         kind: 'drop',
         label: `Price Drop · -${p.dropPct}%`,
-        title: (p.si.itemName || 'Market Item').split(' (')[0],
+        title: productTitle,
         priceText: p.priceHeadline,
         unit: p.si.unit || '',
         vendorName: p.vendorName,
@@ -384,15 +404,23 @@ export const HomePage: React.FC = () => {
         imageUrl: p.photo,
         fallbackImg: getDefaultCategoryImage(p.si.category),
         to: `/stall/${p.stall.slug || p.stall.id}?product=${encodeURIComponent(p.si.id)}`,
+        whatsappUrl: contact.whatsappUrl,
+        telUrl: contact.telUrl,
       });
     }
 
     for (const p of newestProducts) {
+      const productTitle = (p.si.itemName || 'Market Item').split(' (')[0];
+      const ownerVendor = vendorMap.get(p.stall.vendorId || p.stall.ownerId);
+      const contact = buildAdvertContactLinks(
+        [p.stall.phone, ownerVendor?.whatsapp, ownerVendor?.phone],
+        productTitle
+      );
       out.push({
         id: `new-${p.si.id}`,
         kind: 'new_product',
         label: 'New Product',
-        title: (p.si.itemName || 'Market Item').split(' (')[0],
+        title: productTitle,
         priceText: p.priceHeadline,
         unit: p.si.unit || '',
         vendorName: p.vendorName,
@@ -400,11 +428,13 @@ export const HomePage: React.FC = () => {
         imageUrl: p.photo,
         fallbackImg: getDefaultCategoryImage(p.si.category),
         to: `/stall/${p.stall.slug || p.stall.id}?product=${encodeURIComponent(p.si.id)}`,
+        whatsappUrl: contact.whatsappUrl,
+        telUrl: contact.telUrl,
       });
     }
 
     return out;
-  }, [activeHeroAdverts, trendingHero, visibleStalls, stallItems]);
+  }, [activeHeroAdverts, trendingHero, visibleStalls, stallItems, vendors]);
 
   useEffect(() => {
     if (activeSlide >= bannerSlides.length && bannerSlides.length > 0) {
@@ -696,6 +726,12 @@ export const HomePage: React.FC = () => {
           const safeSlideIndex = activeSlide < bannerSlides.length ? activeSlide : 0;
           const currentSlide = bannerSlides[safeSlideIndex];
 
+          const preventIfDragged = (e: React.MouseEvent) => {
+            if (bannerDraggedRef.current) e.preventDefault();
+          };
+
+          const hasSlideContact = Boolean(currentSlide.whatsappUrl || currentSlide.telUrl);
+
           const arrowControls = bannerSlides.length > 1 ? (
             <>
               <button
@@ -706,7 +742,7 @@ export const HomePage: React.FC = () => {
                   e.stopPropagation();
                   setActiveSlide((p) => (p - 1 + bannerSlides.length) % bannerSlides.length);
                 }}
-                className="hidden sm:flex absolute left-2.5 top-1/2 -translate-y-1/2 z-20 h-8.5 w-8.5 rounded-full bg-[#0A0A0A]/80 border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer"
+                className="hidden sm:flex absolute left-2 top-1/2 -translate-y-1/2 z-20 h-8 w-8 rounded-full bg-[#0A0A0A]/80 border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer"
               >
                 <ChevronLeft className="h-4.5 w-4.5" />
               </button>
@@ -718,92 +754,12 @@ export const HomePage: React.FC = () => {
                   e.stopPropagation();
                   setActiveSlide((p) => (p + 1) % bannerSlides.length);
                 }}
-                className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 z-20 h-8.5 w-8.5 rounded-full bg-[#0A0A0A]/80 border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer"
+                className="hidden sm:flex absolute right-2 top-1/2 -translate-y-1/2 z-20 h-8 w-8 rounded-full bg-[#0A0A0A]/80 border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer"
               >
                 <ChevronRight className="h-4.5 w-4.5" />
               </button>
             </>
           ) : null;
-
-          const cardBody =
-            currentSlide.kind === 'advert' ? (
-              <div
-                key={currentSlide.id}
-                className="relative h-full w-full overflow-hidden bg-[#140E08] animate-banner-single motion-reduce:animate-none"
-              >
-                <MarketImage
-                  src={currentSlide.imageUrl}
-                  alt={currentSlide.imageAlt}
-                  fallbackLabel={currentSlide.imageAlt || 'Sponsored Advert'}
-                  fitMode="contain-blur"
-                  className="h-full w-full"
-                />
-                <span
-                  data-testid="banner-sponsored-pill"
-                  className="pointer-events-none absolute top-2 right-2 z-20 inline-flex items-center rounded-full border border-[#D4AF37]/90 bg-[#0A0A0A]/85 px-2 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold text-[#D4AF37] shadow-sm"
-                >
-                  Sponsored
-                </span>
-                {arrowControls}
-              </div>
-            ) : (
-              <div
-                key={currentSlide.id}
-                className="flex h-full w-full flex-col overflow-hidden bg-[#140E08] animate-banner-single motion-reduce:animate-none"
-              >
-                {/* Upper image stage: 100% uncropped & unobstructed */}
-                <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-[#140E08]">
-                  <MarketImage
-                    src={currentSlide.imageUrl}
-                    fallbackSrc={currentSlide.fallbackImg}
-                    alt={currentSlide.title}
-                    fallbackLabel={currentSlide.title}
-                    fitMode="contain-blur"
-                    className="h-full w-full"
-                  />
-                  <span
-                    data-testid="banner-product-pill"
-                    className="pointer-events-none absolute top-2 left-2 z-20 inline-flex items-center rounded-full border border-[#D4AF37]/85 bg-[#0A0A0A]/85 px-2 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold text-[#D4AF37] shadow-sm"
-                  >
-                    {currentSlide.kind === 'drop' ? 'Price Drop' : 'New Product'}
-                  </span>
-                  {arrowControls}
-                </div>
-
-                {/* Slim solid lower-third info bar directly below image */}
-                <div className="shrink-0 flex items-center justify-between gap-2.5 border-t border-[#D4AF37]/30 bg-[#12100E] px-2.5 py-1.5 sm:px-4 sm:py-2 min-h-[54px] sm:min-h-[58px]">
-                  <div className="min-w-0 flex-1 space-y-0.5">
-                    <div className="flex items-baseline gap-1.5 min-w-0">
-                      <h3 className="font-display text-[12.5px] sm:text-[14.5px] font-bold text-[#FFFFFF] leading-tight truncate min-w-0">
-                        {currentSlide.title}
-                      </h3>
-                      <span className="font-mono tabular-nums text-[12px] sm:text-[14px] font-extrabold text-[#FACC15] leading-tight shrink-0 max-w-[55%] truncate">
-                        {currentSlide.priceText}
-                      </span>
-                      {currentSlide.kind === 'drop' && currentSlide.dropPct ? (
-                        <span className="text-[10px] font-extrabold text-[#4ADE80] shrink-0 whitespace-nowrap">
-                          -{currentSlide.dropPct}%
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="text-[10.5px] sm:text-xs text-[#C7C0B6] truncate leading-tight">
-                      {currentSlide.vendorName}
-                      {currentSlide.marketName ? (
-                        <>
-                          <span className="text-[#D4AF37]"> · </span>
-                          {currentSlide.marketName}
-                        </>
-                      ) : null}
-                    </p>
-                  </div>
-
-                  <span className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] px-2.5 sm:px-3.5 h-7.5 sm:h-8 text-[11px] sm:text-xs font-extrabold text-[#0A0A0A] shadow-sm transition-colors whitespace-nowrap">
-                    View Deal
-                    <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-                  </span>
-                </div>
-              </div>
-            );
 
           return (
             <div className="space-y-1">
@@ -815,28 +771,194 @@ export const HomePage: React.FC = () => {
                 onTouchStart={handleBannerTouchStart}
                 onTouchEnd={handleBannerTouchEnd}
               >
-                {currentSlide.kind === 'advert' && currentSlide.externalHref ? (
-                  <a
-                    href={currentSlide.externalHref}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={(e) => {
-                      if (bannerDraggedRef.current) e.preventDefault();
-                    }}
-                    className="block h-full w-full"
+                {currentSlide.kind === 'advert' ? (
+                  <div
+                    key={currentSlide.id}
+                    className="relative h-full w-full overflow-hidden bg-[#140E08] animate-banner-single motion-reduce:animate-none"
                   >
-                    {cardBody}
-                  </a>
+                    {currentSlide.externalHref ? (
+                      <a
+                        href={currentSlide.externalHref}
+                        target="_blank"
+                        rel="noreferrer"
+                        onClick={preventIfDragged}
+                        className="block h-full w-full"
+                        aria-label={currentSlide.imageAlt}
+                      >
+                        <MarketImage
+                          src={currentSlide.imageUrl}
+                          alt={currentSlide.imageAlt}
+                          fallbackLabel={currentSlide.imageAlt || 'Sponsored Advert'}
+                          fitMode="contain-blur"
+                          className="h-full w-full"
+                        />
+                      </a>
+                    ) : (
+                      <Link
+                        to={currentSlide.to}
+                        onClick={preventIfDragged}
+                        className="block h-full w-full"
+                        aria-label={currentSlide.imageAlt}
+                      >
+                        <MarketImage
+                          src={currentSlide.imageUrl}
+                          alt={currentSlide.imageAlt}
+                          fallbackLabel={currentSlide.imageAlt || 'Sponsored Advert'}
+                          fitMode="contain-blur"
+                          className="h-full w-full"
+                        />
+                      </Link>
+                    )}
+
+                    <span
+                      data-testid="banner-sponsored-pill"
+                      className="pointer-events-none absolute top-2 right-2 z-20 inline-flex items-center rounded-full border border-[#D4AF37]/90 bg-[#0A0A0A]/85 px-2 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold text-[#D4AF37] shadow-sm"
+                    >
+                      Sponsored
+                    </span>
+
+                    {hasSlideContact && (
+                      <div
+                        data-testid="banner-advert-contact"
+                        className="absolute bottom-2 right-2 z-20 inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/45 bg-[#0A0A0A]/80 p-1 shadow-md backdrop-blur-sm"
+                      >
+                        {currentSlide.whatsappUrl && (
+                          <a
+                            href={currentSlide.whatsappUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            aria-label={`Chat ${currentSlide.imageAlt} on WhatsApp`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full bg-[#25D366] text-[#0A0A0A] shadow-sm transition-transform hover:scale-105 active:scale-95"
+                          >
+                            <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.3} aria-hidden="true" />
+                          </a>
+                        )}
+                        {currentSlide.telUrl && (
+                          <a
+                            href={currentSlide.telUrl}
+                            aria-label={`Call ${currentSlide.imageAlt}`}
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] shadow-sm transition-transform hover:scale-105 active:scale-95"
+                          >
+                            <Phone className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.2} aria-hidden="true" />
+                          </a>
+                        )}
+                      </div>
+                    )}
+
+                    {arrowControls}
+                  </div>
                 ) : (
-                  <Link
-                    to={currentSlide.to}
-                    onClick={(e) => {
-                      if (bannerDraggedRef.current) e.preventDefault();
-                    }}
-                    className="block h-full w-full"
+                  <div
+                    key={currentSlide.id}
+                    className="flex h-full w-full overflow-hidden bg-[#140E08] animate-banner-single motion-reduce:animate-none"
                   >
-                    {cardBody}
-                  </Link>
+                    {/* Left ~38%: dark black-brown to deep gold gradient info panel */}
+                    <div className="w-[38%] min-w-[128px] max-w-[260px] lg:max-w-[340px] shrink-0 flex flex-col justify-between gap-1.5 border-r border-[#D4AF37]/30 bg-gradient-to-br from-[#120C07] via-[#2A1B0C] to-[#5B4113] p-2.5 sm:p-4 lg:p-5">
+                      <Link
+                        to={currentSlide.to}
+                        onClick={preventIfDragged}
+                        className="flex-1 min-h-0 flex flex-col justify-between gap-1.5 group"
+                      >
+                        <div className="space-y-1 sm:space-y-1.5 min-w-0">
+                          <span
+                            data-testid="banner-product-pill"
+                            className="inline-flex items-center rounded-full border border-[#D4AF37]/80 bg-[#0A0A0A]/70 px-1.5 sm:px-2 py-0.5 text-[8.5px] sm:text-[10px] font-bold text-[#D4AF37] leading-none whitespace-nowrap"
+                          >
+                            {currentSlide.kind === 'drop'
+                              ? 'Price Drop'
+                              : currentSlide.id === 'admin-trending-hero'
+                                ? 'Highlight'
+                                : 'New Product'}
+                          </span>
+
+                          <h3 className="font-display text-[12px] sm:text-[15.5px] lg:text-[18px] font-bold text-[#FFFFFF] leading-[1.18] line-clamp-2 group-hover:text-[#F5E6B3] transition-colors">
+                            {currentSlide.title}
+                          </h3>
+
+                          <div className="flex flex-wrap items-baseline gap-x-1 gap-y-0.5 min-w-0">
+                            <span className="font-mono tabular-nums text-[12px] sm:text-[15px] lg:text-[18px] font-extrabold text-[#FACC15] leading-tight truncate max-w-full">
+                              {currentSlide.priceText}
+                            </span>
+                            {currentSlide.kind === 'drop' && currentSlide.dropPct ? (
+                              <span className="text-[9.5px] sm:text-[11px] font-extrabold text-[#4ADE80] shrink-0 whitespace-nowrap">
+                                -{currentSlide.dropPct}%
+                              </span>
+                            ) : null}
+                          </div>
+
+                          <p className="text-[9.5px] sm:text-[11px] lg:text-xs text-[#E6DEC8]/90 line-clamp-2 leading-tight">
+                            {currentSlide.vendorName}
+                            {currentSlide.marketName ? (
+                              <>
+                                <span className="text-[#D4AF37]"> · </span>
+                                {currentSlide.marketName}
+                              </>
+                            ) : null}
+                          </p>
+                        </div>
+
+                        <span className="inline-flex self-start items-center gap-1 rounded-md sm:rounded-lg bg-[#D4AF37] group-hover:bg-[#E5C251] px-2 sm:px-3.5 h-6.5 sm:h-8 text-[10px] sm:text-xs font-extrabold text-[#0A0A0A] shadow-sm transition-colors whitespace-nowrap">
+                          View Deal
+                          <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                        </span>
+                      </Link>
+
+                      {hasSlideContact && (
+                        <div
+                          data-testid="banner-product-contact"
+                          className="shrink-0 flex items-center gap-1 sm:gap-1.5 pt-0.5"
+                        >
+                          {currentSlide.whatsappUrl && (
+                            <a
+                              href={currentSlide.whatsappUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`Chat seller about ${currentSlide.title} on WhatsApp`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex h-6 w-6 sm:h-7.5 sm:w-7.5 shrink-0 items-center justify-center rounded-full bg-[#25D366] text-[#0A0A0A] shadow-sm transition-transform hover:scale-105 active:scale-95"
+                            >
+                              <MessageCircle className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={2.3} aria-hidden="true" />
+                            </a>
+                          )}
+                          {currentSlide.telUrl && (
+                            <a
+                              href={currentSlide.telUrl}
+                              aria-label={`Call seller about ${currentSlide.title}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex h-6 w-6 sm:h-7.5 sm:w-7.5 shrink-0 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] shadow-sm transition-transform hover:scale-105 active:scale-95"
+                            >
+                              <Phone className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={2.2} aria-hidden="true" />
+                            </a>
+                          )}
+                          <span className="text-[8.5px] sm:text-[10px] font-semibold text-[#F5E6B3]/95 leading-none whitespace-nowrap">
+                            Chat / Call
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right ~62%: bold, complete product image ONLY with zero text overlay */}
+                    <div className="relative flex-1 min-w-0 h-full overflow-hidden bg-[#140E08]">
+                      <Link
+                        to={currentSlide.to}
+                        onClick={preventIfDragged}
+                        className="block h-full w-full"
+                        aria-label={currentSlide.title}
+                      >
+                        <MarketImage
+                          src={currentSlide.imageUrl}
+                          fallbackSrc={currentSlide.fallbackImg}
+                          alt={currentSlide.title}
+                          fallbackLabel={currentSlide.title}
+                          fitMode="contain-blur"
+                          className="h-full w-full"
+                        />
+                      </Link>
+                      {arrowControls}
+                    </div>
+                  </div>
                 )}
               </div>
 
