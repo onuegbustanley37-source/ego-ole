@@ -52,7 +52,9 @@ export const InstallInstructionsModal: React.FC<InstallInstructionsModalProps> =
 
         <div className="space-y-3 mt-1">
           <div className="rounded-xl border border-[#D4AF37] bg-[#0A0A0A]/85 p-3.5 text-xs sm:text-sm leading-relaxed text-[#FFFFFF] font-bold">
-            {INSTALL_FALLBACK_INSTRUCTION}
+            {isIOS
+              ? 'Tap Share in Safari, then tap Add to Home Screen.'
+              : INSTALL_FALLBACK_INSTRUCTION}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">

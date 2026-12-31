@@ -48,6 +48,21 @@
   animation: rotateFadeIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes bannerSingleFade {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.animate-banner-single {
+  animation: bannerSingleFade 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 @keyframes heroLogoEntrance {
   0% {
     opacity: 0;

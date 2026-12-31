@@ -146,26 +146,28 @@ export const MarketImage: React.FC<MarketImageProps> = ({
 
   if (fitMode === 'contain-blur') {
     return (
-      <div className={cn('relative h-full w-full overflow-hidden bg-[#0A0A0A]', className)}>
+      <div className={cn('relative h-full w-full overflow-hidden bg-[#140E08]', className)}>
         <img
           src={activeSrc}
           alt=""
           aria-hidden="true"
+          decoding="async"
           referrerPolicy="no-referrer"
-          className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover object-center blur-xl brightness-[0.45] saturate-110"
+          className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover object-center blur-2xl brightness-[0.72] saturate-125"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[#0A0A0A]/25"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#0A0A0A]/55 via-[#2C1B0E]/42 to-[#0A0A0A]/62"
         />
         <img
           src={activeSrc}
           alt={alt}
+          decoding="async"
           referrerPolicy="no-referrer"
           onError={handleImageError}
           style={objectPosition ? { objectPosition } : undefined}
           className={cn(
-            'relative z-10 h-full w-full object-contain object-center',
+            'relative z-10 h-full w-full object-contain object-center drop-shadow-[0_4px_14px_rgba(0,0,0,0.45)]',
             imageClassName
           )}
         />

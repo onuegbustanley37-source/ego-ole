@@ -28,6 +28,7 @@ export function usePWAInstall() {
     typeof window !== 'undefined' ? window.__egoOleDeferredPrompt ?? null : null
   );
   const [isInstalled, setIsInstalled] = useState<boolean>(() => getIsStandalone());
+  const [justInstalled, setJustInstalled] = useState<boolean>(false);
   const [isIOS, setIsIOS] = useState<boolean>(() =>
     typeof window !== 'undefined'
       ? /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase())
@@ -57,16 +58,30 @@ export function usePWAInstall() {
       setIsInstalled(checkStandalone());
     };
 
+    const handleEarlyPromptReady = () => {
+      if (window.__egoOleDeferredPrompt) {
+        setDeferredPrompt(window.__egoOleDeferredPrompt);
+      }
+    };
+
     const handleBeforeInstallPrompt = (e: Event) => {
+      e.preventDefault();
       const promptEvent = e as BeforeInstallPromptEvent;
       window.__egoOleDeferredPrompt = promptEvent;
       setDeferredPrompt(promptEvent);
     };
 
+    let confirmTimer: number | undefined;
+
     const handleAppInstalled = () => {
       setIsInstalled(true);
+      setJustInstalled(true);
       setDeferredPrompt(null);
       window.__egoOleDeferredPrompt = null;
+      if (confirmTimer) window.clearTimeout(confirmTimer);
+      confirmTimer = window.setTimeout(() => {
+        setJustInstalled(false);
+      }, 5500);
       if (!isInstallAlreadyTrackedRecently()) {
         void recordAppInstallApi({ source: 'appinstalled' }).then((res) => {
           window.dispatchEvent(
@@ -79,11 +94,14 @@ export function usePWAInstall() {
     };
 
     mediaQuery.addEventListener?.('change', handleDisplayModeChange);
+    window.addEventListener('ego-ole-prompt-ready', handleEarlyPromptReady);
     window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
     window.addEventListener('appinstalled', handleAppInstalled);
 
     return () => {
+      if (confirmTimer) window.clearTimeout(confirmTimer);
       mediaQuery.removeEventListener?.('change', handleDisplayModeChange);
+      window.removeEventListener('ego-ole-prompt-ready', handleEarlyPromptReady);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('appinstalled', handleAppInstalled);
     };
@@ -95,10 +113,15 @@ export function usePWAInstall() {
     try {
       await promptToUse.prompt();
       const { outcome } = await promptToUse.userChoice;
+      // Clear single-use event regardless of outcome so subsequent taps open fallback instructions cleanly
+      setDeferredPrompt(null);
+      window.__egoOleDeferredPrompt = null;
       if (outcome === 'accepted') {
         setIsInstalled(true);
-        setDeferredPrompt(null);
-        window.__egoOleDeferredPrompt = null;
+        setJustInstalled(true);
+        window.setTimeout(() => {
+          setJustInstalled(false);
+        }, 5500);
         if (!isInstallAlreadyTrackedRecently()) {
           void recordAppInstallApi({ source: 'pwa_prompt' }).then((res) => {
             window.dispatchEvent(
@@ -112,6 +135,8 @@ export function usePWAInstall() {
       }
       return 'dismissed';
     } catch {
+      setDeferredPrompt(null);
+      window.__egoOleDeferredPrompt = null;
       return 'unavailable';
     }
   }, [deferredPrompt]);
@@ -124,6 +149,7 @@ export function usePWAInstall() {
   return {
     isInstallable: Boolean(deferredPrompt),
     isInstalled,
+    justInstalled,
     isIOS,
     isAndroid,
     install,

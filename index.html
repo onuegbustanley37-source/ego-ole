@@ -47,9 +47,10 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="EGO OLE" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
     <link rel="shortcut icon" type="image/png" href="/icon-512.png" />
-    <link rel="apple-touch-icon" sizes="512x512" href="/icon-512.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
 
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -149,11 +150,13 @@
       })();
     </script>
 
-    <!-- Allow native browser PWA install banner when installable -->
+    <!-- Capture native browser PWA install prompt early for the in-app Install App button -->
     <script>
       window.__egoOleDeferredPrompt = null;
       window.addEventListener('beforeinstallprompt', function (e) {
+        e.preventDefault();
         window.__egoOleDeferredPrompt = e;
+        window.dispatchEvent(new Event('ego-ole-prompt-ready'));
       });
     </script>
 

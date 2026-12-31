@@ -19,6 +19,7 @@ import { SEHighlightsCarousel } from '../components/SEHighlightsCarousel';
 import { StallsCarousel } from '../components/StallsCarousel';
 import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
 import { MarketCoverVisual, MarketImage } from '../components/MarketImage';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 import {
   resolveMarketCity,
   resolveMarketTown,
@@ -419,6 +420,15 @@ export const HomePage: React.FC = () => {
     return () => window.clearInterval(timer);
   }, [isBannerPaused, bannerSlides.length]);
 
+  // Preload the next slide image quietly so switching slides never flashes
+  useEffect(() => {
+    if (bannerSlides.length <= 1) return;
+    const nextSlide = bannerSlides[(activeSlide + 1) % bannerSlides.length];
+    if (!nextSlide?.imageUrl) return;
+    const img = new Image();
+    img.src = nextSlide.imageUrl;
+  }, [activeSlide, bannerSlides]);
+
   const handleBannerTouchStart = (e: React.TouchEvent) => {
     setIsBannerPaused(true);
     bannerTouchStartRef.current = e.touches[0]?.clientX ?? null;
@@ -561,6 +571,9 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="w-full max-w-full overflow-x-clip bg-[#0A0A0A] text-[#FFFFFF] space-y-3 sm:space-y-4 pt-1.5 sm:pt-2 pb-0">
+      {/* Compact Install App Strip (auto-hides in installed standalone mode; brief confirmation on install) */}
+      <PWAInstallButton variant="banner" className="mb-1.5! sm:mb-2!" />
+
       {/* 3. Search Bar */}
       <section aria-label="Search market prices and stalls" className="mx-auto max-w-7xl px-3 sm:px-6 mb-1.5! sm:mb-2!">
         <form onSubmit={handleSearchSubmit} className="relative flex items-center">
@@ -677,210 +690,185 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* 6. Sponsored / New Product / Price Drop Banner (compact responsive wide aspect; mutually exclusive slide pills) */}
-      <section aria-label="Sponsored adverts, new products and price drops" className="mx-auto max-w-7xl px-3 sm:px-6 space-y-1.5 mb-2! sm:mb-2.5!">
-        {bannerSlides.length > 0 ? (
-          <div className="space-y-1">
-            <div
-              data-testid="sponsored-16x9-banner"
-              className="relative w-full aspect-[16/7] sm:aspect-[21/9] lg:aspect-[2.8/1] max-h-[205px] sm:max-h-[265px] lg:max-h-[330px] overflow-hidden rounded-xl sm:rounded-2xl border border-[#2C2C2C] bg-[#0E0E0E]"
-              onMouseEnter={() => setIsBannerPaused(true)}
-              onMouseLeave={() => setIsBannerPaused(false)}
-              onTouchStart={handleBannerTouchStart}
-              onTouchEnd={handleBannerTouchEnd}
-            >
-              {/* Slide-specific corner pill: mutually exclusive (never Sponsored + New Product/Price Drop together) */}
-              {bannerSlides[activeSlide]?.kind === 'advert' ? (
+      {/* 6. Sponsored / New Product / Price Drop Banner (single active slide, full image + lower-third bar for products) */}
+      <section aria-label="Sponsored adverts, new products and price drops" className="mx-auto max-w-7xl px-3 sm:px-6 space-y-1.5 mb-1.5! sm:mb-2!">
+        {bannerSlides.length > 0 ? (() => {
+          const safeSlideIndex = activeSlide < bannerSlides.length ? activeSlide : 0;
+          const currentSlide = bannerSlides[safeSlideIndex];
+
+          const arrowControls = bannerSlides.length > 1 ? (
+            <>
+              <button
+                type="button"
+                aria-label="Previous banner"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setActiveSlide((p) => (p - 1 + bannerSlides.length) % bannerSlides.length);
+                }}
+                className="hidden sm:flex absolute left-2.5 top-1/2 -translate-y-1/2 z-20 h-8.5 w-8.5 rounded-full bg-[#0A0A0A]/80 border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer"
+              >
+                <ChevronLeft className="h-4.5 w-4.5" />
+              </button>
+              <button
+                type="button"
+                aria-label="Next banner"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setActiveSlide((p) => (p + 1) % bannerSlides.length);
+                }}
+                className="hidden sm:flex absolute right-2.5 top-1/2 -translate-y-1/2 z-20 h-8.5 w-8.5 rounded-full bg-[#0A0A0A]/80 border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer"
+              >
+                <ChevronRight className="h-4.5 w-4.5" />
+              </button>
+            </>
+          ) : null;
+
+          const cardBody =
+            currentSlide.kind === 'advert' ? (
+              <div
+                key={currentSlide.id}
+                className="relative h-full w-full overflow-hidden bg-[#140E08] animate-banner-single motion-reduce:animate-none"
+              >
+                <MarketImage
+                  src={currentSlide.imageUrl}
+                  alt={currentSlide.imageAlt}
+                  fallbackLabel={currentSlide.imageAlt || 'Sponsored Advert'}
+                  fitMode="contain-blur"
+                  className="h-full w-full"
+                />
                 <span
                   data-testid="banner-sponsored-pill"
-                  className="pointer-events-none absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-20 inline-flex items-center rounded-full border border-[#D4AF37] bg-[#0A0A0A]/90 px-2 py-0.5 text-[9.5px] sm:text-[11px] font-bold text-[#D4AF37] shadow-sm animate-pulse"
+                  className="pointer-events-none absolute top-2 right-2 z-20 inline-flex items-center rounded-full border border-[#D4AF37]/90 bg-[#0A0A0A]/85 px-2 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold text-[#D4AF37] shadow-sm"
                 >
                   Sponsored
                 </span>
-              ) : bannerSlides[activeSlide] ? (
-                <span
-                  data-testid="banner-product-pill"
-                  className="pointer-events-none absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-20 inline-flex items-center rounded-full border border-[#D4AF37]/85 bg-[#0A0A0A]/85 px-2 py-0.5 text-[9.5px] sm:text-[11px] font-bold text-[#D4AF37] shadow-sm"
-                >
-                  {bannerSlides[activeSlide].kind === 'drop' ? 'Price Drop' : 'New Product'}
-                </span>
-              ) : null}
+                {arrowControls}
+              </div>
+            ) : (
+              <div
+                key={currentSlide.id}
+                className="flex h-full w-full flex-col overflow-hidden bg-[#140E08] animate-banner-single motion-reduce:animate-none"
+              >
+                {/* Upper image stage: 100% uncropped & unobstructed */}
+                <div className="relative flex-1 min-h-0 w-full overflow-hidden bg-[#140E08]">
+                  <MarketImage
+                    src={currentSlide.imageUrl}
+                    fallbackSrc={currentSlide.fallbackImg}
+                    alt={currentSlide.title}
+                    fallbackLabel={currentSlide.title}
+                    fitMode="contain-blur"
+                    className="h-full w-full"
+                  />
+                  <span
+                    data-testid="banner-product-pill"
+                    className="pointer-events-none absolute top-2 left-2 z-20 inline-flex items-center rounded-full border border-[#D4AF37]/85 bg-[#0A0A0A]/85 px-2 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold text-[#D4AF37] shadow-sm"
+                  >
+                    {currentSlide.kind === 'drop' ? 'Price Drop' : 'New Product'}
+                  </span>
+                  {arrowControls}
+                </div>
 
-              {bannerSlides.map((slide, idx) => {
-                const isActive = idx === activeSlide;
-                const slideClasses = `absolute inset-0 h-full w-full transition-opacity duration-500 ease-in-out motion-reduce:transition-none ${
-                  isActive
-                    ? 'opacity-100 z-10 pointer-events-auto'
-                    : 'opacity-0 z-0 pointer-events-none'
-                }`;
-
-                if (slide.kind === 'advert') {
-                  // Show full advert artwork/flyer with darkened blurred background fill (never crops text or phone numbers)
-                  const artwork = (
-                    <div className="relative h-full w-full overflow-hidden bg-[#0A0A0A]">
-                      <img
-                        src={slide.imageUrl}
-                        alt=""
-                        aria-hidden="true"
-                        referrerPolicy="no-referrer"
-                        className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover object-center blur-xl brightness-[0.45] saturate-110"
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute inset-0 bg-[#0A0A0A]/25"
-                      />
-                      <img
-                        src={slide.imageUrl}
-                        alt={slide.imageAlt}
-                        sizes="(max-width: 640px) 100vw, (max-width: 1280px) 95vw, 1232px"
-                        referrerPolicy="no-referrer"
-                        className="relative z-10 block h-full w-full object-contain object-center"
-                      />
+                {/* Slim solid lower-third info bar directly below image */}
+                <div className="shrink-0 flex items-center justify-between gap-2.5 border-t border-[#D4AF37]/30 bg-[#12100E] px-2.5 py-1.5 sm:px-4 sm:py-2 min-h-[54px] sm:min-h-[58px]">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <div className="flex items-baseline gap-1.5 min-w-0">
+                      <h3 className="font-display text-[12.5px] sm:text-[14.5px] font-bold text-[#FFFFFF] leading-tight truncate min-w-0">
+                        {currentSlide.title}
+                      </h3>
+                      <span className="font-mono tabular-nums text-[12px] sm:text-[14px] font-extrabold text-[#FACC15] leading-tight shrink-0 max-w-[55%] truncate">
+                        {currentSlide.priceText}
+                      </span>
+                      {currentSlide.kind === 'drop' && currentSlide.dropPct ? (
+                        <span className="text-[10px] font-extrabold text-[#4ADE80] shrink-0 whitespace-nowrap">
+                          -{currentSlide.dropPct}%
+                        </span>
+                      ) : null}
                     </div>
-                  );
+                    <p className="text-[10.5px] sm:text-xs text-[#C7C0B6] truncate leading-tight">
+                      {currentSlide.vendorName}
+                      {currentSlide.marketName ? (
+                        <>
+                          <span className="text-[#D4AF37]"> · </span>
+                          {currentSlide.marketName}
+                        </>
+                      ) : null}
+                    </p>
+                  </div>
 
-                  if (slide.externalHref) {
-                    return (
-                      <a
-                        key={slide.id}
-                        href={slide.externalHref}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-hidden={!isActive}
-                        tabIndex={isActive ? 0 : -1}
-                        onClick={(e) => {
-                          if (bannerDraggedRef.current) e.preventDefault();
-                        }}
-                        className={slideClasses}
-                      >
-                        {artwork}
-                      </a>
-                    );
-                  }
+                  <span className="shrink-0 inline-flex items-center gap-1 rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] px-2.5 sm:px-3.5 h-7.5 sm:h-8 text-[11px] sm:text-xs font-extrabold text-[#0A0A0A] shadow-sm transition-colors whitespace-nowrap">
+                    View Deal
+                    <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+                  </span>
+                </div>
+              </div>
+            );
 
-                  return (
-                    <Link
-                      key={slide.id}
-                      to={slide.to}
-                      aria-hidden={!isActive}
-                      tabIndex={isActive ? 0 : -1}
-                      onClick={(e) => {
-                        if (bannerDraggedRef.current) e.preventDefault();
-                      }}
-                      className={slideClasses}
-                    >
-                      {artwork}
-                    </Link>
-                  );
-                }
-
-                // Product Drop / New Product slide: FULL edge-to-edge image with high-contrast scrim & overlay text
-                return (
-                  <Link
-                    key={slide.id}
-                    to={slide.to}
-                    aria-hidden={!isActive}
-                    tabIndex={isActive ? 0 : -1}
+          return (
+            <div className="space-y-1">
+              <div
+                data-testid="sponsored-16x9-banner"
+                className="relative w-full h-[228px] sm:h-[268px] lg:h-[312px] overflow-hidden rounded-xl sm:rounded-2xl border border-[#2E241B] bg-[#140E08]"
+                onMouseEnter={() => setIsBannerPaused(true)}
+                onMouseLeave={() => setIsBannerPaused(false)}
+                onTouchStart={handleBannerTouchStart}
+                onTouchEnd={handleBannerTouchEnd}
+              >
+                {currentSlide.kind === 'advert' && currentSlide.externalHref ? (
+                  <a
+                    href={currentSlide.externalHref}
+                    target="_blank"
+                    rel="noreferrer"
                     onClick={(e) => {
                       if (bannerDraggedRef.current) e.preventDefault();
                     }}
-                    className={`${slideClasses} block bg-[#0E0E0E]`}
+                    className="block h-full w-full"
                   >
-                    <MarketImage
-                      src={slide.imageUrl}
-                      fallbackSrc={slide.fallbackImg}
-                      alt={slide.title}
-                      fallbackLabel={slide.title}
-                      fitMode="contain-blur"
-                      className="absolute inset-0 h-full w-full"
-                    />
-                    {/* Compact contrast scrim keeps text readable without obscuring full product photo */}
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-[#000000]/82 via-[#000000]/35 to-transparent sm:bg-gradient-to-r sm:from-[#000000]/82 sm:via-[#000000]/32 sm:to-transparent"
-                    />
-
-                    <div className="relative z-10 flex h-full w-full flex-col justify-end sm:justify-center gap-0.5 sm:gap-1.5 p-2.5 sm:p-5 lg:p-6 sm:pl-14 max-w-full sm:max-w-[72%]">
-                      {slide.kind === 'drop' && slide.dropPct ? (
-                        <p className="text-[10px] sm:text-[11px] font-extrabold text-[#4ADE80] leading-none drop-shadow-sm">
-                          -{slide.dropPct}% Off
-                        </p>
-                      ) : null}
-                      <h3 className="font-display text-[13.5px] sm:text-xl lg:text-2xl font-bold text-[#FFFFFF] leading-tight line-clamp-1 sm:line-clamp-2 drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
-                        {slide.title}
-                      </h3>
-                      <p className="font-mono tabular-nums text-[13.5px] sm:text-xl font-extrabold text-[#FACC15] leading-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
-                        {slide.priceText}
-                        {slide.unit && (
-                          <span className="font-sans text-[10.5px] sm:text-xs font-medium text-[#F5F5F5]">
-                            {' '}/ {slide.unit}
-                          </span>
-                        )}
-                      </p>
-                      <p className="text-[10px] sm:text-xs font-medium text-[#F5F5F5] truncate leading-tight drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
-                        {slide.vendorName} <span className="text-[#D4AF37]">·</span> {slide.marketName}
-                      </p>
-                      <span className="mt-0.5 sm:mt-1 inline-flex w-fit items-center gap-1 rounded-md sm:rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] px-2.5 py-1 sm:px-3 sm:py-1 text-[10.5px] sm:text-xs font-bold text-[#0A0A0A] shadow-md transition-colors">
-                        View Deal
-                        <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
-                      </span>
-                    </div>
+                    {cardBody}
+                  </a>
+                ) : (
+                  <Link
+                    to={currentSlide.to}
+                    onClick={(e) => {
+                      if (bannerDraggedRef.current) e.preventDefault();
+                    }}
+                    className="block h-full w-full"
+                  >
+                    {cardBody}
                   </Link>
-                );
-              })}
+                )}
+              </div>
 
               {bannerSlides.length > 1 && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="Previous banner"
-                    onClick={() =>
-                      setActiveSlide((p) => (p - 1 + bannerSlides.length) % bannerSlides.length)
-                    }
-                    className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 z-20 h-9 w-9 rounded-full bg-[#0A0A0A]/85 border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer"
-                  >
-                    <ChevronLeft className="h-4.5 w-4.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Next banner"
-                    onClick={() => setActiveSlide((p) => (p + 1) % bannerSlides.length)}
-                    className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 z-20 h-9 w-9 rounded-full bg-[#0A0A0A]/85 border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer"
-                  >
-                    <ChevronRight className="h-4.5 w-4.5" />
-                  </button>
-                </>
+                <div
+                  className="flex items-center justify-center gap-1.5"
+                  role="tablist"
+                  aria-label="Banner slides"
+                >
+                  {bannerSlides.map((slide, idx) => (
+                    <button
+                      key={slide.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={idx === safeSlideIndex}
+                      aria-label={`Slide ${idx + 1}`}
+                      onClick={() => setActiveSlide(idx)}
+                      className={`rounded-full transition-all cursor-pointer ${
+                        idx === safeSlideIndex
+                          ? 'h-1.5 w-5 bg-[#D4AF37]'
+                          : 'h-1.5 w-1.5 bg-[#404040] hover:bg-[#D4AF37]/60'
+                      }`}
+                    />
+                  ))}
+                </div>
               )}
             </div>
-
-            {bannerSlides.length > 1 && (
-              <div
-                className="flex items-center justify-center gap-1.5"
-                role="tablist"
-                aria-label="Banner slides"
-              >
-                {bannerSlides.map((slide, idx) => (
-                  <button
-                    key={slide.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={idx === activeSlide}
-                    aria-label={`Slide ${idx + 1}`}
-                    onClick={() => setActiveSlide(idx)}
-                    className={`rounded-full transition-all cursor-pointer ${
-                      idx === activeSlide
-                        ? 'h-1.5 w-5 bg-[#D4AF37]'
-                        : 'h-1.5 w-1.5 bg-[#404040] hover:bg-[#D4AF37]/60'
-                    }`}
-                  />
-                ))}
-              </div>
-            )}
-          </div>
-        ) : (
+          );
+        })() : (
           <Link
             to="/advertise"
-            className="flex w-full aspect-[16/7] sm:aspect-[21/9] lg:aspect-[2.8/1] max-h-[205px] sm:max-h-[265px] lg:max-h-[330px] flex-col items-center justify-center gap-1.5 rounded-xl sm:rounded-2xl border border-dashed border-[#D4AF37]/50 bg-[#121212] p-4 sm:p-6 text-center hover:border-[#D4AF37] transition-colors"
+            className="flex w-full h-[228px] sm:h-[268px] lg:h-[312px] flex-col items-center justify-center gap-1.5 rounded-xl sm:rounded-2xl border border-dashed border-[#D4AF37]/50 bg-[#140E08] p-4 sm:p-6 text-center hover:border-[#D4AF37] transition-colors"
           >
             <p className="font-display text-sm sm:text-lg font-bold text-[#D4AF37]">
               Advertise Your Business on EGO OLE
@@ -891,10 +879,10 @@ export const HomePage: React.FC = () => {
           </Link>
         )}
 
-        <div className="flex justify-center pt-0.5">
+        <div className="flex justify-center">
           <Link
             to="/advertise"
-            className="inline-flex h-[38px] sm:h-[40px] w-[calc(100%-2rem)] max-w-[356px] sm:max-w-[440px] items-center justify-center gap-1.5 rounded-full border border-[#FDE68A]/70 bg-gradient-to-r from-[#EA580C] via-[#F59E0B] to-[#FBBF24] hover:brightness-105 px-3.5 text-[11px] sm:text-xs font-extrabold text-[#0A0A0A] shadow-sm shadow-black/40 transition-[filter,transform] active:scale-[0.99] whitespace-nowrap"
+            className="inline-flex h-[36px] sm:h-[38px] w-[calc(100%-2.5rem)] max-w-[330px] sm:max-w-[420px] items-center justify-center gap-1.5 rounded-full border border-[#FDE68A]/65 bg-gradient-to-r from-[#EA6A12] via-[#F59E0B] to-[#FBBF24] hover:brightness-105 px-3 text-[11px] sm:text-xs font-extrabold text-[#0A0A0A] shadow-sm shadow-black/40 transition-[filter,transform] active:scale-[0.99] whitespace-nowrap"
           >
             <span className="truncate">Book a space to advertise here on EGO OLE</span>
             <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#0A0A0A]" aria-hidden="true" />
@@ -1039,13 +1027,13 @@ export const HomePage: React.FC = () => {
               {displayedPrices.map((prod) => (
                 <article
                   key={prod.id}
-                  className="rounded-xl border border-[#262626] hover:border-[#D4AF37]/60 bg-[#121212] overflow-hidden flex flex-col justify-between transition-colors"
+                  className="h-full rounded-xl border border-[#262626] hover:border-[#D4AF37]/60 bg-[#121212] overflow-hidden flex flex-col transition-colors"
                 >
                   <Link
                     to={prod.buyLink}
                     className="flex-1 flex flex-col min-w-0"
                   >
-                    <div className="w-full aspect-[4/3] bg-[#0A0A0A] overflow-hidden">
+                    <div className="w-full aspect-[4/3] bg-[#140E08] overflow-hidden shrink-0">
                       <MarketImage
                         src={prod.photo}
                         fallbackSrc={getDefaultCategoryImage(prod.category)}
@@ -1056,12 +1044,12 @@ export const HomePage: React.FC = () => {
                       />
                     </div>
 
-                    <div className="p-2 sm:p-2.5 flex-1 flex flex-col justify-between gap-1 sm:gap-1.5 min-w-0">
+                    <div className="p-2 sm:p-2.5 flex-1 flex flex-col justify-between gap-1.5 min-w-0">
                       <div className="space-y-0.5 min-w-0">
-                        <h3 className="text-[12px] sm:text-[13px] font-bold text-[#FFFFFF] leading-snug line-clamp-2">
+                        <h3 className="text-[12px] sm:text-[13px] font-bold text-[#FFFFFF] leading-snug line-clamp-2 min-h-[2.6em]">
                           {prod.name}
                         </h3>
-                        <p className="font-mono tabular-nums text-[13px] sm:text-sm font-bold text-[#D4AF37] leading-tight">
+                        <p className="font-mono tabular-nums text-[13px] sm:text-sm font-bold text-[#D4AF37] leading-tight truncate">
                           {prod.priceHeadline}
                           {prod.unit && (
                             <span className="font-sans text-[10px] sm:text-[11px] font-normal text-[#A3A3A3]">
@@ -1089,10 +1077,10 @@ export const HomePage: React.FC = () => {
                     </div>
                   </Link>
 
-                  <div className="px-2 pb-2 sm:px-2.5 sm:pb-2.5">
+                  <div className="mt-auto px-2 pb-2 sm:px-2.5 sm:pb-2.5">
                     <Link
                       to={prod.buyLink}
-                      className="inline-flex items-center justify-center h-7.5 sm:h-8 w-full rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-[11px] sm:text-xs font-bold transition-colors"
+                      className="inline-flex items-center justify-center h-8 w-full rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-[11px] sm:text-xs font-bold transition-colors"
                     >
                       Buy Now
                     </Link>

@@ -36,6 +36,7 @@ import {
 import { OfflineIndicator } from './OfflineIndicator';
 import { PlanPaymentModal } from './PlanPaymentModal';
 import { PushPermissionModal } from './PushPermissionModal';
+import { PWAInstallButton } from './PWAInstallButton';
 import { Button } from './ui/button';
 
 const WhatsAppIcon: React.FC<{ className?: string }> = ({ className = 'h-5 w-5' }) => (
@@ -403,6 +404,8 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 >
                   {theme === 'dark' ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
                 </button>
+
+                <PWAInstallButton className="hidden sm:inline-flex" />
 
                 <button
                   type="button"

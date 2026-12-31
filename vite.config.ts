@@ -66,6 +66,8 @@ export default defineConfig(({ command, mode }) => {
           'logo.png',
           'logo-512.png',
           'pwa-192x192.png',
+          'pwa-maskable-512x512.png',
+          'apple-touch-icon.png',
           'sw-push.js',
           'OneSignalSDKWorker.js',
         ],
