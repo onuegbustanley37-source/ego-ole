@@ -1,5 +1,9 @@
 /* EGO OLE Service Worker Push Notification Handler */
-const SW_PUSH_VERSION = 'ego-ole-push-v1.2.9-20261230';
+const SW_PUSH_VERSION = 'ego-ole-push-v1.3.0-20261231';
+
+self.addEventListener('install', function () {
+  self.skipWaiting();
+});
 
 self.addEventListener('message', function (event) {
   if (event.data && event.data.type === 'SKIP_WAITING') {
@@ -16,12 +20,19 @@ self.addEventListener('activate', function (event) {
           await Promise.all(
             keys
               .filter(function (k) {
-                return k.startsWith('ego-ole-push-') && k !== SW_PUSH_VERSION;
+                return (
+                  (k.startsWith('ego-ole-push-') && k !== SW_PUSH_VERSION) ||
+                  (k.startsWith('ego-ole-html-') && k !== 'ego-ole-html-v1.3.0') ||
+                  (k.startsWith('workbox-precache-') && !k.includes('ego-ole-v1.3.0'))
+                );
               })
               .map(function (k) {
                 return self.caches.delete(k);
               })
           );
+        }
+        if (self.clients && self.clients.claim) {
+          await self.clients.claim();
         }
       } catch (_err) {
         // ignore cache cleanup errors

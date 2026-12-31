@@ -72,20 +72,31 @@ export default defineConfig(({ command, mode }) => {
           'OneSignalSDKWorker.js',
         ],
         workbox: {
+          cacheId: 'ego-ole-v1.3.0',
           importScripts: ['/sw-push.js'],
           cleanupOutdatedCaches: true,
-          clientsClaim: false,
-          skipWaiting: false,
-          navigateFallback: '/index.html',
-          navigateFallbackDenylist: [
-            /^\/api\//i,
-            /^\/push\/onesignal\//i,
-            /\/(version\.json|manifest\.json|manifest\.webmanifest|sw\.js|dev-sw\.js|sw-push\.js|OneSignalSDKWorker\.js|registerSW\.js)(\?.*)?$/i,
-          ],
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
-          globIgnores: ['**/version.json', '**/manifest.json', '**/manifest.webmanifest'],
+          clientsClaim: true,
+          skipWaiting: true,
+          navigateFallback: null,
+          globPatterns: ['**/*.{js,css,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
+          globIgnores: ['**/version.json', '**/manifest.json', '**/manifest.webmanifest', '**/*.html'],
           maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
           runtimeCaching: [
+            {
+              urlPattern: ({ request }) => request.mode === 'navigate',
+              handler: 'NetworkFirst',
+              options: {
+                cacheName: 'ego-ole-html-v1.3.0',
+                networkTimeoutSeconds: 3,
+                expiration: {
+                  maxEntries: 10,
+                  maxAgeSeconds: 60 * 60 * 24,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
             {
               urlPattern: /^\/(version\.json|manifest\.json|manifest\.webmanifest|sw\.js|dev-sw\.js|sw-push\.js|OneSignalSDKWorker\.js|registerSW\.js)(\?.*)?$/i,
               handler: 'NetworkOnly',

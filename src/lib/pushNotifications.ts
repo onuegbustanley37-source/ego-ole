@@ -147,12 +147,7 @@ export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistrati
       if (existing) {
         const sw = existing.active || existing.waiting || existing.installing;
         const activeUrl = sw?.scriptURL || '';
-        if (
-          activeUrl.includes('OneSignalSDKWorker') ||
-          activeUrl.endsWith('/sw.js') ||
-          activeUrl.includes('dev-sw.js') ||
-          activeUrl.includes('/sw-push.js')
-        ) {
+        if (activeUrl.endsWith('/sw.js') || activeUrl.includes('dev-sw.js')) {
           if (existing.active) return existing;
           const readyReg = await waitForServiceWorkerReady(4000);
           return readyReg || existing;
@@ -163,9 +158,8 @@ export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistrati
         const readyReg = await waitForServiceWorkerReady(5000);
         return readyReg || reg;
       }
-      const reg = await navigator.serviceWorker.register('/sw-push.js?v=1.2.9', { scope: '/' });
-      const readyReg = await waitForServiceWorkerReady(4000);
-      return readyReg || reg;
+      // In dev mode, never register standalone /sw-push.js at '/' where it conflicts with PWA setup
+      return null;
     } catch {
       return null;
     }

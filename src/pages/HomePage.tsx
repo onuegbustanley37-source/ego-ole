@@ -762,40 +762,11 @@ export const HomePage: React.FC = () => {
 
           const hasSlideContact = Boolean(currentSlide.whatsappUrl || currentSlide.telUrl);
 
-          const arrowControls = bannerSlides.length > 1 ? (
-            <>
-              <button
-                type="button"
-                aria-label="Previous banner"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setActiveSlide((p) => (p - 1 + bannerSlides.length) % bannerSlides.length);
-                }}
-                className="hidden sm:flex absolute left-2 top-1/2 -translate-y-1/2 z-20 h-8 w-8 rounded-full bg-[#0A0A0A]/80 border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer"
-              >
-                <ChevronLeft className="h-4.5 w-4.5" />
-              </button>
-              <button
-                type="button"
-                aria-label="Next banner"
-                onClick={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setActiveSlide((p) => (p + 1) % bannerSlides.length);
-                }}
-                className="hidden sm:flex absolute right-2 top-1/2 -translate-y-1/2 z-20 h-8 w-8 rounded-full bg-[#0A0A0A]/80 border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer"
-              >
-                <ChevronRight className="h-4.5 w-4.5" />
-              </button>
-            </>
-          ) : null;
-
           return (
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <div
                 data-testid="sponsored-16x9-banner"
-                className="relative w-full h-[228px] sm:h-[268px] lg:h-[312px] overflow-hidden rounded-xl sm:rounded-2xl border border-[#2E241B] bg-[#1B1B1B]"
+                className="relative w-full h-[228px] sm:h-[268px] lg:h-[312px] overflow-hidden rounded-xl sm:rounded-2xl bg-[#1B1B1B]"
                 onMouseEnter={() => setIsBannerPaused(true)}
                 onMouseLeave={() => setIsBannerPaused(false)}
                 onTouchStart={handleBannerTouchStart}
@@ -804,88 +775,98 @@ export const HomePage: React.FC = () => {
                 {currentSlide.kind === 'advert' ? (
                   <div
                     key={currentSlide.id}
-                    className="relative h-full w-full overflow-hidden bg-[#1B1B1B] animate-banner-single motion-reduce:animate-none"
+                    className="flex h-full w-full flex-col overflow-hidden bg-[#1B1B1B] animate-banner-single motion-reduce:animate-none"
                   >
-                    {currentSlide.externalHref ? (
-                      <a
-                        href={currentSlide.externalHref}
-                        target="_blank"
-                        rel="noreferrer"
-                        onClick={preventIfDragged}
-                        className="block h-full w-full"
-                        aria-label={currentSlide.imageAlt}
-                      >
-                        <MarketImage
-                          src={currentSlide.imageUrl}
-                          alt={currentSlide.imageAlt}
-                          fallbackLabel={currentSlide.imageAlt || 'Sponsored Advert'}
-                          fitMode="contain-branded"
-                          className="h-full w-full"
-                        />
-                      </a>
-                    ) : (
-                      <Link
-                        to={currentSlide.to}
-                        onClick={preventIfDragged}
-                        className="block h-full w-full"
-                        aria-label={currentSlide.imageAlt}
-                      >
-                        <MarketImage
-                          src={currentSlide.imageUrl}
-                          alt={currentSlide.imageAlt}
-                          fallbackLabel={currentSlide.imageAlt || 'Sponsored Advert'}
-                          fitMode="contain-branded"
-                          className="h-full w-full"
-                        />
-                      </Link>
-                    )}
+                    {/* Pure Sponsored flyer image: ZERO badges, icons, arrows, or text overlay */}
+                    <div className="flex-1 min-h-0 w-full overflow-hidden bg-[#1B1B1B]">
+                      {currentSlide.externalHref ? (
+                        <a
+                          href={currentSlide.externalHref}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={preventIfDragged}
+                          className="block h-full w-full"
+                          aria-label={currentSlide.imageAlt}
+                        >
+                          <MarketImage
+                            src={currentSlide.imageUrl}
+                            alt={currentSlide.imageAlt}
+                            fallbackLabel={currentSlide.imageAlt || 'Sponsored Advert'}
+                            fitMode="contain-branded"
+                            className="h-full w-full"
+                          />
+                        </a>
+                      ) : (
+                        <Link
+                          to={currentSlide.to}
+                          onClick={preventIfDragged}
+                          className="block h-full w-full"
+                          aria-label={currentSlide.imageAlt}
+                        >
+                          <MarketImage
+                            src={currentSlide.imageUrl}
+                            alt={currentSlide.imageAlt}
+                            fallbackLabel={currentSlide.imageAlt || 'Sponsored Advert'}
+                            fitMode="contain-branded"
+                            className="h-full w-full"
+                          />
+                        </Link>
+                      )}
+                    </div>
 
-                    <span
-                      data-testid="banner-sponsored-pill"
-                      className="pointer-events-none absolute top-2 right-2 z-20 inline-flex items-center rounded-full border border-[#D4AF37]/90 bg-[#0A0A0A]/85 px-2 py-0.5 text-[9.5px] sm:text-[10.5px] font-bold text-[#D4AF37] shadow-sm"
+                    {/* Slim strip directly BELOW sponsored flyer, outside the image */}
+                    <div
+                      data-testid="banner-advert-strip"
+                      className="shrink-0 flex items-center justify-between gap-2 h-[34px] sm:h-[38px] px-3 sm:px-4 bg-[#1B1B1B]"
                     >
-                      Sponsored
-                    </span>
-
-                    {hasSlideContact && (
-                      <div
-                        data-testid="banner-advert-contact"
-                        className="absolute bottom-2 right-2 z-20 inline-flex items-center gap-1.5 rounded-full border border-[#D4AF37]/45 bg-[#0A0A0A]/80 p-1 shadow-md backdrop-blur-sm"
+                      <span
+                        data-testid="banner-sponsored-pill"
+                        className="text-[10.5px] sm:text-xs font-semibold text-[#D4AF37] whitespace-nowrap"
                       >
-                        {currentSlide.whatsappUrl && (
-                          <a
-                            href={currentSlide.whatsappUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            aria-label={`Chat ${currentSlide.imageAlt} on WhatsApp`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full bg-[#25D366] text-[#0A0A0A] shadow-sm transition-transform hover:scale-105 active:scale-95"
-                          >
-                            <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.3} aria-hidden="true" />
-                          </a>
-                        )}
-                        {currentSlide.telUrl && (
-                          <a
-                            href={currentSlide.telUrl}
-                            aria-label={`Call ${currentSlide.imageAlt}`}
-                            onClick={(e) => e.stopPropagation()}
-                            className="inline-flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] shadow-sm transition-transform hover:scale-105 active:scale-95"
-                          >
-                            <Phone className="h-3.5 w-3.5 sm:h-4 sm:w-4" strokeWidth={2.2} aria-hidden="true" />
-                          </a>
-                        )}
-                      </div>
-                    )}
+                        Sponsored
+                      </span>
 
-                    {arrowControls}
+                      {hasSlideContact && (
+                        <div
+                          data-testid="banner-advert-contact"
+                          className="inline-flex items-center gap-1.5"
+                        >
+                          {currentSlide.whatsappUrl && (
+                            <a
+                              href={currentSlide.whatsappUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              aria-label={`Chat ${currentSlide.imageAlt} on WhatsApp`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex h-6 w-6 sm:h-6.5 sm:w-6.5 items-center justify-center rounded-full bg-[#25D366] text-[#0A0A0A] transition-transform hover:scale-105 active:scale-95"
+                            >
+                              <MessageCircle className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={2.3} aria-hidden="true" />
+                            </a>
+                          )}
+                          {currentSlide.telUrl && (
+                            <a
+                              href={currentSlide.telUrl}
+                              aria-label={`Call ${currentSlide.imageAlt}`}
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex h-6 w-6 sm:h-6.5 sm:w-6.5 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] transition-transform hover:scale-105 active:scale-95"
+                            >
+                              <Phone className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={2.2} aria-hidden="true" />
+                            </a>
+                          )}
+                          <span className="text-[9.5px] sm:text-[10.5px] font-semibold text-[#E5E5E5] whitespace-nowrap">
+                            Chat / Call
+                          </span>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   <div
                     key={currentSlide.id}
                     className="flex h-full w-full overflow-hidden bg-[#1B1B1B] animate-banner-single motion-reduce:animate-none"
                   >
-                    {/* Left ~38%: dark black-brown to deep gold gradient info panel */}
-                    <div className="w-[38%] min-w-[128px] max-w-[260px] lg:max-w-[340px] shrink-0 flex flex-col justify-between gap-1.5 border-r border-[#D4AF37]/30 bg-gradient-to-br from-[#120C07] via-[#2A1B0C] to-[#5B4113] p-2.5 sm:p-4 lg:p-5">
+                    {/* Left ~38%: EXACT same solid #1B1B1B as image container — zero seam or border */}
+                    <div className="w-[38%] min-w-[128px] max-w-[260px] lg:max-w-[340px] shrink-0 flex flex-col justify-between gap-1.5 bg-[#1B1B1B] p-2.5 sm:p-4 lg:p-5">
                       <Link
                         to={currentSlide.to}
                         onClick={preventIfDragged}
@@ -937,7 +918,7 @@ export const HomePage: React.FC = () => {
                           </p>
                         </div>
 
-                        <span className="inline-flex self-start items-center gap-1 rounded-md sm:rounded-lg bg-[#D4AF37] group-hover:bg-[#E5C251] px-2 sm:px-3.5 h-6.5 sm:h-8 text-[10px] sm:text-xs font-extrabold text-[#0A0A0A] shadow-sm transition-colors whitespace-nowrap">
+                        <span className="inline-flex self-start items-center gap-1 rounded-md sm:rounded-lg bg-[#D4AF37] group-hover:bg-[#E5C251] px-2 sm:px-3.5 h-6.5 sm:h-8 text-[10px] sm:text-xs font-extrabold text-[#0A0A0A] transition-colors whitespace-nowrap">
                           View Deal
                           <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                         </span>
@@ -955,7 +936,7 @@ export const HomePage: React.FC = () => {
                               rel="noreferrer"
                               aria-label={`Chat seller about ${currentSlide.title} on WhatsApp`}
                               onClick={(e) => e.stopPropagation()}
-                              className="inline-flex h-6 w-6 sm:h-7.5 sm:w-7.5 shrink-0 items-center justify-center rounded-full bg-[#25D366] text-[#0A0A0A] shadow-sm transition-transform hover:scale-105 active:scale-95"
+                              className="inline-flex h-6 w-6 sm:h-7.5 sm:w-7.5 shrink-0 items-center justify-center rounded-full bg-[#25D366] text-[#0A0A0A] transition-transform hover:scale-105 active:scale-95"
                             >
                               <MessageCircle className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={2.3} aria-hidden="true" />
                             </a>
@@ -965,7 +946,7 @@ export const HomePage: React.FC = () => {
                               href={currentSlide.telUrl}
                               aria-label={`Call seller about ${currentSlide.title}`}
                               onClick={(e) => e.stopPropagation()}
-                              className="inline-flex h-6 w-6 sm:h-7.5 sm:w-7.5 shrink-0 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] shadow-sm transition-transform hover:scale-105 active:scale-95"
+                              className="inline-flex h-6 w-6 sm:h-7.5 sm:w-7.5 shrink-0 items-center justify-center rounded-full bg-[#D4AF37] text-[#0A0A0A] transition-transform hover:scale-105 active:scale-95"
                             >
                               <Phone className="h-3 w-3 sm:h-3.5 sm:w-3.5" strokeWidth={2.2} aria-hidden="true" />
                             </a>
@@ -977,8 +958,8 @@ export const HomePage: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Right ~62%: bold, complete product image ONLY on solid Ego Ole dark brand colour */}
-                    <div className="relative flex-1 min-w-0 h-full overflow-hidden bg-[#1B1B1B]">
+                    {/* Right ~62%: seamless solid #1B1B1B with complete uncropped product image ONLY */}
+                    <div className="flex-1 min-w-0 h-full overflow-hidden bg-[#1B1B1B]">
                       <Link
                         to={currentSlide.to}
                         onClick={preventIfDragged}
@@ -994,33 +975,54 @@ export const HomePage: React.FC = () => {
                           className="h-full w-full"
                         />
                       </Link>
-                      {arrowControls}
                     </div>
                   </div>
                 )}
               </div>
 
               {bannerSlides.length > 1 && (
-                <div
-                  className="flex items-center justify-center gap-1.5"
-                  role="tablist"
-                  aria-label="Banner slides"
-                >
-                  {bannerSlides.map((slide, idx) => (
-                    <button
-                      key={slide.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={idx === safeSlideIndex}
-                      aria-label={`Slide ${idx + 1}`}
-                      onClick={() => setActiveSlide(idx)}
-                      className={`rounded-full transition-all cursor-pointer ${
-                        idx === safeSlideIndex
-                          ? 'h-1.5 w-5 bg-[#D4AF37]'
-                          : 'h-1.5 w-1.5 bg-[#404040] hover:bg-[#D4AF37]/60'
-                      }`}
-                    />
-                  ))}
+                <div className="flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Previous banner"
+                    onClick={() =>
+                      setActiveSlide((p) => (p - 1 + bannerSlides.length) % bannerSlides.length)
+                    }
+                    className="hidden sm:inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#1B1B1B] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] transition-colors cursor-pointer"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                  </button>
+
+                  <div
+                    className="flex items-center justify-center gap-1.5"
+                    role="tablist"
+                    aria-label="Banner slides"
+                  >
+                    {bannerSlides.map((slide, idx) => (
+                      <button
+                        key={slide.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={idx === safeSlideIndex}
+                        aria-label={`Slide ${idx + 1}`}
+                        onClick={() => setActiveSlide(idx)}
+                        className={`rounded-full transition-all cursor-pointer ${
+                          idx === safeSlideIndex
+                            ? 'h-1.5 w-5 bg-[#D4AF37]'
+                            : 'h-1.5 w-1.5 bg-[#404040] hover:bg-[#D4AF37]/60'
+                        }`}
+                      />
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-label="Next banner"
+                    onClick={() => setActiveSlide((p) => (p + 1) % bannerSlides.length)}
+                    className="hidden sm:inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#1B1B1B] text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] transition-colors cursor-pointer"
+                  >
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
                 </div>
               )}
             </div>

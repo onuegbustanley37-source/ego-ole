@@ -8,6 +8,7 @@ export interface BeforeInstallPromptEvent extends Event {
 
 declare global {
   interface Window {
+    deferredInstallPrompt?: BeforeInstallPromptEvent | null;
     __egoOleDeferredPrompt?: BeforeInstallPromptEvent | null;
   }
 }
@@ -25,7 +26,9 @@ function getIsStandalone(): boolean {
 
 export function usePWAInstall() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(() =>
-    typeof window !== 'undefined' ? window.__egoOleDeferredPrompt ?? null : null
+    typeof window !== 'undefined'
+      ? window.deferredInstallPrompt ?? window.__egoOleDeferredPrompt ?? null
+      : null
   );
   const [isInstalled, setIsInstalled] = useState<boolean>(() => getIsStandalone());
   const [justInstalled, setJustInstalled] = useState<boolean>(false);
@@ -50,8 +53,11 @@ export function usePWAInstall() {
     setIsIOS(/iphone|ipad|ipod/.test(userAgent));
     setIsAndroid(/android/.test(userAgent));
 
-    if (window.__egoOleDeferredPrompt) {
-      setDeferredPrompt(window.__egoOleDeferredPrompt);
+    const existingEarly = window.deferredInstallPrompt ?? window.__egoOleDeferredPrompt ?? null;
+    if (existingEarly) {
+      window.deferredInstallPrompt = existingEarly;
+      window.__egoOleDeferredPrompt = existingEarly;
+      setDeferredPrompt(existingEarly);
     }
 
     const handleDisplayModeChange = () => {
@@ -59,14 +65,16 @@ export function usePWAInstall() {
     };
 
     const handleEarlyPromptReady = () => {
-      if (window.__egoOleDeferredPrompt) {
-        setDeferredPrompt(window.__egoOleDeferredPrompt);
+      const ready = window.deferredInstallPrompt ?? window.__egoOleDeferredPrompt ?? null;
+      if (ready) {
+        setDeferredPrompt(ready);
       }
     };
 
     const handleBeforeInstallPrompt = (e: Event) => {
       e.preventDefault();
       const promptEvent = e as BeforeInstallPromptEvent;
+      window.deferredInstallPrompt = promptEvent;
       window.__egoOleDeferredPrompt = promptEvent;
       setDeferredPrompt(promptEvent);
     };
@@ -77,6 +85,7 @@ export function usePWAInstall() {
       setIsInstalled(true);
       setJustInstalled(true);
       setDeferredPrompt(null);
+      window.deferredInstallPrompt = null;
       window.__egoOleDeferredPrompt = null;
       if (confirmTimer) window.clearTimeout(confirmTimer);
       confirmTimer = window.setTimeout(() => {
@@ -108,14 +117,17 @@ export function usePWAInstall() {
   }, []);
 
   const triggerInstallPrompt = useCallback(async (): Promise<InstallPromptResult> => {
-    const promptToUse = deferredPrompt || window.__egoOleDeferredPrompt;
+    const promptToUse =
+      window.deferredInstallPrompt ?? window.__egoOleDeferredPrompt ?? deferredPrompt;
     if (!promptToUse) return 'unavailable';
     try {
-      await promptToUse.prompt();
-      const { outcome } = await promptToUse.userChoice;
-      // Clear single-use event regardless of outcome so subsequent taps open fallback instructions cleanly
-      setDeferredPrompt(null);
+      // Invoke prompt() synchronously inside the click handler gesture before any await
+      const promptCall = promptToUse.prompt();
+      window.deferredInstallPrompt = null;
       window.__egoOleDeferredPrompt = null;
+      setDeferredPrompt(null);
+      await promptCall;
+      const { outcome } = await promptToUse.userChoice;
       if (outcome === 'accepted') {
         setIsInstalled(true);
         setJustInstalled(true);
@@ -135,8 +147,9 @@ export function usePWAInstall() {
       }
       return 'dismissed';
     } catch {
-      setDeferredPrompt(null);
+      window.deferredInstallPrompt = null;
       window.__egoOleDeferredPrompt = null;
+      setDeferredPrompt(null);
       return 'unavailable';
     }
   }, [deferredPrompt]);

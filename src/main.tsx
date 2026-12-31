@@ -12,6 +12,30 @@ import './index.css';
 
 if (typeof window !== 'undefined') {
   markCurrentVersionActive();
+
+  // Clear obsolete caches silently once per app version bump (never force-reload open tabs)
+  try {
+    const cacheVerKey = 'ego_ole_sw_cache_ver';
+    const currentVer = '1.3.0';
+    if (window.localStorage.getItem(cacheVerKey) !== currentVer) {
+      window.localStorage.setItem(cacheVerKey, currentVer);
+      if ('caches' in window && typeof window.caches.keys === 'function') {
+        void window.caches
+          .keys()
+          .then((keys) =>
+            Promise.all(
+              keys
+                .filter((k) => !k.includes('v1.3.0'))
+                .map((k) => window.caches.delete(k))
+            )
+          )
+          .catch(() => {});
+      }
+    }
+  } catch {
+    // Non-blocking in restricted storage contexts
+  }
+
   try {
     void bootstrapOneSignal();
   } catch {
@@ -21,15 +45,17 @@ if (typeof window !== 'undefined') {
   if ('serviceWorker' in navigator) {
     if (import.meta.env.PROD) {
       const updateSW = registerSW({
-        immediate: false,
+        immediate: true,
         onNeedRefresh() {
-          // Never force-reload open pages automatically; updates apply on next reload or manual click
+          // Never force-reload open pages automatically; skipWaiting + clientsClaim updates SW cleanly
         },
         onNeedReload() {
           // Explicitly block automatic window.location.reload() on SW activation/external updates
         },
-        onRegisteredSW() {
-          // Avoid aggressive update polling intervals that cause reload loops
+        onRegisteredSW(_url, registration) {
+          if (registration && typeof registration.update === 'function') {
+            void registration.update().catch(() => {});
+          }
         },
         onRegisterError() {
           // Non-blocking in restricted preview contexts

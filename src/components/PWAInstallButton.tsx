@@ -59,8 +59,9 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   }
 
   const handleClick = async () => {
-    void recordDownloadClick({ source: isIOS ? 'ios_guide' : 'install_button' });
+    // Call native prompt immediately inside user gesture before any async work or tracking
     const result = await triggerInstallPrompt();
+    void recordDownloadClick({ source: isIOS ? 'ios_guide' : result === 'unavailable' ? 'manual' : 'install_button' });
     if (result === 'unavailable') {
       setShowGuide(true);
     }

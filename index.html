@@ -150,13 +150,19 @@
       })();
     </script>
 
-    <!-- Capture native browser PWA install prompt early for the in-app Install App button -->
+    <!-- Capture native browser PWA install prompt early before React mounts -->
     <script>
+      window.deferredInstallPrompt = null;
       window.__egoOleDeferredPrompt = null;
       window.addEventListener('beforeinstallprompt', function (e) {
         e.preventDefault();
+        window.deferredInstallPrompt = e;
         window.__egoOleDeferredPrompt = e;
         window.dispatchEvent(new Event('ego-ole-prompt-ready'));
+      });
+      window.addEventListener('appinstalled', function () {
+        window.deferredInstallPrompt = null;
+        window.__egoOleDeferredPrompt = null;
       });
     </script>
 
