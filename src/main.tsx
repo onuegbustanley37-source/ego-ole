@@ -21,23 +21,15 @@ if (typeof window !== 'undefined') {
   if ('serviceWorker' in navigator) {
     if (import.meta.env.PROD) {
       const updateSW = registerSW({
-        immediate: true,
+        immediate: false,
         onNeedRefresh() {
-          // Force immediate activation so updated push notification worker takes over
-          void updateSW(true);
+          // Never force-reload open pages automatically; updates apply on next reload or manual click
         },
-        onRegisteredSW(_url, r) {
-          if (r) {
-            if (navigator.onLine) {
-              void r.update().catch(() => {});
-            }
-            window.setInterval(() => {
-              if (navigator.onLine) {
-                void r.update().catch(() => {});
-                void checkForAppUpdate({ dispatchToast: false });
-              }
-            }, 30000);
-          }
+        onNeedReload() {
+          // Explicitly block automatic window.location.reload() on SW activation/external updates
+        },
+        onRegisteredSW() {
+          // Avoid aggressive update polling intervals that cause reload loops
         },
         onRegisterError() {
           // Non-blocking in restricted preview contexts
@@ -46,12 +38,13 @@ if (typeof window !== 'undefined') {
 
       registerUpdateSW(updateSW);
     } else {
-      // Clear any stale Vite dev service worker that can cache broken assets or stall splash
+      // Clear any stale Vite dev service worker once without forcing a reload loop
       navigator.serviceWorker
         .getRegistrations()
         .then((regs) => {
           regs.forEach((reg) => {
-            const scriptUrl = reg.active?.scriptURL || reg.installing?.scriptURL || reg.waiting?.scriptURL || '';
+            const scriptUrl =
+              reg.active?.scriptURL || reg.installing?.scriptURL || reg.waiting?.scriptURL || '';
             if (scriptUrl.includes('dev-sw') || scriptUrl.includes('sw.js')) {
               void reg.unregister().catch(() => {});
             }
@@ -61,26 +54,7 @@ if (typeof window !== 'undefined') {
     }
   }
 
-  if (import.meta.env.PROD) {
-    // Check for new version quietly in production without showing bottom-right refresh toast
-    void checkForAppUpdate({ dispatchToast: false });
-
-    window.addEventListener('online', () => {
-      void checkForAppUpdate({ dispatchToast: false });
-    });
-
-    window.addEventListener('focus', () => {
-      void checkForAppUpdate({ dispatchToast: false });
-    });
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') {
-        void checkForAppUpdate({ dispatchToast: false });
-      }
-    });
-  }
-
-  // Expose manual check & apply helpers globally
+  // Expose manual check & apply helpers globally (user-triggered only)
   (window as unknown as Record<string, unknown>).__egoOleCheckForUpdate = () =>
     checkForAppUpdate({ dispatchToast: false });
   (window as unknown as Record<string, unknown>).__egoOleApplyUpdateNow = applyAppUpdateNow;

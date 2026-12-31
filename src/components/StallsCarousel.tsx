@@ -11,7 +11,7 @@ import {
   isStallPubliclyVisible,
 } from '../lib/utils';
 import { getDefaultCategoryImage } from '../lib/trendingMedia';
-import { MarketImage } from './MarketImage';
+import { MarketImage, isCroppedStallCoverUrl } from './MarketImage';
 
 interface StallsCarouselProps {
   stalls: Stall[];
@@ -70,15 +70,21 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
   });
 
   useEffect(() => {
+    let rafId: number | null = null;
     const onResize = () => {
-      const w = window.innerWidth;
-      if (w >= 1280) setVisibleCount(5);
-      else if (w >= 1024) setVisibleCount(4);
-      else if (w >= 640) setVisibleCount(3);
-      else setVisibleCount(2);
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        const w = window.innerWidth;
+        const next = w >= 1280 ? 5 : w >= 1024 ? 4 : w >= 640 ? 3 : 2;
+        setVisibleCount((prev) => (prev === next ? prev : next));
+      });
     };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => {
+      window.removeEventListener('resize', onResize);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   const filteredStalls = useMemo(() => {
@@ -274,14 +280,19 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                         onClick={(e) => {
                           if (draggedRef.current) e.preventDefault();
                         }}
-                        className="block w-full aspect-[16/10] bg-[#0E0E0E] overflow-hidden"
+                        className="block w-full aspect-[16/10] bg-[#0A0A0A] overflow-hidden"
                       >
                         <MarketImage
                           src={safeCover}
                           fallbackSrc={fallbackImg}
                           alt={storeDisp.mainName}
                           fallbackLabel={storeDisp.mainName}
-                          className="w-full h-full object-cover object-center"
+                          fitMode={isCroppedStallCoverUrl(safeCover) ? 'cover' : 'contain-blur'}
+                          className={
+                            isCroppedStallCoverUrl(safeCover)
+                              ? 'w-full h-full object-cover object-center'
+                              : 'w-full h-full'
+                          }
                         />
                       </Link>
 

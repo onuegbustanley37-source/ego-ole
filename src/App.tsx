@@ -5,7 +5,6 @@
 
 import { useEffect, useRef } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { bootstrapOneSignal } from './lib/pushNotifications';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Layout } from './components/Layout';
 import { SplashScreen } from './components/SplashScreen';
@@ -75,10 +74,6 @@ function OwnerAutoRedirect() {
 }
 
 export default function App() {
-  useEffect(() => {
-    void bootstrapOneSignal();
-  }, []);
-
   return (
     <ErrorBoundary>
       <MarketProvider>

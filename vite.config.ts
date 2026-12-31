@@ -43,7 +43,6 @@ export default defineConfig(({ command, mode }) => {
   const appVersion = readPackageVersion();
   const buildId =
     command === 'build' ? `${appVersion}-${Date.now()}` : `${appVersion}-dev`;
-  const embeddedAssetEntries = getEmbeddedImageManifestEntries(buildId);
   const versionPayload = {
     version: appVersion,
     buildId,
@@ -60,7 +59,7 @@ export default defineConfig(({ command, mode }) => {
       react(),
       tailwindcss(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         manifest: false,
         includeAssets: [
           'icon-512.png',
@@ -73,8 +72,8 @@ export default defineConfig(({ command, mode }) => {
         workbox: {
           importScripts: ['/sw-push.js'],
           cleanupOutdatedCaches: true,
-          clientsClaim: true,
-          skipWaiting: true,
+          clientsClaim: false,
+          skipWaiting: false,
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [
             /^\/api\//i,
@@ -83,7 +82,6 @@ export default defineConfig(({ command, mode }) => {
           ],
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpg,jpeg,webp,woff,woff2}'],
           globIgnores: ['**/version.json', '**/manifest.json', '**/manifest.webmanifest'],
-          additionalManifestEntries: embeddedAssetEntries,
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           runtimeCaching: [
             {

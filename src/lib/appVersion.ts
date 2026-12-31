@@ -69,6 +69,9 @@ export async function checkForAppUpdate(options?: {
         const regs = await navigator.serviceWorker.getRegistrations();
         await Promise.all(
           regs.map(async (reg) => {
+            const scriptUrl =
+              reg.active?.scriptURL || reg.installing?.scriptURL || reg.waiting?.scriptURL || '';
+            if (!scriptUrl.endsWith('/sw.js')) return;
             try {
               await reg.update();
             } catch {

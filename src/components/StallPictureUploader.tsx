@@ -9,7 +9,13 @@ import {
   uploadProfileImageToStorage,
   uploadStallImageToStorage,
 } from '../lib/supabase';
-import { MarketImage, StallProfileAvatar } from './MarketImage';
+import {
+  MarketImage,
+  StallProfileAvatar,
+  attachCoverCropToUrl,
+  isCroppedStallCoverUrl,
+} from './MarketImage';
+import { CropResultMeta, ImageCropModal } from './ImageCropModal';
 import { Button } from './ui/button';
 
 interface StallPictureUploaderProps {
@@ -61,6 +67,7 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [coverUrlDraft, setCoverUrlDraft] = useState('');
   const [profileUrlDraft, setProfileUrlDraft] = useState('');
+  const [pendingCoverFile, setPendingCoverFile] = useState<File | null>(null);
   const uploadTimerRef = useRef<number | null>(null);
 
   const coverUnsaved = Boolean(coverImage) && coverImage !== savedCoverImage;
@@ -82,28 +89,16 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
     }
   };
 
-  const handleFileSelected = async (
-    e: React.ChangeEvent<HTMLInputElement>,
-    kind: 'cover' | 'profile'
+  const uploadSelectedFile = async (
+    file: File,
+    kind: 'cover' | 'profile',
+    cropMeta?: CropResultMeta
   ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!canEdit) {
-      setErrorMsg(lockedMessage);
-      return;
-    }
-    if (!file) return;
-
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      setErrorMsg('No internet connection. Please connect to upload to Supabase.');
-      return;
-    }
-
     setErrorMsg(null);
     setStatusMessage(null);
     setProcessingKind(kind);
     setProgressPercent(15);
-    setProgressLabel('Compressing to max 800KB... 15%');
+    setProgressLabel('Compressing image... 15%');
 
     try {
       const compressed = await compressImageForStorageUpload(
@@ -123,10 +118,15 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
       );
 
       const entityKey = (stallId || stallName || 'stall').trim();
-      const publicUrl =
+      const rawPublicUrl =
         kind === 'cover'
           ? await uploadStallImageToStorage(compressed.blob, entityKey, kind)
           : await uploadProfileImageToStorage(compressed.blob, entityKey, kind);
+
+      const publicUrl =
+        kind === 'cover' && cropMeta
+          ? attachCoverCropToUrl(rawPublicUrl, cropMeta)
+          : rawPublicUrl;
 
       const nextCover = kind === 'cover' ? publicUrl : coverImage;
       const nextProfile = kind === 'profile' ? publicUrl : profileImage;
@@ -164,6 +164,38 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
     } finally {
       setProcessingKind(null);
     }
+  };
+
+  const handleFileSelected = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    kind: 'cover' | 'profile'
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!canEdit) {
+      setErrorMsg(lockedMessage);
+      return;
+    }
+    if (!file) return;
+
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setErrorMsg('No internet connection. Please connect to upload to Supabase.');
+      return;
+    }
+
+    if (kind === 'cover') {
+      setErrorMsg(null);
+      setStatusMessage(null);
+      setPendingCoverFile(file);
+      return;
+    }
+
+    await uploadSelectedFile(file, kind);
+  };
+
+  const handleCoverCropped = (croppedFile: File, cropMeta?: CropResultMeta) => {
+    setPendingCoverFile(null);
+    void uploadSelectedFile(croppedFile, 'cover', cropMeta);
   };
 
   const handlePasteLinkSave = async (kind: 'cover' | 'profile') => {
@@ -296,11 +328,16 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
 
       {/* Current / Preview Cover Picture & Small Round Profile Picture */}
       <div className="w-full rounded-xl border border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A]">
-        <div className="h-44 sm:h-52 w-full rounded-t-xl overflow-hidden bg-[#0A0A0A]">
+        <div className="aspect-[16/10] max-h-52 w-full rounded-t-xl overflow-hidden bg-[#0A0A0A]">
           <MarketImage
             src={coverImage}
             alt={stallName || 'Stall Cover Picture'}
-            className="w-full h-full"
+            fitMode={isCroppedStallCoverUrl(coverImage) ? 'cover' : 'contain-blur'}
+            className={
+              isCroppedStallCoverUrl(coverImage)
+                ? 'w-full h-full object-cover object-center'
+                : 'w-full h-full'
+            }
             fallbackLabel="No Picture Yet"
           />
         </div>
@@ -483,6 +520,17 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
           <span>{statusMessage}</span>
         </p>
       )}
+
+      <ImageCropModal
+        isOpen={Boolean(pendingCoverFile)}
+        file={pendingCoverFile}
+        title="Crop Stall Cover Picture"
+        initialAspect="16:10"
+        showSafeArea
+        safeAreaLabel="Keep business name & logo inside"
+        onCancel={() => setPendingCoverFile(null)}
+        onCropped={handleCoverCropped}
+      />
     </div>
   );
 };

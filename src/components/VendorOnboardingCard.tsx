@@ -60,7 +60,8 @@ import {
   VENDOR_WHATSAPP_ONBOARDING_URL,
 } from '../types/market';
 import { BrandLogo } from './BrandLogo';
-import { ImageCropModal } from './ImageCropModal';
+import { CropResultMeta, ImageCropModal } from './ImageCropModal';
+import { attachCoverCropToUrl } from './MarketImage';
 import {
   EMPTY_SOUTH_EAST_DELIVERY_VALUE,
   SouthEastDeliveryFields,
@@ -560,7 +561,7 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
     setCropModalOpen(true);
   };
 
-  const handleCropComplete = async (croppedFile: File) => {
+  const handleCropComplete = async (croppedFile: File, cropMeta?: CropResultMeta) => {
     const target = cropTarget;
     setCropModalOpen(false);
     setPendingCropFile(null);
@@ -577,11 +578,13 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
         target === 'profile' ? 'stall-profile' : 'stall-cover'
       );
       const entityKey = (stallName || phone || name || 'onboarding').trim();
-      const publicUrl = await uploadStallImageToStorage(compressed.blob, entityKey, target);
+      const rawPublicUrl = await uploadStallImageToStorage(compressed.blob, entityKey, target);
       if (target === 'profile') {
-        setStallProfileImage(publicUrl);
+        setStallProfileImage(rawPublicUrl);
       } else {
-        setStallImage(publicUrl);
+        setStallImage(
+          cropMeta ? attachCoverCropToUrl(rawPublicUrl, cropMeta) : rawPublicUrl
+        );
       }
     } catch (err) {
       setError(formatUploadErrorMessage(err));
@@ -836,13 +839,15 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
       <ImageCropModal
         isOpen={cropModalOpen}
         file={pendingCropFile}
-        title={cropTarget === 'profile' ? 'Crop Profile Picture' : 'Crop Cover Picture'}
-        initialAspect={cropTarget === 'profile' ? '1:1' : '16:9'}
+        title={cropTarget === 'profile' ? 'Crop Profile Picture' : 'Crop Stall Cover Picture'}
+        initialAspect={cropTarget === 'profile' ? '1:1' : '16:10'}
+        showSafeArea={cropTarget === 'cover'}
+        safeAreaLabel="Keep business name & logo inside"
         onCancel={() => {
           setCropModalOpen(false);
           setPendingCropFile(null);
         }}
-        onCropped={(file) => void handleCropComplete(file)}
+        onCropped={(file, cropMeta) => void handleCropComplete(file, cropMeta)}
       />
 
       <div

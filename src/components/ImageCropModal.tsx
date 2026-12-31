@@ -3,25 +3,37 @@ import { Check, Crop, Maximize2, RotateCcw, X, ZoomIn, ZoomOut } from 'lucide-re
 import { isHeicFile } from '../lib/imageUpload';
 import { cn } from '../lib/utils';
 
+type AspectId = '16:10' | '4:3' | '16:9' | '1:1';
+
 type AspectOption = {
-  id: '4:3' | '16:9' | '1:1';
+  id: AspectId;
   label: string;
   ratio: number;
 };
 
 const ASPECT_OPTIONS: AspectOption[] = [
+  { id: '16:10', label: '16:10 Stall', ratio: 16 / 10 },
   { id: '4:3', label: '4:3 Card', ratio: 4 / 3 },
   { id: '16:9', label: '16:9 Banner', ratio: 16 / 9 },
   { id: '1:1', label: '1:1 Square', ratio: 1 },
 ];
 
+export interface CropResultMeta {
+  panX: number;
+  panY: number;
+  zoom: number;
+  aspectId: AspectId;
+}
+
 interface ImageCropModalProps {
   isOpen: boolean;
   file: File | null;
   title?: string;
-  initialAspect?: '4:3' | '16:9' | '1:1';
+  initialAspect?: AspectId;
+  showSafeArea?: boolean;
+  safeAreaLabel?: string;
   onCancel: () => void;
-  onCropped: (croppedFile: File) => void;
+  onCropped: (croppedFile: File, cropMeta?: CropResultMeta) => void;
 }
 
 export const ImageCropModal: React.FC<ImageCropModalProps> = ({
@@ -29,6 +41,8 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   file,
   title = 'Crop Market Picture',
   initialAspect = '4:3',
+  showSafeArea = false,
+  safeAreaLabel = 'Keep business name & logo inside',
   onCancel,
   onCropped,
 }) => {
@@ -38,7 +52,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
   const [saving, setSaving] = useState<boolean>(false);
   const [error, setError] = useState<string>('');
 
-  const [aspectId, setAspectId] = useState<'4:3' | '16:9' | '1:1'>(initialAspect);
+  const [aspectId, setAspectId] = useState<AspectId>(initialAspect);
   const [zoom, setZoom] = useState<number>(1);
   const [panX, setPanX] = useState<number>(0); // normalized -1 to +1
   const [panY, setPanY] = useState<number>(0); // normalized -1 to +1
@@ -202,7 +216,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
     setSaving(true);
     setError('');
     try {
-      const targetW = aspectId === '16:9' ? 1280 : 1080;
+      const targetW = aspectId === '16:9' || aspectId === '16:10' ? 1280 : 1080;
       const targetH = Math.round(targetW / aspectRatio);
       const canvas = document.createElement('canvas');
       canvas.width = targetW;
@@ -261,7 +275,7 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
       const croppedFile = new File([blob], `${baseName}_cropped.${actualExt}`, {
         type: actualMime,
       });
-      onCropped(croppedFile);
+      onCropped(croppedFile, { panX, panY, zoom, aspectId });
     } catch (err) {
       setError(
         err instanceof Error ? err.message : 'Failed to crop picture.'
@@ -391,6 +405,14 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
                       <div key={idx} className="border border-white/15" />
                     ))}
                   </div>
+                  {/* Optional stall card safe-area guide */}
+                  {showSafeArea && (
+                    <div className="pointer-events-none absolute inset-[10%] rounded-lg border-2 border-dashed border-[#D4AF37]/90 shadow-[0_0_0_9999px_rgba(0,0,0,0.22)]">
+                      <span className="absolute top-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-[#0A0A0A]/85 px-2 py-0.5 text-[10px] font-bold text-[#D4AF37] border border-[#D4AF37]/40">
+                        {safeAreaLabel}
+                      </span>
+                    </div>
+                  )}
                   <div className="pointer-events-none absolute bottom-2 right-2 rounded bg-black/70 px-2 py-0.5 text-[10px] font-semibold text-neutral-200 flex items-center gap-1">
                     <Maximize2 className="h-2.5 w-2.5 text-[#D4AF37]" />
                     Drag to position

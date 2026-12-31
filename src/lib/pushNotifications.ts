@@ -153,25 +153,21 @@ export async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistrati
           activeUrl.includes('dev-sw.js') ||
           activeUrl.includes('/sw-push.js')
         ) {
-          void existing.update().catch(() => {});
           if (existing.active) return existing;
           const readyReg = await waitForServiceWorkerReady(4000);
           return readyReg || existing;
         }
       }
-      const reg = await navigator.serviceWorker.register(scriptUrl, { scope: '/' });
-      void reg.update().catch(() => {});
-      const readyReg = await waitForServiceWorkerReady(5000);
+      if (import.meta.env.PROD) {
+        const reg = await navigator.serviceWorker.register(scriptUrl, { scope: '/' });
+        const readyReg = await waitForServiceWorkerReady(5000);
+        return readyReg || reg;
+      }
+      const reg = await navigator.serviceWorker.register('/sw-push.js?v=1.2.9', { scope: '/' });
+      const readyReg = await waitForServiceWorkerReady(4000);
       return readyReg || reg;
     } catch {
-      try {
-        const reg = await navigator.serviceWorker.register('/sw-push.js?v=1.2.9', { scope: '/' });
-        void reg.update().catch(() => {});
-        const readyReg = await waitForServiceWorkerReady(4000);
-        return readyReg || reg;
-      } catch {
-        return null;
-      }
+      return null;
     }
   })();
 

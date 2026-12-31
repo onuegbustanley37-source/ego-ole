@@ -95,7 +95,7 @@ import {
   VendorTrustLine,
 } from '../components/TrustSignals';
 import { StallMapPreview } from '../components/LocationMapPicker';
-import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
+import { MarketImage, StallProfileAvatar, isCroppedStallCoverUrl } from '../components/MarketImage';
 import { OfflinePricesBadge } from '../components/OfflineIndicator';
 import { PlanExpiryBanner } from '../components/PlanExpiryBanner';
 import {
@@ -644,13 +644,22 @@ export const StallDetailPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="relative lg:col-span-5 rounded-2xl overflow-hidden border border-[#D4AF37]/40 bg-[#FFFFFF] flex items-center justify-center min-h-[220px]">
+            <div className="relative lg:col-span-5 rounded-2xl overflow-hidden border border-[#D4AF37]/40 bg-[#0A0A0A] aspect-[16/10] min-h-[220px]">
               <MarketImage
                 key={`cover-${stall.id}-${stall.pictureHidden ? 'hidden' : stall.image || 'empty'}`}
                 src={stall.pictureHidden ? '' : stall.image}
                 alt={stall.stallName}
                 fallbackLabel="No Picture Yet"
-                className="w-full h-auto min-h-[220px] object-contain object-center"
+                fitMode={
+                  !stall.pictureHidden && isCroppedStallCoverUrl(stall.image)
+                    ? 'cover'
+                    : 'contain-blur'
+                }
+                className={
+                  !stall.pictureHidden && isCroppedStallCoverUrl(stall.image)
+                    ? 'w-full h-full object-cover object-center'
+                    : 'w-full h-full'
+                }
               />
               {!stall.pictureHidden && stall.profileImage && (
                 <div className="absolute bottom-3 left-3">
@@ -1243,7 +1252,7 @@ export const StallDetailPage: React.FC = () => {
                   >
                     <div>
                       <div
-                        className="relative w-full aspect-[3/4] bg-[#FFFFFF] overflow-hidden touch-pan-y select-none"
+                        className="relative w-full aspect-[3/4] bg-[#0A0A0A] overflow-hidden touch-pan-y select-none"
                         onTouchStart={(e) => {
                           if (galleryPhotos.length <= 1) return;
                           cardTouchStartXRef.current[item.id] = e.touches[0].clientX;
@@ -1273,7 +1282,8 @@ export const StallDetailPage: React.FC = () => {
                           fallbackSrc={getDefaultCategoryImage(displayCat)}
                           alt={item.itemName}
                           fallbackLabel={displayCat}
-                          className="w-full h-full object-cover object-top"
+                          fitMode="contain-blur"
+                          className="w-full h-full"
                         />
                         {galleryPhotos.length > 1 && (
                           <>
@@ -1892,7 +1902,8 @@ export const StallDetailPage: React.FC = () => {
                           fallbackSrc={getDefaultCategoryImage(detailCategory)}
                           alt={selectedProduct.itemName}
                           fallbackLabel={detailCategory}
-                          className="w-full h-full object-cover object-top"
+                          fitMode="contain-blur"
+                          className="w-full h-full"
                         />
                         {detailPhotos.length > 1 && (
                           <>
@@ -1968,6 +1979,7 @@ export const StallDetailPage: React.FC = () => {
                                   src={srcUrl}
                                   fallbackSrc={getDefaultCategoryImage(detailCategory)}
                                   alt={`${selectedProduct.itemName} ${idx + 1}`}
+                                  fitMode="contain-blur"
                                   className="w-full h-full"
                                 />
                               </button>

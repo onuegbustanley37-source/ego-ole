@@ -427,13 +427,14 @@ export const PricesPage: React.FC = () => {
                   key={row.itemId}
                   className="overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]/60 transition-colors"
                 >
-                  <div className="relative w-full aspect-[3/4] overflow-hidden bg-[#FFFFFF]">
+                  <div className="relative w-full aspect-[3/4] overflow-hidden bg-[#0A0A0A]">
                     <MarketImage
                       src={productImage}
                       fallbackSrc={getDefaultCategoryImage(row.category)}
                       alt={row.itemName}
                       fallbackLabel={row.category}
-                      className="w-full h-full object-cover object-top"
+                      fitMode="contain-blur"
+                      className="w-full h-full"
                     />
                   </div>
 

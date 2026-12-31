@@ -3,20 +3,96 @@ import { getDefaultMarketImage } from '../lib/trendingMedia';
 import { Market } from '../types/market';
 import { cn } from '../lib/utils';
 
+export interface CoverCropMeta {
+  panX: number;
+  panY: number;
+  zoom: number;
+  aspectId?: string;
+}
+
+const CROP_HASH_PREFIX = 'ego_crop=';
+
+/**
+ * Reads optional stall cover crop metadata embedded in a URL hash fragment
+ * (`#ego_crop=panX,panY,zoom[,aspectId]`). Browsers strip fragments before HTTP
+ * requests, so existing Supabase URLs and caching remain completely unchanged.
+ */
+export function parseCoverCropFromUrl(url: string | undefined | null): CoverCropMeta | null {
+  const clean = (url || '').trim();
+  if (!clean) return null;
+  const hashIdx = clean.indexOf('#');
+  if (hashIdx === -1) return null;
+  const fragment = clean.slice(hashIdx + 1);
+  const start = fragment.indexOf(CROP_HASH_PREFIX);
+  if (start === -1) return null;
+  const rawValue = fragment.slice(start + CROP_HASH_PREFIX.length).split('&')[0];
+  if (!rawValue) return null;
+  const parts = rawValue.split(',');
+  if (parts.length < 3) return null;
+  const panX = Number(parts[0]);
+  const panY = Number(parts[1]);
+  const zoom = Number(parts[2]);
+  if (!Number.isFinite(panX) || !Number.isFinite(panY) || !Number.isFinite(zoom)) {
+    return null;
+  }
+  const aspectId = parts[3] ? decodeURIComponent(parts[3]).trim() : undefined;
+  return {
+    panX: Math.max(-2, Math.min(2, panX)),
+    panY: Math.max(-2, Math.min(2, panY)),
+    zoom: Math.max(1, Math.min(3, zoom)),
+    ...(aspectId ? { aspectId } : {}),
+  };
+}
+
+/**
+ * Appends safe crop metadata to an image URL fragment without changing the
+ * underlying HTTP path or Supabase Storage schema.
+ */
+export function attachCoverCropToUrl(url: string, crop: CoverCropMeta): string {
+  const clean = (url || '').trim();
+  if (!clean) return '';
+  const hashIdx = clean.indexOf('#');
+  const base = hashIdx === -1 ? clean : clean.slice(0, hashIdx);
+  const px = Number.isFinite(crop.panX) ? Math.max(-2, Math.min(2, crop.panX)).toFixed(3) : '0.000';
+  const py = Number.isFinite(crop.panY) ? Math.max(-2, Math.min(2, crop.panY)).toFixed(3) : '0.000';
+  const z = Number.isFinite(crop.zoom) ? Math.max(1, Math.min(3, crop.zoom)).toFixed(2) : '1.00';
+  const aspectSuffix = crop.aspectId ? `,${encodeURIComponent(crop.aspectId.trim())}` : '';
+  return `${base}#${CROP_HASH_PREFIX}${px},${py},${z}${aspectSuffix}`;
+}
+
+/**
+ * Returns true when a stall cover was intentionally framed via the interactive
+ * cover crop modal (either tagged with `#ego_crop=` or saved with `_cropped.`).
+ * Existing covers without crop data return false and display uncropped with a
+ * blurred background fill so business names and flyers are never cut off.
+ */
+export function isCroppedStallCoverUrl(url: string | undefined | null): boolean {
+  const clean = (url || '').trim();
+  if (!clean) return false;
+  if (parseCoverCropFromUrl(clean) !== null) return true;
+  return /_cropped\.[a-z0-9]+([?#]|$)/i.test(clean);
+}
+
 interface MarketImageProps {
   src: string;
   alt: string;
   className?: string;
+  imageClassName?: string;
   fallbackLabel?: string;
   fallbackSrc?: string;
+  fitMode?: 'cover' | 'contain-blur';
+  objectPosition?: string;
 }
 
 export const MarketImage: React.FC<MarketImageProps> = ({
   src,
   alt,
   className,
+  imageClassName,
   fallbackLabel = 'No Picture Yet',
   fallbackSrc,
+  fitMode = 'cover',
+  objectPosition,
 }) => {
   const [failedPrimary, setFailedPrimary] = useState(false);
   const [failedFallback, setFailedFallback] = useState(false);
@@ -35,6 +111,14 @@ export const MarketImage: React.FC<MarketImageProps> = ({
     !failedFallback;
 
   const activeSrc = !cleanPrimary || failedPrimary ? (useFallbackSrc ? cleanFallback : '') : cleanPrimary;
+
+  const handleImageError = () => {
+    if (!failedPrimary && cleanPrimary && activeSrc === cleanPrimary) {
+      setFailedPrimary(true);
+    } else {
+      setFailedFallback(true);
+    }
+  };
 
   if (!activeSrc) {
     return (
@@ -60,19 +144,43 @@ export const MarketImage: React.FC<MarketImageProps> = ({
     );
   }
 
+  if (fitMode === 'contain-blur') {
+    return (
+      <div className={cn('relative h-full w-full overflow-hidden bg-[#0A0A0A]', className)}>
+        <img
+          src={activeSrc}
+          alt=""
+          aria-hidden="true"
+          referrerPolicy="no-referrer"
+          className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover object-center blur-xl brightness-[0.45] saturate-110"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[#0A0A0A]/25"
+        />
+        <img
+          src={activeSrc}
+          alt={alt}
+          referrerPolicy="no-referrer"
+          onError={handleImageError}
+          style={objectPosition ? { objectPosition } : undefined}
+          className={cn(
+            'relative z-10 h-full w-full object-contain object-center',
+            imageClassName
+          )}
+        />
+      </div>
+    );
+  }
+
   return (
     <img
       src={activeSrc}
       alt={alt}
       referrerPolicy="no-referrer"
-      onError={() => {
-        if (!failedPrimary && cleanPrimary && activeSrc === cleanPrimary) {
-          setFailedPrimary(true);
-        } else {
-          setFailedFallback(true);
-        }
-      }}
-      className={cn('object-cover object-top', className)}
+      onError={handleImageError}
+      style={objectPosition ? { objectPosition } : undefined}
+      className={cn('object-cover object-top', className, imageClassName)}
     />
   );
 };

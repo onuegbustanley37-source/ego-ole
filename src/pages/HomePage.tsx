@@ -560,7 +560,7 @@ export const HomePage: React.FC = () => {
     : '';
 
   return (
-    <div className="w-full max-w-full overflow-x-hidden bg-[#0A0A0A] text-[#FFFFFF] space-y-3 sm:space-y-4 pt-1.5 sm:pt-2 pb-0">
+    <div className="w-full max-w-full overflow-x-clip bg-[#0A0A0A] text-[#FFFFFF] space-y-3 sm:space-y-4 pt-1.5 sm:pt-2 pb-0">
       {/* 3. Search Bar */}
       <section aria-label="Search market prices and stalls" className="mx-auto max-w-7xl px-3 sm:px-6 mb-1.5! sm:mb-2!">
         <form onSubmit={handleSearchSubmit} className="relative flex items-center">
@@ -715,15 +715,28 @@ export const HomePage: React.FC = () => {
                 }`;
 
                 if (slide.kind === 'advert') {
-                  // Clean advert artwork filling full banner width and rounded corners cleanly
+                  // Show full advert artwork/flyer with darkened blurred background fill (never crops text or phone numbers)
                   const artwork = (
-                    <img
-                      src={slide.imageUrl}
-                      alt={slide.imageAlt}
-                      sizes="(max-width: 640px) 100vw, (max-width: 1280px) 95vw, 1232px"
-                      referrerPolicy="no-referrer"
-                      className="block h-full w-full object-cover object-center"
-                    />
+                    <div className="relative h-full w-full overflow-hidden bg-[#0A0A0A]">
+                      <img
+                        src={slide.imageUrl}
+                        alt=""
+                        aria-hidden="true"
+                        referrerPolicy="no-referrer"
+                        className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover object-center blur-xl brightness-[0.45] saturate-110"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-0 bg-[#0A0A0A]/25"
+                      />
+                      <img
+                        src={slide.imageUrl}
+                        alt={slide.imageAlt}
+                        sizes="(max-width: 640px) 100vw, (max-width: 1280px) 95vw, 1232px"
+                        referrerPolicy="no-referrer"
+                        className="relative z-10 block h-full w-full object-contain object-center"
+                      />
+                    </div>
                   );
 
                   if (slide.externalHref) {
@@ -778,12 +791,13 @@ export const HomePage: React.FC = () => {
                       fallbackSrc={slide.fallbackImg}
                       alt={slide.title}
                       fallbackLabel={slide.title}
-                      className="absolute inset-0 h-full w-full object-cover object-center"
+                      fitMode="contain-blur"
+                      className="absolute inset-0 h-full w-full"
                     />
-                    {/* Contrast scrim ensures text stays crisp over bright or dark product photos */}
+                    {/* Compact contrast scrim keeps text readable without obscuring full product photo */}
                     <div
                       aria-hidden="true"
-                      className="absolute inset-0 bg-gradient-to-t from-[#000000]/92 via-[#000000]/55 to-[#000000]/20 sm:bg-gradient-to-r sm:from-[#000000]/90 sm:via-[#000000]/52 sm:to-[#000000]/15"
+                      className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-[#000000]/82 via-[#000000]/35 to-transparent sm:bg-gradient-to-r sm:from-[#000000]/82 sm:via-[#000000]/32 sm:to-transparent"
                     />
 
                     <div className="relative z-10 flex h-full w-full flex-col justify-end sm:justify-center gap-0.5 sm:gap-1.5 p-2.5 sm:p-5 lg:p-6 sm:pl-14 max-w-full sm:max-w-[72%]">
@@ -877,13 +891,13 @@ export const HomePage: React.FC = () => {
           </Link>
         )}
 
-        <div className="flex justify-center">
+        <div className="flex justify-center pt-0.5">
           <Link
             to="/advertise"
-            className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-full border border-[#FDBA74] bg-[#F97316] hover:bg-[#EA580C] px-3 sm:px-3.5 py-1 text-[10.5px] sm:text-xs font-extrabold text-[#FFFFFF] shadow-sm transition-colors active:scale-[0.98]"
+            className="inline-flex h-[38px] sm:h-[40px] w-[calc(100%-2rem)] max-w-[356px] sm:max-w-[440px] items-center justify-center gap-1.5 rounded-full border border-[#FDE68A]/70 bg-gradient-to-r from-[#EA580C] via-[#F59E0B] to-[#FBBF24] hover:brightness-105 px-3.5 text-[11px] sm:text-xs font-extrabold text-[#0A0A0A] shadow-sm shadow-black/40 transition-[filter,transform] active:scale-[0.99] whitespace-nowrap"
           >
-            <span>Book a space to advertise here on EGO OLE</span>
-            <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate">Book a space to advertise here on EGO OLE</span>
+            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#0A0A0A]" aria-hidden="true" />
           </Link>
         </div>
       </section>
@@ -1031,13 +1045,14 @@ export const HomePage: React.FC = () => {
                     to={prod.buyLink}
                     className="flex-1 flex flex-col min-w-0"
                   >
-                    <div className="w-full aspect-[4/3] bg-[#0E0E0E] overflow-hidden">
+                    <div className="w-full aspect-[4/3] bg-[#0A0A0A] overflow-hidden">
                       <MarketImage
                         src={prod.photo}
                         fallbackSrc={getDefaultCategoryImage(prod.category)}
                         alt={prod.name}
                         fallbackLabel={prod.name}
-                        className="w-full h-full object-cover object-center"
+                        fitMode="contain-blur"
+                        className="w-full h-full"
                       />
                     </div>
 

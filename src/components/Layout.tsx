@@ -650,7 +650,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 w-full overflow-x-hidden">{children}</main>
+      <main className="flex-1 w-full overflow-x-clip">{children}</main>
 
       {/* Footer */}
       <footer className="border-t border-[#333333] bg-[#0A0A0A] text-[#FFFFFF] py-4 mt-1.5 sm:mt-2">

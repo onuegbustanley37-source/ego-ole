@@ -27,7 +27,7 @@ import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/prici
 import { getDefaultCategoryImage, isVendorUploadedPhoto, resolveProductImage } from '../lib/trendingMedia';
 import { formatNaira, isStallPubliclyVisible } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
-import { MarketCoverVisual, MarketImage } from '../components/MarketImage';
+import { MarketCoverVisual, MarketImage, isCroppedStallCoverUrl } from '../components/MarketImage';
 import { LivePriceCarousel } from '../components/LivePriceCarousel';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
@@ -620,7 +620,12 @@ export const MarketDetailPage: React.FC = () => {
                       fallbackSrc={getDefaultCategoryImage(resolvedCats[0])}
                       alt={stall.stallName}
                       fallbackLabel="No Picture Yet"
-                      className="w-full h-full"
+                      fitMode={isCroppedStallCoverUrl(safeCover) ? 'cover' : 'contain-blur'}
+                      className={
+                        isCroppedStallCoverUrl(safeCover)
+                          ? 'w-full h-full object-cover object-center'
+                          : 'w-full h-full'
+                      }
                     />
                   </div>
 

@@ -1,8 +1,10 @@
 /* EGO OLE Service Worker Push Notification Handler */
 const SW_PUSH_VERSION = 'ego-ole-push-v1.2.9-20261230';
 
-self.addEventListener('install', function () {
-  self.skipWaiting();
+self.addEventListener('message', function (event) {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', function (event) {
@@ -23,9 +25,6 @@ self.addEventListener('activate', function (event) {
         }
       } catch (_err) {
         // ignore cache cleanup errors
-      }
-      if (self.clients && self.clients.claim) {
-        await self.clients.claim();
       }
     })()
   );

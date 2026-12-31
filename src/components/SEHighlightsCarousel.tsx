@@ -11,7 +11,7 @@ import {
   isOnlineStall,
   isStallPubliclyVisible,
 } from '../lib/utils';
-import { MarketImage } from './MarketImage';
+import { MarketImage, isCroppedStallCoverUrl } from './MarketImage';
 
 interface SEHighlightsCarouselProps {
   stalls: Stall[];
@@ -281,14 +281,19 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
                     onClick={(e) => {
                       if (draggedRef.current) e.preventDefault();
                     }}
-                    className="block w-full aspect-[4/3] bg-[#0E0E0E] overflow-hidden"
+                    className="block w-full aspect-[4/3] bg-[#0A0A0A] overflow-hidden"
                   >
                     <MarketImage
                       src={store.photo}
                       fallbackSrc={store.fallbackPhoto}
                       alt={store.name}
                       fallbackLabel={store.name}
-                      className="w-full h-full object-cover object-center"
+                      fitMode={isCroppedStallCoverUrl(store.photo) ? 'cover' : 'contain-blur'}
+                      className={
+                        isCroppedStallCoverUrl(store.photo)
+                          ? 'w-full h-full object-cover object-center'
+                          : 'w-full h-full'
+                      }
                     />
                   </Link>
 

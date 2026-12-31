@@ -3290,14 +3290,14 @@ export const MarketProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     setLastSyncedAtMs(syncedNow);
     writeLocalJson(LOCAL_LAST_SYNC_KEY, syncedNow);
 
-    // Also update active currentVendor if updated in vendors
+    // Also update active currentVendor ONLY when a field actually changed (avoids repeated effect churn)
     setCurrentVendor((prev) => {
       if (!prev || resolvedVendors.length === 0) return prev;
       const matched = resolvedVendors.find(
         (v) => v.id === prev.id || (prev.phone && normalizeVendorPhone(v.phone) === normalizeVendorPhone(prev.phone))
       );
       if (!matched) return prev;
-      writeLocalJson(VENDOR_SESSION_KEY, matched);
+      if (JSON.stringify(prev) === JSON.stringify(matched)) return prev;
       return matched;
     });
     })();

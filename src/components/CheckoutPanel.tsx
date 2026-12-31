@@ -513,6 +513,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 })}
                 fallbackSrc={getDefaultCategoryImage(item.category)}
                 alt={item.itemName}
+                fitMode="contain-blur"
                 className="w-full h-full"
               />
             </div>
