@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Download, Smartphone } from 'lucide-react';
+import { CheckCircle2, Download } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 import { useMarket } from '../context/MarketContext';
 import { InstallInstructionsModal } from './InstallAppSection';
@@ -112,13 +112,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         aria-label="Install EGO OLE App"
         data-testid="header-install-app-btn"
         className={cn(
-          'h-7 md:h-9 px-1.5 sm:px-2.5 gap-1 text-[10px] sm:text-xs font-extrabold shrink-0 bg-[#D4AF37] hover:bg-[#E8C15A] text-[#0A0A0A]',
+          'h-8 md:h-9 px-2 sm:px-2.5 gap-1 rounded-lg text-[10.5px] sm:text-xs font-extrabold shrink-0 whitespace-nowrap bg-[#D4AF37] hover:bg-[#E8C15A] text-[#0A0A0A] shadow-sm cursor-pointer',
           className
         )}
         title="Install EGO OLE App - Add to Home Screen"
       >
-        <Smartphone className="h-3.5 w-3.5 shrink-0" />
-        <span>Install</span>
+        <Download className="h-3.5 w-3.5 shrink-0 stroke-[2.4]" aria-hidden="true" />
+        <span className="hidden sm:inline">Install App</span>
+        <span className="sm:hidden">Install</span>
       </Button>
 
       <InstallInstructionsModal

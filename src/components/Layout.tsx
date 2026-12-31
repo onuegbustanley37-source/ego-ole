@@ -228,18 +228,18 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
       {/* Compact Sticky Header */}
       <header className="sticky top-0 z-40 border-b border-[#242424] bg-[#0A0A0A]/95 backdrop-blur-md text-[#FFFFFF]">
         {isHomePage ? (
-          /* Home Page Header: NO logo. Left: Location. Right: Bell, Cart, Sign In/Profile */
-          <div className="mx-auto flex h-11 max-w-7xl items-center justify-between gap-2 px-3 sm:px-5">
+          /* Home Page Header: Left: Location. Right: Install App, Bell, Cart, Sign In/Profile */
+          <div className="mx-auto flex h-12 max-w-7xl items-center justify-between gap-1.5 sm:gap-2 px-2.5 sm:px-5">
             <button
               type="button"
               onClick={() => setLocationPickerOpen((prev) => !prev)}
               aria-expanded={locationPickerOpen}
               aria-label="Change market location"
               data-testid="home-header-location-btn"
-              className="inline-flex items-center gap-1 h-8.5 px-2 sm:px-2.5 rounded-lg bg-[#141414] border border-[#2C2C2C] hover:border-[#D4AF37] text-xs sm:text-[13px] font-semibold text-[#FFFFFF] transition-colors cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1 h-8 px-2 sm:px-2.5 rounded-lg bg-[#141414] border border-[#2C2C2C] hover:border-[#D4AF37] text-[11px] sm:text-[13px] font-semibold text-[#FFFFFF] transition-colors cursor-pointer shrink-0 min-w-0"
             >
               <MapPin className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
-              <span className="truncate max-w-[125px] sm:max-w-[180px]">{locationShortLabel}</span>
+              <span className="truncate max-w-[78px] sm:max-w-[160px]">{locationShortLabel}</span>
               <ChevronDown
                 className={`h-3 w-3 text-[#D4AF37] shrink-0 transition-transform duration-150 ${
                   locationPickerOpen ? 'rotate-180' : ''
@@ -247,11 +247,13 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
               />
             </button>
 
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+              <PWAInstallButton />
+
               <Link
                 to="/notifications"
                 aria-label={`Open notifications (${totalUnread} unread)`}
-                className="relative flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-[#141414] border border-[#2C2C2C] text-[#D4AF37] hover:border-[#D4AF37] transition-colors shrink-0"
+                className="relative flex h-8 w-8 items-center justify-center rounded-lg bg-[#141414] border border-[#2C2C2C] text-[#D4AF37] hover:border-[#D4AF37] transition-colors shrink-0"
               >
                 <Bell className="h-4 w-4" />
                 {totalUnread > 0 && (
@@ -265,7 +267,7 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 type="button"
                 onClick={() => setCartDrawerOpen(true)}
                 aria-label="Open market cart"
-                className="relative flex h-8.5 w-8.5 items-center justify-center rounded-lg bg-[#141414] border border-[#2C2C2C] text-[#D4AF37] hover:border-[#D4AF37] transition-colors cursor-pointer shrink-0"
+                className="relative flex h-8 w-8 items-center justify-center rounded-lg bg-[#141414] border border-[#2C2C2C] text-[#D4AF37] hover:border-[#D4AF37] transition-colors cursor-pointer shrink-0"
               >
                 <ShoppingCart className="h-4 w-4" />
                 {cartCount > 0 && (
@@ -279,15 +281,15 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <Link
                   to="/vendor/dashboard"
                   title={`${currentVendor.brandName} (${currentVendor.phone})`}
-                  className="inline-flex items-center gap-1 h-8.5 px-2.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#E5C251] text-[11px] sm:text-xs font-bold whitespace-nowrap transition-colors shrink-0"
+                  className="inline-flex items-center gap-1 h-8 px-2 sm:px-2.5 rounded-lg bg-[#141414] border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] text-[10.5px] sm:text-xs font-bold whitespace-nowrap transition-colors shrink-0"
                 >
                   <UserCheck className="h-3.5 w-3.5 shrink-0" />
-                  <span>Profile</span>
+                  <span className="hidden sm:inline">Profile</span>
                 </Link>
               ) : isAdmin || activeAdminAccount ? (
                 <Link
                   to="/ego-ole-owner-2026"
-                  className="inline-flex items-center gap-1 h-8.5 px-2.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#E5C251] text-[11px] sm:text-xs font-bold whitespace-nowrap transition-colors shrink-0"
+                  className="inline-flex items-center gap-1 h-8 px-2 sm:px-2.5 rounded-lg bg-[#141414] border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] text-[10.5px] sm:text-xs font-bold whitespace-nowrap transition-colors shrink-0"
                 >
                   <Shield className="h-3.5 w-3.5 shrink-0" />
                   <span>Admin</span>
@@ -296,16 +298,16 @@ export const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) =>
                 <Link
                   to="/profile"
                   title={currentBuyer ? `${currentBuyer.name} (${currentBuyer.phone})` : 'Profile'}
-                  className="inline-flex items-center gap-1 h-8.5 px-2.5 rounded-lg bg-[#141414] border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] text-[11px] sm:text-xs font-bold whitespace-nowrap transition-colors shrink-0"
+                  className="inline-flex items-center gap-1 h-8 px-2 sm:px-2.5 rounded-lg bg-[#141414] border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] text-[10.5px] sm:text-xs font-bold whitespace-nowrap transition-colors shrink-0"
                 >
                   <UserCheck className="h-3.5 w-3.5 shrink-0" />
-                  <span className="max-w-[80px] sm:max-w-[110px] truncate">{currentBuyer?.name || 'Profile'}</span>
+                  <span className="max-w-[56px] sm:max-w-[100px] truncate">{currentBuyer?.name || 'Profile'}</span>
                 </Link>
               ) : (
                 <button
                   type="button"
                   onClick={openBuyerSignIn}
-                  className="inline-flex items-center gap-1 h-8.5 px-2.5 sm:px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] hover:bg-[#E5C251] text-[11px] sm:text-xs font-bold whitespace-nowrap cursor-pointer transition-colors shrink-0"
+                  className="inline-flex items-center gap-1 h-8 px-2 sm:px-2.5 rounded-lg bg-[#141414] border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] text-[10.5px] sm:text-xs font-bold whitespace-nowrap cursor-pointer transition-colors shrink-0"
                 >
                   <LogIn className="h-3.5 w-3.5 shrink-0" />
                   <span>Sign In</span>

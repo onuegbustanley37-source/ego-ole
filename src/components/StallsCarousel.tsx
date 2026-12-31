@@ -11,7 +11,7 @@ import {
   isStallPubliclyVisible,
 } from '../lib/utils';
 import { getDefaultCategoryImage } from '../lib/trendingMedia';
-import { MarketImage, isCroppedStallCoverUrl } from './MarketImage';
+import { MarketImage } from './MarketImage';
 
 interface StallsCarouselProps {
   stalls: Stall[];
@@ -280,19 +280,15 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                         onClick={(e) => {
                           if (draggedRef.current) e.preventDefault();
                         }}
-                        className="block w-full aspect-[16/10] bg-[#0A0A0A] overflow-hidden"
+                        className="block w-full aspect-[16/10] bg-[#1B1B1B] overflow-hidden"
                       >
                         <MarketImage
                           src={safeCover}
                           fallbackSrc={fallbackImg}
                           alt={storeDisp.mainName}
                           fallbackLabel={storeDisp.mainName}
-                          fitMode={isCroppedStallCoverUrl(safeCover) ? 'cover' : 'contain-blur'}
-                          className={
-                            isCroppedStallCoverUrl(safeCover)
-                              ? 'w-full h-full object-cover object-center'
-                              : 'w-full h-full'
-                          }
+                          fitMode="contain-branded"
+                          className="w-full h-full"
                         />
                       </Link>
 

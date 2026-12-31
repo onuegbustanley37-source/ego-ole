@@ -11,7 +11,7 @@ import {
   isOnlineStall,
   isStallPubliclyVisible,
 } from '../lib/utils';
-import { MarketImage, isCroppedStallCoverUrl } from './MarketImage';
+import { MarketImage, StallProfileAvatar } from './MarketImage';
 
 interface SEHighlightsCarouselProps {
   stalls: Stall[];
@@ -26,6 +26,7 @@ interface HighlightStoreSlide {
   state: string;
   whatTheySell: string;
   photo: string;
+  avatarPhoto?: string;
   fallbackPhoto: string;
   verified: boolean;
   delivers: boolean;
@@ -153,6 +154,7 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
         state: stateKey,
         whatTheySell,
         photo: stall.pictureHidden ? '' : stall.image || '',
+        avatarPhoto: stall.profileImage || stall.shopPhotoUrl || '',
         fallbackPhoto: getDefaultCategoryImage(stall.categories?.[0]),
         verified: Boolean(stall.kycVerified),
         delivers: stallOffersDelivery(stall),
@@ -206,7 +208,6 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
 
   const safeIndex = activeIndex < slides.length ? activeIndex : 0;
   const currentStore = slides[safeIndex];
-  const useCoverFit = isCroppedStallCoverUrl(currentStore.photo);
 
   const scheduleResume = () => {
     clearResumeTimer();
@@ -298,9 +299,9 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
       >
         <article
           key={currentStore.id}
-          className="rounded-xl sm:rounded-2xl border border-[#D4AF37]/35 hover:border-[#D4AF37] bg-[#121212] overflow-hidden flex flex-col transition-colors animate-banner-single motion-reduce:animate-none"
+          className="rounded-xl sm:rounded-2xl border border-[#D4AF37]/40 hover:border-[#D4AF37] bg-[#121212] overflow-hidden flex flex-col transition-colors animate-banner-single motion-reduce:animate-none"
         >
-          <div className="relative w-full aspect-[4/3] max-h-[260px] sm:max-h-[320px] lg:max-h-[350px] bg-[#140E08] overflow-hidden">
+          <div className="relative w-full aspect-[4/3] max-h-[260px] sm:max-h-[320px] lg:max-h-[360px] bg-[#1B1B1B] overflow-hidden">
             <Link
               to={currentStore.stallLink}
               onClick={(e) => {
@@ -314,14 +315,17 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
                 fallbackSrc={currentStore.fallbackPhoto}
                 alt={currentStore.name}
                 fallbackLabel={currentStore.name}
-                fitMode={useCoverFit ? 'cover' : 'contain-blur'}
-                className={
-                  useCoverFit
-                    ? 'w-full h-full object-cover object-center'
-                    : 'w-full h-full'
-                }
+                fitMode="contain-branded"
+                className="w-full h-full"
               />
             </Link>
+
+            <span
+              data-testid="se-highlight-featured-badge"
+              className="pointer-events-none absolute top-2.5 left-2.5 z-20 inline-flex items-center rounded-full border border-[#D4AF37]/85 bg-[#0A0A0A]/85 px-2.5 py-0.5 text-[10px] sm:text-[11px] font-bold text-[#D4AF37] shadow-sm backdrop-blur-sm"
+            >
+              Featured Store
+            </span>
 
             {slides.length > 1 && (
               <>
@@ -345,40 +349,57 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
             )}
           </div>
 
-          <div className="p-3 sm:p-4 flex flex-col gap-2.5 min-w-0 border-t border-[#D4AF37]/20">
-            <div className="space-y-1 min-w-0">
-              <div className="flex items-start justify-between gap-2">
-                <Link
-                  to={currentStore.stallLink}
-                  onClick={(e) => {
-                    if (draggedRef.current) e.preventDefault();
-                  }}
-                  className="font-display text-base sm:text-lg font-bold text-[#FFFFFF] hover:text-[#D4AF37] leading-snug line-clamp-1 transition-colors"
-                >
-                  {currentStore.name}
-                </Link>
-                {currentStore.verified && (
-                  <BadgeCheck
-                    className="h-4.5 w-4.5 text-[#4ADE80] shrink-0 mt-0.5"
-                    aria-label="Verified Store"
-                  />
-                )}
+          <div className="p-3 sm:p-4 flex flex-col justify-between gap-2.5 min-w-0 min-h-[144px] border-t border-[#D4AF37]/25">
+            <div className="flex items-start gap-2.5 sm:gap-3 min-w-0">
+              <Link
+                to={currentStore.stallLink}
+                onClick={(e) => {
+                  if (draggedRef.current) e.preventDefault();
+                }}
+                className="shrink-0"
+                aria-label={`${currentStore.name} profile`}
+              >
+                <StallProfileAvatar
+                  src={currentStore.avatarPhoto}
+                  alt={currentStore.name}
+                  sizeClass="h-11 w-11 sm:h-12 sm:w-12"
+                />
+              </Link>
+
+              <div className="flex-1 space-y-1 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <Link
+                    to={currentStore.stallLink}
+                    onClick={(e) => {
+                      if (draggedRef.current) e.preventDefault();
+                    }}
+                    className="font-display text-[15px] sm:text-lg font-bold text-[#FFFFFF] hover:text-[#D4AF37] leading-snug truncate transition-colors"
+                  >
+                    {currentStore.name}
+                  </Link>
+                  {currentStore.verified && (
+                    <BadgeCheck
+                      className="h-4 w-4 sm:h-4.5 sm:w-4.5 text-[#4ADE80] shrink-0"
+                      aria-label="Verified Store"
+                    />
+                  )}
+                </div>
+
+                <p className="text-xs sm:text-[13px] text-[#D4AF37] flex items-center gap-1 min-w-0">
+                  <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{currentStore.cityLabel}</span>
+                </p>
+
+                <p className="text-[11.5px] sm:text-xs text-[#B8B0A4] line-clamp-1 leading-snug">
+                  {currentStore.whatTheySell}
+                  {currentStore.delivers ? (
+                    <>
+                      <span aria-hidden="true"> · </span>
+                      <span className="text-[#4ADE80] font-semibold">Delivers</span>
+                    </>
+                  ) : null}
+                </p>
               </div>
-
-              <p className="text-xs sm:text-[13px] text-[#D4AF37] flex items-center gap-1 min-w-0">
-                <MapPin className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span className="truncate">{currentStore.cityLabel}</span>
-              </p>
-
-              <p className="text-xs sm:text-[13px] text-[#B8B0A4] line-clamp-2 leading-snug">
-                {currentStore.whatTheySell}
-                {currentStore.delivers ? (
-                  <>
-                    <span aria-hidden="true"> · </span>
-                    <span className="text-[#4ADE80] font-semibold">Delivers</span>
-                  </>
-                ) : null}
-              </p>
             </div>
 
             <Link
@@ -386,7 +407,7 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
               onClick={(e) => {
                 if (draggedRef.current) e.preventDefault();
               }}
-              className="inline-flex items-center justify-center h-9.5 sm:h-10 w-full rounded-lg border border-[#D4AF37] bg-[#0A0A0A] hover:bg-[#D4AF37] text-[#D4AF37] hover:text-[#0A0A0A] text-xs sm:text-sm font-bold transition-colors"
+              className="inline-flex items-center justify-center h-9.5 sm:h-10 w-full rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-xs sm:text-sm font-extrabold transition-colors"
             >
               Visit Stall
             </Link>

@@ -80,7 +80,7 @@ interface MarketImageProps {
   imageClassName?: string;
   fallbackLabel?: string;
   fallbackSrc?: string;
-  fitMode?: 'cover' | 'contain-blur';
+  fitMode?: 'cover' | 'contain-blur' | 'contain-branded';
   objectPosition?: string;
 }
 
@@ -126,11 +126,11 @@ export const MarketImage: React.FC<MarketImageProps> = ({
         role="img"
         aria-label={alt || fallbackLabel}
         className={cn(
-          'flex flex-col items-center justify-center bg-[#0A0A0A] text-[#D4AF37] p-4 text-center border border-[#D4AF37]/30',
+          'flex flex-col items-center justify-center bg-[#1B1B1B] text-[#D4AF37] p-4 text-center border border-[#D4AF37]/25 overflow-hidden',
           className
         )}
       >
-        <div className="h-14 w-14 rounded-full border-2 border-[#D4AF37] bg-[#0A0A0A] p-1 flex items-center justify-center mb-2">
+        <div className="h-14 w-14 rounded-full border-2 border-[#D4AF37] bg-[#1B1B1B] p-1 flex items-center justify-center mb-2">
           <img
             src="/logo.png"
             alt="EGO OLE?"
@@ -144,21 +144,9 @@ export const MarketImage: React.FC<MarketImageProps> = ({
     );
   }
 
-  if (fitMode === 'contain-blur') {
+  if (fitMode === 'contain-branded' || fitMode === 'contain-blur') {
     return (
-      <div className={cn('relative h-full w-full overflow-hidden bg-[#140E08]', className)}>
-        <img
-          src={activeSrc}
-          alt=""
-          aria-hidden="true"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          className="pointer-events-none absolute inset-0 h-full w-full scale-125 object-cover object-center blur-2xl brightness-[0.72] saturate-125"
-        />
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-br from-[#0A0A0A]/55 via-[#2C1B0E]/42 to-[#0A0A0A]/62"
-        />
+      <div className={cn('relative h-full w-full overflow-hidden bg-[#1B1B1B]', className)}>
         <img
           src={activeSrc}
           alt={alt}
@@ -167,7 +155,7 @@ export const MarketImage: React.FC<MarketImageProps> = ({
           onError={handleImageError}
           style={objectPosition ? { objectPosition } : undefined}
           className={cn(
-            'relative z-10 h-full w-full object-contain object-center drop-shadow-[0_4px_14px_rgba(0,0,0,0.45)]',
+            'h-full w-full object-contain object-center',
             imageClassName
           )}
         />

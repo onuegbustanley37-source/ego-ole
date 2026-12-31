@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   MapPin,
+  Megaphone,
   MessageCircle,
   Phone,
   Search,
@@ -20,10 +21,8 @@ import { SEHighlightsCarousel } from '../components/SEHighlightsCarousel';
 import { StallsCarousel } from '../components/StallsCarousel';
 import { VendorOnboardingCard } from '../components/VendorOnboardingCard';
 import { MarketCoverVisual, MarketImage } from '../components/MarketImage';
-import { PWAInstallButton } from '../components/PWAInstallButton';
 import {
   resolveMarketCity,
-  resolveMarketTown,
   SE_CITY_FILTERS,
 } from '../data/igboMarkets';
 import {
@@ -35,6 +34,7 @@ import {
 import {
   buildAdvertContactLinks,
   formatAdvertHref,
+  formatLastUpdatedTime,
   getLocalYmdDate,
   getStoreDisplayInfo,
   isAdvertCurrentlyActive,
@@ -96,6 +96,7 @@ type BannerSlide =
       imageUrl: string;
       fallbackImg: string;
       to: string;
+      isVerifiedVendor?: boolean;
       whatsappUrl: string | null;
       telUrl: string | null;
     };
@@ -312,6 +313,7 @@ export const HomePage: React.FC = () => {
         imageUrl: customHeroImg,
         fallbackImg: HERO_MARKET_BG,
         to: '/prices',
+        isVerifiedVendor: false,
         whatsappUrl: null,
         telUrl: null,
       });
@@ -404,6 +406,7 @@ export const HomePage: React.FC = () => {
         imageUrl: p.photo,
         fallbackImg: getDefaultCategoryImage(p.si.category),
         to: `/stall/${p.stall.slug || p.stall.id}?product=${encodeURIComponent(p.si.id)}`,
+        isVerifiedVendor: Boolean(p.stall.kycVerified || ownerVendor?.kycVerified),
         whatsappUrl: contact.whatsappUrl,
         telUrl: contact.telUrl,
       });
@@ -428,6 +431,7 @@ export const HomePage: React.FC = () => {
         imageUrl: p.photo,
         fallbackImg: getDefaultCategoryImage(p.si.category),
         to: `/stall/${p.stall.slug || p.stall.id}?product=${encodeURIComponent(p.si.id)}`,
+        isVerifiedVendor: Boolean(p.stall.kycVerified || ownerVendor?.kycVerified),
         whatsappUrl: contact.whatsappUrl,
         telUrl: contact.telUrl,
       });
@@ -553,12 +557,19 @@ export const HomePage: React.FC = () => {
           si.extraPhotos?.[0] ||
           getDefaultCategoryImage(si.category);
 
+        const changePct =
+          si.previousPrice > 0 && bounds.minPrice > 0 && si.previousPrice !== bounds.minPrice
+            ? Math.round(((bounds.minPrice - si.previousPrice) / si.previousPrice) * 100)
+            : 0;
+
         return {
           id: si.id,
           name: (si.itemName || 'Product').split(' (')[0],
           category: si.category,
           unit: si.unit || '',
+          marketName: si.marketName || stall.marketName || stall.state || 'South East',
           priceHeadline: priceDisplay.headline,
+          changePct,
           photo,
           vendorName: storeDisp.mainName,
           isVerifiedVendor: Boolean(trust.isVerified || stall.kycVerified),
@@ -569,7 +580,37 @@ export const HomePage: React.FC = () => {
       .sort((a, b) => b.updatedAtMs - a.updatedAtMs);
   }, [visibleStalls, stallItems, vendors, vendorKycRecords, orders, activeLocation, selectedState, selectedLga]);
 
-  const displayedPrices = showAllPrices ? livePriceProducts : livePriceProducts.slice(0, 8);
+  const displayedPrices = showAllPrices ? livePriceProducts : livePriceProducts.slice(0, 10);
+
+  // Horizontal circular market strip: open today first (full colour, gold ring, green dot),
+  // not selling today after (dimmed/desaturated, grey ring, next market day label)
+  const marketCircles = useMemo(() => {
+    const activeMarkets = markets.filter((m) => m.status === 'active');
+    return activeMarkets
+      .map((market) => {
+        const schedule = getMarketScheduleSummary(market, now);
+        const isLocalMatch =
+          activeLocation !== 'All SE'
+            ? resolveMarketCity(market) === activeLocation
+            : selectedState !== 'All'
+              ? market.state === selectedState && (selectedLga === 'All' || market.lga === selectedLga)
+              : false;
+        return { market, schedule, isLocalMatch };
+      })
+      .sort((a, b) => {
+        if (a.schedule.isOpenToday !== b.schedule.isOpenToday) {
+          return a.schedule.isOpenToday ? -1 : 1;
+        }
+        if (a.isLocalMatch !== b.isLocalMatch) {
+          return a.isLocalMatch ? -1 : 1;
+        }
+        if (a.schedule.daysUntil !== b.schedule.daysUntil) {
+          return a.schedule.daysUntil - b.schedule.daysUntil;
+        }
+        return a.market.name.localeCompare(b.market.name);
+      })
+      .slice(0, 24);
+  }, [markets, now, activeLocation, selectedState, selectedLga]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -591,20 +632,9 @@ export const HomePage: React.FC = () => {
     });
   };
 
-  const currentMarket = marketsSellingTodayInfo.featuredMarket;
-  const currentMarketSchedule = currentMarket
-    ? getMarketScheduleSummary(currentMarket, now)
-    : null;
-  const currentMarketTown = currentMarket
-    ? currentMarket.town || resolveMarketTown(currentMarket)
-    : '';
-
   return (
     <div className="w-full max-w-full overflow-x-clip bg-[#0A0A0A] text-[#FFFFFF] space-y-3 sm:space-y-4 pt-1.5 sm:pt-2 pb-0">
-      {/* Compact Install App Strip (auto-hides in installed standalone mode; brief confirmation on install) */}
-      <PWAInstallButton variant="banner" className="mb-1.5! sm:mb-2!" />
-
-      {/* 3. Search Bar */}
+      {/* Search Bar */}
       <section aria-label="Search market prices and stalls" className="mx-auto max-w-7xl px-3 sm:px-6 mb-1.5! sm:mb-2!">
         <form onSubmit={handleSearchSubmit} className="relative flex items-center">
           <Search
@@ -669,10 +699,10 @@ export const HomePage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Right Side Headline (same size, nudged slightly right for breathing room) */}
+              {/* Right Side Headline */}
               <div className="flex-1 min-w-0 pl-2 sm:pl-6 lg:pl-10">
                 <h1 className="font-display text-[13px] sm:text-lg lg:text-xl font-bold leading-snug text-[#FFFFFF] text-balance">
-                  Live Market Prices Across All Markets in South East
+                  Live Market Prices Across All Markets In South East
                 </h1>
               </div>
             </div>
@@ -765,7 +795,7 @@ export const HomePage: React.FC = () => {
             <div className="space-y-1">
               <div
                 data-testid="sponsored-16x9-banner"
-                className="relative w-full h-[228px] sm:h-[268px] lg:h-[312px] overflow-hidden rounded-xl sm:rounded-2xl border border-[#2E241B] bg-[#140E08]"
+                className="relative w-full h-[228px] sm:h-[268px] lg:h-[312px] overflow-hidden rounded-xl sm:rounded-2xl border border-[#2E241B] bg-[#1B1B1B]"
                 onMouseEnter={() => setIsBannerPaused(true)}
                 onMouseLeave={() => setIsBannerPaused(false)}
                 onTouchStart={handleBannerTouchStart}
@@ -774,7 +804,7 @@ export const HomePage: React.FC = () => {
                 {currentSlide.kind === 'advert' ? (
                   <div
                     key={currentSlide.id}
-                    className="relative h-full w-full overflow-hidden bg-[#140E08] animate-banner-single motion-reduce:animate-none"
+                    className="relative h-full w-full overflow-hidden bg-[#1B1B1B] animate-banner-single motion-reduce:animate-none"
                   >
                     {currentSlide.externalHref ? (
                       <a
@@ -789,7 +819,7 @@ export const HomePage: React.FC = () => {
                           src={currentSlide.imageUrl}
                           alt={currentSlide.imageAlt}
                           fallbackLabel={currentSlide.imageAlt || 'Sponsored Advert'}
-                          fitMode="contain-blur"
+                          fitMode="contain-branded"
                           className="h-full w-full"
                         />
                       </a>
@@ -804,7 +834,7 @@ export const HomePage: React.FC = () => {
                           src={currentSlide.imageUrl}
                           alt={currentSlide.imageAlt}
                           fallbackLabel={currentSlide.imageAlt || 'Sponsored Advert'}
-                          fitMode="contain-blur"
+                          fitMode="contain-branded"
                           className="h-full w-full"
                         />
                       </Link>
@@ -852,7 +882,7 @@ export const HomePage: React.FC = () => {
                 ) : (
                   <div
                     key={currentSlide.id}
-                    className="flex h-full w-full overflow-hidden bg-[#140E08] animate-banner-single motion-reduce:animate-none"
+                    className="flex h-full w-full overflow-hidden bg-[#1B1B1B] animate-banner-single motion-reduce:animate-none"
                   >
                     {/* Left ~38%: dark black-brown to deep gold gradient info panel */}
                     <div className="w-[38%] min-w-[128px] max-w-[260px] lg:max-w-[340px] shrink-0 flex flex-col justify-between gap-1.5 border-r border-[#D4AF37]/30 bg-gradient-to-br from-[#120C07] via-[#2A1B0C] to-[#5B4113] p-2.5 sm:p-4 lg:p-5">
@@ -888,14 +918,22 @@ export const HomePage: React.FC = () => {
                             ) : null}
                           </div>
 
-                          <p className="text-[9.5px] sm:text-[11px] lg:text-xs text-[#E6DEC8]/90 line-clamp-2 leading-tight">
-                            {currentSlide.vendorName}
-                            {currentSlide.marketName ? (
-                              <>
-                                <span className="text-[#D4AF37]"> · </span>
-                                {currentSlide.marketName}
-                              </>
-                            ) : null}
+                          <p className="text-[9.5px] sm:text-[11px] lg:text-xs text-[#E6DEC8]/90 flex items-start gap-1 leading-tight min-w-0">
+                            {currentSlide.isVerifiedVendor && (
+                              <BadgeCheck
+                                className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-[#4ADE80] shrink-0 mt-[1px]"
+                                aria-label="Verified Seller"
+                              />
+                            )}
+                            <span className="line-clamp-2 min-w-0">
+                              {currentSlide.vendorName}
+                              {currentSlide.marketName ? (
+                                <>
+                                  <span className="text-[#D4AF37]"> · </span>
+                                  {currentSlide.marketName}
+                                </>
+                              ) : null}
+                            </span>
                           </p>
                         </div>
 
@@ -939,8 +977,8 @@ export const HomePage: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Right ~62%: bold, complete product image ONLY with zero text overlay */}
-                    <div className="relative flex-1 min-w-0 h-full overflow-hidden bg-[#140E08]">
+                    {/* Right ~62%: bold, complete product image ONLY on solid Ego Ole dark brand colour */}
+                    <div className="relative flex-1 min-w-0 h-full overflow-hidden bg-[#1B1B1B]">
                       <Link
                         to={currentSlide.to}
                         onClick={preventIfDragged}
@@ -952,7 +990,7 @@ export const HomePage: React.FC = () => {
                           fallbackSrc={currentSlide.fallbackImg}
                           alt={currentSlide.title}
                           fallbackLabel={currentSlide.title}
-                          fitMode="contain-blur"
+                          fitMode="contain-branded"
                           className="h-full w-full"
                         />
                       </Link>
@@ -1001,74 +1039,110 @@ export const HomePage: React.FC = () => {
           </Link>
         )}
 
-        <div className="flex justify-center">
-          <Link
-            to="/advertise"
-            className="inline-flex h-[36px] sm:h-[38px] w-[calc(100%-2.5rem)] max-w-[330px] sm:max-w-[420px] items-center justify-center gap-1.5 rounded-full border border-[#FDE68A]/65 bg-gradient-to-r from-[#EA6A12] via-[#F59E0B] to-[#FBBF24] hover:brightness-105 px-3 text-[11px] sm:text-xs font-extrabold text-[#0A0A0A] shadow-sm shadow-black/40 transition-[filter,transform] active:scale-[0.99] whitespace-nowrap"
-          >
-            <span className="truncate">Book a space to advertise here on EGO OLE</span>
-            <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#0A0A0A]" aria-hidden="true" />
-          </Link>
-        </div>
+        <Link
+          to="/advertise"
+          className="flex w-full min-h-[46px] sm:min-h-[50px] items-center justify-between gap-2 sm:gap-3 rounded-xl sm:rounded-2xl border border-[#F59E0B]/40 bg-gradient-to-r from-[#8F2D0B] via-[#C2410C] to-[#D96B16] px-2.5 sm:px-4 py-1.5 shadow-md shadow-black/40 hover:brightness-105 active:scale-[0.99] transition-[filter,transform]"
+        >
+          <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+            <span className="flex h-7.5 w-7.5 sm:h-8.5 sm:w-8.5 shrink-0 items-center justify-center rounded-full bg-black/25 border border-white/15 text-[#FFFFFF]">
+              <Megaphone className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
+            </span>
+            <span className="text-[11px] sm:text-[13px] font-bold text-[#FFFFFF] leading-tight line-clamp-2 sm:truncate">
+              Book a space to advertise here on EGO OLE
+            </span>
+          </div>
+
+          <span className="inline-flex h-7 sm:h-7.5 shrink-0 items-center gap-1 rounded-full bg-[#FFFFFF] px-2.5 sm:px-3.5 text-[10.5px] sm:text-xs font-extrabold text-[#9A3412] shadow-sm whitespace-nowrap">
+            <span>Advertise</span>
+            <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
+          </span>
+        </Link>
       </section>
 
-      {/* 7. Markets Selling Today (Compact horizontal card ~25% shorter) */}
-      <section aria-label="Markets Selling Today" className="mx-auto max-w-7xl px-3 sm:px-6 space-y-1.5 mb-2! sm:mb-2.5!">
+      {/* 7. Markets Selling Today — Horizontal Circular Market Strip */}
+      <section aria-label="Markets Selling Today" className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2 mb-2! sm:mb-3!">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-[14.5px] sm:text-base lg:text-lg font-bold tracking-tight text-[#FFFFFF]">
+          <h2 className="font-display text-[15px] sm:text-base lg:text-lg font-bold tracking-tight text-[#FFFFFF]">
             Markets Selling Today
           </h2>
           <Link
             to={`/markets?day=${todayMarketDay}`}
             className="text-[11.5px] sm:text-xs font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
           >
-            All Markets
+            See All
           </Link>
         </div>
 
-        {currentMarket && currentMarketSchedule?.isOpenToday ? (
-          <article className="overflow-hidden rounded-xl border border-[#D4AF37]/40 bg-[#121212] h-[76px] sm:h-[94px] lg:h-[100px]">
-            <div className="flex flex-row h-full items-stretch">
-              <Link
-                to={`/market/${currentMarket.id}`}
-                className="relative w-[84px] sm:w-[144px] lg:w-[172px] h-full shrink-0 bg-[#0A0A0A] overflow-hidden block"
-              >
-                <MarketCoverVisual
-                  market={currentMarket}
-                  className="h-full w-full object-cover object-center"
-                />
-              </Link>
+        {marketCircles.length > 0 ? (
+          <div className="flex items-start gap-3 sm:gap-4 overflow-x-auto pb-1.5 pt-1 snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {marketCircles.map(({ market, schedule }) => {
+              const isOpenToday = schedule.isOpenToday;
+              const statusLabel = isOpenToday
+                ? 'Today'
+                : schedule.daysUntil === 1
+                  ? `${schedule.nextDay} · Tmw`
+                  : `${schedule.nextDay} · In ${schedule.daysUntil}d`;
 
-              <div className="flex-1 min-w-0 px-2 py-1.5 sm:px-3 sm:py-2 flex flex-col justify-between gap-0.5">
-                <div className="space-y-0.5 min-w-0">
-                  <h3 className="font-display text-[12.5px] sm:text-sm lg:text-[15px] font-bold text-[#FFFFFF] leading-tight line-clamp-1">
-                    {currentMarket.name} -{' '}
-                    <span className="text-[#4ADE80]">Open Now</span>
-                  </h3>
-                  <p className="text-[10px] sm:text-xs text-[#A3A3A3] flex items-center gap-1 min-w-0 leading-tight">
-                    <MapPin className="h-2.5 w-2.5 sm:h-3 sm:w-3 text-[#D4AF37] shrink-0" aria-hidden="true" />
-                    <span className="truncate">
-                      {currentMarketTown}, {currentMarket.lga} · {currentMarket.state}
-                    </span>
-                  </p>
-                </div>
+              return (
+                <Link
+                  key={market.id}
+                  to={`/market/${market.id}`}
+                  data-testid={isOpenToday ? 'market-circle-open' : 'market-circle-closed'}
+                  className="group flex w-[76px] sm:w-[88px] shrink-0 snap-start flex-col items-center gap-1.5 focus-visible:outline-none"
+                >
+                  <div className="relative">
+                    <div
+                      className={`h-[64px] w-[64px] sm:h-[74px] sm:w-[74px] rounded-full overflow-hidden ring-2 ring-offset-2 ring-offset-[#0A0A0A] transition-transform duration-150 group-hover:scale-105 ${
+                        isOpenToday
+                          ? 'ring-[#F5C542] shadow-[0_0_12px_rgba(245,197,66,0.35)] bg-[#140F0A]'
+                          : 'ring-[#4B5563]/80 bg-[#1A1A1A]'
+                      }`}
+                    >
+                      <MarketCoverVisual
+                        market={market}
+                        className={`h-full w-full object-cover object-center ${
+                          isOpenToday ? '' : 'grayscale opacity-45 brightness-75'
+                        }`}
+                      />
+                    </div>
+                    {isOpenToday && (
+                      <span
+                        aria-label="Selling today"
+                        className="absolute bottom-0 right-0 flex h-3.5 w-3.5 sm:h-4 sm:w-4 items-center justify-center rounded-full bg-[#22C55E] border-2 border-[#0A0A0A] shadow-sm"
+                      >
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#DCFCE7]" />
+                      </span>
+                    )}
+                  </div>
 
-                <div>
-                  <Link
-                    to={`/market/${currentMarket.id}`}
-                    className="inline-flex items-center justify-center gap-1 h-6 sm:h-7 px-2.5 sm:px-3 rounded-md bg-[#15803D] hover:bg-[#166534] text-[#FFFFFF] text-[10.5px] sm:text-xs font-bold transition-colors w-fit"
-                  >
-                    <span>Shop Now</span>
-                    <ArrowRight className="h-2.5 w-2.5 sm:h-3 sm:w-3" aria-hidden="true" />
-                  </Link>
-                </div>
-              </div>
-            </div>
-          </article>
+                  <div className="w-full text-center space-y-0.5">
+                    <p
+                      className={`text-[10.5px] sm:text-[11.5px] leading-tight line-clamp-2 ${
+                        isOpenToday
+                          ? 'font-bold text-[#FFFFFF]'
+                          : 'font-semibold text-[#9CA3AF]'
+                      }`}
+                    >
+                      {market.name}
+                    </p>
+                    <p
+                      className={`text-[9.5px] sm:text-[10px] leading-none whitespace-nowrap ${
+                        isOpenToday
+                          ? 'font-extrabold text-[#4ADE80]'
+                          : 'font-medium text-[#6B7280]'
+                      }`}
+                    >
+                      {statusLabel}
+                    </p>
+                  </div>
+                </Link>
+              );
+            })}
+          </div>
         ) : (
           <div className="rounded-xl border border-[#262626] bg-[#121212] p-3 text-center space-y-1">
             <p className="text-xs sm:text-sm font-semibold text-[#FFFFFF]">
-              No market scheduled for {todayMarketDay} day right now.
+              No markets loaded yet.
             </p>
             <Link
               to="/markets"
@@ -1087,20 +1161,24 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
-      {/* 8. Live Prices (Heading appears ONLY ONCE; compact cards ~25% shorter images) */}
+      {/* 8. Live Prices (Green LIVE pill, View All, 2/3/4-5 cols, solid Ego Ole dark colour fill) */}
       <section aria-label={`Live Prices in ${activeLocation}`} className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[#FFFFFF] whitespace-nowrap">
-              Live Prices in
+              Live Prices
             </h2>
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#14532D]/90 border border-[#4ADE80]/60 px-2 py-0.5 text-[9.5px] sm:text-[10px] font-extrabold tracking-wide text-[#4ADE80] shrink-0">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80] animate-pulse" aria-hidden="true" />
+              LIVE
+            </span>
             <div className="relative inline-flex items-center shrink-0">
               <select
                 aria-label="Filter live prices by location"
                 data-testid="live-prices-location-dropdown"
                 value={activeLocation}
                 onChange={(e) => handleLocationChange(e.target.value as SECityFilter)}
-                className="appearance-none h-7 sm:h-8 rounded-lg border border-[#D4AF37]/60 bg-[#141414] pl-2 pr-6 text-[11px] sm:text-xs font-semibold text-[#D4AF37] focus:outline-none focus:border-[#D4AF37] cursor-pointer"
+                className="appearance-none h-7 sm:h-7.5 rounded-lg border border-[#D4AF37]/60 bg-[#141414] pl-2 pr-5.5 text-[10.5px] sm:text-xs font-semibold text-[#D4AF37] focus:outline-none focus:border-[#D4AF37] cursor-pointer"
               >
                 {SE_CITY_FILTERS.map((city) => (
                   <option key={city} value={city} className="bg-[#0A0A0A] text-[#FFFFFF]">
@@ -1116,7 +1194,7 @@ export const HomePage: React.FC = () => {
             to="/prices"
             className="text-[11.5px] sm:text-xs font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
           >
-            See All
+            View All
           </Link>
         </div>
 
@@ -1146,72 +1224,101 @@ export const HomePage: React.FC = () => {
                       : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
               }`}
             >
-              {displayedPrices.map((prod) => (
-                <article
-                  key={prod.id}
-                  className="h-full rounded-xl border border-[#262626] hover:border-[#D4AF37]/60 bg-[#121212] overflow-hidden flex flex-col transition-colors"
-                >
-                  <Link
-                    to={prod.buyLink}
-                    className="flex-1 flex flex-col min-w-0"
+              {displayedPrices.map((prod) => {
+                const updatedLabel = prod.updatedAtMs
+                  ? formatLastUpdatedTime(prod.updatedAtMs)
+                  : '';
+
+                return (
+                  <article
+                    key={prod.id}
+                    className="h-full rounded-xl border border-[#262626] hover:border-[#D4AF37]/60 bg-[#121212] overflow-hidden flex flex-col transition-colors"
                   >
-                    <div className="w-full aspect-[4/3] bg-[#140E08] overflow-hidden shrink-0">
-                      <MarketImage
-                        src={prod.photo}
-                        fallbackSrc={getDefaultCategoryImage(prod.category)}
-                        alt={prod.name}
-                        fallbackLabel={prod.name}
-                        fitMode="contain-blur"
-                        className="w-full h-full"
-                      />
-                    </div>
-
-                    <div className="p-2 sm:p-2.5 flex-1 flex flex-col justify-between gap-1.5 min-w-0">
-                      <div className="space-y-0.5 min-w-0">
-                        <h3 className="text-[12px] sm:text-[13px] font-bold text-[#FFFFFF] leading-snug line-clamp-2 min-h-[2.6em]">
-                          {prod.name}
-                        </h3>
-                        <p className="font-mono tabular-nums text-[13px] sm:text-sm font-bold text-[#D4AF37] leading-tight truncate">
-                          {prod.priceHeadline}
-                          {prod.unit && (
-                            <span className="font-sans text-[10px] sm:text-[11px] font-normal text-[#A3A3A3]">
-                              {' '}/ {prod.unit}
-                            </span>
-                          )}
-                        </p>
-                      </div>
-
-                      <div className="space-y-0.5 pt-1 border-t border-[#222222] min-w-0">
-                        <p className="text-[10.5px] sm:text-xs text-[#D4D4D4] flex items-center gap-1 min-w-0 leading-tight">
-                          {prod.isVerifiedVendor && (
-                            <BadgeCheck
-                              className="h-3 w-3 text-[#4ADE80] shrink-0"
-                              aria-label="Verified Vendor"
-                            />
-                          )}
-                          <span className="truncate">{prod.vendorName}</span>
-                        </p>
-                        <p className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold text-[#4ADE80] leading-tight">
-                          <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
-                          <span>SafePay</span>
-                        </p>
-                      </div>
-                    </div>
-                  </Link>
-
-                  <div className="mt-auto px-2 pb-2 sm:px-2.5 sm:pb-2.5">
                     <Link
                       to={prod.buyLink}
-                      className="inline-flex items-center justify-center h-8 w-full rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-[11px] sm:text-xs font-bold transition-colors"
+                      className="flex-1 flex flex-col min-w-0"
                     >
-                      Buy Now
+                      <div className="w-full aspect-[4/3] bg-[#1B1B1B] overflow-hidden shrink-0">
+                        <MarketImage
+                          src={prod.photo}
+                          fallbackSrc={getDefaultCategoryImage(prod.category)}
+                          alt={prod.name}
+                          fallbackLabel={prod.name}
+                          fitMode="contain-branded"
+                          className="w-full h-full"
+                        />
+                      </div>
+
+                      <div className="p-2 sm:p-2.5 flex-1 flex flex-col justify-between gap-1.5 min-w-0">
+                        <div className="space-y-0.5 min-w-0">
+                          <h3 className="text-[12px] sm:text-[13px] font-bold text-[#FFFFFF] leading-snug line-clamp-2 min-h-[2.5em]">
+                            {prod.name}
+                          </h3>
+                          <p className="text-[10px] sm:text-[11px] text-[#A3A3A3] flex items-center gap-1 min-w-0 leading-tight">
+                            <MapPin className="h-2.5 w-2.5 sm:h-3 sm:w-3 text-[#D4AF37] shrink-0" aria-hidden="true" />
+                            <span className="truncate">{prod.marketName}</span>
+                          </p>
+                          <p className="font-mono tabular-nums text-[13px] sm:text-sm font-extrabold text-[#FACC15] leading-tight truncate pt-0.5">
+                            {prod.priceHeadline}
+                            {prod.unit && (
+                              <span className="font-sans text-[10px] sm:text-[11px] font-normal text-[#A3A3A3]">
+                                {' '}/ {prod.unit}
+                              </span>
+                            )}
+                          </p>
+                          {(prod.changePct !== 0 || updatedLabel) && (
+                            <p className="flex items-center gap-1.5 text-[10px] leading-tight truncate">
+                              {prod.changePct < 0 && (
+                                <span className="font-extrabold text-[#4ADE80] shrink-0">
+                                  {prod.changePct}%
+                                </span>
+                              )}
+                              {prod.changePct > 0 && (
+                                <span className="font-extrabold text-[#F87171] shrink-0">
+                                  +{prod.changePct}%
+                                </span>
+                              )}
+                              {updatedLabel && (
+                                <span className="text-[#8C8C8C] truncate">
+                                  {updatedLabel}
+                                </span>
+                              )}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="space-y-0.5 pt-1 border-t border-[#222222] min-w-0">
+                          <p className="text-[10.5px] sm:text-xs text-[#D4D4D4] flex items-center gap-1 min-w-0 leading-tight">
+                            {prod.isVerifiedVendor && (
+                              <BadgeCheck
+                                className="h-3 w-3 text-[#4ADE80] shrink-0"
+                                aria-label="Verified Vendor"
+                              />
+                            )}
+                            <span className="truncate">{prod.vendorName}</span>
+                          </p>
+                          <p className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold text-[#4ADE80] leading-tight">
+                            <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>SafePay</span>
+                          </p>
+                        </div>
+                      </div>
                     </Link>
-                  </div>
-                </article>
-              ))}
+
+                    <div className="mt-auto px-2 pb-2 sm:px-2.5 sm:pb-2.5">
+                      <Link
+                        to={prod.buyLink}
+                        className="inline-flex items-center justify-center h-8 w-full rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-[11px] sm:text-xs font-bold transition-colors"
+                      >
+                        Buy Now
+                      </Link>
+                    </div>
+                  </article>
+                );
+              })}
             </div>
 
-            {livePriceProducts.length > 8 && (
+            {livePriceProducts.length > 10 && (
               <div className="flex items-center justify-center gap-3">
                 <button
                   type="button"
@@ -1220,7 +1327,7 @@ export const HomePage: React.FC = () => {
                 >
                   {showAllPrices
                     ? 'Show Fewer'
-                    : `Show More (${livePriceProducts.length - 8} more)`}
+                    : `Show More (${livePriceProducts.length - 10} more)`}
                 </button>
               </div>
             )}
