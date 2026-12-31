@@ -560,12 +560,12 @@ export const HomePage: React.FC = () => {
     : '';
 
   return (
-    <div className="w-full max-w-full overflow-x-hidden bg-[#0A0A0A] text-[#FFFFFF] space-y-5 sm:space-y-6 pt-2.5 pb-0">
+    <div className="w-full max-w-full overflow-x-hidden bg-[#0A0A0A] text-[#FFFFFF] space-y-3 sm:space-y-4 pt-1.5 sm:pt-2 pb-0">
       {/* 3. Search Bar */}
-      <section aria-label="Search market prices and stalls" className="mx-auto max-w-7xl px-4 sm:px-6 mb-2.5! sm:mb-3!">
+      <section aria-label="Search market prices and stalls" className="mx-auto max-w-7xl px-3 sm:px-6 mb-1.5! sm:mb-2!">
         <form onSubmit={handleSearchSubmit} className="relative flex items-center">
           <Search
-            className="pointer-events-none absolute left-3.5 h-4 w-4 text-[#D4AF37]"
+            className="pointer-events-none absolute left-3 h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#D4AF37]"
             aria-hidden="true"
           />
           <input
@@ -574,11 +574,11 @@ export const HomePage: React.FC = () => {
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search garri, yam, stalls..."
             aria-label="Search garri, yam, stalls"
-            className="h-10 sm:h-11 w-full rounded-xl border border-[#2C2C2C] bg-[#141414] pl-10 pr-20 text-sm text-[#FFFFFF] placeholder:text-[#8C8C8C] focus:border-[#D4AF37] focus:outline-none transition-colors"
+            className="h-9 sm:h-10 w-full rounded-xl border border-[#2C2C2C] bg-[#141414] pl-9 pr-18 text-xs sm:text-sm text-[#FFFFFF] placeholder:text-[#8C8C8C] focus:border-[#D4AF37] focus:outline-none transition-colors"
           />
           <button
             type="submit"
-            className="absolute right-1.5 h-7.5 sm:h-8 px-3.5 rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-xs font-bold cursor-pointer transition-colors"
+            className="absolute right-1 h-7 sm:h-7.5 px-3 rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-[11px] sm:text-xs font-bold cursor-pointer transition-colors"
           >
             Search
           </button>
@@ -656,11 +656,11 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* 5. Market Day: Slim Compact Strip + Green View Calendar */}
-      <section aria-label="Today's Igbo Market Day" className="mx-auto max-w-7xl px-4 sm:px-6 mb-2! sm:mb-2.5!">
-        <div className="flex items-center justify-between gap-2 rounded-lg border border-[#D4AF37]/40 bg-[#121212] px-3 py-1.5 sm:px-4 sm:py-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Calendar className="h-3.5 w-3.5 sm:h-4 sm:w-4 text-[#D4AF37] shrink-0" aria-hidden="true" />
-            <p className="text-xs sm:text-sm font-bold text-[#FFFFFF] truncate">
+      <section aria-label="Today's Igbo Market Day" className="mx-auto max-w-7xl px-3 sm:px-6 mb-1.5! sm:mb-2!">
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-[#D4AF37]/40 bg-[#121212] px-2.5 py-1 sm:px-3.5 sm:py-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Calendar className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" aria-hidden="true" />
+            <p className="text-[11px] sm:text-xs font-bold text-[#FFFFFF] truncate">
               Today:{' '}
               <span className="text-[#D4AF37]">{lagosToday.marketDay.toUpperCase()}</span>
               <span className="text-[#A3A3A3] font-normal"> - {marketDayShortDate}</span>
@@ -669,7 +669,7 @@ export const HomePage: React.FC = () => {
 
           <Link
             to="/markets"
-            className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-bold text-[#4ADE80] hover:text-[#86EFAC] hover:underline whitespace-nowrap shrink-0 transition-colors"
+            className="inline-flex items-center gap-1 text-[10.5px] sm:text-xs font-bold text-[#4ADE80] hover:text-[#86EFAC] hover:underline whitespace-nowrap shrink-0 transition-colors"
           >
             <span>View Calendar</span>
             <ArrowRight className="h-3 w-3" aria-hidden="true" />
@@ -677,13 +677,13 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* 6. Sponsored / New Product / Price Drop Banner (size unchanged; mutually exclusive slide pills) */}
-      <section aria-label="Sponsored adverts, new products and price drops" className="mx-auto max-w-7xl px-4 sm:px-6 space-y-2 mb-3! sm:mb-3.5!">
+      {/* 6. Sponsored / New Product / Price Drop Banner (compact responsive wide aspect; mutually exclusive slide pills) */}
+      <section aria-label="Sponsored adverts, new products and price drops" className="mx-auto max-w-7xl px-3 sm:px-6 space-y-1.5 mb-2! sm:mb-2.5!">
         {bannerSlides.length > 0 ? (
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <div
               data-testid="sponsored-16x9-banner"
-              className="relative w-full aspect-video overflow-hidden rounded-2xl border border-[#2C2C2C] bg-[#0E0E0E]"
+              className="relative w-full aspect-[16/7] sm:aspect-[21/9] lg:aspect-[2.8/1] max-h-[205px] sm:max-h-[265px] lg:max-h-[330px] overflow-hidden rounded-xl sm:rounded-2xl border border-[#2C2C2C] bg-[#0E0E0E]"
               onMouseEnter={() => setIsBannerPaused(true)}
               onMouseLeave={() => setIsBannerPaused(false)}
               onTouchStart={handleBannerTouchStart}
@@ -693,14 +693,14 @@ export const HomePage: React.FC = () => {
               {bannerSlides[activeSlide]?.kind === 'advert' ? (
                 <span
                   data-testid="banner-sponsored-pill"
-                  className="pointer-events-none absolute top-2.5 right-2.5 z-20 inline-flex items-center rounded-full border border-[#D4AF37] bg-[#0A0A0A]/90 px-2.5 py-0.5 text-[10px] sm:text-xs font-bold text-[#D4AF37] shadow-sm animate-pulse"
+                  className="pointer-events-none absolute top-1.5 right-1.5 sm:top-2 sm:right-2 z-20 inline-flex items-center rounded-full border border-[#D4AF37] bg-[#0A0A0A]/90 px-2 py-0.5 text-[9.5px] sm:text-[11px] font-bold text-[#D4AF37] shadow-sm animate-pulse"
                 >
                   Sponsored
                 </span>
               ) : bannerSlides[activeSlide] ? (
                 <span
                   data-testid="banner-product-pill"
-                  className="pointer-events-none absolute top-2.5 left-2.5 z-20 inline-flex items-center rounded-full border border-[#D4AF37]/85 bg-[#0A0A0A]/85 px-2.5 py-0.5 text-[10px] sm:text-xs font-bold text-[#D4AF37] shadow-sm"
+                  className="pointer-events-none absolute top-1.5 left-1.5 sm:top-2 sm:left-2 z-20 inline-flex items-center rounded-full border border-[#D4AF37]/85 bg-[#0A0A0A]/85 px-2 py-0.5 text-[9.5px] sm:text-[11px] font-bold text-[#D4AF37] shadow-sm"
                 >
                   {bannerSlides[activeSlide].kind === 'drop' ? 'Price Drop' : 'New Product'}
                 </span>
@@ -720,6 +720,7 @@ export const HomePage: React.FC = () => {
                     <img
                       src={slide.imageUrl}
                       alt={slide.imageAlt}
+                      sizes="(max-width: 640px) 100vw, (max-width: 1280px) 95vw, 1232px"
                       referrerPolicy="no-referrer"
                       className="block h-full w-full object-cover object-center"
                     />
@@ -785,29 +786,29 @@ export const HomePage: React.FC = () => {
                       className="absolute inset-0 bg-gradient-to-t from-[#000000]/92 via-[#000000]/55 to-[#000000]/20 sm:bg-gradient-to-r sm:from-[#000000]/90 sm:via-[#000000]/52 sm:to-[#000000]/15"
                     />
 
-                    <div className="relative z-10 flex h-full w-full flex-col justify-end sm:justify-center gap-1 sm:gap-2 p-3.5 sm:p-7 sm:pl-14 max-w-full sm:max-w-[74%]">
+                    <div className="relative z-10 flex h-full w-full flex-col justify-end sm:justify-center gap-0.5 sm:gap-1.5 p-2.5 sm:p-5 lg:p-6 sm:pl-14 max-w-full sm:max-w-[72%]">
                       {slide.kind === 'drop' && slide.dropPct ? (
-                        <p className="text-[11px] sm:text-xs font-extrabold text-[#4ADE80] drop-shadow-sm">
+                        <p className="text-[10px] sm:text-[11px] font-extrabold text-[#4ADE80] leading-none drop-shadow-sm">
                           -{slide.dropPct}% Off
                         </p>
                       ) : null}
-                      <h3 className="font-display text-base sm:text-2xl lg:text-3xl font-bold text-[#FFFFFF] leading-tight line-clamp-2 drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
+                      <h3 className="font-display text-[13.5px] sm:text-xl lg:text-2xl font-bold text-[#FFFFFF] leading-tight line-clamp-1 sm:line-clamp-2 drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
                         {slide.title}
                       </h3>
-                      <p className="font-mono tabular-nums text-base sm:text-2xl font-extrabold text-[#FACC15] drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
+                      <p className="font-mono tabular-nums text-[13.5px] sm:text-xl font-extrabold text-[#FACC15] leading-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.75)]">
                         {slide.priceText}
                         {slide.unit && (
-                          <span className="font-sans text-xs sm:text-sm font-medium text-[#F5F5F5]">
+                          <span className="font-sans text-[10.5px] sm:text-xs font-medium text-[#F5F5F5]">
                             {' '}/ {slide.unit}
                           </span>
                         )}
                       </p>
-                      <p className="text-[11px] sm:text-sm font-medium text-[#F5F5F5] truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
+                      <p className="text-[10px] sm:text-xs font-medium text-[#F5F5F5] truncate leading-tight drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
                         {slide.vendorName} <span className="text-[#D4AF37]">·</span> {slide.marketName}
                       </p>
-                      <span className="mt-1 inline-flex w-fit items-center gap-1 rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] px-3 py-1.5 text-xs font-bold text-[#0A0A0A] shadow-md transition-colors">
+                      <span className="mt-0.5 sm:mt-1 inline-flex w-fit items-center gap-1 rounded-md sm:rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] px-2.5 py-1 sm:px-3 sm:py-1 text-[10.5px] sm:text-xs font-bold text-[#0A0A0A] shadow-md transition-colors">
                         View Deal
-                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                        <ArrowRight className="h-3 w-3 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
                       </span>
                     </div>
                   </Link>
@@ -854,8 +855,8 @@ export const HomePage: React.FC = () => {
                     onClick={() => setActiveSlide(idx)}
                     className={`rounded-full transition-all cursor-pointer ${
                       idx === activeSlide
-                        ? 'h-2 w-6 bg-[#D4AF37]'
-                        : 'h-2 w-2 bg-[#404040] hover:bg-[#D4AF37]/60'
+                        ? 'h-1.5 w-5 bg-[#D4AF37]'
+                        : 'h-1.5 w-1.5 bg-[#404040] hover:bg-[#D4AF37]/60'
                     }`}
                   />
                 ))}
@@ -865,48 +866,48 @@ export const HomePage: React.FC = () => {
         ) : (
           <Link
             to="/advertise"
-            className="flex w-full aspect-video flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-[#D4AF37]/50 bg-[#121212] p-6 text-center hover:border-[#D4AF37] transition-colors"
+            className="flex w-full aspect-[16/7] sm:aspect-[21/9] lg:aspect-[2.8/1] max-h-[205px] sm:max-h-[265px] lg:max-h-[330px] flex-col items-center justify-center gap-1.5 rounded-xl sm:rounded-2xl border border-dashed border-[#D4AF37]/50 bg-[#121212] p-4 sm:p-6 text-center hover:border-[#D4AF37] transition-colors"
           >
-            <p className="font-display text-lg font-bold text-[#D4AF37]">
+            <p className="font-display text-sm sm:text-lg font-bold text-[#D4AF37]">
               Advertise Your Business on EGO OLE
             </p>
-            <p className="text-xs sm:text-sm text-[#A3A3A3] max-w-md">
+            <p className="text-[11px] sm:text-sm text-[#A3A3A3] max-w-md">
               Reach shoppers across South East markets every day. Tap to book this banner space.
             </p>
           </Link>
         )}
 
-        <div className="flex justify-center pt-0.5">
+        <div className="flex justify-center">
           <Link
             to="/advertise"
-            className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-full border border-[#FDBA74] bg-[#F97316] hover:bg-[#EA580C] px-4 py-1.5 text-[11px] sm:text-xs font-extrabold text-[#FFFFFF] shadow-md transition-colors active:scale-[0.98]"
+            className="inline-flex w-full sm:w-auto items-center justify-center gap-1.5 rounded-full border border-[#FDBA74] bg-[#F97316] hover:bg-[#EA580C] px-3 sm:px-3.5 py-1 text-[10.5px] sm:text-xs font-extrabold text-[#FFFFFF] shadow-sm transition-colors active:scale-[0.98]"
           >
             <span>Book a space to advertise here on EGO OLE</span>
-            <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <ArrowRight className="h-3 w-3 shrink-0" aria-hidden="true" />
           </Link>
         </div>
       </section>
 
-      {/* 7. Markets Selling Today (Compact horizontal card so Live Prices appears sooner) */}
-      <section aria-label="Markets Selling Today" className="mx-auto max-w-7xl px-4 sm:px-6 space-y-1.5 mb-3! sm:mb-4!">
+      {/* 7. Markets Selling Today (Compact horizontal card ~25% shorter) */}
+      <section aria-label="Markets Selling Today" className="mx-auto max-w-7xl px-3 sm:px-6 space-y-1.5 mb-2! sm:mb-2.5!">
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-display text-[15px] sm:text-lg font-bold tracking-tight text-[#FFFFFF]">
+          <h2 className="font-display text-[14.5px] sm:text-base lg:text-lg font-bold tracking-tight text-[#FFFFFF]">
             Markets Selling Today
           </h2>
           <Link
             to={`/markets?day=${todayMarketDay}`}
-            className="text-xs sm:text-sm font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
+            className="text-[11.5px] sm:text-xs font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
           >
             All Markets
           </Link>
         </div>
 
         {currentMarket && currentMarketSchedule?.isOpenToday ? (
-          <article className="overflow-hidden rounded-xl border border-[#D4AF37]/40 bg-[#121212] h-[100px] sm:h-[126px]">
+          <article className="overflow-hidden rounded-xl border border-[#D4AF37]/40 bg-[#121212] h-[76px] sm:h-[94px] lg:h-[100px]">
             <div className="flex flex-row h-full items-stretch">
               <Link
                 to={`/market/${currentMarket.id}`}
-                className="relative w-[100px] sm:w-[176px] md:w-[200px] h-full shrink-0 bg-[#0A0A0A] overflow-hidden block"
+                className="relative w-[84px] sm:w-[144px] lg:w-[172px] h-full shrink-0 bg-[#0A0A0A] overflow-hidden block"
               >
                 <MarketCoverVisual
                   market={currentMarket}
@@ -914,14 +915,14 @@ export const HomePage: React.FC = () => {
                 />
               </Link>
 
-              <div className="flex-1 min-w-0 p-2 sm:px-4 sm:py-2.5 flex flex-col justify-between gap-1">
+              <div className="flex-1 min-w-0 px-2 py-1.5 sm:px-3 sm:py-2 flex flex-col justify-between gap-0.5">
                 <div className="space-y-0.5 min-w-0">
-                  <h3 className="font-display text-[13px] sm:text-base font-bold text-[#FFFFFF] leading-tight line-clamp-1">
+                  <h3 className="font-display text-[12.5px] sm:text-sm lg:text-[15px] font-bold text-[#FFFFFF] leading-tight line-clamp-1">
                     {currentMarket.name} -{' '}
                     <span className="text-[#4ADE80]">Open Now</span>
                   </h3>
-                  <p className="text-[10.5px] sm:text-xs text-[#A3A3A3] flex items-center gap-1 min-w-0">
-                    <MapPin className="h-3 w-3 text-[#D4AF37] shrink-0" aria-hidden="true" />
+                  <p className="text-[10px] sm:text-xs text-[#A3A3A3] flex items-center gap-1 min-w-0 leading-tight">
+                    <MapPin className="h-2.5 w-2.5 sm:h-3 sm:w-3 text-[#D4AF37] shrink-0" aria-hidden="true" />
                     <span className="truncate">
                       {currentMarketTown}, {currentMarket.lga} · {currentMarket.state}
                     </span>
@@ -931,10 +932,10 @@ export const HomePage: React.FC = () => {
                 <div>
                   <Link
                     to={`/market/${currentMarket.id}`}
-                    className="inline-flex items-center justify-center gap-1 h-7 sm:h-8 px-3 sm:px-3.5 rounded-md bg-[#15803D] hover:bg-[#166534] text-[#FFFFFF] text-[11px] sm:text-xs font-bold transition-colors w-fit"
+                    className="inline-flex items-center justify-center gap-1 h-6 sm:h-7 px-2.5 sm:px-3 rounded-md bg-[#15803D] hover:bg-[#166534] text-[#FFFFFF] text-[10.5px] sm:text-xs font-bold transition-colors w-fit"
                   >
                     <span>Shop Now</span>
-                    <ArrowRight className="h-3 w-3" aria-hidden="true" />
+                    <ArrowRight className="h-2.5 w-2.5 sm:h-3 sm:w-3" aria-hidden="true" />
                   </Link>
                 </div>
               </div>
@@ -962,11 +963,11 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
-      {/* 8. Live Prices (Heading appears ONLY ONCE) */}
-      <section aria-label={`Live Prices in ${activeLocation}`} className="mx-auto max-w-7xl px-4 sm:px-6 space-y-3">
+      {/* 8. Live Prices (Heading appears ONLY ONCE; compact cards ~25% shorter images) */}
+      <section aria-label={`Live Prices in ${activeLocation}`} className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-[#FFFFFF] whitespace-nowrap">
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+            <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[#FFFFFF] whitespace-nowrap">
               Live Prices in
             </h2>
             <div className="relative inline-flex items-center shrink-0">
@@ -975,7 +976,7 @@ export const HomePage: React.FC = () => {
                 data-testid="live-prices-location-dropdown"
                 value={activeLocation}
                 onChange={(e) => handleLocationChange(e.target.value as SECityFilter)}
-                className="appearance-none h-8 rounded-lg border border-[#D4AF37]/60 bg-[#141414] pl-2.5 pr-7 text-xs sm:text-sm font-semibold text-[#D4AF37] focus:outline-none focus:border-[#D4AF37] cursor-pointer"
+                className="appearance-none h-7 sm:h-8 rounded-lg border border-[#D4AF37]/60 bg-[#141414] pl-2 pr-6 text-[11px] sm:text-xs font-semibold text-[#D4AF37] focus:outline-none focus:border-[#D4AF37] cursor-pointer"
               >
                 {SE_CITY_FILTERS.map((city) => (
                   <option key={city} value={city} className="bg-[#0A0A0A] text-[#FFFFFF]">
@@ -983,42 +984,42 @@ export const HomePage: React.FC = () => {
                   </option>
                 ))}
               </select>
-              <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-[#D4AF37]" />
+              <ChevronDown className="pointer-events-none absolute right-1.5 h-3 w-3 text-[#D4AF37]" />
             </div>
           </div>
 
           <Link
             to="/prices"
-            className="text-xs sm:text-sm font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
+            className="text-[11.5px] sm:text-xs font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
           >
             See All
           </Link>
         </div>
 
         {livePriceProducts.length === 0 ? (
-          <div className="rounded-xl border border-[#262626] bg-[#121212] p-6 text-center space-y-3">
-            <p className="text-sm text-[#D4D4D4]">
+          <div className="rounded-xl border border-[#262626] bg-[#121212] p-4 sm:p-5 text-center space-y-2">
+            <p className="text-xs sm:text-sm text-[#D4D4D4]">
               No live prices posted in {activeLocation} yet.
             </p>
             <button
               type="button"
               onClick={() => handleLocationChange('All SE')}
-              className="inline-flex items-center justify-center h-9 px-4 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-bold hover:bg-[#E5C251] transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center h-8 px-3.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-bold hover:bg-[#E5C251] transition-colors cursor-pointer"
             >
               Show All South East Prices
             </button>
           </div>
         ) : (
-          <div className="space-y-4">
+          <div className="space-y-2.5">
             <div
-              className={`grid w-full gap-3 sm:gap-4 ${
+              className={`grid w-full gap-2 sm:gap-3 ${
                 displayedPrices.length === 1
                   ? 'grid-cols-1'
                   : displayedPrices.length === 2
                     ? 'grid-cols-2'
                     : displayedPrices.length === 3
-                      ? 'grid-cols-2 md:grid-cols-3'
-                      : 'grid-cols-2 md:grid-cols-3 lg:grid-cols-4'
+                      ? 'grid-cols-2 sm:grid-cols-3'
+                      : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5'
               }`}
             >
               {displayedPrices.map((prod) => (
@@ -1030,7 +1031,7 @@ export const HomePage: React.FC = () => {
                     to={prod.buyLink}
                     className="flex-1 flex flex-col min-w-0"
                   >
-                    <div className="w-full aspect-square bg-[#0E0E0E] overflow-hidden">
+                    <div className="w-full aspect-[4/3] bg-[#0E0E0E] overflow-hidden">
                       <MarketImage
                         src={prod.photo}
                         fallbackSrc={getDefaultCategoryImage(prod.category)}
@@ -1040,43 +1041,43 @@ export const HomePage: React.FC = () => {
                       />
                     </div>
 
-                    <div className="p-3 flex-1 flex flex-col justify-between gap-2 min-w-0">
-                      <div className="space-y-1 min-w-0">
-                        <h3 className="text-sm font-bold text-[#FFFFFF] leading-snug line-clamp-2">
+                    <div className="p-2 sm:p-2.5 flex-1 flex flex-col justify-between gap-1 sm:gap-1.5 min-w-0">
+                      <div className="space-y-0.5 min-w-0">
+                        <h3 className="text-[12px] sm:text-[13px] font-bold text-[#FFFFFF] leading-snug line-clamp-2">
                           {prod.name}
                         </h3>
-                        <p className="font-mono tabular-nums text-sm sm:text-base font-bold text-[#D4AF37]">
+                        <p className="font-mono tabular-nums text-[13px] sm:text-sm font-bold text-[#D4AF37] leading-tight">
                           {prod.priceHeadline}
                           {prod.unit && (
-                            <span className="font-sans text-[11px] font-normal text-[#A3A3A3]">
+                            <span className="font-sans text-[10px] sm:text-[11px] font-normal text-[#A3A3A3]">
                               {' '}/ {prod.unit}
                             </span>
                           )}
                         </p>
                       </div>
 
-                      <div className="space-y-1.5 pt-1 border-t border-[#222222] min-w-0">
-                        <p className="text-xs text-[#D4D4D4] flex items-center gap-1 min-w-0">
+                      <div className="space-y-0.5 pt-1 border-t border-[#222222] min-w-0">
+                        <p className="text-[10.5px] sm:text-xs text-[#D4D4D4] flex items-center gap-1 min-w-0 leading-tight">
                           {prod.isVerifiedVendor && (
                             <BadgeCheck
-                              className="h-3.5 w-3.5 text-[#4ADE80] shrink-0"
+                              className="h-3 w-3 text-[#4ADE80] shrink-0"
                               aria-label="Verified Vendor"
                             />
                           )}
                           <span className="truncate">{prod.vendorName}</span>
                         </p>
-                        <p className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#4ADE80]">
-                          <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <p className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold text-[#4ADE80] leading-tight">
+                          <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
                           <span>SafePay</span>
                         </p>
                       </div>
                     </div>
                   </Link>
 
-                  <div className="px-3 pb-3">
+                  <div className="px-2 pb-2 sm:px-2.5 sm:pb-2.5">
                     <Link
                       to={prod.buyLink}
-                      className="inline-flex items-center justify-center h-9 w-full rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-xs font-bold transition-colors"
+                      className="inline-flex items-center justify-center h-7.5 sm:h-8 w-full rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-[11px] sm:text-xs font-bold transition-colors"
                     >
                       Buy Now
                     </Link>
@@ -1090,7 +1091,7 @@ export const HomePage: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowAllPrices((v) => !v)}
-                  className="inline-flex items-center justify-center h-10 px-5 rounded-lg border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37]/10 text-xs font-bold cursor-pointer transition-colors"
+                  className="inline-flex items-center justify-center h-8.5 px-4 rounded-lg border border-[#D4AF37]/60 text-[#D4AF37] hover:bg-[#D4AF37]/10 text-xs font-bold cursor-pointer transition-colors"
                 >
                   {showAllPrices
                     ? 'Show Fewer'

@@ -705,7 +705,9 @@ export async function uploadImageToSupabaseBucket(
   const safeEntity = (entityId || 'item').replace(/[^a-zA-Z0-9_-]/g, '_');
   const safeSlot = (slot || 'cover').replace(/[^a-zA-Z0-9_-]/g, '_');
   const uniqueSuffix = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const storagePath = `${safeEntity}/${safeSlot}-${uniqueSuffix}.jpg`;
+  const ext =
+    blob.type === 'image/webp' ? 'webp' : blob.type === 'image/png' ? 'png' : 'jpg';
+  const storagePath = `${safeEntity}/${safeSlot}-${uniqueSuffix}.${ext}`;
 
   const uploadRes = await withTimeout(
     supabase.storage.from(bucket).upload(storagePath, blob, {
@@ -798,7 +800,9 @@ export async function uploadReceiptImageToStorage(
   }
 
   const safeOrderCode = (orderCode || 'ord').replace(/[^a-zA-Z0-9_-]/g, '_');
-  const fileName = `${safeOrderCode}-${Date.now()}.jpg`;
+  const receiptExt =
+    fileOrBlob.type === 'image/webp' ? 'webp' : fileOrBlob.type === 'image/png' ? 'png' : 'jpg';
+  const fileName = `${safeOrderCode}-${Date.now()}.${receiptExt}`;
   const storagePath = `receipts/${fileName}`;
 
   const candidateBuckets: SupabaseStorageBucketName[] = [

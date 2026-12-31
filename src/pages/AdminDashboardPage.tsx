@@ -1372,7 +1372,7 @@ export const AdminDashboardPage: React.FC = () => {
     setAdvertMsg(null);
     setAdvertUploadStatus('Preparing image... 10%');
     try {
-      const compressed = await compressImageForStorageUpload(file, 'stall-cover', (pct, msg) => {
+      const compressed = await compressImageForStorageUpload(file, 'advert', (pct, msg) => {
         setAdvertUploadStatus(`${msg} ${pct}%`);
       });
       setAdvertUploadStatus('Uploading to Supabase Storage...');

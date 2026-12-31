@@ -63,6 +63,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
 
   const [visibleCount, setVisibleCount] = useState(() => {
     if (typeof window === 'undefined') return 2;
+    if (window.innerWidth >= 1280) return 5;
     if (window.innerWidth >= 1024) return 4;
     if (window.innerWidth >= 640) return 3;
     return 2;
@@ -71,7 +72,8 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
   useEffect(() => {
     const onResize = () => {
       const w = window.innerWidth;
-      if (w >= 1024) setVisibleCount(4);
+      if (w >= 1280) setVisibleCount(5);
+      else if (w >= 1024) setVisibleCount(4);
       else if (w >= 640) setVisibleCount(3);
       else setVisibleCount(2);
     };
@@ -185,12 +187,12 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
   return (
     <section
       aria-label={`Stalls in ${activeLocation}`}
-      className="mx-auto w-full max-w-7xl px-4 sm:px-6 space-y-3"
+      className="mx-auto w-full max-w-7xl px-3 sm:px-6 space-y-2"
     >
       {/* Header Row: "Stalls in [Awka ▾]" + "See All Stalls" */}
       <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-[#FFFFFF] whitespace-nowrap">
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <h2 className="font-display text-base sm:text-lg font-bold tracking-tight text-[#FFFFFF] whitespace-nowrap">
             Stalls in
           </h2>
           <div className="relative inline-flex items-center shrink-0">
@@ -199,7 +201,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
               data-testid="stalls-location-dropdown"
               value={activeLocation}
               onChange={(e) => onLocationChange(e.target.value as SECityFilter)}
-              className="appearance-none h-8 rounded-lg border border-[#D4AF37]/60 bg-[#141414] pl-2.5 pr-7 text-xs sm:text-sm font-semibold text-[#D4AF37] focus:outline-none focus:border-[#D4AF37] cursor-pointer"
+              className="appearance-none h-7 sm:h-8 rounded-lg border border-[#D4AF37]/60 bg-[#141414] pl-2 pr-6 text-[11px] sm:text-xs font-semibold text-[#D4AF37] focus:outline-none focus:border-[#D4AF37] cursor-pointer"
             >
               {SE_CITY_FILTERS.map((city) => (
                 <option key={city} value={city} className="bg-[#0A0A0A] text-[#FFFFFF]">
@@ -207,13 +209,13 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                 </option>
               ))}
             </select>
-            <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-[#D4AF37]" />
+            <ChevronDown className="pointer-events-none absolute right-1.5 h-3 w-3 text-[#D4AF37]" />
           </div>
         </div>
 
         <Link
           to="/stalls"
-          className="text-xs sm:text-sm font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
+          className="text-[11.5px] sm:text-xs font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
         >
           See All Stalls
         </Link>
@@ -263,7 +265,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                 return (
                   <div
                     key={stall.id}
-                    className="shrink-0 px-1.5"
+                    className="shrink-0 px-1 sm:px-1.5"
                     style={{ width: `${cardWidthPercent}%` }}
                   >
                     <article className="h-full rounded-xl border border-[#262626] hover:border-[#D4AF37]/60 bg-[#121212] overflow-hidden flex flex-col transition-colors">
@@ -272,7 +274,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                         onClick={(e) => {
                           if (draggedRef.current) e.preventDefault();
                         }}
-                        className="block w-full aspect-[4/3] bg-[#0E0E0E] overflow-hidden"
+                        className="block w-full aspect-[16/10] bg-[#0E0E0E] overflow-hidden"
                       >
                         <MarketImage
                           src={safeCover}
@@ -283,33 +285,33 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                         />
                       </Link>
 
-                      <div className="p-3.5 flex-1 flex flex-col justify-between gap-3 min-w-0">
-                        <div className="space-y-1.5 min-w-0">
-                          <div className="flex items-start justify-between gap-1.5">
+                      <div className="p-2.5 flex-1 flex flex-col justify-between gap-1.5 sm:gap-2 min-w-0">
+                        <div className="space-y-0.5 sm:space-y-1 min-w-0">
+                          <div className="flex items-start justify-between gap-1">
                             <Link
                               to={`/stall/${stall.slug || stall.id}`}
-                              className="font-display text-sm sm:text-base font-bold text-[#FFFFFF] hover:text-[#D4AF37] leading-snug line-clamp-1 transition-colors"
+                              className="font-display text-[13px] sm:text-sm font-bold text-[#FFFFFF] hover:text-[#D4AF37] leading-snug line-clamp-1 transition-colors"
                             >
                               {storeDisp.mainName}
                             </Link>
                             {stall.kycVerified && (
                               <BadgeCheck
-                                className="h-4 w-4 text-[#4ADE80] shrink-0 mt-0.5"
+                                className="h-3.5 w-3.5 text-[#4ADE80] shrink-0 mt-0.5"
                                 aria-label="Verified Trader"
                               />
                             )}
                           </div>
 
-                          <p className="text-xs text-[#A3A3A3] flex items-center gap-1 min-w-0">
-                            <MapPin className="h-3.5 w-3.5 text-[#D4AF37] shrink-0" />
+                          <p className="text-[10.5px] sm:text-[11.5px] text-[#A3A3A3] flex items-center gap-1 min-w-0 leading-tight">
+                            <MapPin className="h-3 w-3 text-[#D4AF37] shrink-0" />
                             <span className="truncate">{locationText}</span>
                           </p>
 
-                          <p className="text-xs text-[#D4D4D4] line-clamp-1">
+                          <p className="text-[11px] sm:text-xs text-[#D4D4D4] line-clamp-1 leading-tight">
                             {whatTheySell}
                           </p>
                           {(storeDisp.byline || stallOffersDelivery(stall)) && (
-                            <p className="text-[11px] text-[#A3A3A3] flex items-center gap-1.5 truncate">
+                            <p className="text-[10px] sm:text-[10.5px] text-[#A3A3A3] flex items-center gap-1 truncate leading-tight">
                               {storeDisp.byline && <span className="truncate">{storeDisp.byline}</span>}
                               {storeDisp.byline && stallOffersDelivery(stall) && (
                                 <span aria-hidden="true">·</span>
@@ -323,7 +325,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
 
                         <Link
                           to={`/stall/${stall.slug || stall.id}`}
-                          className="inline-flex items-center justify-center h-9 w-full rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-xs font-bold transition-colors"
+                          className="inline-flex items-center justify-center h-7.5 sm:h-8 w-full rounded-lg bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A] text-[11px] sm:text-xs font-bold transition-colors"
                         >
                           Visit Stall
                         </Link>
@@ -341,24 +343,24 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                 type="button"
                 aria-label="Previous stall"
                 onClick={goPrev}
-                className="hidden sm:flex absolute left-2 top-[34%] -translate-y-1/2 h-9 w-9 rounded-full bg-[#0A0A0A]/90 border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer z-10"
+                className="hidden sm:flex absolute left-2 top-[30%] -translate-y-1/2 h-8.5 w-8.5 rounded-full bg-[#0A0A0A]/90 border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer z-10"
               >
-                <ChevronLeft className="h-4.5 w-4.5" />
+                <ChevronLeft className="h-4 w-4" />
               </button>
               <button
                 type="button"
                 aria-label="Next stall"
                 onClick={goNext}
-                className="hidden sm:flex absolute right-2 top-[34%] -translate-y-1/2 h-9 w-9 rounded-full bg-[#0A0A0A]/90 border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer z-10"
+                className="hidden sm:flex absolute right-2 top-[30%] -translate-y-1/2 h-8.5 w-8.5 rounded-full bg-[#0A0A0A]/90 border border-[#D4AF37]/70 text-[#D4AF37] hover:bg-[#D4AF37] hover:text-[#0A0A0A] items-center justify-center transition-colors cursor-pointer z-10"
               >
-                <ChevronRight className="h-4.5 w-4.5" />
+                <ChevronRight className="h-4 w-4" />
               </button>
             </>
           )}
 
           {filteredStalls.length > effectiveCols && (
             <div
-              className="flex items-center justify-center gap-1.5 pt-3"
+              className="flex items-center justify-center gap-1.5 pt-2"
               role="tablist"
               aria-label="Stalls carousel pages"
             >
@@ -374,8 +376,8 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                     onClick={() => setActiveIndex(Math.min(idx, maxIndex))}
                     className={`rounded-full transition-all cursor-pointer ${
                       isActive
-                        ? 'h-2 w-6 bg-[#D4AF37]'
-                        : 'h-2 w-2 bg-[#404040] hover:bg-[#D4AF37]/60'
+                        ? 'h-1.5 w-5 bg-[#D4AF37]'
+                        : 'h-1.5 w-1.5 bg-[#404040] hover:bg-[#D4AF37]/60'
                     }`}
                   />
                 );

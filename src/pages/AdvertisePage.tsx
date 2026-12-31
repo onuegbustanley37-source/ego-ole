@@ -62,7 +62,8 @@ export const AdvertisePage: React.FC = () => {
     onProgress: (msg: string) => void
   ): Promise<string> => {
     onProgress('Compressing image...');
-    const compressed = await compressImageForStorageUpload(file, 'stall-cover', (pct, stage) => {
+    const kind = slot === 'flier' ? 'advert' : 'product';
+    const compressed = await compressImageForStorageUpload(file, kind, (pct, stage) => {
       onProgress(`${stage} ${pct}%`);
     });
     onProgress('Uploading to Supabase Storage...');

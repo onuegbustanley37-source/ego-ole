@@ -78,7 +78,7 @@ function compressReceiptImage(dataUrl: string): Promise<string> {
     const img = new Image();
     img.onload = () => {
       try {
-        const maxDim = 1024;
+        const maxDim = 1200;
         let { width, height } = img;
         if (width > maxDim || height > maxDim) {
           const ratio = Math.min(maxDim / width, maxDim / height);
@@ -93,10 +93,23 @@ function compressReceiptImage(dataUrl: string): Promise<string> {
           resolve(dataUrl);
           return;
         }
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.fillStyle = '#FFFFFF';
         ctx.fillRect(0, 0, width, height);
         ctx.drawImage(img, 0, 0, width, height);
-        const compressed = canvas.toDataURL('image/jpeg', 0.78);
+        let compressed = '';
+        try {
+          const webpUrl = canvas.toDataURL('image/webp', 0.75);
+          if (webpUrl.startsWith('data:image/webp')) {
+            compressed = webpUrl;
+          }
+        } catch {
+          // fallback to JPEG below
+        }
+        if (!compressed) {
+          compressed = canvas.toDataURL('image/jpeg', 0.75);
+        }
         resolve(compressed && compressed.length < dataUrl.length ? compressed : dataUrl);
       } catch {
         resolve(dataUrl);

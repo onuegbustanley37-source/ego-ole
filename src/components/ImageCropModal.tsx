@@ -230,20 +230,36 @@ export const ImageCropModal: React.FC<ImageCropModalProps> = ({
       ctx.fillRect(0, 0, targetW, targetH);
       ctx.drawImage(imageEl, drawX, drawY, drawW, drawH);
 
+      const supportsWebp = (() => {
+        try {
+          const probe = document.createElement('canvas');
+          probe.width = 2;
+          probe.height = 2;
+          return probe.toDataURL('image/webp').startsWith('data:image/webp');
+        } catch {
+          return false;
+        }
+      })();
+      const outMime = supportsWebp ? 'image/webp' : 'image/jpeg';
+      const outExt = supportsWebp ? 'webp' : 'jpg';
+      const outQuality = supportsWebp ? 0.85 : 0.88;
+
       const blob = await new Promise<Blob>((resolve, reject) => {
         canvas.toBlob(
           (result) => {
             if (result) resolve(result);
             else reject(new Error('Could not export cropped photo.'));
           },
-          'image/jpeg',
-          0.92
+          outMime,
+          outQuality
         );
       });
 
+      const actualMime = blob.type === 'image/webp' ? 'image/webp' : 'image/jpeg';
+      const actualExt = actualMime === 'image/webp' ? 'webp' : outExt;
       const baseName = (file.name || 'market-photo').replace(/\.[^.]+$/, '');
-      const croppedFile = new File([blob], `${baseName}_cropped.jpg`, {
-        type: 'image/jpeg',
+      const croppedFile = new File([blob], `${baseName}_cropped.${actualExt}`, {
+        type: actualMime,
       });
       onCropped(croppedFile);
     } catch (err) {
