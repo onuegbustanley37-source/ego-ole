@@ -27,7 +27,7 @@ import { formatProductPriceDisplay, getEffectivePriceBounds } from '../lib/prici
 import { getDefaultCategoryImage, isVendorUploadedPhoto, resolveProductImage } from '../lib/trendingMedia';
 import { formatNaira, isStallPubliclyVisible } from '../lib/utils';
 import { computeVendorPlanStatus } from '../lib/vendorPlans';
-import { MarketCoverVisual, MarketImage, isCroppedStallCoverUrl } from '../components/MarketImage';
+import { MarketCoverVisual, MarketImage } from '../components/MarketImage';
 import { LivePriceCarousel } from '../components/LivePriceCarousel';
 import { Button } from '../components/ui/button';
 import { Card } from '../components/ui/card';
@@ -612,20 +612,17 @@ export const MarketDetailPage: React.FC = () => {
               return (
                 <Card
                   key={stall.id}
-                  className="overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]/70 transition-colors"
+                  className="rounded-2xl overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]/70 transition-colors"
                 >
-                  <div className="relative h-28 w-full overflow-hidden bg-[#0A0A0A]">
+                  <div className="relative h-28 w-full overflow-hidden bg-[#1B1B1B]">
                     <MarketImage
                       src={safeCover}
                       fallbackSrc={getDefaultCategoryImage(resolvedCats[0])}
                       alt={stall.stallName}
                       fallbackLabel="No Picture Yet"
-                      fitMode={isCroppedStallCoverUrl(safeCover) ? 'cover' : 'contain-blur'}
-                      className={
-                        isCroppedStallCoverUrl(safeCover)
-                          ? 'w-full h-full object-cover object-center'
-                          : 'w-full h-full'
-                      }
+                      fitMode="cover"
+                      objectPosition="center"
+                      className="w-full h-full"
                     />
                   </div>
 

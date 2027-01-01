@@ -95,7 +95,7 @@ import {
   VendorTrustLine,
 } from '../components/TrustSignals';
 import { StallMapPreview } from '../components/LocationMapPicker';
-import { MarketImage, StallProfileAvatar, isCroppedStallCoverUrl } from '../components/MarketImage';
+import { MarketImage, StallProfileAvatar } from '../components/MarketImage';
 import { OfflinePricesBadge } from '../components/OfflineIndicator';
 import { PlanExpiryBanner } from '../components/PlanExpiryBanner';
 import {
@@ -644,22 +644,15 @@ export const StallDetailPage: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-            <div className="relative lg:col-span-5 rounded-2xl overflow-hidden border border-[#D4AF37]/40 bg-[#0A0A0A] aspect-[16/10] min-h-[220px]">
+            <div className="relative lg:col-span-5 rounded-2xl overflow-hidden border border-[#D4AF37]/40 bg-[#1B1B1B] aspect-[16/10] min-h-[220px]">
               <MarketImage
                 key={`cover-${stall.id}-${stall.pictureHidden ? 'hidden' : stall.image || 'empty'}`}
                 src={stall.pictureHidden ? '' : stall.image}
                 alt={stall.stallName}
                 fallbackLabel="No Picture Yet"
-                fitMode={
-                  !stall.pictureHidden && isCroppedStallCoverUrl(stall.image)
-                    ? 'cover'
-                    : 'contain-blur'
-                }
-                className={
-                  !stall.pictureHidden && isCroppedStallCoverUrl(stall.image)
-                    ? 'w-full h-full object-cover object-center'
-                    : 'w-full h-full'
-                }
+                fitMode="cover"
+                objectPosition="center"
+                className="w-full h-full"
               />
               {!stall.pictureHidden && stall.profileImage && (
                 <div className="absolute bottom-3 left-3">
@@ -1282,7 +1275,8 @@ export const StallDetailPage: React.FC = () => {
                           fallbackSrc={getDefaultCategoryImage(displayCat)}
                           alt={item.itemName}
                           fallbackLabel={displayCat}
-                          fitMode="contain-blur"
+                          fitMode="cover"
+                          objectPosition="center"
                           className="w-full h-full"
                         />
                         {galleryPhotos.length > 1 && (
@@ -1902,7 +1896,8 @@ export const StallDetailPage: React.FC = () => {
                           fallbackSrc={getDefaultCategoryImage(detailCategory)}
                           alt={selectedProduct.itemName}
                           fallbackLabel={detailCategory}
-                          fitMode="contain-blur"
+                          fitMode="cover"
+                          objectPosition="center"
                           className="w-full h-full"
                         />
                         {detailPhotos.length > 1 && (
@@ -1979,7 +1974,8 @@ export const StallDetailPage: React.FC = () => {
                                   src={srcUrl}
                                   fallbackSrc={getDefaultCategoryImage(detailCategory)}
                                   alt={`${selectedProduct.itemName} ${idx + 1}`}
-                                  fitMode="contain-blur"
+                                  fitMode="cover"
+                                  objectPosition="center"
                                   className="w-full h-full"
                                 />
                               </button>

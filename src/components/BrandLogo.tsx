@@ -42,20 +42,19 @@ export const BrandLogo: React.FC<BrandLogoProps> = ({
           className
         )}
       >
-        EGO OLE
+        EGO OLE?
       </div>
     );
   }
 
   return (
     <img
-      src="/logo.png"
-      srcSet="/pwa-192x192.png 1x, /logo.png 2x"
-      alt="EGO OLE"
-      style={{ imageRendering: 'crisp-edges' }}
+      src="/logo.png?v=1.3.3"
+      srcSet="/pwa-192x192.png?v=1.3.3 1x, /logo.png?v=1.3.3 2x"
+      alt="EGO OLE?"
       onClick={handleLogoClick}
       onError={() => setMissing(true)}
-      className={cn('object-contain shrink-0 block cursor-pointer', sizeClass, className)}
+      className={cn('rounded-full object-contain shrink-0 block cursor-pointer', sizeClass, className)}
     />
   );
 };

@@ -503,7 +503,7 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
       <Card className="p-5 sm:p-6 border-2 border-[#D4AF37]/50">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
           <div className="flex items-start gap-4 min-w-0">
-            <div className="h-20 w-20 rounded-xl overflow-hidden bg-[#0A0A0A] shrink-0">
+            <div className="h-20 w-20 rounded-xl overflow-hidden bg-[#1B1B1B] shrink-0">
               <MarketImage
                 src={resolveProductImage({
                   itemName: item.itemName,
@@ -513,7 +513,8 @@ export const CheckoutPanel: React.FC<CheckoutPanelProps> = ({
                 })}
                 fallbackSrc={getDefaultCategoryImage(item.category)}
                 alt={item.itemName}
-                fitMode="contain-blur"
+                fitMode="cover"
+                objectPosition="center"
                 className="w-full h-full"
               />
             </div>

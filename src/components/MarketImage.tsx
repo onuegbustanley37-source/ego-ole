@@ -170,7 +170,7 @@ export const MarketImage: React.FC<MarketImageProps> = ({
       referrerPolicy="no-referrer"
       onError={handleImageError}
       style={objectPosition ? { objectPosition } : undefined}
-      className={cn('object-cover object-top', className, imageClassName)}
+      className={cn('h-full w-full object-cover object-center', className, imageClassName)}
     />
   );
 };

@@ -16,7 +16,7 @@ if (typeof window !== 'undefined') {
   // Clear obsolete caches silently once per app version bump (never force-reload open tabs)
   try {
     const cacheVerKey = 'ego_ole_sw_cache_ver';
-    const currentVer = '1.3.2';
+    const currentVer = '1.3.3';
     if (window.localStorage.getItem(cacheVerKey) !== currentVer) {
       window.localStorage.setItem(cacheVerKey, currentVer);
       if ('caches' in window && typeof window.caches.keys === 'function') {
@@ -25,7 +25,7 @@ if (typeof window !== 'undefined') {
           .then((keys) =>
             Promise.all(
               keys
-                .filter((k) => !k.includes('v1.3.2'))
+                .filter((k) => !k.includes('v1.3.3'))
                 .map((k) => window.caches.delete(k))
             )
           )

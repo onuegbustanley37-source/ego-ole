@@ -425,15 +425,16 @@ export const PricesPage: React.FC = () => {
               return (
                 <Card
                   key={row.itemId}
-                  className="overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]/60 transition-colors"
+                  className="rounded-2xl overflow-hidden flex flex-col justify-between border-[#F5F5F5] dark:border-[#333333] hover:border-[#D4AF37]/60 transition-colors"
                 >
-                  <div className="relative w-full aspect-[3/4] overflow-hidden bg-[#0A0A0A]">
+                  <div className="relative w-full aspect-[4/3] overflow-hidden bg-[#1B1B1B]">
                     <MarketImage
                       src={productImage}
                       fallbackSrc={getDefaultCategoryImage(row.category)}
                       alt={row.itemName}
                       fallbackLabel={row.category}
-                      fitMode="contain-blur"
+                      fitMode="cover"
+                      objectPosition="center"
                       className="w-full h-full"
                     />
                   </div>

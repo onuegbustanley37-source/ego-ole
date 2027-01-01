@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { cn } from '../lib/utils';
 
 const LOGO_FALLBACK_CHAIN = [
-  '/logo.png',
-  '/logo-512.png',
-  '/icon-512.png',
+  '/logo-512.png?v=1.3.3',
+  '/logo.png?v=1.3.3',
+  '/icon-512.png?v=1.3.3',
 ];
 
 interface EgoOleSplashLockupProps {
@@ -30,20 +30,19 @@ export const EgoOleSplashLockup: React.FC<EgoOleSplashLockupProps> = ({
             isHero ? 'text-2xl sm:text-3xl' : 'text-3xl sm:text-4xl'
           )}
         >
-          EGO OLE
+          EGO OLE?
         </div>
       ) : (
         <img
           src={LOGO_FALLBACK_CHAIN[srcIdx]}
-          alt="EGO OLE - Know Before You Buy"
+          alt="EGO OLE? - Know Before You Buy"
           width={220}
           height={220}
           decoding="sync"
           loading="eager"
           onError={() => setSrcIdx((prev) => prev + 1)}
-          style={{ imageRendering: 'crisp-edges' }}
           className={cn(
-            'h-auto w-full object-contain mx-auto',
+            'h-auto w-full rounded-full object-contain mx-auto',
             isHero
               ? 'max-w-[140px] sm:max-w-[160px] animate-ego-logo'
               : 'max-w-[220px] sm:max-w-[220px]'

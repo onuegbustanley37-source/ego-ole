@@ -35,9 +35,9 @@ export const InstallInstructionsModal: React.FC<InstallInstructionsModalProps> =
         <DialogHeader>
           <div className="flex items-center gap-3">
             <img
-              src="/pwa-192x192.png"
-              alt="EGO OLE App Icon"
-              className="h-11 w-11 rounded-xl border border-[#D4AF37]/60 bg-[#0A0A0A] object-contain shrink-0"
+              src="/pwa-192x192.png?v=1.3.3"
+              alt="EGO OLE? App Icon"
+              className="h-11 w-11 rounded-full bg-[#1B1B1B] object-contain shrink-0"
             />
             <div>
               <DialogTitle className="text-base sm:text-lg font-extrabold text-[#FFFFFF]">
@@ -224,9 +224,9 @@ export const InstallAppSection: React.FC<InstallAppSectionProps> = ({ variant = 
         <div className="p-4 sm:p-6 bg-gradient-to-br from-[#0B1D3A] via-[#0E2447] to-[#0A0A0A] border-b border-[#D4AF37]/30 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-center gap-3.5 min-w-0">
             <img
-              src="/logo.png"
-              alt="EGO OLE Basket Logo"
-              className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl border-2 border-[#D4AF37] bg-[#0A0A0A] object-contain shrink-0 shadow-md"
+              src="/logo.png?v=1.3.3"
+              alt="EGO OLE? Logo"
+              className="h-14 w-14 sm:h-16 sm:w-16 rounded-full bg-[#1B1B1B] object-contain shrink-0 shadow-md"
             />
             <div className="min-w-0 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
@@ -286,8 +286,8 @@ export const InstallAppSection: React.FC<InstallAppSectionProps> = ({ variant = 
                     <div className="h-11 w-11 rounded-xl bg-[#D4AF37]/15 border border-[#D4AF37]/60 flex items-center justify-center text-[#D4AF37]">
                       {idx === 1 ? (
                         <img
-                          src="/pwa-192x192.png"
-                          alt="EGO OLE Icon"
+                          src="/pwa-192x192.png?v=1.3.3"
+                          alt="EGO OLE? Icon"
                           className="h-7 w-7 rounded-full object-contain"
                         />
                       ) : (

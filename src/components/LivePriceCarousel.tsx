@@ -368,15 +368,16 @@ export const LivePriceCarousel: React.FC<LivePriceCarouselProps> = ({
                 className="w-full sm:w-1/2 lg:w-1/3 shrink-0 p-1.5"
                 style={{ width: `${cardWidthPercent}%` }}
               >
-                <Card className="h-full overflow-hidden flex flex-col justify-between border-2 border-[#333333]/30 dark:border-[#333333] hover:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111] transition-all shadow-md group">
+                <Card className="h-full rounded-2xl overflow-hidden flex flex-col justify-between border-2 border-[#333333]/30 dark:border-[#333333] hover:border-[#D4AF37] bg-[#FFFFFF] dark:bg-[#111111] transition-all shadow-md group">
                   {/* Card Media Header */}
-                  <div className="relative w-full aspect-[3/4] overflow-hidden bg-[#0A0A0A]">
+                  <div className="relative w-full aspect-[4/3] overflow-hidden bg-[#1B1B1B]">
                     <MarketImage
                       src={prod.photo || ''}
                       fallbackSrc={getDefaultCategoryImage(prod.category)}
                       alt={prod.itemName}
                       fallbackLabel={prod.category}
-                      fitMode="contain-blur"
+                      fitMode="cover"
+                      objectPosition="center"
                       className="w-full h-full"
                     />
                   </div>

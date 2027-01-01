@@ -13,7 +13,6 @@ import {
   MarketImage,
   StallProfileAvatar,
   attachCoverCropToUrl,
-  isCroppedStallCoverUrl,
 } from './MarketImage';
 import { CropResultMeta, ImageCropModal } from './ImageCropModal';
 import { Button } from './ui/button';
@@ -327,17 +326,14 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
       )}
 
       {/* Current / Preview Cover Picture & Small Round Profile Picture */}
-      <div className="w-full rounded-xl border border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A]">
-        <div className="aspect-[16/10] max-h-52 w-full rounded-t-xl overflow-hidden bg-[#0A0A0A]">
+      <div className="w-full rounded-2xl border border-[#F5F5F5] dark:border-[#333333] bg-[#FFFFFF] dark:bg-[#0A0A0A] overflow-hidden">
+        <div className="aspect-[16/10] max-h-52 w-full overflow-hidden bg-[#1B1B1B]">
           <MarketImage
             src={coverImage}
             alt={stallName || 'Stall Cover Picture'}
-            fitMode={isCroppedStallCoverUrl(coverImage) ? 'cover' : 'contain-blur'}
-            className={
-              isCroppedStallCoverUrl(coverImage)
-                ? 'w-full h-full object-cover object-center'
-                : 'w-full h-full'
-            }
+            fitMode="cover"
+            objectPosition="center"
+            className="w-full h-full"
             fallbackLabel="No Picture Yet"
           />
         </div>

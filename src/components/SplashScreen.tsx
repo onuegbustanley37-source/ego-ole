@@ -66,7 +66,7 @@ export const SplashScreen: React.FC = () => {
     <div
       role="status"
       aria-label="Loading EGO OLE"
-      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#0A1931] px-6 transition-opacity duration-300 ease-out ${
+      className={`fixed inset-0 z-[9999] flex flex-col items-center justify-center bg-[#1B1B1B] px-6 transition-opacity duration-300 ease-out ${
         isFading ? 'opacity-0 pointer-events-none' : 'opacity-100'
       }`}
     >

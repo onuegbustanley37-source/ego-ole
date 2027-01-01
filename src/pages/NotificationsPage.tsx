@@ -408,15 +408,16 @@ export const NotificationsPage: React.FC = () => {
                     <Link
                       to={targetPath}
                       onClick={() => void markNotificationRead(notif.id)}
-                      className="w-full sm:w-28 h-40 sm:h-28 rounded-xl overflow-hidden border border-[#E5E5E5] dark:border-[#333333] shrink-0 bg-[#111111]"
+                      className="w-full sm:w-28 h-40 sm:h-28 rounded-2xl overflow-hidden border border-[#E5E5E5] dark:border-[#333333] shrink-0 bg-[#1B1B1B]"
                     >
                       <MarketImage
                         src={thumbs.productPhoto}
                         fallbackSrc={getDefaultCategoryImage()}
                         alt={notif.productName || notif.vendorName || notif.title}
-                        fitMode="contain-blur"
+                        fitMode="cover"
+                        objectPosition="center"
                         className="w-full h-full"
-                        fallbackLabel={notif.productName || notif.title || 'EGO OLE'}
+                        fallbackLabel={notif.productName || notif.title || 'EGO OLE?'}
                       />
                     </Link>
 

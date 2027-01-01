@@ -275,7 +275,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                     className="shrink-0 px-1 sm:px-1.5"
                     style={{ width: `${cardWidthPercent}%` }}
                   >
-                    <article className="h-full rounded-xl border border-[#2C2C2C] hover:border-[#D4AF37]/60 bg-[#1B1B1B] overflow-hidden flex flex-col transition-colors">
+                    <article className="h-full rounded-2xl border border-[#2C2C2C] hover:border-[#D4AF37]/60 bg-[#1B1B1B] overflow-hidden flex flex-col transition-colors">
                       <Link
                         to={`/stall/${stall.slug || stall.id}`}
                         onClick={(e) => {
@@ -288,7 +288,8 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                           fallbackSrc={fallbackImg}
                           alt={storeDisp.mainName}
                           fallbackLabel={storeDisp.mainName}
-                          fitMode="contain-branded"
+                          fitMode="cover"
+                          objectPosition="center"
                           className="w-full h-full"
                         />
                       </Link>

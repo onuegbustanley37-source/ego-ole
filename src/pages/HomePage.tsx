@@ -52,10 +52,9 @@ import {
 const HERO_MARKET_BG = '/src/assets/images/hero_se_market_dark_1798554403759.jpg';
 
 const OFFICIAL_LOGO_CHAIN = [
-  '/assets/aistudio/EGO_OLE__LOGO_2_dd9e0e98.jpeg',
-  '/icon-512.png',
-  '/logo-512.png',
-  '/logo.png',
+  '/logo-512.png?v=1.3.3',
+  '/logo.png?v=1.3.3',
+  '/icon-512.png?v=1.3.3',
 ];
 
 const LOCATION_LABELS: Record<SECityFilter, string> = {
@@ -677,17 +676,17 @@ export const HomePage: React.FC = () => {
                 {logoIdx < OFFICIAL_LOGO_CHAIN.length ? (
                   <img
                     src={OFFICIAL_LOGO_CHAIN[logoIdx]}
-                    alt="EGO OLE"
+                    alt="EGO OLE?"
                     onClick={handleLogoTap}
                     onError={() => setLogoIdx((i) => i + 1)}
-                    className="h-36 w-36 sm:h-52 sm:w-52 lg:h-60 lg:w-60 rounded-full object-contain bg-[#000000] cursor-pointer select-none animate-hero-logo"
+                    className="h-36 w-36 sm:h-52 sm:w-52 lg:h-60 lg:w-60 rounded-full object-contain bg-[#1B1B1B] cursor-pointer select-none animate-hero-logo"
                   />
                 ) : (
                   <div
                     onClick={handleLogoTap}
-                    className="h-36 w-36 sm:h-52 sm:w-52 lg:h-60 lg:w-60 rounded-full bg-[#0A0A0A] border-2 border-[#D4AF37] flex items-center justify-center text-[#D4AF37] font-display font-extrabold text-2xl cursor-pointer animate-hero-logo"
+                    className="h-36 w-36 sm:h-52 sm:w-52 lg:h-60 lg:w-60 rounded-full bg-[#1B1B1B] border-2 border-[#D4AF37] flex items-center justify-center text-[#D4AF37] font-display font-extrabold text-2xl cursor-pointer animate-hero-logo"
                   >
-                    EGO OLE
+                    EGO OLE?
                   </div>
                 )}
                 <div className="overflow-hidden px-1">
@@ -764,7 +763,7 @@ export const HomePage: React.FC = () => {
             <div className="space-y-1.5">
               <div
                 data-testid="sponsored-16x9-banner"
-                className="relative w-full h-[228px] sm:h-[268px] lg:h-[312px] overflow-hidden rounded-xl sm:rounded-2xl bg-[#1B1B1B]"
+                className="relative w-full h-[228px] sm:h-[268px] lg:h-[312px] overflow-hidden rounded-2xl bg-[#1B1B1B]"
                 onMouseEnter={() => setIsBannerPaused(true)}
                 onMouseLeave={() => setIsBannerPaused(false)}
                 onTouchStart={handleBannerTouchStart}
@@ -956,7 +955,7 @@ export const HomePage: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Right ~62%: seamless solid #1B1B1B with complete uncropped product image ONLY */}
+                    {/* Right ~62%: edge-to-edge full product image with curvy outer corners, zero text overlay */}
                     <div className="flex-1 min-w-0 h-full overflow-hidden bg-[#1B1B1B]">
                       <Link
                         to={currentSlide.to}
@@ -969,7 +968,8 @@ export const HomePage: React.FC = () => {
                           fallbackSrc={currentSlide.fallbackImg}
                           alt={currentSlide.title}
                           fallbackLabel={currentSlide.title}
-                          fitMode="contain-branded"
+                          fitMode="cover"
+                          objectPosition="center"
                           className="h-full w-full"
                         />
                       </Link>
@@ -1232,7 +1232,7 @@ export const HomePage: React.FC = () => {
                 return (
                   <article
                     key={prod.id}
-                    className="h-full rounded-xl border border-[#2C2C2C] hover:border-[#D4AF37]/60 bg-[#1B1B1B] overflow-hidden flex flex-col transition-colors"
+                    className="h-full rounded-2xl border border-[#2C2C2C] hover:border-[#D4AF37]/60 bg-[#1B1B1B] overflow-hidden flex flex-col transition-colors"
                   >
                     <Link
                       to={prod.buyLink}
@@ -1244,7 +1244,8 @@ export const HomePage: React.FC = () => {
                           fallbackSrc={getDefaultCategoryImage(prod.category)}
                           alt={prod.name}
                           fallbackLabel={prod.name}
-                          fitMode="contain-branded"
+                          fitMode="cover"
+                          objectPosition="center"
                           className="w-full h-full"
                         />
                       </div>
@@ -1357,7 +1358,7 @@ export const HomePage: React.FC = () => {
           <div className="flex items-center gap-3.5 sm:gap-5 min-w-0">
             <img
               src={OFFICIAL_LOGO_CHAIN[Math.min(logoIdx, OFFICIAL_LOGO_CHAIN.length - 1)]}
-              alt="EGO OLE"
+              alt="EGO OLE?"
               className="h-14 w-14 sm:h-16 sm:w-16 rounded-full object-contain bg-[#1B1B1B] shrink-0"
             />
             <div className="min-w-0 space-y-0.5 sm:space-y-1">
