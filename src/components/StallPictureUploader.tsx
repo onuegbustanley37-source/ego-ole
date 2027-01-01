@@ -331,8 +331,7 @@ export const StallPictureUploader: React.FC<StallPictureUploaderProps> = ({
           <MarketImage
             src={coverImage}
             alt={stallName || 'Stall Cover Picture'}
-            fitMode="cover"
-            objectPosition="center"
+            fitMode="contain-branded"
             className="w-full h-full"
             fallbackLabel="No Picture Yet"
           />

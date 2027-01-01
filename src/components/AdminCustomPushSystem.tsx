@@ -1567,11 +1567,11 @@ export const AdminCustomPushSystem: React.FC<AdminCustomPushSystemProps> = ({
                 <div className="rounded-2xl bg-[#1F1F1F]/90 backdrop-blur-md border border-[#333333] p-3 shadow-lg space-y-2">
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-1.5">
-                      <div className="h-5 w-5 rounded-full overflow-hidden border border-[#D4AF37] bg-[#0A0A0A] flex items-center justify-center">
+                      <div className="h-5 w-5 rounded-full overflow-hidden bg-transparent flex items-center justify-center shrink-0">
                         <img
-                          src="/icon-512.png"
-                          alt="EGO OLE"
-                          className="h-full w-full object-cover"
+                          src="/notification-icon.png"
+                          alt="EGO OLE?"
+                          className="h-full w-full object-contain rounded-full"
                           onError={(e) => {
                             (e.currentTarget as HTMLElement).style.display = 'none';
                           }}

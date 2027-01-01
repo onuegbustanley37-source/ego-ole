@@ -302,8 +302,8 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
           key={currentStore.id}
           className="rounded-2xl border border-[#D4AF37]/35 hover:border-[#D4AF37] bg-[#1B1B1B] overflow-hidden flex flex-col transition-colors animate-banner-single motion-reduce:animate-none"
         >
-          {/* Full-width ~4:3 cover: edge-to-edge curvy top image with zero overlay */}
-          <div className="w-full aspect-[4/3] max-h-[340px] sm:max-h-[440px] lg:max-h-[500px] bg-[#1B1B1B] overflow-hidden">
+          {/* Full-width ~4:3 cover: complete uncropped image centered on seamless #1B1B1B with zero overlay */}
+          <div className="w-full aspect-[4/3] max-h-[340px] sm:max-h-[440px] lg:max-h-[500px] bg-[#1B1B1B] overflow-hidden rounded-t-2xl">
             <Link
               to={currentStore.stallLink}
               onClick={(e) => {
@@ -317,8 +317,7 @@ export const SEHighlightsCarousel: React.FC<SEHighlightsCarouselProps> = ({
                 fallbackSrc={currentStore.fallbackPhoto}
                 alt={currentStore.name}
                 fallbackLabel={currentStore.name}
-                fitMode="cover"
-                objectPosition="center"
+                fitMode="contain-branded"
                 className="w-full h-full"
               />
             </Link>

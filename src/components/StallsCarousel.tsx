@@ -58,6 +58,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
 }) => {
   const [activeIndex, setActiveIndex] = useState(0);
   const [paused, setPaused] = useState(false);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const touchStartXRef = useRef<number | null>(null);
   const draggedRef = useRef(false);
 
@@ -130,19 +131,38 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
 
   useEffect(() => {
     setActiveIndex(0);
+    scrollRef.current?.scrollTo({ left: 0, behavior: 'auto' });
   }, [activeLocation, filteredStalls.length, effectiveCols]);
 
-  // Auto-rotate every 5 seconds
+  const scrollToStep = (nextIdx: number) => {
+    const el = scrollRef.current;
+    setActiveIndex(nextIdx);
+    if (!el) return;
+    const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+    const ratio = maxIndex > 0 ? nextIdx / maxIndex : 0;
+    el.scrollTo({ left: ratio * maxScroll, behavior: 'smooth' });
+  };
+
+  // Auto-advance smoothly every 5 seconds when not paused
   useEffect(() => {
     if (paused || filteredStalls.length <= effectiveCols) return;
     const timer = window.setInterval(() => {
-      setActiveIndex((prev) => (prev >= maxIndex ? 0 : prev + 1));
+      setActiveIndex((prev) => {
+        const next = prev >= maxIndex ? 0 : prev + 1;
+        const el = scrollRef.current;
+        if (el) {
+          const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+          const ratio = maxIndex > 0 ? next / maxIndex : 0;
+          el.scrollTo({ left: ratio * maxScroll, behavior: 'smooth' });
+        }
+        return next;
+      });
     }, 5000);
     return () => window.clearInterval(timer);
   }, [paused, filteredStalls.length, effectiveCols, maxIndex]);
 
-  const goPrev = () => setActiveIndex((prev) => (prev <= 0 ? maxIndex : prev - 1));
-  const goNext = () => setActiveIndex((prev) => (prev >= maxIndex ? 0 : prev + 1));
+  const goPrev = () => scrollToStep(activeIndex <= 0 ? maxIndex : activeIndex - 1);
+  const goNext = () => scrollToStep(activeIndex >= maxIndex ? 0 : activeIndex + 1);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     setPaused(true);
@@ -157,11 +177,8 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
     if (startX === null) return;
     const endX = e.changedTouches[0]?.clientX;
     if (typeof endX !== 'number') return;
-    const diff = endX - startX;
-    if (Math.abs(diff) >= 35 && filteredStalls.length > effectiveCols) {
+    if (Math.abs(endX - startX) >= 12) {
       draggedRef.current = true;
-      if (diff < 0) goNext();
-      else goPrev();
       window.setTimeout(() => {
         draggedRef.current = false;
       }, 150);
@@ -170,7 +187,6 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
 
   const totalDots = Math.min(maxIndex + 1, 8);
   const dotActive = activeIndex % Math.max(1, totalDots);
-  const cardWidthPercent = 100 / effectiveCols;
 
   const getWhatTheySell = (stall: Stall): string => {
     const items = itemsByStall.get(stall.id) || [];
@@ -243,19 +259,24 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
         </div>
       ) : (
         <div
-          className="relative"
+          className="relative w-full min-w-0"
           onMouseEnter={() => setPaused(true)}
           onMouseLeave={() => setPaused(false)}
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
         >
-          <div className="overflow-hidden -mx-1 sm:-mx-1.5">
-            <div
-              className="flex transition-transform duration-500 ease-out motion-reduce:transition-none"
-              style={{
-                transform: `translateX(-${activeIndex * cardWidthPercent}%)`,
-              }}
-            >
+          <div
+            ref={scrollRef}
+            onScroll={() => {
+              const el = scrollRef.current;
+              if (!el || maxIndex <= 0) return;
+              const maxScroll = Math.max(1, el.scrollWidth - el.clientWidth);
+              const approx = Math.round((el.scrollLeft / maxScroll) * maxIndex);
+              if (approx !== activeIndex) setActiveIndex(approx);
+            }}
+            className="overflow-x-auto snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pb-1 pr-6"
+          >
+            <div className="flex gap-2.5 sm:gap-3">
               {filteredStalls.map((stall) => {
                 const storeDisp = getStoreDisplayInfo({
                   realName: stall.vendorName,
@@ -272,8 +293,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                 return (
                   <div
                     key={stall.id}
-                    className="shrink-0 px-1 sm:px-1.5"
-                    style={{ width: `${cardWidthPercent}%` }}
+                    className="shrink-0 snap-start w-[44%] sm:w-[30%] lg:w-[23%] xl:w-[19%] min-w-[152px]"
                   >
                     <article className="h-full rounded-2xl border border-[#2C2C2C] hover:border-[#D4AF37]/60 bg-[#1B1B1B] overflow-hidden flex flex-col transition-colors">
                       <Link
@@ -281,15 +301,14 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                         onClick={(e) => {
                           if (draggedRef.current) e.preventDefault();
                         }}
-                        className="block w-full aspect-[16/10] bg-[#1B1B1B] overflow-hidden"
+                        className="block w-full aspect-[16/10] bg-[#1B1B1B] overflow-hidden rounded-t-2xl"
                       >
                         <MarketImage
                           src={safeCover}
                           fallbackSrc={fallbackImg}
                           alt={storeDisp.mainName}
                           fallbackLabel={storeDisp.mainName}
-                          fitMode="cover"
-                          objectPosition="center"
+                          fitMode="contain-branded"
                           className="w-full h-full"
                         />
                       </Link>
@@ -346,6 +365,13 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
             </div>
           </div>
 
+          {filteredStalls.length > 1 && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-9 sm:w-12 bg-gradient-to-l from-[#0A0A0A] via-[#0A0A0A]/75 to-transparent"
+            />
+          )}
+
           {filteredStalls.length > effectiveCols && (
             <>
               <button
@@ -382,7 +408,7 @@ export const StallsCarousel: React.FC<StallsCarouselProps> = ({
                     role="tab"
                     aria-selected={isActive}
                     aria-label={`Show stall group ${idx + 1}`}
-                    onClick={() => setActiveIndex(Math.min(idx, maxIndex))}
+                    onClick={() => scrollToStep(Math.min(idx, maxIndex))}
                     className={`rounded-full transition-all cursor-pointer ${
                       isActive
                         ? 'h-1.5 w-5 bg-[#D4AF37]'

@@ -140,8 +140,7 @@ export const CartDialog: React.FC = () => {
                             fallbackSrc={getDefaultCategoryImage(liveItem?.category)}
                             alt={ci.itemName}
                             fallbackLabel="No Picture"
-                            fitMode="cover"
-                            objectPosition="center"
+                            fitMode="contain-branded"
                             className="w-full h-full"
                           />
                         </div>

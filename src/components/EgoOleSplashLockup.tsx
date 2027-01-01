@@ -2,9 +2,9 @@ import React, { useState } from 'react';
 import { cn } from '../lib/utils';
 
 const LOGO_FALLBACK_CHAIN = [
-  '/logo-512.png?v=1.3.3',
-  '/logo.png?v=1.3.3',
-  '/icon-512.png?v=1.3.3',
+  '/logo-512.png?v=1.3.4',
+  '/logo.png?v=1.3.4',
+  '/icon-512.png?v=1.3.4',
 ];
 
 interface EgoOleSplashLockupProps {

@@ -414,8 +414,7 @@ export const NotificationsPage: React.FC = () => {
                         src={thumbs.productPhoto}
                         fallbackSrc={getDefaultCategoryImage()}
                         alt={notif.productName || notif.vendorName || notif.title}
-                        fitMode="cover"
-                        objectPosition="center"
+                        fitMode="contain-branded"
                         className="w-full h-full"
                         fallbackLabel={notif.productName || notif.title || 'EGO OLE?'}
                       />

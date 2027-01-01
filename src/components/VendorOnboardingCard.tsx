@@ -72,6 +72,7 @@ import { Input } from './ui/input';
 
 interface VendorOnboardingCardProps {
   compact?: boolean;
+  dense?: boolean;
   mode?: 'vendor' | 'admin';
   defaultOpen?: boolean;
   isOpen?: boolean;
@@ -101,6 +102,7 @@ const QUICK_CATEGORY_CHIPS: ItemCategory[] = ITEM_CATEGORIES;
 
 export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
   compact = false,
+  dense = false,
   mode = 'vendor',
   defaultOpen = false,
   isOpen,
@@ -817,7 +819,9 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
           ? 'w-full'
           : compact
             ? 'mx-auto max-w-lg px-4 sm:px-6'
-            : 'mx-auto max-w-7xl px-4 sm:px-6'
+            : dense
+              ? 'mx-auto max-w-7xl px-3 sm:px-6 pb-2'
+              : 'mx-auto max-w-7xl px-4 sm:px-6'
       }
     >
       {/* Hidden Gallery / Camera file inputs for Cover & Profile */}
@@ -863,22 +867,42 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
           className={`bg-[#0A0A0A] text-[#FFFFFF] ${isExpanded ? 'border-b-2 border-[#D4AF37]' : ''} ${
             compact || isAdminMode
               ? 'p-5 space-y-4 sm:space-y-0 sm:flex sm:items-center sm:justify-between gap-4'
-              : 'p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-5'
+              : dense
+                ? 'p-3.5 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4'
+                : 'p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-5'
           }`}
         >
-          <div className="flex items-center gap-3.5 min-w-0">
-            <BrandLogo sizeClass="h-12 w-12 shrink-0" />
-            <div className="min-w-0 space-y-1">
-              <span className="inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#0A0A0A]">
-                <Store className="h-3.5 w-3.5" />
+          <div className={dense ? 'flex items-center gap-2.5 sm:gap-3.5 min-w-0' : 'flex items-center gap-3.5 min-w-0'}>
+            <BrandLogo sizeClass={dense ? 'h-10 w-10 sm:h-11 sm:w-11 shrink-0' : 'h-12 w-12 shrink-0'} />
+            <div className={dense ? 'min-w-0 space-y-0.5' : 'min-w-0 space-y-1'}>
+              <span
+                className={
+                  dense
+                    ? 'inline-flex items-center gap-1 rounded-md bg-[#D4AF37] px-2 py-0.5 text-[10px] sm:text-[10.5px] font-extrabold uppercase tracking-wider text-[#0A0A0A]'
+                    : 'inline-flex items-center gap-1.5 rounded-md bg-[#D4AF37] px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#0A0A0A]'
+                }
+              >
+                <Store className={dense ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
                 {isAdminMode ? 'Admin Mode' : 'Vendor Onboarding'}
               </span>
-              <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#FFFFFF]">
+              <h2
+                className={
+                  dense
+                    ? 'text-base sm:text-xl font-extrabold tracking-tight leading-tight text-[#FFFFFF]'
+                    : 'text-xl sm:text-2xl font-extrabold tracking-tight text-[#FFFFFF]'
+                }
+              >
                 {isAdminMode
                   ? 'Create Stall for Vendor (Admin Mode)'
                   : 'Become a Vendor on EGO OLE'}
               </h2>
-              <p className="text-xs sm:text-sm text-[#CCCCCC]">
+              <p
+                className={
+                  dense
+                    ? 'text-[11.5px] sm:text-xs leading-snug text-[#CCCCCC]'
+                    : 'text-xs sm:text-sm text-[#CCCCCC]'
+                }
+              >
                 {isAdminMode
                   ? 'Uses the exact same 4-step vendor onboarding form & database. Stall becomes ACTIVE immediately.'
                   : 'Open your market stall inside the app in under 2 minutes across South East Nigeria.'}
@@ -903,7 +927,9 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
               className={
                 compact
                   ? 'flex flex-col items-stretch gap-2'
-                  : 'flex flex-col items-stretch sm:items-end gap-2 shrink-0'
+                  : dense
+                    ? 'flex flex-col items-stretch sm:items-end gap-1.5 shrink-0'
+                    : 'flex flex-col items-stretch sm:items-end gap-2 shrink-0'
               }
             >
               {/* SINGLE PRIMARY APPLY CTA BUTTON */}
@@ -912,13 +938,23 @@ export const VendorOnboardingCard: React.FC<VendorOnboardingCardProps> = ({
                 aria-expanded={isExpanded}
                 onClick={handleOpenForm}
                 data-testid="vendor-apply-main-btn"
-                className="inline-flex items-center justify-center gap-2 min-h-[48px] px-6 py-3 rounded-xl bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 active:scale-[0.99] text-[#FFFFFF] text-sm sm:text-base font-extrabold transition-all shadow-lg cursor-pointer"
+                className={
+                  dense
+                    ? 'inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[44px] px-4 sm:px-5 py-2 rounded-xl bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 active:scale-[0.99] text-[#FFFFFF] text-xs sm:text-sm font-extrabold transition-all shadow-lg cursor-pointer'
+                    : 'inline-flex items-center justify-center gap-2 min-h-[48px] px-6 py-3 rounded-xl bg-gradient-to-r from-[#C9A227] to-[#16A34A] hover:brightness-110 active:scale-[0.99] text-[#FFFFFF] text-sm sm:text-base font-extrabold transition-all shadow-lg cursor-pointer'
+                }
               >
                 <span>APPLY NOW - Open My Stall →</span>
               </button>
 
               {/* Small Grey Help Text Link Below (NOT a button) */}
-              <p className="text-xs text-[#9CA3AF] text-center sm:text-right flex items-center justify-center sm:justify-end gap-1.5">
+              <p
+                className={
+                  dense
+                    ? 'text-[11px] sm:text-xs text-[#9CA3AF] text-center sm:text-right flex items-center justify-center sm:justify-end gap-1.5'
+                    : 'text-xs text-[#9CA3AF] text-center sm:text-right flex items-center justify-center sm:justify-end gap-1.5'
+                }
+              >
                 <span>Need help to apply?</span>
                 <a
                   href={VENDOR_WHATSAPP_ONBOARDING_URL}

@@ -650,8 +650,7 @@ export const StallDetailPage: React.FC = () => {
                 src={stall.pictureHidden ? '' : stall.image}
                 alt={stall.stallName}
                 fallbackLabel="No Picture Yet"
-                fitMode="cover"
-                objectPosition="center"
+                fitMode="contain-branded"
                 className="w-full h-full"
               />
               {!stall.pictureHidden && stall.profileImage && (
@@ -1275,8 +1274,7 @@ export const StallDetailPage: React.FC = () => {
                           fallbackSrc={getDefaultCategoryImage(displayCat)}
                           alt={item.itemName}
                           fallbackLabel={displayCat}
-                          fitMode="cover"
-                          objectPosition="center"
+                          fitMode="contain-branded"
                           className="w-full h-full"
                         />
                         {galleryPhotos.length > 1 && (
@@ -1896,8 +1894,7 @@ export const StallDetailPage: React.FC = () => {
                           fallbackSrc={getDefaultCategoryImage(detailCategory)}
                           alt={selectedProduct.itemName}
                           fallbackLabel={detailCategory}
-                          fitMode="cover"
-                          objectPosition="center"
+                          fitMode="contain-branded"
                           className="w-full h-full"
                         />
                         {detailPhotos.length > 1 && (
@@ -1974,8 +1971,7 @@ export const StallDetailPage: React.FC = () => {
                                   src={srcUrl}
                                   fallbackSrc={getDefaultCategoryImage(detailCategory)}
                                   alt={`${selectedProduct.itemName} ${idx + 1}`}
-                                  fitMode="cover"
-                                  objectPosition="center"
+                                  fitMode="contain-branded"
                                   className="w-full h-full"
                                 />
                               </button>

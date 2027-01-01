@@ -974,10 +974,11 @@ export async function showServiceWorkerNotificationPreview(params: {
   const reg = await ensurePushServiceWorker();
   const cleanTitle = formatPushNotificationTitle(params.title);
   const cleanBody = formatPushNotificationBody(params.body);
-  // Single small EGO OLE logo on the left ONLY (no image / largeIcon / badge to prevent double logo)
+  // Official full-colour EGO OLE logo icon + white basket silhouette badge derived from same logo
   const options: NotificationOptions = {
     body: cleanBody,
-    icon: '/icon-512.png',
+    icon: '/notification-icon.png',
+    badge: '/notification-badge.png',
     tag: params.tag || 'ego-ole-alert',
     data: { url: canonicalUrl },
   };

@@ -63,7 +63,7 @@ export default defineConfig(({ command, mode }) => {
         manifest: false,
         includeAssets: [],
         workbox: {
-          cacheId: 'ego-ole-v1.3.3',
+          cacheId: 'ego-ole-v1.3.4',
           importScripts: ['/sw-push.js'],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
@@ -88,7 +88,7 @@ export default defineConfig(({ command, mode }) => {
               urlPattern: ({ request }) => request.mode === 'navigate',
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'ego-ole-html-v1.3.3',
+                cacheName: 'ego-ole-html-v1.3.4',
                 networkTimeoutSeconds: 3,
                 expiration: {
                   maxEntries: 10,
@@ -103,7 +103,7 @@ export default defineConfig(({ command, mode }) => {
               urlPattern: /^\/(manifest\.json|manifest\.webmanifest)(\?.*)?$/i,
               handler: 'NetworkFirst',
               options: {
-                cacheName: 'ego-ole-manifest-v1.3.3',
+                cacheName: 'ego-ole-manifest-v1.3.4',
                 networkTimeoutSeconds: 3,
                 expiration: {
                   maxEntries: 2,

@@ -1,5 +1,5 @@
 /* EGO OLE Service Worker Push Notification Handler */
-const SW_PUSH_VERSION = 'ego-ole-push-v1.3.3-20270101';
+const SW_PUSH_VERSION = 'ego-ole-push-v1.3.4-20270101';
 
 self.addEventListener('install', function () {
   self.skipWaiting();
@@ -22,9 +22,9 @@ self.addEventListener('activate', function (event) {
               .filter(function (k) {
                 return (
                   (k.startsWith('ego-ole-push-') && k !== SW_PUSH_VERSION) ||
-                  (k.startsWith('ego-ole-html-') && k !== 'ego-ole-html-v1.3.3') ||
-                  (k.startsWith('ego-ole-manifest-') && k !== 'ego-ole-manifest-v1.3.3') ||
-                  (k.startsWith('workbox-precache-') && !k.includes('ego-ole-v1.3.3'))
+                  (k.startsWith('ego-ole-html-') && k !== 'ego-ole-html-v1.3.4') ||
+                  (k.startsWith('ego-ole-manifest-') && k !== 'ego-ole-manifest-v1.3.4') ||
+                  (k.startsWith('workbox-precache-') && !k.includes('ego-ole-v1.3.4'))
                 );
               })
               .map(function (k) {
@@ -179,10 +179,11 @@ self.addEventListener('push', function (event) {
     dataObj.tag ||
     'ego-ole-alert';
 
-  // Single small EGO OLE icon on the left ONLY (no image / largeIcon / badge to prevent double logo)
+  // Official full-colour EGO OLE logo icon + white basket silhouette badge derived from same logo
   const options = {
     body: body,
-    icon: '/icon-512.png',
+    icon: '/notification-icon.png',
+    badge: '/notification-badge.png',
     tag: tag,
     renotify: true,
     vibrate: [200, 100, 200],

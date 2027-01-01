@@ -13,7 +13,6 @@ import {
   Phone,
   Search,
   ShieldCheck,
-  Store,
   X,
 } from 'lucide-react';
 import { useMarket } from '../context/MarketContext';
@@ -52,9 +51,9 @@ import {
 const HERO_MARKET_BG = '/src/assets/images/hero_se_market_dark_1798554403759.jpg';
 
 const OFFICIAL_LOGO_CHAIN = [
-  '/logo-512.png?v=1.3.3',
-  '/logo.png?v=1.3.3',
-  '/icon-512.png?v=1.3.3',
+  '/logo-512.png?v=1.3.4',
+  '/logo.png?v=1.3.4',
+  '/icon-512.png?v=1.3.4',
 ];
 
 const LOCATION_LABELS: Record<SECityFilter, string> = {
@@ -147,7 +146,6 @@ export const HomePage: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [now, setNow] = useState(() => new Date());
   const [logoIdx, setLogoIdx] = useState(0);
-  const [showOnboardingForm, setShowOnboardingForm] = useState(false);
   const [showAllPrices, setShowAllPrices] = useState(false);
 
   // Secret 5-tap logo navigation preserved
@@ -615,20 +613,6 @@ export const HomePage: React.FC = () => {
     navigate(q ? `/prices?q=${encodeURIComponent(q)}` : '/prices');
   };
 
-  const handleOpenStallClick = () => {
-    setShowOnboardingForm((prev) => {
-      const next = !prev;
-      if (next) {
-        window.setTimeout(() => {
-          document
-            .getElementById('become-a-vendor-wrapper')
-            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }, 80);
-      }
-      return next;
-    });
-  };
-
   return (
     <div className="w-full max-w-full overflow-x-clip bg-[#0A0A0A] text-[#FFFFFF] space-y-3 sm:space-y-4 pt-1.5 sm:pt-2 pb-0">
       {/* Search Bar */}
@@ -656,7 +640,7 @@ export const HomePage: React.FC = () => {
       </section>
 
       {/* 4. Hero: Dark Nigerian Market Items Photo + Larger Official Black EGO OLE Logo LEFT + Smaller Headline RIGHT + Badges Bottom-Right */}
-      <section aria-label="EGO OLE Hero" className="mx-auto max-w-7xl px-4 sm:px-6 mb-2.5! sm:mb-3!">
+      <section aria-label="EGO OLE Hero" className="mx-auto max-w-7xl px-3 sm:px-6 mb-2.5! sm:mb-3!">
         <div className="relative overflow-hidden rounded-2xl border border-[#D4AF37]/40 bg-[#0A0A0A]">
           <img
             src={HERO_MARKET_BG}
@@ -698,8 +682,10 @@ export const HomePage: React.FC = () => {
 
               {/* Right Side Headline */}
               <div className="flex-1 min-w-0 pl-2 sm:pl-6 lg:pl-10">
-                <h1 className="font-display text-[13px] sm:text-lg lg:text-xl font-bold leading-snug text-[#FFFFFF] text-balance">
-                  Live Market Prices Across All Markets In South East
+                <h1 className="font-display text-[13px] sm:text-lg lg:text-xl font-bold leading-snug">
+                  <span className="block font-bold text-[#FFFFFF]">Live Market Prices</span>
+                  <span className="block font-bold text-[#F5B301]">Across All Markets</span>
+                  <span className="block font-bold text-[#FFFFFF]">In South East</span>
                 </h1>
               </div>
             </div>
@@ -955,8 +941,8 @@ export const HomePage: React.FC = () => {
                       )}
                     </div>
 
-                    {/* Right ~62%: edge-to-edge full product image with curvy outer corners, zero text overlay */}
-                    <div className="flex-1 min-w-0 h-full overflow-hidden bg-[#1B1B1B]">
+                    {/* Right ~62%: complete uncropped product image centered on seamless #1B1B1B, zero text overlay */}
+                    <div className="flex-1 min-w-0 h-full overflow-hidden bg-[#1B1B1B] rounded-r-2xl">
                       <Link
                         to={currentSlide.to}
                         onClick={preventIfDragged}
@@ -968,8 +954,7 @@ export const HomePage: React.FC = () => {
                           fallbackSrc={currentSlide.fallbackImg}
                           alt={currentSlide.title}
                           fallbackLabel={currentSlide.title}
-                          fitMode="cover"
-                          objectPosition="center"
+                          fitMode="contain-branded"
                           className="h-full w-full"
                         />
                       </Link>
@@ -1074,70 +1059,90 @@ export const HomePage: React.FC = () => {
         </div>
 
         {marketCircles.length > 0 ? (
-          <div className="flex items-start gap-3 sm:gap-4 overflow-x-auto pb-1.5 pt-1 snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {marketCircles.map(({ market, schedule }) => {
-              const isOpenToday = schedule.isOpenToday;
-              const statusLabel = isOpenToday
-                ? 'Today'
-                : schedule.daysUntil === 1
-                  ? `${schedule.nextDay} · Tmw`
-                  : `${schedule.nextDay} · In ${schedule.daysUntil}d`;
+          <div className="relative w-full min-w-0">
+            <div className="flex items-start gap-2.5 sm:gap-3.5 overflow-x-auto pb-1.5 pt-1 pr-8 snap-x snap-mandatory [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {marketCircles.map(({ market, schedule }) => {
+                const isOpenToday = schedule.isOpenToday;
+                const primaryDayBadge = (
+                  isOpenToday
+                    ? schedule.todayDay
+                    : schedule.nextDay || market.marketDay
+                ).toUpperCase();
+                const statusLabel = isOpenToday
+                  ? 'Today'
+                  : `Next: ${schedule.nextDay}`;
 
-              return (
-                <Link
-                  key={market.id}
-                  to={`/market/${market.id}`}
-                  data-testid={isOpenToday ? 'market-circle-open' : 'market-circle-closed'}
-                  className="group flex w-[76px] sm:w-[88px] shrink-0 snap-start flex-col items-center gap-1.5 focus-visible:outline-none"
-                >
-                  <div className="relative">
-                    <div
-                      className={`h-[64px] w-[64px] sm:h-[74px] sm:w-[74px] rounded-full overflow-hidden ring-2 ring-offset-2 ring-offset-[#0A0A0A] transition-transform duration-150 group-hover:scale-105 ${
-                        isOpenToday
-                          ? 'ring-[#F5C542] shadow-[0_0_12px_rgba(245,197,66,0.35)] bg-[#140F0A]'
-                          : 'ring-[#4B5563]/80 bg-[#1A1A1A]'
-                      }`}
-                    >
-                      <MarketCoverVisual
-                        market={market}
-                        className={`h-full w-full object-cover object-center ${
-                          isOpenToday ? '' : 'grayscale opacity-45 brightness-75'
+                return (
+                  <Link
+                    key={market.id}
+                    to={`/market/${market.id}`}
+                    data-testid={isOpenToday ? 'market-circle-open' : 'market-circle-closed'}
+                    className="group flex w-[72px] sm:w-[86px] shrink-0 snap-start flex-col items-center gap-1 focus-visible:outline-none"
+                  >
+                    <div className="relative">
+                      <div
+                        className={`h-[62px] w-[62px] sm:h-[72px] sm:w-[72px] rounded-full overflow-hidden ring-2 ring-offset-2 ring-offset-[#0A0A0A] transition-transform duration-150 group-hover:scale-105 ${
+                          isOpenToday
+                            ? 'ring-[#F5C542] shadow-[0_0_12px_rgba(245,197,66,0.35)] bg-[#1B1B1B]'
+                            : 'ring-[#4B5563]/80 bg-[#1A1A1A]'
                         }`}
-                      />
-                    </div>
-                    {isOpenToday && (
-                      <span
-                        aria-label="Selling today"
-                        className="absolute bottom-0 right-0 flex h-3.5 w-3.5 sm:h-4 sm:w-4 items-center justify-center rounded-full bg-[#22C55E] border-2 border-[#0A0A0A] shadow-sm"
                       >
-                        <span className="h-1.5 w-1.5 rounded-full bg-[#DCFCE7]" />
-                      </span>
-                    )}
-                  </div>
+                        <MarketCoverVisual
+                          market={market}
+                          className={`h-full w-full object-cover object-center ${
+                            isOpenToday ? '' : 'grayscale opacity-45 brightness-75'
+                          }`}
+                        />
+                      </div>
+                      {isOpenToday && (
+                        <span
+                          aria-label="Selling today"
+                          className="absolute bottom-0 right-0 flex h-3.5 w-3.5 sm:h-4 sm:w-4 items-center justify-center rounded-full bg-[#22C55E] border-2 border-[#0A0A0A] shadow-sm"
+                        >
+                          <span className="h-1.5 w-1.5 rounded-full bg-[#DCFCE7]" />
+                        </span>
+                      )}
+                    </div>
 
-                  <div className="w-full text-center space-y-0.5">
-                    <p
-                      className={`text-[10.5px] sm:text-[11.5px] leading-tight line-clamp-2 ${
+                    <span
+                      data-testid="market-day-badge"
+                      className={`inline-flex items-center rounded-md px-1.5 py-[1px] text-[8.5px] sm:text-[9px] font-extrabold tracking-wider leading-tight ${
                         isOpenToday
-                          ? 'font-bold text-[#FFFFFF]'
-                          : 'font-semibold text-[#9CA3AF]'
+                          ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                          : 'bg-[#262626] text-[#9CA3AF] border border-[#3F3F46]'
                       }`}
                     >
-                      {market.name}
-                    </p>
-                    <p
-                      className={`text-[9.5px] sm:text-[10px] leading-none whitespace-nowrap ${
-                        isOpenToday
-                          ? 'font-extrabold text-[#4ADE80]'
-                          : 'font-medium text-[#6B7280]'
-                      }`}
-                    >
-                      {statusLabel}
-                    </p>
-                  </div>
-                </Link>
-              );
-            })}
+                      {primaryDayBadge}
+                    </span>
+
+                    <div className="w-full text-center space-y-0.5 min-w-0">
+                      <p
+                        className={`text-[10.5px] sm:text-[11.5px] leading-tight line-clamp-2 ${
+                          isOpenToday
+                            ? 'font-bold text-[#FFFFFF]'
+                            : 'font-semibold text-[#9CA3AF]'
+                        }`}
+                      >
+                        {market.name}
+                      </p>
+                      <p
+                        className={`text-[9.5px] sm:text-[10px] leading-none whitespace-nowrap ${
+                          isOpenToday
+                            ? 'font-extrabold text-[#4ADE80]'
+                            : 'font-medium text-[#6B7280]'
+                        }`}
+                      >
+                        {statusLabel}
+                      </p>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-9 sm:w-12 bg-gradient-to-l from-[#0A0A0A] via-[#0A0A0A]/75 to-transparent"
+            />
           </div>
         ) : (
           <div className="rounded-xl border border-[#262626] bg-[#121212] p-3 text-center space-y-1">
@@ -1161,24 +1166,20 @@ export const HomePage: React.FC = () => {
         )}
       </section>
 
-      {/* 8. Live Prices (Green LIVE pill, View All, 2/3/4-5 cols, solid Ego Ole dark colour fill) */}
+      {/* 8. Live Prices (NO LIVE pill, location dropdown beside heading, View All inside right padding, uncropped object-contain images) */}
       <section aria-label={`Live Prices in ${activeLocation}`} className="mx-auto max-w-7xl px-3 sm:px-6 space-y-2">
         <div className="flex items-center justify-between gap-2 w-full min-w-0">
-          <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-2 min-w-0 flex-1">
-            <h2 className="font-display text-[15px] sm:text-lg font-bold tracking-tight text-[#FFFFFF] whitespace-nowrap">
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <h2 className="font-display text-[15px] sm:text-lg font-bold tracking-tight text-[#FFFFFF] whitespace-nowrap shrink-0">
               Live Prices
             </h2>
-            <span className="inline-flex items-center gap-1 rounded-full bg-[#14532D]/90 border border-[#4ADE80]/60 px-1.5 sm:px-2 py-0.5 text-[9px] sm:text-[10px] font-extrabold tracking-wide text-[#4ADE80] shrink-0">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#4ADE80] animate-pulse" aria-hidden="true" />
-              LIVE
-            </span>
             <div className="relative inline-flex items-center min-w-0 shrink-0">
               <select
                 aria-label="Filter live prices by location"
                 data-testid="live-prices-location-dropdown"
                 value={activeLocation}
                 onChange={(e) => handleLocationChange(e.target.value as SECityFilter)}
-                className="appearance-none h-7 sm:h-7.5 max-w-[96px] sm:max-w-none rounded-lg border border-[#D4AF37]/60 bg-[#141414] pl-2 pr-5.5 text-[10.5px] sm:text-xs font-semibold text-[#D4AF37] focus:outline-none focus:border-[#D4AF37] cursor-pointer truncate"
+                className="appearance-none h-7 sm:h-7.5 max-w-[100px] sm:max-w-none rounded-lg border border-[#D4AF37]/60 bg-[#141414] pl-2 pr-5.5 text-[10.5px] sm:text-xs font-semibold text-[#D4AF37] focus:outline-none focus:border-[#D4AF37] cursor-pointer truncate"
               >
                 {SE_CITY_FILTERS.map((city) => (
                   <option key={city} value={city} className="bg-[#0A0A0A] text-[#FFFFFF]">
@@ -1192,7 +1193,7 @@ export const HomePage: React.FC = () => {
 
           <Link
             to="/prices"
-            className="text-[11.5px] sm:text-xs font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0 self-start sm:self-center pt-1 sm:pt-0"
+            className="text-[11.5px] sm:text-xs font-semibold text-[#D4AF37] hover:underline whitespace-nowrap shrink-0"
           >
             View All
           </Link>
@@ -1238,14 +1239,13 @@ export const HomePage: React.FC = () => {
                       to={prod.buyLink}
                       className="flex-1 flex flex-col min-w-0"
                     >
-                      <div className="w-full aspect-[4/3] bg-[#1B1B1B] overflow-hidden shrink-0">
+                      <div className="w-full aspect-[4/3] bg-[#1B1B1B] overflow-hidden rounded-t-2xl shrink-0">
                         <MarketImage
                           src={prod.photo}
                           fallbackSrc={getDefaultCategoryImage(prod.category)}
                           alt={prod.name}
                           fallbackLabel={prod.name}
-                          fitMode="cover"
-                          objectPosition="center"
+                          fitMode="contain-branded"
                           className="w-full h-full"
                         />
                       </div>
@@ -1352,70 +1352,8 @@ export const HomePage: React.FC = () => {
         vendors={vendors}
       />
 
-      {/* 11. Become a Vendor (Clean card AFTER South East Highlight Stores: logo on side, short text, button) */}
-      <section aria-label="Become a Vendor" className="mx-auto max-w-7xl px-3 sm:px-6 pb-2">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-5 rounded-2xl border border-[#D4AF37]/40 bg-[#1B1B1B] p-4 sm:p-6">
-          <div className="flex items-center gap-3.5 sm:gap-5 min-w-0">
-            <img
-              src={OFFICIAL_LOGO_CHAIN[Math.min(logoIdx, OFFICIAL_LOGO_CHAIN.length - 1)]}
-              alt="EGO OLE?"
-              className="h-14 w-14 sm:h-16 sm:w-16 rounded-full object-contain bg-[#1B1B1B] shrink-0"
-            />
-            <div className="min-w-0 space-y-0.5 sm:space-y-1">
-              <h2 className="font-display text-base sm:text-xl font-bold text-[#FFFFFF] leading-tight">
-                Become a Vendor
-              </h2>
-              <p className="text-xs sm:text-sm text-[#D4D4D4] leading-snug">
-                Open your stall and reach South East buyers.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              aria-expanded={showOnboardingForm}
-              aria-controls="become-a-vendor-wrapper"
-              onClick={handleOpenStallClick}
-              className={`inline-flex items-center justify-center gap-1.5 h-9 sm:h-10 px-4 sm:px-5 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-colors cursor-pointer ${
-                showOnboardingForm
-                  ? 'bg-[#121212] hover:bg-[#262626] text-[#F5D77A] border border-[#D4AF37]'
-                  : 'bg-[#D4AF37] hover:bg-[#E5C251] text-[#0A0A0A]'
-              }`}
-            >
-              {showOnboardingForm ? (
-                <>
-                  <X className="h-4 w-4" aria-hidden="true" />
-                  <span>Close Form</span>
-                </>
-              ) : (
-                <>
-                  <Store className="h-4 w-4" aria-hidden="true" />
-                  <span>Apply Here</span>
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-
-        <div
-          id="become-a-vendor-wrapper"
-          className={`grid transition-[grid-template-rows,opacity,margin] duration-300 ease-out ${
-            showOnboardingForm
-              ? 'grid-rows-[1fr] opacity-100 visible mt-3'
-              : 'grid-rows-[0fr] opacity-0 invisible pointer-events-none mt-0'
-          }`}
-          aria-hidden={!showOnboardingForm}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <VendorOnboardingCard
-              isOpen={showOnboardingForm}
-              onOpenChange={setShowOnboardingForm}
-              hideIntroHeader
-            />
-          </div>
-        </div>
-      </section>
+      {/* 11. Become a Vendor (Same VendorOnboardingCard as Vendor page, compressed height, AFTER South East Highlight Stores) */}
+      <VendorOnboardingCard dense />
     </div>
   );
 };

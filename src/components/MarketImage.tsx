@@ -91,7 +91,7 @@ export const MarketImage: React.FC<MarketImageProps> = ({
   imageClassName,
   fallbackLabel = 'No Picture Yet',
   fallbackSrc,
-  fitMode = 'cover',
+  fitMode = 'contain-branded',
   objectPosition,
 }) => {
   const [failedPrimary, setFailedPrimary] = useState(false);

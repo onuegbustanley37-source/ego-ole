@@ -8,11 +8,16 @@
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
   }
 
+  *, *::before, *::after {
+    box-sizing: border-box;
+  }
+
   html, body {
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
-    overflow-x: clip;
+    overflow-x: hidden;
     max-width: 100%;
+    width: 100%;
   }
 
   h1, h2, h3, .font-display {

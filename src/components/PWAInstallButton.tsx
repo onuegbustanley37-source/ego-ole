@@ -61,7 +61,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           <div className="flex items-center justify-between gap-2 rounded-lg border border-[#D4AF37]/45 bg-[#121212] px-2.5 py-1 sm:px-3.5 sm:py-1.5">
             <div className="flex items-center gap-2 min-w-0">
               <img
-                src="/pwa-192x192.png?v=1.3.3"
+                src="/pwa-192x192.png?v=1.3.4"
                 alt="EGO OLE?"
                 className="h-6 w-6 rounded-full bg-[#1B1B1B] object-contain shrink-0"
               />

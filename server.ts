@@ -789,13 +789,15 @@ async function dispatchPushToAudience(params: {
     Boolean(osRestKey);
   if (hasOneSignal) {
     try {
-      // Single small EGO OLE icon on the left ONLY (no large_icon / chrome_web_badge / big_picture / chrome_web_image)
+      // Official full-colour EGO OLE logo icon + white basket silhouette badge derived from same logo
       const osBody: Record<string, unknown> = {
         app_id: osAppId,
         headings: { en: cleanTitle },
         contents: { en: cleanMessage },
-        chrome_web_icon: `${PUBLIC_APP_URL}/icon-512.png`,
-        firefox_icon: `${PUBLIC_APP_URL}/icon-512.png`,
+        chrome_web_icon: `${PUBLIC_APP_URL}/notification-icon.png`,
+        chrome_web_badge: `${PUBLIC_APP_URL}/notification-badge.png`,
+        firefox_icon: `${PUBLIC_APP_URL}/notification-icon.png`,
+        large_icon: `${PUBLIC_APP_URL}/notification-icon.png`,
         url: targetUrl,
       };
 
@@ -867,11 +869,12 @@ async function dispatchPushToAudience(params: {
   const eligibleWebPush = matchingWebSubs.length;
 
   if (webPushClient && runtimeVapidKeys.publicKey && matchingWebSubs.length > 0) {
-    // Single small EGO OLE icon on the left ONLY (no badge / image / largeIcon)
+    // Official full-colour EGO OLE logo icon + white basket silhouette badge derived from same logo
     const webPushPayload = JSON.stringify({
       title: cleanTitle,
       body: cleanMessage,
-      icon: '/icon-512.png',
+      icon: '/notification-icon.png',
+      badge: '/notification-badge.png',
       path: relPath,
       url: targetUrl,
       tag,
@@ -2070,11 +2073,12 @@ async function startServer() {
         return true;
       });
 
-      // Single small EGO OLE icon on the left ONLY (no badge / image / largeIcon)
+      // Official full-colour EGO OLE logo icon + white basket silhouette badge derived from same logo
       const webPushPayload = JSON.stringify({
         title,
         body: message,
-        icon: '/icon-512.png',
+        icon: '/notification-icon.png',
+        badge: '/notification-badge.png',
         path: relPath,
         url: targetUrl,
         tag,
@@ -2133,13 +2137,15 @@ async function startServer() {
         const osPlayerIds = targetedSubs
           .filter((s) => s.provider === 'onesignal' && s.token)
           .map((s) => s.token);
-        // Single small EGO OLE icon on the left ONLY (no large_icon / chrome_web_badge / big_picture / chrome_web_image)
+        // Official full-colour EGO OLE logo icon + white basket silhouette badge derived from same logo
         const osBody: Record<string, unknown> = {
           app_id: osAppIdSend,
           headings: { en: title },
           contents: { en: message },
-          chrome_web_icon: `${PUBLIC_APP_URL}/icon-512.png`,
-          firefox_icon: `${PUBLIC_APP_URL}/icon-512.png`,
+          chrome_web_icon: `${PUBLIC_APP_URL}/notification-icon.png`,
+          chrome_web_badge: `${PUBLIC_APP_URL}/notification-badge.png`,
+          firefox_icon: `${PUBLIC_APP_URL}/notification-icon.png`,
+          large_icon: `${PUBLIC_APP_URL}/notification-icon.png`,
           url: targetUrl,
         };
         if (osPlayerIds.length > 0) {
@@ -2243,14 +2249,16 @@ async function startServer() {
         return;
       }
 
-      // Single small EGO OLE icon on the left ONLY (no large_icon / chrome_web_badge / big_picture / chrome_web_image)
+      // Official full-colour EGO OLE logo icon + white basket silhouette badge derived from same logo
       const osPayload: Record<string, unknown> = {
         app_id: onesignalAppId,
         target_channel: 'push',
         headings: { en: title },
         contents: { en: message },
-        chrome_web_icon: `${PUBLIC_APP_URL}/icon-512.png`,
-        firefox_icon: `${PUBLIC_APP_URL}/icon-512.png`,
+        chrome_web_icon: `${PUBLIC_APP_URL}/notification-icon.png`,
+        chrome_web_badge: `${PUBLIC_APP_URL}/notification-badge.png`,
+        firefox_icon: `${PUBLIC_APP_URL}/notification-icon.png`,
+        large_icon: `${PUBLIC_APP_URL}/notification-icon.png`,
         url: targetUrl,
         priority: 10,
         ttl: 259200,
